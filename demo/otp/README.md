@@ -1,5 +1,7 @@
 # OpenTripPlanner
 
+For the whole set-up, with the data files explained, see [`../docs/run-live.md`](../docs/run-live.md).
+
 The pricing model asks OpenTripPlanner (OTP) for routes through its GTFS GraphQL API at
 `/otp/gtfs/v1`. `compose.yaml` runs OTP 2.10.0 (`opentripplanner/opentripplanner:2.10.0`) from
 the data in `otp/data/`. The API reaches it at `http://otp:8080/otp/gtfs/v1` inside the stack;
