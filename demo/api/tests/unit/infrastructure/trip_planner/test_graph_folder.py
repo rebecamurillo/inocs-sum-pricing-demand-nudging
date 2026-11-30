@@ -41,10 +41,13 @@ def test_the_one_street_extract_is_found_and_none_or_two_are_refused(tmp_path: P
         LocalGraphFolder(tmp_path / "empty").osm_file()
 
 
-def test_the_build_config_and_the_manifest_are_written_as_sorted_json(tmp_path: Path) -> None:
+def test_the_build_config_the_router_config_and_the_manifest_are_written_as_sorted_json(
+    tmp_path: Path,
+) -> None:
     folder = LocalGraphFolder(tmp_path)
     folder.write_build_config({"transitServiceStart": "2024-12-15", "transitServiceEnd": "x"})
-    manifest = GraphManifest("img", "d", "g", "o.osm.pbf", "o", {"a": "b"})
+    folder.write_router_config({"updaters": []})
+    manifest = GraphManifest("img", "d", "g", "o.osm.pbf", "o", {"a": "b"}, {"updaters": []})
 
     path = folder.write_manifest(manifest)
 
@@ -52,6 +55,7 @@ def test_the_build_config_and_the_manifest_are_written_as_sorted_json(tmp_path: 
     assert json.loads(path.read_text()) == manifest.to_json()
     assert path.read_text().endswith("}\n")
     assert json.loads((tmp_path / "build-config.json").read_text())["transitServiceEnd"] == "x"
+    assert json.loads((tmp_path / "router-config.json").read_text()) == {"updaters": []}
 
 
 def test_removing_a_missing_manifest_is_fine_and_removes_an_existing_one(tmp_path: Path) -> None:
@@ -80,8 +84,8 @@ def test_another_gtfs_zip_is_found_whatever_the_case_of_its_name(tmp_path: Path)
 
 def test_a_rewritten_manifest_leaves_no_partial_file(tmp_path: Path) -> None:
     folder = LocalGraphFolder(tmp_path)
-    folder.write_manifest(GraphManifest("img", "d", "g", "o.osm.pbf", "o", {}))
-    folder.write_manifest(GraphManifest("img", "e", "g", "o.osm.pbf", "o", {}))
+    folder.write_manifest(GraphManifest("img", "d", "g", "o.osm.pbf", "o", {}, {}))
+    folder.write_manifest(GraphManifest("img", "e", "g", "o.osm.pbf", "o", {}, {}))
 
     assert sorted(path.name for path in tmp_path.iterdir()) == ["graph-manifest.json"]
     assert json.loads((tmp_path / "graph-manifest.json").read_text())["dataset_id"] == "e"

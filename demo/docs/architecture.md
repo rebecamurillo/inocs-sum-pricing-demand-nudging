@@ -205,9 +205,10 @@ A third worker command, `pricing-demo-worker otp-graph` (`make otp-graph`, optio
 `BuildTripPlannerGraph` refuses before it writes anything (no data set, unknown id, another
 `*gtfs*.zip` in the graph folder, not exactly one `.osm.pbf`), removes a stale
 `graph-manifest.json`, copies the data set's GTFS copy to `gtfs.zip`, writes
-`build-config.json` with the feed's first and last valid dates as the service window, runs the
+`build-config.json` with the feed's first and last valid dates as the service window and
+`router-config.json` with the shared-bike feed the data set's stations came from, runs the
 build and only then writes the manifest (OTP image, data set id, hashes of `gtfs.zip` and of the
-`.osm.pbf`, the build config). The ports are `GraphFolder` (`LocalGraphFolder`, the files in
+`.osm.pbf`, the build config, the router config). The ports are `GraphFolder` (`LocalGraphFolder`, the files in
 `PRICING_DEMO_OTP_GRAPH_DIR`, default `otp/data/`), `GraphBuilder` (`ComposeGraphBuilder` runs
 `docker compose --profile otp run --rm otp-build`; `FakeGraphBuilder` in the unit tests) and
 `GraphFingerprints` (`FileGraphFingerprints`). At start and at each report the worker adds

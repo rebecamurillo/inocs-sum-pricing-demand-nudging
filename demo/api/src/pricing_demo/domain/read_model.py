@@ -268,6 +268,13 @@ def _legs(arc: Mapping[str, Any], routes_with_shapes: Collection[str]) -> tuple[
     return tuple(legs)
 
 
+def arc_geometries(od_geometry: Any) -> Mapping[str, Any]:
+    """The legs' geometry of each option; the package keys them by option id
+    (`route_builder.py:349-350`)."""
+    found: Mapping[str, Any] = od_geometry["arcs_geometry"]
+    return found
+
+
 def route_options_from(
     od_routes: Any,
     od_geometry: Any,
@@ -282,7 +289,7 @@ def route_options_from(
             mode: {arc["arc_id"] for arc in _instance_arcs(instance[name])}
             for mode, name in INSTANCE_ARC_LISTS.items()
         }
-        geometries = {item["arc_id"]: item["legs_geometry"] for item in od_geometry["geometries"]}
+        geometries = arc_geometries(od_geometry)
         car_fields = {
             arc["arc_id"]: (arc.get("total_travel_cost"), arc.get("parking_time_min"))
             for arc in _instance_arcs(instance["car_paths"])

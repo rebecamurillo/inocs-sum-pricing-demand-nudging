@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from pricing_demo.application.ports.step_executor import StepOutcome
-from pricing_demo.domain.read_model import RouteFailure
+from pricing_demo.domain.read_model import RouteFailure, route_options_from
 from pricing_demo.domain.runs import StepName
 from pricing_demo.infrastructure.pricing_model import routes_progress as templates
 from pricing_demo.infrastructure.pricing_model.routes_file import sorted_routes
@@ -303,6 +303,28 @@ def test_the_timestamp_of_the_period_is_what_the_trip_planner_is_asked(
     assert {(item["date"], item["time"]) for item in otp_stub.queried_at} == {
         (city.period.routing_date.isoformat(), f"{city.period.routing_time:%H:%M:%S}")
     }
+
+
+def test_the_geometry_the_package_writes_reaches_the_options(
+    tmp_path: Path, otp_stub: OtpStub
+) -> None:
+    city = city_on(tmp_path, otp_stub.url)
+    folder = tmp_path / "w"
+    outcome, _, _ = routes(city, folder)
+    assert outcome.failure_code is None, outcome.failure_reason
+    outcome = city.prepare(folder, StepName.TRAVELLERS_AND_BIKES, NEVER)
+    assert outcome.failure_code is None, outcome.failure_reason
+
+    options = route_options_from(
+        read(folder, "od_routes.json"),
+        read(folder, "od_geometry.json"),
+        read(folder, "Instance_1.json"),
+        frozenset(),
+    )
+
+    assert options
+    for option in options:
+        assert [leg["leg_idx"] for leg in option.geometry] == list(range(len(option.legs)))
 
 
 def routes_variant(order: list[int], target: Path) -> Path:

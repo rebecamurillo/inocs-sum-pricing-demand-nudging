@@ -92,6 +92,19 @@ def solve(
     return solver.solve(request, stop or threading.Event()), child
 
 
+def test_a_relative_working_directory_reaches_the_child_as_an_absolute_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The child starts inside the working directory: a relative path would be looked up there.
+    monkeypatch.chdir(tmp_path)
+    Path("run").mkdir()
+
+    _, child = solve(Path("run"), FakeChild())
+
+    assert Path(child.specs[0].working_dir).is_absolute()
+    assert Path(child.specs[0].working_dir).samefile(tmp_path / "run")
+
+
 def test_the_child_is_asked_for_a_pricing_model_stage_with_the_goals_under_the_packages_names(
     tmp_path: Path,
 ) -> None:

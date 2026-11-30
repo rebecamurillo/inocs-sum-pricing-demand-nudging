@@ -59,7 +59,8 @@ class PackagePricingSolver:
             return SolveOutcome(stopped=True)
         spec = StageSpec(
             step="pricing_model",
-            working_dir=str(request.working_dir),
+            # The child starts inside it: a relative path would be looked up from there.
+            working_dir=str(request.working_dir.absolute()),
             parent_pid=os.getpid(),
             pipeline=dict(PIPELINE_PLACEHOLDERS),
             optimizer=optimizer_fields(request.goals, request.fixed_inputs),

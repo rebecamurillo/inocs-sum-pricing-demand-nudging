@@ -10,7 +10,7 @@ from pricing_demo.application.ports.city_datasets import CityDatasets
 from pricing_demo.application.ports.city_source_files import DatasetFiles
 from pricing_demo.application.ports.trip_planner_graph import GraphBuilder, GraphFolder
 from pricing_demo.domain.city_datasets import CityDataset
-from pricing_demo.domain.trip_planner_graph import GraphManifest, ServiceWindow
+from pricing_demo.domain.trip_planner_graph import GraphManifest, ServiceWindow, router_config
 
 
 class BuildTripPlannerGraph:
@@ -46,6 +46,8 @@ class BuildTripPlannerGraph:
         gtfs = self._folder.put_gtfs(source)
         config = ServiceWindow.of(dataset.gtfs).build_config()
         self._folder.write_build_config(config)
+        router = router_config(dataset.gbfs)
+        self._folder.write_router_config(router)
         self._builder.build()
         return self._folder.write_manifest(
             GraphManifest(
@@ -55,6 +57,7 @@ class BuildTripPlannerGraph:
                 osm_file=osm.name,
                 osm_sha256=self._folder.sha256(osm),
                 build_config=config,
+                router_config=router,
             )
         )
 

@@ -251,7 +251,8 @@ def _arc(arc_id: str, legs: list[dict[str, Any]], **extra: Any) -> dict[str, Any
 
 def _routes() -> tuple[dict[str, Any], dict[str, Any]]:
     positions = hub_positions()
-    results, geometries = [], []
+    results: list[dict[str, Any]] = []
+    geometries: dict[str, Any] = {}
     for number, (origin, destination) in enumerate(hub_pairs(), start=1):
         metres = haversine_m(positions[origin], positions[destination]) * 1.2
         pt_mode = "TRAM" if number % 3 == 0 else "BUS"
@@ -304,16 +305,11 @@ def _routes() -> tuple[dict[str, Any], dict[str, Any]]:
         )
         for arc in (*bike, *public, *car):
             start, end = positions[origin], positions[destination]
-            geometries.append(
-                {
-                    "arc_id": arc["arc_id"],
-                    "legs_geometry": [
-                        {"leg_idx": leg["leg_idx"], "geometry": [list(start), list(end)]}
-                        for leg in arc["legs"]
-                    ],
-                }
-            )
-    return {"od_results": results}, {"geometries": geometries}
+            geometries[arc["arc_id"]] = [
+                {"leg_idx": leg["leg_idx"], "geometry": [list(start), list(end)]}
+                for leg in arc["legs"]
+            ]
+    return {"od_results": results}, {"arcs_geometry": geometries}
 
 
 def _without_failed(
@@ -336,8 +332,12 @@ def _without_failed(
             removed_arcs.update(arc["arc_id"] for arc in result["arc_car"])
             result = {**result, "arc_car": []}
         kept.append(result)
-    geometries = [item for item in geometry["geometries"] if item["arc_id"] not in removed_arcs]
-    return {"od_results": kept}, {"geometries": geometries}
+    geometries = {
+        arc_id: legs
+        for arc_id, legs in geometry["arcs_geometry"].items()
+        if arc_id not in removed_arcs
+    }
+    return {"od_results": kept}, {"arcs_geometry": geometries}
 
 
 def _with_car_costs(arc: Mapping[str, Any], parameters: Any) -> dict[str, Any]:

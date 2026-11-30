@@ -84,6 +84,17 @@ def test_the_solve_of_the_tiny_instance_is_pinned(instance_folder: Path, tmp_pat
     assert len(solve.ods) == 2
 
 
+def test_a_solve_in_a_relative_working_directory_succeeds(
+    instance_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `PRICING_DEMO_DATA_DIR` is relative by default.
+    monkeypatch.chdir(tmp_path)
+
+    solve = solve_in(instance_folder, Path("relative"), BUSY)
+
+    assert solve.quality.solver_status_name == "OPTIMAL"
+
+
 def test_the_default_goals_send_everyone_by_public_transport(
     instance_folder: Path, tmp_path: Path
 ) -> None:
