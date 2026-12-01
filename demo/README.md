@@ -21,6 +21,10 @@ make e2e         # the end-to-end scenarios, in Docker
 
 ## Live set-up
 
+**Running it for the first time? Follow [`docs/run-live.md`](docs/run-live.md)**: which data to
+download and what is done with it, the Gurobi version, the memory, and how to create an instance in
+the Lab. This section is the short list.
+
 The steps that take an empty machine to a built Geneva instance, in order. `verify-build` and
 the live set-up are maintainer commands: neither `make check` nor `make e2e` runs them.
 
@@ -208,4 +212,4 @@ of asking.
 | `otp/` | OpenTripPlanner data folder and instructions |
 | `compose.yaml`, `compose.e2e.yaml` | the local stack and the stack the e2e suite runs against |
 | `.env.example` | every variable the Compose files and the Makefile read |
-| `docs/` | architecture, testing, API guidelines, decisions, notes on the model |
+| `docs/` | running it live, architecture, testing, API guidelines, decisions, notes on the model |

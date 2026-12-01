@@ -525,6 +525,11 @@ export interface components {
             numbers: {
                 [key: string]: components["schemas"]["NumberResource"];
             };
+            /**
+             * Package Metrics
+             * @description The package's own summary, unchanged, in the order of the researchers' notebook; empty when none is stored. Its profit and revenue (`package_money`) count the price per minute of ride and a fixed cost of 0.5, and its transfers are in minutes.
+             */
+            package_metrics: components["schemas"]["PackageMetricResource"][];
             /** Solver Status Name */
             solver_status_name: string;
         };
@@ -1217,6 +1222,16 @@ export interface components {
              * @enum {string}
              */
             kind: "package_defaults";
+        };
+        /** PackageMetricResource */
+        PackageMetricResource: {
+            /**
+             * Name
+             * @description The package's own name (`optimizer/metrics.py`).
+             */
+            name: string;
+            /** @description Null when the package has nothing to compute it from. */
+            number: components["schemas"]["NumberResource"] | null;
         };
         /** PackageResource */
         PackageResource: {

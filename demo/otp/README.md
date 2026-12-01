@@ -1,5 +1,7 @@
 # OpenTripPlanner
 
+For the whole set-up, with the data files explained, see [`../docs/run-live.md`](../docs/run-live.md).
+
 The pricing model asks OpenTripPlanner (OTP) for routes through its GTFS GraphQL API at
 `/otp/gtfs/v1`. `compose.yaml` runs OTP 2.10.0 (`opentripplanner/opentripplanner:2.10.0`) from
 the data in `otp/data/`. The API reaches it at `http://otp:8080/otp/gtfs/v1` inside the stack;
@@ -16,6 +18,7 @@ Tests and the end-to-end suite never need it.
 | `<name>.osm.pbf` | an OpenStreetMap extract that covers Geneva; exactly one | download, see below |
 | `gtfs.zip` | the data set's GTFS copy, with the bus shapes | written by `make otp-graph`; never copied by hand |
 | `build-config.json` | the service window, see below | written by `make otp-graph` |
+| `router-config.json` | the shared-bike feed, see below | written by `make otp-graph` |
 | `graph.obj` | the street and transit graph | built by `make otp-graph`; never copied |
 | `graph-manifest.json` | what the graph was built from | written by `make otp-graph` after a successful build |
 
@@ -47,6 +50,23 @@ the past can be dropped entirely and routing on the period's date finds no trip.
 Whether routing on the period's date then finds the timetable's trips is checked by the
 first graph build on a real machine (M-2).
 
+## Shared bikes
+
+OTP returns a trip with a shared bike only when it knows the bike stations, which are neither in
+the timetable nor in the street extract. `make otp-graph` writes `router-config.json` with one
+`vehicle-rental` updater on the GBFS feed the data set's stations came from; OTP reads the feed
+while it serves (it needs the internet) and refreshes it every minute. Routes therefore depend on
+the stations of the moment they were queried.
+
+The configuration is part of the manifest, so routes built with another feed, or with none, are
+not reused. Restart OTP after `make otp-graph` when it is already running
+(`docker compose --profile otp restart otp`). To check that it has the stations:
+
+```sh
+curl -s -X POST http://localhost:8080/otp/gtfs/v1 \
+  -H 'Content-Type: application/json' -d '{"query":"{ vehicleRentalStations { stationId } }"}'
+```
+
 ## Build the graph and start the service
 
 Run from `demo/`:
@@ -59,11 +79,11 @@ make up            # starts OTP too, because graph.obj exists
 ```
 
 `make otp-graph` copies the data set's GTFS copy to `otp/data/gtfs.zip`, writes
-`build-config.json`, runs `docker compose --profile otp run --rm otp-build` (reads `otp/data/`,
+`build-config.json` and `router-config.json`, runs `docker compose --profile otp run --rm otp-build` (reads `otp/data/`,
 writes `graph.obj`) and prints the path of `graph-manifest.json`. A stale manifest is removed
 before the build, and a new one is written only when the build succeeded. Its fields:
-`otp_image`, `dataset_id`, `gtfs_sha256` (of `gtfs.zip`), `osm_file`, `osm_sha256` and
-`build_config`. The worker reads the manifest and hashes `graph.obj` and reports both under
+`otp_image`, `dataset_id`, `gtfs_sha256` (of `gtfs.zip`), `osm_file`, `osm_sha256`,
+`build_config` and `router_config`. The worker reads the manifest and hashes `graph.obj` and reports both under
 the trip planner's `details` (`graph_manifest`, `graph_sha256`; null without a manifest).
 `PRICING_DEMO_OTP_GRAPH_DIR` changes the folder the worker reads (default `otp/data/`);
 `make otp-graph` refuses any folder but `otp/data/`, the one the `otp-build` service mounts.
@@ -95,15 +115,9 @@ appends the command given to the container (`docker run <image> --help` lists th
 | `otp-build` | `--build --save` | build the graph from the inputs and write `graph.obj` |
 | `otp` | `--load --serve` | read `graph.obj` and answer requests; the image's help says `--load` implies `--serve`, which is written out so the command reads as what it does |
 
-## What has not been run on this set-up
+## What has been run
 
-- No OpenStreetMap extract was downloaded, no graph was built and OTP was not started. Nothing
-  in this file was run end to end.
-- Verified: the image tag `opentripplanner/opentripplanner:2.10.0` exists
-  (`docker manifest inspect`), `docker compose --profile otp config` resolves both services,
-  and `tpg_gtfs.zip` is a real zip.
-- Verified against the pinned image (`docker run`, no data): `--help` lists `--build`,
-  `--save`, `--load` and `--serve` as used above, and the heap follows
-  `JAVA_TOOL_OPTIONS=-Xmx300m` (`MaxHeapSize` printed by the JVM).
-- Not verified: that OTP 2.10.0 builds a graph from this GTFS file, the memory the build
-  needs, and that the service answers once a graph is loaded.
+On 2026-11-30, macOS on Apple silicon, Docker with 7.7 GB of memory and `OTP_HEAP=4g`: the graph
+of the committed TPG timetable and an 18 MB Geneva extract built in 16 s (`graph.obj` 46 MB), and
+OTP served it with about 1.4 GB while a 3 km build was routed. Routing on the period's date
+(2025-03-10) found the timetable's trips. The default heap of 8 GB is more than that Docker had.

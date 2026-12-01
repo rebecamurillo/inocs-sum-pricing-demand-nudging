@@ -13,6 +13,7 @@ import {
   type HubPairResult,
   type HubResult,
   type OptionResult,
+  type PackageMetric,
   type PricingResult,
   type ResultNumber,
   type StoredSimulation,
@@ -192,6 +193,43 @@ function goal(unit: string, model: number | null, version: number, flat: number)
   };
 }
 
+/** Every metric of the package's summary, in its order. */
+export function samplePackageMetrics(): PackageMetric[] {
+  const rows: readonly (readonly [string, number, string])[] = [
+    ['Solution Time (s)', 6.77, 'seconds'],
+    ['Obj Value', 142805.26, 'objective'],
+    ['Gap (%)', 0, 'percent'],
+    ['Approximated Profit', 19009.52, 'package_money'],
+    ['Profit', 31772.66, 'package_money'],
+    ['Revenue', 94631.28, 'package_money'],
+    ['Relaxation Difference max', 0, 'chf'],
+    ['Relaxation Difference min', -24.5953, 'chf'],
+    ['z_max', 59.98, 'chf'],
+    ['z_min', 0, 'chf'],
+    ['p_max', 1.7351, 'chf_per_bike_leg'],
+    ['p_min', 0.65, 'chf_per_bike_leg'],
+    ['Number of OD Pairs', 20149, 'hub_pairs'],
+    ['Total Demand', 802417, 'travellers'],
+    ['Total Flow (Car)', 656697.55, 'travellers'],
+    ['Total Flow (PT Only)', 127996.13, 'travellers'],
+    ['Total Flow (Multimodal)', 17713.25, 'travellers'],
+    ['Avg Bike Price (for all offered arcs)', 0.7574, 'chf_per_bike_leg'],
+    ['Avg Bike Price (Multimodal, Flow ≥ 1)', 0.8314, 'chf_per_bike_leg'],
+    ['Avg Number of Transfers (PT Only)', 4.4623, 'minutes'],
+    ['Avg Number of Transfers (Multimodal)', 4.0242, 'minutes'],
+    ['Total PT Only Arcs', 45297, 'options'],
+    ['Used PT Only Arcs (Flow >= 1)', 3262, 'options'],
+    ['Total Multimodal Arcs', 94968, 'options'],
+    ['Used Multimodal Arcs (Flow >= 1)', 867, 'options'],
+    ['PT Only Arcs Usage Ratio', 0.0233, 'ratio'],
+    ['Multimodal Arcs Usage Ratio', 0.0062, 'ratio'],
+  ];
+  return rows.map(([name, value, unit]) => ({
+    name,
+    number: { value, unit, source: 'package_summary', group: 'advanced' },
+  }));
+}
+
 /** A stored result in which the version's prices take fewer travellers to the car than the flat price. */
 export function samplePricingResult(overrides: Partial<PricingResult> = {}): PricingResult {
   const empty: GoalComparison = { model: null, modelPrices: null, flat: null, change: null };
@@ -275,6 +313,7 @@ export function samplePricingResult(overrides: Partial<PricingResult> = {}): Pri
         parameter_parking_fee: advancedNumber(2.8, 'chf', 'input'),
         parameter_max_displayed_alternatives: advancedNumber(10, 'options', 'input'),
       },
+      packageMetrics: samplePackageMetrics(),
     },
     coefficients: {
       ASC_PT: advancedNumber(-0.756, 'coefficient', 'input'),

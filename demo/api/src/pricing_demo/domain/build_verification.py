@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pricing_demo.domain.build_plan import BUILD_STEPS, canonical_json
-from pricing_demo.domain.read_model import INSTANCE_ARC_LISTS, ROUTE_ARC_LISTS
+from pricing_demo.domain.read_model import INSTANCE_ARC_LISTS, ROUTE_ARC_LISTS, arc_geometries
 from pricing_demo.domain.runs import StepName
 
 Pair = tuple[str, str]
@@ -149,7 +149,7 @@ def _without_id(arc: Mapping[str, Any], mode: str, geometry: Any = None) -> str:
 def route_pair_contents(od_routes: Any, od_geometry: Any) -> dict[Pair, PairContent]:
     """The options of each pair of `od_routes.json`, each with its geometry."""
     try:
-        geometries = {item["arc_id"]: item["legs_geometry"] for item in od_geometry["geometries"]}
+        geometries = arc_geometries(od_geometry)
         found: dict[Pair, PairContent] = {}
         for pair in od_routes["od_results"]:
             options = [

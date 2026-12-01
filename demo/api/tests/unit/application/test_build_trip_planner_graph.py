@@ -17,7 +17,7 @@ from pricing_demo.application.use_cases.import_city_data import ImportCityData
 from pricing_demo.infrastructure.city_data.files import LocalDatasetFiles
 from pricing_demo.infrastructure.city_data.gtfs import ZipTimetableReader, ZipTimetableShapes
 from pricing_demo.infrastructure.city_data.osm import PbfStreetExtract
-from pricing_demo.infrastructure.fakes.bike_station_feed import FixtureBikeStationFeed
+from pricing_demo.infrastructure.fakes.bike_station_feed import SOURCE_URL, FixtureBikeStationFeed
 from pricing_demo.infrastructure.fakes.bus_shape_matcher import FakeBusShapeMatcher
 from pricing_demo.infrastructure.fakes.city_datasets import InMemoryCityDatasets
 from pricing_demo.infrastructure.fakes.clock import FixedClock
@@ -84,8 +84,19 @@ def test_the_latest_data_set_is_built_and_the_manifest_says_what_went_in(rig: Ri
         "osm_file": "geneva.osm.pbf",
         "osm_sha256": rig.folder.sha256(rig.graph / "geneva.osm.pbf"),
         "build_config": {"transitServiceStart": "2024-12-15", "transitServiceEnd": "2025-12-13"},
+        "router_config": {
+            "updaters": [
+                {
+                    "type": "vehicle-rental",
+                    "sourceType": "gbfs",
+                    "url": SOURCE_URL,
+                    "frequency": "1m",
+                }
+            ]
+        },
     }
     assert json.loads((rig.graph / "build-config.json").read_text()) == manifest["build_config"]
+    assert json.loads((rig.graph / "router-config.json").read_text()) == manifest["router_config"]
 
 
 def test_a_named_data_set_is_built(rig: Rig) -> None:
@@ -103,7 +114,9 @@ def test_the_builder_runs_once_after_the_config_and_the_timetable_are_written(ri
     rig.use_case().execute(None)
 
     assert len(rig.builder.calls) == 1
-    assert {"build-config.json", "gtfs.zip", "geneva.osm.pbf"} <= set(rig.builder.calls[0])
+    assert {"build-config.json", "router-config.json", "gtfs.zip", "geneva.osm.pbf"} <= set(
+        rig.builder.calls[0]
+    )
     assert "graph-manifest.json" not in rig.builder.calls[0]
 
 
@@ -132,6 +145,7 @@ def test_a_refusal_runs_no_builder_and_writes_no_manifest(rig: Rig, case: str) -
     assert rig.builder.calls == []
     assert not (rig.graph / "gtfs.zip").exists()
     assert not (rig.graph / "build-config.json").exists()
+    assert not (rig.graph / "router-config.json").exists()
 
 
 def test_the_refusal_names_the_offending_files(rig: Rig) -> None:

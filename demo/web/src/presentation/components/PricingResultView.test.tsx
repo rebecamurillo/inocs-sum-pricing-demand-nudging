@@ -452,6 +452,26 @@ describe('PricingResultView', () => {
     });
   });
 
+  describe("the researchers' metrics", () => {
+    const heading = { level: 2, name: "Metrics of the researchers' notebook" };
+
+    it('are at the bottom of the result with the Advanced view off', async () => {
+      mount();
+
+      const metrics = await screen.findByRole('heading', heading);
+      const link = await screen.findByRole('button', { name: /^Price and flow per hub pair \(/ });
+      expect(link.compareDocumentPosition(metrics) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('stay below the Advanced view when it is on', async () => {
+      mount({ advancedView: true });
+
+      const metrics = await screen.findByRole('heading', heading);
+      const last = await screen.findByRole('heading', { name: 'About this result' });
+      expect(last.compareDocumentPosition(metrics) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+  });
+
   describe('simulated with an older rule', () => {
     it('says so above the simulation group, names both rules and dims the simulated figures only', async () => {
       mount({ result: olderResult(), status: status() });

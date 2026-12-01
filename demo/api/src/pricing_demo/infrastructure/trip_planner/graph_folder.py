@@ -10,6 +10,7 @@ from pricing_demo.infrastructure.city_data.osm import PbfStreetExtract
 
 GTFS_NAME = "gtfs.zip"
 BUILD_CONFIG_NAME = "build-config.json"
+ROUTER_CONFIG_NAME = "router-config.json"
 MANIFEST_NAME = "graph-manifest.json"
 
 
@@ -42,6 +43,9 @@ class LocalGraphFolder:
 
     def write_build_config(self, config: Mapping[str, str]) -> None:
         self._write_json(self._path / BUILD_CONFIG_NAME, dict(config))
+
+    def write_router_config(self, config: Mapping[str, object]) -> None:
+        self._write_json(self._path / ROUTER_CONFIG_NAME, dict(config))
 
     def remove_manifest(self) -> None:
         (self._path / MANIFEST_NAME).unlink(missing_ok=True)

@@ -2,11 +2,13 @@ import {
   Map as MapLibreMap,
   Marker,
   addProtocol,
+  setWorkerUrl,
   type LayerSpecification,
   type SourceSpecification,
   type StyleSpecification,
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { Protocol } from 'pmtiles';
 import type { GeoBounds, GeoPoint } from '../domain/map';
 import type {
@@ -18,6 +20,10 @@ import type {
   MarkerHandle,
   MarkerOptions,
 } from '../presentation/map/map-factory';
+
+// MapLibre looks for its worker next to its own script, where neither Vite's dev server nor the
+// build puts it: without this every map stays blank.
+setWorkerUrl(workerUrl);
 
 // The `pmtiles://` protocol is global to MapLibre: register it once for the page.
 let protocolRegistered = false;

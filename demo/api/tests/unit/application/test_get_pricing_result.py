@@ -142,6 +142,12 @@ def test_the_solve_quality_and_the_package_summary_are_in_the_advanced_group_onl
     assert result.advanced["objective_value"].source == "model"
     assert result.advanced["package_avg_bike_price_offered"].source == "package_summary"
     assert result.advanced["package_avg_bike_price_multimodal"].source == "package_summary"
+    metrics = {item.name: item.number for item in result.package_metrics}
+    assert metrics["Avg Bike Price (for all offered arcs)"] is not None
+    assert (
+        metrics["Avg Bike Price (for all offered arcs)"].value
+        == result.advanced["package_avg_bike_price_offered"].value
+    )
     assert result.advanced["parameter_cost_bike"].value == 0.6
     assert result.advanced["parameter_P_bar"].value == 0.6
     assert result.advanced["parameter_theta"].value == 0.5

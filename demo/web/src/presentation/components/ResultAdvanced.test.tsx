@@ -180,6 +180,7 @@ describe('ResultAdvanced', () => {
     mount(
       samplePricingResult({
         advanced: {
+          ...base.advanced,
           solverStatusName: 'TIME_LIMIT',
           numbers: {
             ...base.advanced.numbers,

@@ -134,6 +134,42 @@ test.describe('Result', () => {
     );
   });
 
+  test("L-3 · the metrics of the researchers' notebook are at the bottom, in the order and with the values of the API", async ({
+    page,
+    request,
+    control,
+  }) => {
+    const built = await buildFakeInstance(request, control, PAIRS_DISTANCE_M);
+    const draft = await createPricingVersion(request, built.version, { name: 'Metrics' });
+    const result = await runToResult(request, draft.id);
+    const metrics = result.advanced.package_metrics;
+    expect(metrics).toHaveLength(27);
+
+    await page.goto(`/#/lab/${built.version}/result/${draft.letter}`);
+    await page.reload();
+
+    const table = page.getByRole('table', { name: "Metrics of the researchers' notebook" });
+    await table.scrollIntoViewIfNeeded();
+    await expect(table.getByRole('rowheader')).toHaveText(metrics.map((item) => item.name));
+    const value = (name: string) =>
+      table
+        .getByRole('row')
+        .filter({ has: page.getByRole('rowheader', { name, exact: true }) })
+        .getByRole('cell')
+        .first();
+    const number = (name: string) => metrics.find((item) => item.name === name)?.number?.value ?? 0;
+    await expect(value('Number of OD Pairs')).toHaveText(grouped(number('Number of OD Pairs')));
+    await expect(value('Total Multimodal Arcs')).toHaveText(
+      grouped(number('Total Multimodal Arcs')),
+    );
+    await expect(value('p_max')).toHaveText(number('p_max').toFixed(3));
+    // The fake model has no ride time: the package's money has no value, and no 0 stands for it.
+    await expect(value('Revenue')).toHaveText('—');
+    await expect(
+      page.getByText('multiply the price by the minutes of the ride', { exact: false }),
+    ).toBeVisible();
+  });
+
   test("L-3 · the hub-pair table lists price and travellers per pair; Advanced view adds the solver's numbers", async ({
     page,
     request,

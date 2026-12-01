@@ -156,7 +156,7 @@ def test_options_are_equal_when_only_their_ids_differ() -> None:
                     }
                 ]
             },
-            {"geometries": [{"arc_id": arc_id, "legs_geometry": [{"leg_idx": 0}]}]},
+            {"arcs_geometry": {arc_id: [{"leg_idx": 0}]}},
         )
 
     assert route_pair_contents(*routes("1b")) == route_pair_contents(*routes("9b"))
@@ -175,8 +175,8 @@ def test_options_differ_when_their_geometry_differs() -> None:
         ]
     }
 
-    one = route_pair_contents(od, {"geometries": [{"arc_id": "c", "legs_geometry": [1]}]})
-    two = route_pair_contents(od, {"geometries": [{"arc_id": "c", "legs_geometry": [2]}]})
+    one = route_pair_contents(od, {"arcs_geometry": {"c": [1]}})
+    two = route_pair_contents(od, {"arcs_geometry": {"c": [2]}})
 
     assert one != two
     assert set(one) == {AB}
@@ -203,7 +203,7 @@ def test_the_instance_reader_pairs_the_demand_with_the_arcs_of_the_pair() -> Non
 @pytest.mark.parametrize("bad", [{}, {"od_results": [{"from_id": "A"}]}, None])
 def test_a_malformed_routes_file_is_a_value_error(bad: object) -> None:
     with pytest.raises(ValueError, match="od_routes"):
-        route_pair_contents(bad, {"geometries": []})
+        route_pair_contents(bad, {"arcs_geometry": {}})
 
 
 @pytest.mark.parametrize("bad", [{}, {"OD_pairs": [{"origin": "A"}]}, None])

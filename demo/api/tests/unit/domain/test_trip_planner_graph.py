@@ -1,12 +1,13 @@
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 
-from pricing_demo.domain.city_datasets import GtfsSnapshot
+from pricing_demo.domain.city_datasets import GbfsSnapshot, GtfsSnapshot
 from pricing_demo.domain.trip_planner_graph import (
     GraphFingerprint,
     GraphManifest,
     ServiceWindow,
+    router_config,
     timetable_matches,
 )
 
@@ -35,6 +36,21 @@ def test_an_end_before_the_start_is_refused() -> None:
         ServiceWindow(date(2025, 1, 2), date(2025, 1, 1))
 
 
+def test_the_router_config_reads_the_shared_bikes_from_the_feed_of_the_data_set() -> None:
+    gbfs = GbfsSnapshot("s.json", "a", "https://bikes.example/gbfs.json", datetime.now(UTC))
+
+    assert router_config(gbfs) == {
+        "updaters": [
+            {
+                "type": "vehicle-rental",
+                "sourceType": "gbfs",
+                "url": "https://bikes.example/gbfs.json",
+                "frequency": "1m",
+            }
+        ]
+    }
+
+
 def test_the_manifest_json_has_the_documented_keys() -> None:
     manifest = GraphManifest(
         otp_image="img:1",
@@ -43,6 +59,7 @@ def test_the_manifest_json_has_the_documented_keys() -> None:
         osm_file="geneva.osm.pbf",
         osm_sha256="o",
         build_config={"transitServiceStart": "2024-12-15", "transitServiceEnd": "2025-12-13"},
+        router_config={"updaters": []},
     )
 
     assert manifest.to_json() == {
@@ -52,6 +69,7 @@ def test_the_manifest_json_has_the_documented_keys() -> None:
         "osm_file": "geneva.osm.pbf",
         "osm_sha256": "o",
         "build_config": {"transitServiceStart": "2024-12-15", "transitServiceEnd": "2025-12-13"},
+        "router_config": {"updaters": []},
     }
 
 

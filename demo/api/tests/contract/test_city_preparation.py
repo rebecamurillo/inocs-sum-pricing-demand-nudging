@@ -97,7 +97,8 @@ def test_the_files_have_the_fields_of_the_package(rig: Rig, tmp_path: Path) -> N
     assert read(tmp_path, "hub_polygons.geojson")["features"][0]["geometry"]["type"] == "Polygon"
     pair = read(tmp_path, "od_routes.json")["od_results"][0]
     assert {"from_id", "to_id", "arc_pt_bike", "arc_pt_only", "arc_car"} <= set(pair)
-    assert read(tmp_path, "od_geometry.json")["geometries"][0]["legs_geometry"][0]["geometry"]
+    geometries = read(tmp_path, "od_geometry.json")["arcs_geometry"]
+    assert next(iter(geometries.values()))[0]["geometry"]
     instance = read(tmp_path, "Instance_1.json")
     assert {"OD_pairs", "bike_stations", "arcs_pt_bike", "arcs_pt_only", "car_paths"} <= set(
         instance
@@ -406,7 +407,7 @@ def test_a_failed_public_transport_query_drops_the_pair_and_a_failed_car_query_i
         for key in ("arc_pt_bike", "arc_pt_only", "arc_car")
         for arc in full[("H1", "H2")][key]
     } | {arc["arc_id"] for arc in full[("H1", "H6")]["arc_car"]}
-    kept = {item["arc_id"] for item in read(tmp_path, "od_geometry.json")["geometries"]}
+    kept = set(read(tmp_path, "od_geometry.json")["arcs_geometry"])
     assert gone
     assert not gone & kept
 

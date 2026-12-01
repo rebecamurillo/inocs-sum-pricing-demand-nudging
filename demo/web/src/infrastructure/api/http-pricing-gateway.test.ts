@@ -257,6 +257,10 @@ describe('HttpPricingGateway', () => {
       advanced: {
         solver_status_name: 'TIME_LIMIT',
         numbers: { gap_pct: num(1.5, 'model', 'percent') },
+        package_metrics: [
+          { name: 'Revenue', number: num(94631.28, 'package_summary', 'package_money') },
+          { name: 'Obj Value', number: null },
+        ],
       },
       coefficients: { ASC_PT: num(-0.756, 'input', 'coefficient'), B_TIME: null },
       provenance: {
@@ -320,6 +324,12 @@ describe('HttpPricingGateway', () => {
 
       expect(result?.advanced.solverStatusName).toBe('TIME_LIMIT');
       expect(result?.advanced.numbers.gap_pct?.value).toBe(1.5);
+      expect(result?.advanced.packageMetrics.map((item) => item.name)).toEqual([
+        'Revenue',
+        'Obj Value',
+      ]);
+      expect(result?.advanced.packageMetrics[0]?.number?.value).toBe(94631.28);
+      expect(result?.advanced.packageMetrics[1]?.number).toBeNull();
       expect(result?.coefficients?.ASC_PT?.value).toBe(-0.756);
       expect(result?.coefficients?.B_TIME).toBeNull();
       expect(result?.provenance).toEqual({

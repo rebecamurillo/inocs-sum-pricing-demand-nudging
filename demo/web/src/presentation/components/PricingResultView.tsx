@@ -63,6 +63,7 @@ import { useSetShowcase, useShowcase } from '../hooks/useShowcase';
 import { useCurrentSimulationRule, useSystemStatus } from '../hooks/useSystemStatus';
 import { HubPairTable } from './HubPairTable';
 import { LoadingCard } from './LoadingCard';
+import { PackageMetricsTable } from './PackageMetricsTable';
 import { ResultAdvanced } from './ResultAdvanced';
 import { PricingVersionDelete } from './PricingVersionDelete';
 import { ResultMap } from './ResultMap';
@@ -486,6 +487,7 @@ function ResultCard({
           stored={stored}
         />
       )}
+      <PackageMetricsTable metrics={result.advanced.packageMetrics} />
       <ResultMap
         centre={centre}
         radiusM={radiusM}
