@@ -1,4 +1,5 @@
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -116,7 +117,9 @@ def test_the_latest_simulation_of_each_scheme_is_shown_and_all_of_them_are_liste
 ) -> None:
     version = rig.finished()
     newer = BalancedScore(0.6, 0.4, rule_version=2)
-    simulate_under(rig.rig.simulations, version, PERIOD, newer)
+    # Later than the run's own: its heartbeat may have moved the clock past T0.
+    later = rig.rig.clock.now() + timedelta(seconds=1)
+    simulate_under(rig.rig.simulations, version, PERIOD, newer, created_at=later)
     rig.current_rule(newer)
 
     result = rig.result.execute(version)

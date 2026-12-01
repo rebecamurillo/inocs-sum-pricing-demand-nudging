@@ -1,5 +1,7 @@
 """Stored simulations for the tests: a version simulated under a rule, in memory."""
 
+from datetime import datetime
+
 from pricing_demo.application.ports.simulations import SimulationLink, StoredSimulation
 from pricing_demo.domain.traveller_simulation import (
     BalancedScore,
@@ -18,6 +20,7 @@ def simulate_under(
     period_id: str,
     rule: BalancedScore,
     schemes: tuple[str, ...] = SCHEMES,
+    created_at: datetime = T0,
 ) -> None:
     """Store a simulation of each scheme named, under `rule`, and link it to the version."""
     outputs = rule.simulate(SimulationInstance((), (), (), ()), FlatPrice(1.0, 2.0, 2.8))
@@ -38,10 +41,12 @@ def simulate_under(
                 car_parking_fee_chf=2.8,
                 demonstrator_version="0.1.0",
                 duration_s=0.0,
-                created_at=T0,
+                created_at=created_at,
             )
         )
         links.append(
-            SimulationLink(version_id, period_id, scheme, rule.rule_id, rule.rule_version, key, T0)
+            SimulationLink(
+                version_id, period_id, scheme, rule.rule_id, rule.rule_version, key, created_at
+            )
         )
     simulations.store(new, links)
