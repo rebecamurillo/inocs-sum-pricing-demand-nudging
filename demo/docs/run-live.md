@@ -152,15 +152,18 @@ must list stations: with an empty list, no trip has a bike and there is nothing 
 7. To see one trip, its options and its route, open **Trip options and prices**. To show the result
    on the home page, click **Use on the home page** on it.
 
-Start with 1 km. What to expect, with the default goals, seed 42 and Version A:
+Start with 1 km. What to expect, with seed 42 and Version A (measured on 2026-11-30; the 3 km version
+had a lowest price of 0.65 instead of the default 0.6, and other work ran on the machine meanwhile):
 
 | | 1 km | 3 km |
 | --- | --- | --- |
 | Hub pairs to route | 650 | 24,056 |
-| Build | about 50 s | not finished after 43 minutes; keep an hour or more |
-| Hub pairs kept | 357, of which 184 have a bike option | not known yet |
-| Bike options | 793 | not known yet |
-| Solve | 2 s, `OPTIMAL` | not known yet |
+| Build | about 50 s | 53 minutes |
+| Hub pairs kept | 357 | 20,149 |
+| Bike options | 793 | 94,968 |
+| Hub pairs with a bike option offered | 164 | 15,919 |
+| Pricing run (solve and simulations) | 3 s | 14 minutes |
+| Of which the solver | under 1 s, `OPTIMAL` | 7 s, `OPTIMAL` |
 
 Pairs are missing for two reasons, both normal: the package removes a pair without a
 public-transport trip, and a pair without a car route (61 in the 1 km run, around three hubs).
@@ -174,6 +177,10 @@ public-transport trip, and a pair without a car route (61 in the 1 km run, aroun
   from the instance's ranges and seed. They are not measurements.
 - A shared bike is priced only together with public transport. A trip by shared bike alone is not in
   the model.
+- **Metrics of the researchers' notebook**, at the bottom of a result, is the package's own summary,
+  unchanged. Two of its names mislead: "Avg Number of Transfers" is in **minutes**, and Revenue,
+  Profit and Approximated Profit multiply the price by the ride's minutes with a fixed cost of 0.5,
+  so they differ from the amounts on the rest of the page.
 
 ## When something goes wrong
 

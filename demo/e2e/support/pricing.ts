@@ -151,7 +151,11 @@ export interface PricingResultAnswer {
     unserved: ResultNumberAnswer;
   }[];
   model_split: Record<string, ResultNumberAnswer>;
-  advanced: { solver_status_name: string; numbers: Record<string, ResultNumberAnswer> };
+  advanced: {
+    solver_status_name: string;
+    numbers: Record<string, ResultNumberAnswer>;
+    package_metrics: { name: string; number: ResultNumberAnswer | null }[];
+  };
   provenance: {
     package_version: string | null;
     package_commit: string | null;

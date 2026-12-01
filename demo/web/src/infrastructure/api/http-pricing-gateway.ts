@@ -338,6 +338,10 @@ function toResult(wire: Schemas['PricingResultResponse']): PricingResult {
       numbers: Object.fromEntries(
         Object.entries(wire.advanced.numbers).map(([name, found]) => [name, toNumber(found)]),
       ),
+      packageMetrics: wire.advanced.package_metrics.map((item) => ({
+        name: item.name,
+        number: optional(item.number),
+      })),
     },
     coefficients:
       wire.coefficients === null

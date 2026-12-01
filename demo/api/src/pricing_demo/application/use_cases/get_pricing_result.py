@@ -25,6 +25,7 @@ from pricing_demo.domain.derived_result import (
 )
 from pricing_demo.domain.numbers import Number
 from pricing_demo.domain.package_fingerprint import CHOICE_COEFFICIENT_NAMES
+from pricing_demo.domain.package_metrics import PackageMetric, package_metrics
 from pricing_demo.domain.pricing_keys import PACKAGE_GOAL_NAMES
 from pricing_demo.domain.pricing_versions import PricingVersion
 from pricing_demo.domain.system_status import SystemStatus
@@ -114,6 +115,7 @@ class PricingResult:
     advanced: dict[str, Number]
     solver_status_name: str
     coefficients: dict[str, Number | None] | None
+    package_metrics: tuple[PackageMetric, ...]
     provenance: Provenance
 
 
@@ -160,6 +162,7 @@ class GetPricingResult:
             advanced,
             found.solve.quality.solver_status_name,
             self._coefficients(found.solve.provenance.package_fingerprint),
+            package_metrics(found.summary.package_summary),
             self._provenance(found, simulations),
         )
 

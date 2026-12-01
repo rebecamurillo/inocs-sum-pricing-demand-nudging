@@ -11,6 +11,14 @@
             "title": "Numbers",
             "type": "object"
           },
+          "package_metrics": {
+            "description": "The package's own summary, unchanged, in the order of the researchers' notebook; empty when none is stored. Its profit and revenue (`package_money`) count the price per minute of ride and a fixed cost of 0.5, and its transfers are in minutes.",
+            "items": {
+              "$ref": "#/components/schemas/PackageMetricResource"
+            },
+            "title": "Package Metrics",
+            "type": "array"
+          },
           "solver_status_name": {
             "title": "Solver Status Name",
             "type": "string"
@@ -18,7 +26,8 @@
         },
         "required": [
           "solver_status_name",
-          "numbers"
+          "numbers",
+          "package_metrics"
         ],
         "title": "AdvancedResource",
         "type": "object"
@@ -1929,6 +1938,32 @@
           "kind"
         ],
         "title": "PackageDefaultsStart",
+        "type": "object"
+      },
+      "PackageMetricResource": {
+        "properties": {
+          "name": {
+            "description": "The package's own name (`optimizer/metrics.py`).",
+            "title": "Name",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NumberResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the package has nothing to compute it from."
+          }
+        },
+        "required": [
+          "name",
+          "number"
+        ],
+        "title": "PackageMetricResource",
         "type": "object"
       },
       "PackageResource": {

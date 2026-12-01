@@ -401,8 +401,8 @@ the stored summary, never recompute it: `ResultLookup` says a version has a resu
 pricing run succeeded, the solve of the period has a summary of the current derivation version and
 both schemes have a simulation (`ResultNotFound`, `404 no_result`, otherwise). The result shows
 the latest simulation of each scheme and every number as `{value, unit, source, group}`; the
-solve's quality, the objective's terms and the package summary's averages are in the advanced group
-only.
+solve's quality, the objective's terms and the package summary (`advanced.package_metrics`, every
+metric of `domain/package_metrics.py` in the notebook's order) are in the advanced group only.
 
 `GET /api/v1/comparisons?pricing_versions=a,b[,c,d]&period=` (`ComparePricingVersions`) puts two to
 four finished versions of one instance version side by side. It checks, in this order, the count
@@ -777,6 +777,10 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   that no screen names a solver time limit. The block names the timetable operator and the
   bike-station source from the result's `provenance.timetable_operator` and
   `provenance.bike_stations_source_url`.
+- The researchers' metrics (L-3). The last section of `PricingResultView`, with the Advanced view on
+  or off: `PackageMetricsTable` shows `advanced.package_metrics` under the package's names, unchanged,
+  with the meaning of each from `domain/package-metrics-text.ts`. It is not shown when no summary is
+  stored.
 - L-3 older rule, duplicate and delete. When a shown simulation has `ruleCurrent` false and the
   current rule is known (`useCurrentSimulationRule`: the last rule `/system-status` named, kept
   because the API names none while no runner is alive), `PricingResultView` shows the box of

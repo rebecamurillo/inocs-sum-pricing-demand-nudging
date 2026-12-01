@@ -16,6 +16,7 @@ from pricing_demo.application.ports.pricing_solver import SolveOutcome, SolveReq
 from pricing_demo.application.ports.step_executor import StopSignal
 from pricing_demo.application.ports.waiter import Waiter
 from pricing_demo.domain.failure_codes import failure_reason
+from pricing_demo.domain.package_metrics import INSTANCE_NAME, PACKAGE_METRIC_UNITS
 from pricing_demo.domain.runs import StepName
 from pricing_demo.domain.solves import (
     Solve,
@@ -56,21 +57,40 @@ def _arcs(instance: Mapping[str, Any], name: str) -> dict[tuple[str, str], list[
     return result
 
 
-def _package_summary(rows: list[SolveRow]) -> dict[str, object]:
-    """A record with the keys of the package's `summarize` (`metrics.py:111-135`) that the
-    result reads, computed from the rows the way the package does."""
+def _package_summary(rows: list[SolveRow], solution_time_s: float, gap: float) -> dict[str, object]:
+    """A record with every key of the package's `summarize`, computed from the rows the way the
+    package does; null for the ones that need the options' times, which a row does not hold."""
+    record: dict[str, object] = dict.fromkeys((INSTANCE_NAME, *PACKAGE_METRIC_UNITS))
     bike = [row for row in rows if row.type == "PT+Bike"]
-    used = [row.bike_price for row in bike if row.flow >= 1 and row.bike_price is not None]
+    public = [row for row in rows if row.type == "PT-Only"]
+    used = [row for row in bike if row.flow >= 1]
+    used_public = [row for row in public if row.flow >= 1]
+    used_prices = [row.bike_price for row in used if row.bike_price is not None]
     offered = [row.bike_price for row in bike if row.nu == 1 and row.bike_price is not None]
     flows = {kind: sum(row.flow for row in rows if row.type == kind) for kind in TYPES}
-    return {
+    arcs = len(bike) + len(public)
+    return record | {
+        INSTANCE_NAME: "optimization_instance_results.json",
+        "Solution Time (s)": round(solution_time_s, 2),
         "Obj Value": round(sum((row.bike_price or 0.0) * row.flow for row in bike), 2),
+        "Gap (%)": round(gap, 2),
+        "p_max": max(offered, default=None),
+        "p_min": min((price for price in offered if price > 0.1), default=None),
+        "Number of OD Pairs": len({(row.origin_hub, row.destination_hub) for row in rows}),
         "Total Demand": round(sum(flows.values()), 2),
         "Total Flow (Car)": round(flows["Car"], 2),
         "Total Flow (PT Only)": round(flows["PT-Only"], 2),
-        "Total Flow (Multimodal)": round(sum(row.flow for row in bike if row.flow >= 1), 2),
-        "Avg Bike Price (Multimodal, Flow ≥ 1)": sum(used) / len(used) if used else None,
+        "Total Flow (Multimodal)": round(sum(row.flow for row in used), 2),
+        "Avg Bike Price (Multimodal, Flow ≥ 1)": sum(used_prices) / len(used_prices)
+        if used_prices
+        else None,
         "Avg Bike Price (for all offered arcs)": sum(offered) / len(offered) if offered else None,
+        "Total PT Only Arcs": len(public),
+        "Used PT Only Arcs (Flow >= 1)": len(used_public),
+        "Total Multimodal Arcs": len(bike),
+        "Used Multimodal Arcs (Flow >= 1)": len(used),
+        "PT Only Arcs Usage Ratio": len(used_public) / arcs if arcs else None,
+        "Multimodal Arcs Usage Ratio": len(used) / arcs if arcs else None,
     }
 
 
@@ -121,7 +141,7 @@ class FakePricingSolver:
             ),
             tuple(rows),
             tuple(ods),
-            _package_summary(rows),
+            _package_summary(rows, 0.0, 0.0),
             package_parameters(goals),
         )
         (request.working_dir / SOLUTION_FILE).write_text(

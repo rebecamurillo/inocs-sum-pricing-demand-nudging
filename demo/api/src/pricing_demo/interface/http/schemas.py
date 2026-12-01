@@ -1220,11 +1220,23 @@ class StoredSimulationResource(BaseModel):
         )
 
 
+class PackageMetricResource(BaseModel):
+    name: str = Field(description="The package's own name (`optimizer/metrics.py`).")
+    number: NumberResource | None = Field(
+        description="Null when the package has nothing to compute it from."
+    )
+
+
 class AdvancedResource(BaseModel):
     """The technical numbers: only here, never among the headline ones."""
 
     solver_status_name: str
     numbers: dict[str, NumberResource]
+    package_metrics: list[PackageMetricResource] = Field(
+        description="The package's own summary, unchanged, in the order of the researchers' "
+        "notebook; empty when none is stored. Its profit and revenue (`package_money`) count the "
+        "price per minute of ride and a fixed cost of 0.5, and its transfers are in minutes."
+    )
 
 
 class SimulationProvenanceResource(BaseModel):
@@ -1313,7 +1325,12 @@ class PricingResultResponse(BaseModel):
             ],
             model_split=_numbers(result.model_split),
             advanced=AdvancedResource(
-                solver_status_name=result.solver_status_name, numbers=_numbers(result.advanced)
+                solver_status_name=result.solver_status_name,
+                numbers=_numbers(result.advanced),
+                package_metrics=[
+                    PackageMetricResource(name=item.name, number=_number(item.number))
+                    for item in result.package_metrics
+                ],
             ),
             coefficients=None
             if result.coefficients is None

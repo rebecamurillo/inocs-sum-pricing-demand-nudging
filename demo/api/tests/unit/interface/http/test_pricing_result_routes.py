@@ -83,6 +83,10 @@ def test_the_quality_and_the_package_summary_are_in_the_advanced_group_only(
         assert advanced["numbers"][name]["group"] == "advanced"
         assert name not in body["headline"]
     assert advanced["numbers"]["package_avg_bike_price_offered"]["source"] == "package_summary"
+    metrics = {item["name"]: item["number"] for item in advanced["package_metrics"]}
+    assert list(metrics)[:2] == ["Solution Time (s)", "Obj Value"]
+    assert metrics["Total Demand"]["source"] == "package_summary"
+    assert metrics["Revenue"] is None  # the fake has no ride time to compute it from
     outside = {key: value for key, value in body.items() if key != "advanced"}
     for item in numbers_in(outside):
         assert item["source"] != "package_summary"

@@ -10,6 +10,12 @@ export interface ResultNumber {
   readonly group: 'headline' | 'advanced';
 }
 
+/** A metric of the package's own summary, under its own name; no number when it has nothing to compute. */
+export interface PackageMetric {
+  readonly name: string;
+  readonly number: ResultNumber | null;
+}
+
 export type ModeKey = 'car' | 'ptOnly' | 'ptBike';
 export type ModeCounts = Readonly<Record<ModeKey, number>>;
 
@@ -116,6 +122,8 @@ export interface PricingResult {
   readonly advanced: {
     readonly solverStatusName: string;
     readonly numbers: Readonly<Record<string, ResultNumber>>;
+    /** The researchers' metrics in the notebook's order; empty when no summary is stored. */
+    readonly packageMetrics: readonly PackageMetric[];
   };
   /** The choice-model coefficients; null as a whole when the package source was not read. */
   readonly coefficients: Readonly<Record<string, ResultNumber | null>> | null;

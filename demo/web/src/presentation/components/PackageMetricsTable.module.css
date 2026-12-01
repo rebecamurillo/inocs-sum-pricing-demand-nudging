@@ -1,0 +1,56 @@
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin: 0 0 0.75rem;
+  padding: 0.625rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+}
+
+.heading {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1.125em;
+}
+
+.note {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.875em;
+}
+
+.table th,
+.table td {
+  padding: 0.25rem 0.75rem 0.25rem 0;
+  border-bottom: 1px solid var(--line-2);
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+}
+
+.table thead th {
+  color: var(--ink-2);
+  font-weight: 700;
+}
+
+.table thead th:nth-child(2),
+.table .value {
+  text-align: right;
+}
+
+.table .value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.table .meaning {
+  color: var(--ink-2);
+}

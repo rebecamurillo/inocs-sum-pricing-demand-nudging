@@ -71,7 +71,7 @@ function result(overrides: Partial<PricingResult> = {}): PricingResult {
     modelSplit: null,
     goals,
     headline: {},
-    advanced: { solverStatusName: 'OPTIMAL', numbers: {} },
+    advanced: { solverStatusName: 'OPTIMAL', numbers: {}, packageMetrics: [] },
     coefficients: null,
     provenance: {
       packageVersion: null,

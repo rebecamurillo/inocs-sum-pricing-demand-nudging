@@ -13,6 +13,7 @@ import pytest
 
 from pricing_demo.application.ports.pricing_solver import PricingSolver, SolveOutcome, SolveRequest
 from pricing_demo.domain.failure_codes import SOLVER_NO_SOLUTION, SOLVER_SIZE_LIMITED
+from pricing_demo.domain.package_metrics import INSTANCE_NAME, PACKAGE_METRIC_UNITS
 from pricing_demo.domain.pricing_keys import FIXED_SOLVER_INPUTS, SOLVER_GOALS
 from pricing_demo.domain.pricing_versions import new_draft_goals
 from pricing_demo.domain.run_recovery import STAGE_ERROR
@@ -265,6 +266,24 @@ def test_the_solve_carries_the_package_summary_with_its_two_average_bike_prices(
     assert solve.package_summary is not None
     assert "Avg Bike Price (Multimodal, Flow ≥ 1)" in solve.package_summary
     assert "Avg Bike Price (for all offered arcs)" in solve.package_summary
+
+
+def test_the_package_summary_holds_exactly_the_metrics_the_result_shows(rig: Rig) -> None:
+    # On the real package too: a metric it renames, adds or drops fails here. Goals under which
+    # the objective is not 0: the package leaves `Obj Value` out when it is (model-notes 31).
+    solve = solved(
+        rig,
+        {
+            **GOALS,
+            "ridership_weight": 100.0,
+            "cost_bike_chf": 0.0,
+            "lowest_price_chf": 0.0,
+            "station_balance_weight": 5.0,
+        },
+    )
+
+    assert solve.package_summary is not None
+    assert set(solve.package_summary) == {INSTANCE_NAME, *PACKAGE_METRIC_UNITS}
 
 
 def test_the_solve_carries_the_goals_under_the_packages_names(rig: Rig) -> None:
