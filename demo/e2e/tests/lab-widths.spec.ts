@@ -1,6 +1,7 @@
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 import { awaitPackageDefaults, buildFakeInstance, queueFakeInstance } from '../support/build';
 import { expect, test } from '../support/fixtures';
+import type { TestControl } from '../support/test-control';
 import { pairWithOtherBikeOptions, pricedPair, sameHubPair } from '../support/trips';
 import {
   createPricingVersion,
@@ -57,6 +58,30 @@ async function holdsAtEverySize(
       await aa.click();
     }
   }
+}
+
+/** L-5's data: an instance with a baseline version (A) and an incentive version (B), both finished. */
+async function twoTravellerVersions(
+  request: APIRequestContext,
+  control: TestControl,
+): Promise<string> {
+  const { version } = await buildFakeInstance(request, control, 912);
+  await finishVersion(request, version, 'Baseline');
+  await finishVersion(request, version, 'Incentive', {
+    pt_fare_chf: 3,
+    lowest_price_chf: 0.8,
+  });
+  return version;
+}
+
+/** L-5 opened on version A, then version B chosen in the form. */
+async function openTravellerOnVersionB(page: Page, version: string): Promise<void> {
+  const versionField = page.getByRole('main').getByRole('combobox', { name: 'Pricing version' });
+  await page.goto(`/#/lab/traveller/${version}/A`);
+  await page.reload();
+  await expect(versionField).toHaveValue(`${version}.A`);
+  await versionField.selectOption(`${version}.B`);
+  await expect(versionField).toHaveValue(`${version}.B`);
 }
 
 // One scenario per group of states, each with its own data: a scenario that held every view
@@ -425,18 +450,17 @@ test.describe('Lab', () => {
     expect(tops).toBeGreaterThan(1);
   });
 
-  test('Lab · every L-5 state holds at 1440, 1280 and 1280 × 720 with Aa', async ({
+  // L-5's five states hold in three scenarios (one held them all and passed the 30 s test
+  // timeout on CI): pick and switched; options and route drawn; no price. Each starts from the
+  // same two finished versions, and the last two from version B chosen in the form, as when
+  // they followed the switch.
+  test('Lab · L-5 pick and switched hold at 1440, 1280 and 1280 × 720 with Aa', async ({
     page,
     request,
     control,
   }) => {
-    const { version } = await buildFakeInstance(request, control, 912);
+    const version = await twoTravellerVersions(request, control);
     const main = page.getByRole('main');
-    await finishVersion(request, version, 'Baseline');
-    await finishVersion(request, version, 'Incentive', {
-      pt_fare_chf: 3,
-      lowest_price_chf: 0.8,
-    });
 
     // Pick: the form, no prices yet.
     await page.goto(`/#/lab/traveller/${version}/A`);
@@ -461,6 +485,18 @@ test.describe('Lab', () => {
     await expect(main.getByText('Monday 08:00–09:00 · Version B')).toBeVisible();
     await expect(main.getByRole('deletion').first()).toBeVisible();
     await holdsAtEverySize(page, main);
+  });
+
+  test('Lab · L-5 options and route drawn hold at 1440, 1280 and 1280 × 720 with Aa', async ({
+    page,
+    request,
+    control,
+  }) => {
+    const version = await twoTravellerVersions(request, control);
+    const main = page.getByRole('main');
+    const fieldA = main.getByRole('combobox', { name: 'Point A' });
+    const fieldB = main.getByRole('combobox', { name: 'Point B' });
+    await openTravellerOnVersionB(page, version);
 
     // Options: the three cards and the notes under them, on the pair the fake city gives three
     // PT + bike options, with the list of the other two open.
@@ -484,6 +520,18 @@ test.describe('Lab', () => {
       'straight lines between stops.',
     );
     await holdsAtEverySize(page, main);
+  });
+
+  test('Lab · L-5 no price holds at 1440, 1280 and 1280 × 720 with Aa', async ({
+    page,
+    request,
+    control,
+  }) => {
+    const version = await twoTravellerVersions(request, control);
+    const main = page.getByRole('main');
+    const fieldA = main.getByRole('combobox', { name: 'Point A' });
+    const fieldB = main.getByRole('combobox', { name: 'Point B' });
+    await openTravellerOnVersionB(page, version);
 
     // No price: two stops of one hub.
     const [sameA, sameB] = await sameHubPair(request, version);

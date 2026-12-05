@@ -21,6 +21,8 @@ __pycache__/
 playwright-report/
 test-results/
 blob-report/
+# Playwright's browsers when PLAYWRIGHT_BROWSERS_PATH points inside the suite
+e2e/.playwright-browsers/
 .coverage
 coverage/
 htmlcov/
