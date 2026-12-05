@@ -191,6 +191,17 @@ describe('buildComparisonCsv', () => {
     ]);
   });
 
+  it('heads a flat column with the cost of one ride when the flat columns differ there', () => {
+    const comparison = comparisonOf({ A: {}, B: { flat_price_per_ride_chf: 1.5 } });
+    const flatReferences = comparison.flatReferences.map((item) =>
+      item.letters.includes('B') ? { ...item, costBike: 0.9 } : item,
+    );
+    const lines = records(buildComparisonCsv({ ...comparison, flatReferences }, false));
+    const head = fields(lines.find((line) => line.startsWith('group,row,')));
+    expect(head).toContain('Flat price 1.00 CHF · cost of one ride 0.60 · for A');
+    expect(head).toContain('Flat price 1.50 CHF · cost of one ride 0.90 · for B');
+  });
+
   it('writes the rows of the screen, the solver only with the Advanced view', () => {
     const off = records(buildComparisonCsv(three(), false));
     expect(off.some((line) => line.startsWith('What the solver maximised'))).toBe(false);

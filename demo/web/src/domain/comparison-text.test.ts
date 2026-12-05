@@ -142,10 +142,12 @@ describe('the flat-column headers', () => {
       'Flat price 1.00 CHF · parking fee 3.00 · for C',
     );
     const cost = reference('d', { letters: ['B'], costBike: 0.9 });
-    expect(flatColumnHeader(cost, [a, cost])).toBe('Flat price 1.00 CHF · cost 0.90 · for B');
+    expect(flatColumnHeader(cost, [a, cost])).toBe(
+      'Flat price 1.00 CHF · cost of one ride 0.90 · for B',
+    );
     const all = reference('e', { letters: ['D'], fare: 2.5, parkingFee: 3, costBike: 0.9 });
     expect(flatColumnHeader(all, [a, all])).toBe(
-      'Flat price 1.00 CHF · fare 2.50 · parking fee 3.00 · cost 0.90 · for D',
+      'Flat price 1.00 CHF · fare 2.50 · parking fee 3.00 · cost of one ride 0.90 · for D',
     );
   });
 });

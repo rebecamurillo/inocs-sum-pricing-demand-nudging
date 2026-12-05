@@ -71,7 +71,8 @@ export function flatColumnHeader(reference: FlatReference, all: readonly FlatRef
       parts.push(`parking fee ${formatAmount(reference.parkingFee, 2)}`);
     }
     if (differs(all.map((item) => item.costBike))) {
-      parts.push(`cost ${formatAmount(reference.costBike, 2)}`);
+      // "cost" alone, beside a price and a fare, reads as the traveller's; it is the operator's.
+      parts.push(`cost of one ride ${formatAmount(reference.costBike, 2)}`);
     }
     parts.push(`for ${reference.letters.join(', ')}`);
   }
