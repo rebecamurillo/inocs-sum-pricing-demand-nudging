@@ -635,6 +635,9 @@ export function fakeComparison(
       'lowest_price_chf',
       'ridership_weight',
       'station_balance_weight',
+      'pt_fare_chf',
+      'car_parking_fee_chf',
+      'max_displayed_options',
       'flat_price_per_ride_chf',
     ] as const
   )

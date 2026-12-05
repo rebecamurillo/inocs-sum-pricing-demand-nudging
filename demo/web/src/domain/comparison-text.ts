@@ -278,6 +278,9 @@ const ROW_LABELS: Readonly<Record<string, string>> = {
   lowest_price_chf: 'Lowest price of a ride',
   ridership_weight: 'Ridership weight',
   station_balance_weight: 'Station balance weight',
+  pt_fare_chf: 'Public transport fare',
+  car_parking_fee_chf: 'Car parking fee',
+  max_displayed_options: 'Options shown per hub pair',
   flat_price_per_ride_chf: 'Flat price per ride',
   objective_term_ridership: 'Ridership term',
   objective_term_revenue: '+ Revenue',
@@ -306,10 +309,13 @@ function formatValue(key: string, item: ResultNumber): string {
       return `${formatAmount(item.value, 2)} CHF`;
     case 'cost_bike_chf':
     case 'lowest_price_chf':
+    case 'pt_fare_chf':
+    case 'car_parking_fee_chf':
     case 'flat_price_per_ride_chf':
       return `${formatAmount(item.value, 2)} CHF`;
     case 'ridership_weight':
     case 'station_balance_weight':
+    case 'max_displayed_options':
       return String(item.value);
     case 'solution_time_s':
       return `${item.value.toFixed(1)} s`;
@@ -370,6 +376,8 @@ const CSV_UNITS: Readonly<Record<string, string>> = {
   bike_price_range: 'CHF',
   cost_bike_chf: 'CHF',
   lowest_price_chf: 'CHF',
+  pt_fare_chf: 'CHF',
+  car_parking_fee_chf: 'CHF',
   flat_price_per_ride_chf: 'CHF',
   ridership: 'rides',
   rides_under_cost: 'rides',

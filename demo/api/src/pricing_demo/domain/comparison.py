@@ -30,14 +30,10 @@ BEST_DIRECTIONS: Mapping[str, Direction] = {
 
 GROUP_ORDER = ("simulated", "model", "derived", "goals_that_differ", "solver")
 MODE_ROWS = {"share_car": "car", "share_pt_only": "pt_only", "share_pt_bike": "pt_bike"}
-# Of the eight goals, the five that the comparison lists when they differ between versions.
-DIFFERING_GOALS = (
-    "cost_bike_chf",
-    "lowest_price_chf",
-    "ridership_weight",
-    "station_balance_weight",
-    "flat_price_per_ride_chf",
-)
+# The goals the comparison lists when they differ between versions: all eight, in the order of
+# the Pricing goals form (L-2). The fare, the parking fee and the options shown enter the solve
+# too, so two versions that differ only there have different results.
+DIFFERING_GOALS = GOAL_NAMES
 _GOAL_UNITS = {
     "cost_bike_chf": "chf",
     "lowest_price_chf": "chf",

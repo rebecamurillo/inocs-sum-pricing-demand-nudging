@@ -405,6 +405,53 @@ def test_goals_that_differ_lists_only_goals_with_different_values() -> None:
     assert same == {}
 
 
+@pytest.mark.parametrize(
+    ("name", "value", "unit"),
+    [
+        ("pt_fare_chf", 3.5, "chf"),
+        ("car_parking_fee_chf", 6.0, "chf"),
+        ("max_displayed_options", 5, "none"),
+    ],
+)
+def test_goals_that_differ_list_the_fare_the_parking_fee_and_the_options_shown(
+    name: str, value: float, unit: str
+) -> None:
+    a = version("A")
+    b = version("B", goals=a.goals.replacing({name: value}))
+    rows = group(comparison_groups([a, b], flat_references([a, b])), "goals_that_differ")
+    assert list(rows) == [name]
+    assert rows[name].values["B"].value == value
+    assert rows[name].values["B"].unit == unit
+    assert rows[name].values["B"].source == "input"
+
+
+def test_goals_that_differ_follow_the_order_of_the_pricing_goals_form() -> None:
+    a = version("A")
+    every = {
+        "cost_bike_chf": 0.9,
+        "lowest_price_chf": 0.7,
+        "ridership_weight": 9.0,
+        "station_balance_weight": 9.0,
+        "pt_fare_chf": 3.5,
+        "car_parking_fee_chf": 6.0,
+        "max_displayed_options": 5,
+        "flat_price_per_ride_chf": 1.5,
+    }
+    b = version("B", goals=a.goals.replacing(every))
+    rows = group(comparison_groups([a, b], flat_references([a, b])), "goals_that_differ")
+    assert tuple(rows) == GOAL_NAMES
+    assert GOAL_NAMES == (
+        "cost_bike_chf",
+        "lowest_price_chf",
+        "ridership_weight",
+        "station_balance_weight",
+        "pt_fare_chf",
+        "car_parking_fee_chf",
+        "max_displayed_options",
+        "flat_price_per_ride_chf",
+    )
+
+
 def test_the_eight_goals_are_inputs_with_their_units() -> None:
     goals = goal_numbers(new_draft_goals(None))
     assert tuple(goals) == GOAL_NAMES

@@ -240,6 +240,60 @@ describe('the table', () => {
     const car = groups[0]?.rows[0];
     expect(car?.cells.map((cell) => cell.text)).toEqual(['—', '50 %', '30 %', '40 %']);
   });
+
+  it('names and formats the fare, the parking fee and the options shown as the goals form does', () => {
+    const input = (value: number, unit: string): ResultNumber => ({
+      value,
+      unit,
+      source: 'input',
+      group: 'headline',
+    });
+    const goalRow = (key: string, a: number, b: number, unit: string) => ({
+      key,
+      values: { A: input(a, unit), B: input(b, unit) },
+      changes: {},
+      flats: {},
+      best: [],
+    });
+    const found: Comparison = {
+      ...comparisonOf({ A: [0.5, 100, 9], B: [0.3, 90, 8] }),
+      versions: ['A', 'B'].map((letter) => ({
+        id: `geneva-3km.v1.${letter}`,
+        letter,
+        name: `Version ${letter}`,
+        goals: {},
+        flatReference: 'f',
+        packageCommit: null,
+        packageFingerprint: '',
+        simulations: [],
+        solveKey: letter,
+      })),
+      flatReferences: [reference('f', { letters: ['A', 'B'] })],
+      groups: [
+        {
+          name: 'goals_that_differ',
+          rows: [
+            goalRow('pt_fare_chf', 2, 3.5, 'chf'),
+            goalRow('car_parking_fee_chf', 2.8, 6, 'chf'),
+            goalRow('max_displayed_options', 10, 5, 'none'),
+          ],
+        },
+      ],
+    };
+    const [goals] = tableGroups(found, comparisonColumns(found), false);
+    expect(
+      goals?.rows.map((row) => [row.label, row.unit, ...row.cells.map((cell) => cell.text)]),
+    ).toEqual([
+      ['Public transport fare', 'CHF', '—', '2.00 CHF', '3.50 CHF'],
+      ['Car parking fee', 'CHF', '—', '2.80 CHF', '6.00 CHF'],
+      ['Options shown per hub pair', null, '—', '10', '5'],
+    ]);
+    expect(goals?.rows.map((row) => row.cells.map((cell) => cell.csv))).toEqual([
+      ['—', '2.00', '3.50'],
+      ['—', '2.80', '6.00'],
+      ['—', '10', '5'],
+    ]);
+  });
 });
 
 describe('the solver rows', () => {

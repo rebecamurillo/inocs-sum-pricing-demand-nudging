@@ -238,6 +238,17 @@ test.describe('Comparisons · API', () => {
     const same = (await (await compare(request, [a.id, c.id])).json()) as ComparisonAnswer;
     expect(same.identical_solves).toEqual([['A', 'C']]);
     expect(same.pair_differences.pairs).toEqual([]);
+
+    // Any of the eight goals that differ has its row, the options shown too. D keeps C's flat
+    // price unless it is set back, so only the options shown separate A and D.
+    const d = await finishVersion(request, version, 'Fewer options', {
+      max_displayed_options: 5,
+      flat_price_per_ride_chf: 1,
+    });
+    const options = (await (await compare(request, [a.id, d.id])).json()) as ComparisonAnswer;
+    const optionRows = options.groups.find((item) => item.name === 'goals_that_differ')?.rows;
+    expect(optionRows?.map((row) => row.key)).toEqual(['max_displayed_options']);
+    expect(optionRows?.[0]?.values.D).toMatchObject({ value: 5, unit: 'none', source: 'input' });
   });
 
   test('Comparisons · fewer than two or more than four versions are 422, an unknown version 404, a draft 409 no_result, versions of two instances 409 different_instances', async ({
