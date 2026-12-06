@@ -159,6 +159,14 @@ def test_a_from_or_to_off_the_quarter_hour_grid_is_refused_from_first(
     assert value in str(refused.value)
 
 
+def test_a_time_written_with_digits_other_than_ascii_is_refused() -> None:
+    # Arabic-Indic six: a decimal digit to `\d` and `int()`, not an `HHMM` time.
+    with pytest.raises(TimeNotAllowed) as refused:
+        next_day(default_day(), VersionDay(None, "0\u06600", "1800", 60), None)
+
+    assert (refused.value.field, refused.value.value) == ("from", "0\u06600")
+
+
 def test_a_day_ending_at_2345_is_allowed() -> None:
     day = next_day(default_day(), VersionDay(None, "0000", "2345", 120), None)
 

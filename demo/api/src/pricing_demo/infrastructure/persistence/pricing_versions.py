@@ -273,8 +273,19 @@ class PostgresPricingVersions:
                     .values(**values)
                 )
             if day is not None:
-                # A draft has no solve, simulation or slot step referencing its slots: they
-                # are replaced whole.
+                # A draft has no solve or simulation referencing its slots. It may have slot
+                # steps: a run attempt links its inputs before it queues, and one that never
+                # queued leaves them. They are re-derived by the next attempt, so they go with
+                # the slots, which are replaced whole.
+                connection.execute(
+                    delete(slot_steps).where(
+                        slot_steps.c.slot_id.in_(
+                            select(pricing_version_slots.c.id).where(
+                                pricing_version_slots.c.pricing_version_id == version_id
+                            )
+                        )
+                    )
+                )
                 connection.execute(
                     delete(pricing_version_slots).where(
                         pricing_version_slots.c.pricing_version_id == version_id

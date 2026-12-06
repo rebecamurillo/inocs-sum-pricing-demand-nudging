@@ -612,7 +612,7 @@ def test_the_downgrade_refuses_a_sealed_day_version(before: Engine) -> None:
 
     assert set(inspect(before).get_table_names()) == tables
     assert counts(before) == counted
-    assert rows(before, "SELECT version_num FROM alembic_version") == [(head(),)]
+    assert rows(before, "SELECT version_num FROM alembic_version") == [(DAY_SLOTS,)]
 
 
 def test_the_downgrade_restores_a_day_draft_to_the_period(before: Engine) -> None:

@@ -7,7 +7,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from pricing_demo.application.ports.artifacts import Artifact
 from pricing_demo.application.ports.pricing_versions import PricingVersions
 from pricing_demo.domain.builds import RunActive
-from pricing_demo.domain.pricing_versions import HasPricingVersions
+from pricing_demo.domain.pricing_versions import DraftDay, DraftSlot, HasPricingVersions
 from pricing_demo.domain.runs import RunKind, RunState, StepName
 from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPRINT
 from pricing_demo.infrastructure.persistence.artifacts import PostgresArtifacts
@@ -316,3 +316,47 @@ def test_a_sealed_versions_day_and_slots_are_frozen(migrated_database: Engine) -
         ).scalars()
         assert list(left) == [f"{draft}.0600"]
     assert count(migrated_database, "pricing_versions") == 1
+
+
+def test_a_drafts_new_day_replaces_slots_a_run_attempt_linked_before_it_queued(
+    migrated_database: Engine,
+) -> None:
+    # A run attempt links its inputs to the draft's slot before it queues; one that never
+    # queued (the goals changed meanwhile) leaves those links on a draft.
+    draft = insert_pricing_version(migrated_database)
+    PostgresPackageFingerprints(migrated_database).record(FAKE_FINGERPRINT, T0)
+    artifacts = PostgresArtifacts(migrated_database)
+    artifacts.add(
+        Artifact(
+            "key-routes", StepName.ROUTES, {}, (), "key-routes", FAKE_FINGERPRINT.fingerprint, T0
+        )
+    )
+    artifacts.link_slot(f"{draft}.0830", StepName.ROUTES, "key-routes")
+
+    PostgresPricingVersions(migrated_database).update_draft(
+        draft,
+        {},
+        None,
+        DraftDay(
+            None,
+            "0600",
+            "0700",
+            60,
+            (
+                DraftSlot("0600", 100, False),
+                DraftSlot("0700", 120, True),
+            ),
+        ),
+    )
+
+    with migrated_database.connect() as connection:
+        slots = connection.execute(
+            text(
+                "SELECT time, level FROM pricing_version_slots "
+                f"WHERE pricing_version_id = '{draft}' ORDER BY time"
+            )
+        ).all()
+        links = connection.execute(text("SELECT count(*) FROM slot_steps")).scalar()
+    assert [tuple(item) for item in slots] == [("0600", 100), ("0700", 120)]
+    assert links == 0
+    assert artifacts.stored_keys({"key-routes"}) == {"key-routes"}

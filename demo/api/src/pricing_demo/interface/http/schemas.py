@@ -1086,8 +1086,9 @@ class CreatePricingVersionRequest(BaseModel):
 
 
 class PricingVersionPatch(BaseModel):
-    """Any subset of the eight goal values. A value is stored as sent: a rule it breaks is
-    reported in the answer, never corrected."""
+    """Any subset of the eight goal values, the name, the day and the slots' levels. A goal is
+    stored as sent: a rule it breaks is reported in the answer, never corrected. A day or levels
+    breaking a rule of the day is refused (422) and nothing is stored."""
 
     model_config = ConfigDict(extra="forbid")
 

@@ -24,8 +24,9 @@ DEFAULT_EVERY_MIN = 60
 DEFAULT_FROM = "0600"
 DEFAULT_TO = "1800"
 LEVEL_MIN, LEVEL_MAX, LEVEL_STEP = 10, 300, 10
-# `from` and `to` lie on the 15-min grid of a day: 00:00 … 23:45.
-_QUARTER_HOUR = re.compile(r"([01]\d|2[0-3])(00|15|30|45)")
+# `from` and `to` lie on the 15-min grid of a day: 00:00 … 23:45. ASCII digits only (`\d`
+# would also take other scripts' digits, which `int()` reads).
+_QUARTER_HOUR = re.compile(r"([01][0-9]|2[0-3])(00|15|30|45)")
 
 _LevelAt = Callable[[str], int]
 
