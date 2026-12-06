@@ -37,11 +37,11 @@ class Builds(Protocol):
 
     def delete_version(self, version_id: str, including_pricing_versions: bool = False) -> None:
         """In one transaction, remove the version with its runs (their steps and route
-        failures), step links and periods, and its instance when no version is left. Raises
+        failures), step links and pair constants, and its instance when no version is left. Raises
         `InstanceVersionNotFound`; `RunActive` while a run of it or of one of its pricing
         versions is queued or running; then `HasPricingVersions` (every id, letter order) when
         it has any and `including_pricing_versions` is false; nothing is removed then. With the
-        flag the pricing versions go too, with their periods, runs and steps. The instance's
+        flag the pricing versions go too, with their slots, runs and steps. The instance's
         `next_number` is never decreased."""
         ...
 

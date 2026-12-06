@@ -18,7 +18,7 @@ import {
   latestVersion,
   menuVersionState,
   packageUnitsCaption,
-  periodChip,
+  routingMomentChip,
   radiusText,
   readyLine,
   routesLine,
@@ -243,7 +243,8 @@ describe('a failure row', () => {
 describe('the menu and the top bar', () => {
   it('writes the breadcrumb, the chip, the tag and the counts', () => {
     expect(breadcrumb('Geneva 3 km', 1)).toBe('Geneva 3 km v1 › Instance set-up');
-    expect(periodChip('Monday 08:00–09:00')).toBe('Period Monday 08:00–09:00');
+    // The chip names the routing moment of the instance version: its date and time.
+    expect(routingMomentChip(period)).toBe('Mon 10 Mar 2025 · 08:30');
     expect(versionTag(2)).toBe('v2');
     expect(collapsedCount(1)).toBe('1 version');
     expect(collapsedCount(3)).toBe('3 versions');

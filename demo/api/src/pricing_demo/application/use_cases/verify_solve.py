@@ -74,7 +74,7 @@ class VerifySolve:
         if ref is None:
             raise SolveNotFound(solve_id)
         version = self._pricing_versions.get(ref.pricing_version_id)
-        record = self._solves.solve_of(ref.pricing_version_id, ref.period_id)
+        record = self._solves.solve_of(ref.pricing_version_id, ref.slot_id)
         stored_rows = self._solves.rows(ref.key)
         if version is None or record is None or not stored_rows:
             raise SolveNotVerifiable(solve_id, "its rows are not stored")
@@ -86,7 +86,7 @@ class VerifySolve:
         stored = [
             found
             for link in self._simulations.links_of(version.id)
-            if link.period_id == ref.period_id
+            if link.slot_id == ref.slot_id
             if (found := self._simulations.stored_of(link.simulation_key)) is not None
         ]
         if not stored:

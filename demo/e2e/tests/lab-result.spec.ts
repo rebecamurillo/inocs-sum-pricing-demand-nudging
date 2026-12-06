@@ -51,7 +51,18 @@ test.describe('Result', () => {
         "The pricing model's prices for the period, and the same travellers simulated twice: with these prices and with a flat bike price.",
       ),
     ).toBeVisible();
-    await expect(main.getByText(/^Version A · Incentive · Geneva 3 km v1 · .+$/)).toBeVisible();
+    // The scope names the slot shown: its date and time.
+    expect([result.slot, result.date]).toEqual(['0830', '2025-03-10']);
+    await expect(
+      main.getByText('Version A · Incentive · Geneva 3 km v1 · Mon 10 Mar 2025 · 08:30'),
+    ).toBeVisible();
+
+    // A link naming the slot (`?period=HHMM`) opens the same result, its scope naming that slot.
+    await page.goto(`/#/lab/${built.version}/result/${draft.letter}?period=0830`);
+    await page.reload();
+    await expect(
+      main.getByText('Version A · Incentive · Geneva 3 km v1 · Mon 10 Mar 2025 · 08:30'),
+    ).toBeVisible();
 
     // The SIMULATION group.
     const simulation = page.getByTestId('simulation-group');
@@ -119,7 +130,7 @@ test.describe('Result', () => {
     const price = page.getByTestId('tile-average_bike_price');
     await expect(profit).toContainText('weight 1 · fixed');
     await expect(ridershipTile).toContainText('weight 8.00');
-    await expect(balance).toContainText('stations empty or full at 09:00');
+    await expect(balance).toContainText('stations empty or full at the end of the 08:30 slot');
     await expect(price).toContainText('Average bike price');
     await expect(
       main.getByText('simulated travellers · placeholder rule', { exact: true }),
@@ -265,12 +276,12 @@ test.describe('Result', () => {
     // The map: the legend of the selected measure, then another.
     const legend = page.getByRole('group', { name: 'Map legend' });
     await expect(legend).toHaveText(
-      /^Bike rides starting at each hub, \d\d:\d\d–\d\d:\d\d · One disc per hub; a bike ride is one bike leg\. Computed from the model's flows\.few.*many$/,
+      /^Bike rides starting at each hub, 08:30 slot · One disc per hub; a bike ride is one bike leg\. Computed from the model's flows\.few.*many$/,
     );
     await page
       .getByRole('combobox', { name: 'Map shows' })
       .selectOption({ label: 'Bike rides ending at each hub' });
-    await expect(legend).toContainText(/^Bike rides ending at each hub, \d\d:\d\d–\d\d:\d\d · /);
+    await expect(legend).toContainText(/^Bike rides ending at each hub, 08:30 slot · /);
 
     // "Show on map" presses one pair; "Hide map" gives the card the whole width.
     const show = rows.first().getByRole('button', { name: 'Show on map' });

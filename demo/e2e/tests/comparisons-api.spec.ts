@@ -40,7 +40,11 @@ interface RowAnswer {
 
 interface ComparisonAnswer {
   instance_version: { id: string; name: string };
-  period: { id: string; name: string };
+  slot: string;
+  date: string | null;
+  slot_defaulted: boolean;
+  slot_not_priced: string | null;
+  slot_resolved_from_legacy: boolean;
   versions: {
     id: string;
     letter: string;
@@ -121,10 +125,10 @@ test.describe('Comparisons · API', () => {
     expect(answered.status()).toBe(200);
     const answer = (await answered.json()) as ComparisonAnswer;
 
-    // Once at the top: the instance version and the default period.
+    // Once at the top: the instance version and the default slot, the earliest with a result
+    // in every version.
     expect(answer.instance_version).toEqual({ id: version, name: 'Geneva 3 km v1' });
-    expect(answer.period.id).toBe(`${version}.mon-08`);
-    expect(answer.period.name).not.toBe('');
+    expect([answer.slot, answer.date, answer.slot_defaulted]).toEqual(['0830', '2025-03-10', true]);
 
     // The versions in letter order, whatever the order asked, each with its eight goals as inputs
     // and its two simulations, model's prices first, with the worker's current rule.
@@ -229,10 +233,10 @@ test.describe('Comparisons · API', () => {
     expect(sizes).toEqual([...sizes].sort((x, y) => y - x));
     expect(answer.hub_differences.length).toBeGreaterThan(0);
 
-    // Asking for the default period by its id gives the same answer.
-    const byPeriod = await compare(request, [a.id, b.id, c.id], answer.period.id);
+    // Asking for the default slot by its time gives the same answer, not defaulted.
+    const byPeriod = await compare(request, [a.id, b.id, c.id], answer.slot);
     expect(byPeriod.status()).toBe(200);
-    expect(await byPeriod.json()).toEqual(answer);
+    expect(await byPeriod.json()).toEqual({ ...answer, slot_defaulted: false });
 
     // Two versions that share one solve differ at no hub pair.
     const same = (await (await compare(request, [a.id, c.id])).json()) as ComparisonAnswer;
@@ -284,10 +288,10 @@ test.describe('Comparisons · API', () => {
     expect(unrun.headers()['content-type']).toContain(problemType);
     expect(((await unrun.json()) as Problem).code).toBe('no_result');
 
-    // A period the versions do not price has no result either.
+    // A key that names no slot is slot_unknown.
     const noPeriod = await compare(request, [a.id, b.id], `${version}.sun-03`);
-    expect(noPeriod.status()).toBe(409);
-    expect(((await noPeriod.json()) as Problem).code).toBe('no_result');
+    expect(noPeriod.status()).toBe(422);
+    expect(((await noPeriod.json()) as Problem).code).toBe('slot_unknown');
 
     const other = await queueFakeInstance(request, control, {
       name: 'Lausanne 3 km',

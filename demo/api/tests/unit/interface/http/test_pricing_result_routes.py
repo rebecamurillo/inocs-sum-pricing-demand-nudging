@@ -2,6 +2,7 @@ from typing import Any
 
 import pytest
 
+from pricing_demo.domain.pricing_versions import Slot
 from tests.unit.interface.http.conftest import ResultsApp
 
 NUMBER_KEYS = {"value", "unit", "source", "group"}
@@ -42,7 +43,8 @@ def test_the_result_answers_200_with_every_number_carrying_its_source_and_group(
     assert {item["group"] for item in found} <= {"headline", "advanced"}
     assert all(isinstance(item["value"], int | float) for item in found)
     assert body["pricing_version_id"] == version
-    assert body["period_id"] == "geneva-3km.v1.mon-08"
+    assert (body["slot"], body["date"], body["slot_defaulted"]) == ("0830", "2025-03-10", True)
+    assert (body["slot_not_priced"], body["slot_resolved_from_legacy"]) == (None, False)
 
 
 def test_the_result_has_the_headline_goals_simulations_split_and_option_count(
@@ -208,12 +210,49 @@ def test_a_draft_answers_404_no_result(results_app: ResultsApp, name: str) -> No
 
 
 @pytest.mark.parametrize("name", ["result", "hub-pair-results", "hub-results"])
-def test_a_period_the_version_does_not_price_answers_404_no_result(
+def test_a_key_that_names_no_slot_of_the_version_is_slot_unknown(
     results_app: ResultsApp, name: str
 ) -> None:
     version = results_app.results.finished()
 
     response = results_app.client.get(path(version, name), params={"period": "other"})
 
-    assert response.status_code == 404
-    assert response.json()["code"] == "no_result"
+    assert response.status_code == 422
+    assert response.json()["code"] == "slot_unknown"
+
+
+@pytest.mark.parametrize("name", ["result", "hub-pair-results", "hub-results"])
+def test_every_read_route_answers_the_slot_it_shows_and_how_it_was_selected(
+    results_app: ResultsApp, name: str
+) -> None:
+    version = results_app.results.finished()
+    flags = ("slot", "date", "slot_defaulted", "slot_not_priced", "slot_resolved_from_legacy")
+
+    def answered(**params: str) -> tuple[object, ...]:
+        response = results_app.client.get(path(version, name), params=params)
+        assert response.status_code == 200
+        body = response.json()
+        return tuple(body[key] for key in flags)
+
+    assert answered() == ("0830", "2025-03-10", True, None, False)
+    assert answered(period="0830") == ("0830", "2025-03-10", False, None, False)
+    results_app.results.rig.pricing.set_origin(version, "one_period")
+    assert answered(period="mon-08") == ("0830", "2025-03-10", False, None, True)
+    assert answered(period="geneva-3km.v1.mon-08") == ("0830", "2025-03-10", False, None, True)
+
+
+@pytest.mark.parametrize("name", ["result", "hub-pair-results", "hub-results"])
+def test_a_slot_without_a_result_answers_the_first_slot_with_one(
+    results_app: ResultsApp, name: str
+) -> None:
+    version = results_app.results.finished()
+    slots = results_app.results.rig.pricing._slots[version]
+    slots.insert(0, Slot(f"{version}.0730", "0730", 100, False))
+
+    body = results_app.client.get(path(version, name), params={"period": "0730"}).json()
+
+    assert (body["slot"], body["slot_not_priced"], body["slot_defaulted"]) == (
+        "0830",
+        "0730",
+        False,
+    )

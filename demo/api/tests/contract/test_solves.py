@@ -29,11 +29,16 @@ from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPR
 from pricing_demo.infrastructure.fakes.pricing_versions import FakePricingVersions
 from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
 from pricing_demo.infrastructure.fakes.solves import InMemorySolves
+from tests.support.pricing_versions import ONE_SLOT_DAY
 from tests.support.runs import T0, later
 
 VERSION = "geneva-3km.v1"
-PERIOD = f"{VERSION}.mon-08"
 KEY = "k" * 64
+
+
+def slot_of(version: str) -> str:
+    """The one slot of a version stored with `ONE_SLOT_DAY`, and the id of its solve."""
+    return f"{version}.0830"
 
 
 @dataclass
@@ -51,7 +56,7 @@ class Env:
         at: datetime = T0,
         summary: StoredResultSummary | None = None,
     ) -> None:
-        self.solves.store(artifact(key), solve or a_solve(), version, PERIOD, at, summary)
+        self.solves.store(artifact(key), solve or a_solve(), version, slot_of(version), at, summary)
 
 
 def artifact(key: str = KEY) -> Artifact:
@@ -101,7 +106,9 @@ def env(request: pytest.FixtureRequest) -> Iterator[Env]:
         pricing = FakePricingVersions(runs, solves=solves)
 
         def new_fake_version(letter: str) -> str:
-            return pricing.create_draft(VERSION, None, new_draft_goals(None), PERIOD, None, T0).id
+            return pricing.create_draft(
+                VERSION, None, new_draft_goals(None), ONE_SLOT_DAY, None, T0
+            ).id
 
         yield Env(solves, artifacts, pricing, new_fake_version)
         return
@@ -136,7 +143,7 @@ def test_a_stored_solve_is_known_by_its_key_and_gives_its_rows_in_arc_order(env:
     assert [row.arc_id for row in env.solves.rows(KEY)] == ["1b", "2p", "car_1"]
     assert env.solves.rows(KEY) == sorted(a_solve().rows, key=lambda row: row.arc_id)
     assert env.solves.rows("other") == []
-    assert env.solves.solve_key_of(version, PERIOD) == KEY
+    assert env.solves.solve_key_of(version, slot_of(version)) == KEY
     assert env.solves.solve_key_of(version, "elsewhere") is None
 
 
@@ -144,10 +151,10 @@ def test_a_solve_is_found_by_its_id_and_an_unknown_id_is_not(env: Env) -> None:
     version = env.new_version("A")
     env.store(version)
 
-    assert env.solves.find(f"{version}.mon-08") == SolveRef(
-        f"{version}.mon-08", version, PERIOD, KEY
+    assert env.solves.find(slot_of(version)) == SolveRef(
+        slot_of(version), version, slot_of(version), KEY
     )
-    assert env.solves.find(f"{version}.tue-08") is None
+    assert env.solves.find(f"{version}.0900") is None
     assert env.solves.find("other") is None
 
 
@@ -156,7 +163,7 @@ def test_the_version_keeps_the_quality_and_provenance_of_its_solve(env: Env) -> 
 
     env.store(version)
 
-    record = env.solves.solve_of(version, PERIOD)
+    record = env.solves.solve_of(version, slot_of(version))
     assert record is not None
     assert record.key == KEY
     assert record.quality == a_solve().quality
@@ -170,10 +177,10 @@ def test_a_second_version_with_the_same_key_gets_its_own_row_over_the_shared_art
     first, second = env.new_version("A"), env.new_version("B")
     env.store(first)
 
-    env.solves.link_stored(KEY, second, PERIOD, later(5))
+    env.solves.link_stored(KEY, second, slot_of(second), later(5))
 
-    assert env.solves.solve_key_of(second, PERIOD) == KEY
-    record = env.solves.solve_of(second, PERIOD)
+    assert env.solves.solve_key_of(second, slot_of(second)) == KEY
+    record = env.solves.solve_of(second, slot_of(second))
     assert record is not None
     assert (record.quality, record.provenance) == (a_solve().quality, a_solve().provenance)
     assert record.created_at == later(5)
@@ -184,8 +191,8 @@ def test_linking_a_key_no_solve_has_is_refused(env: Env) -> None:
     version = env.new_version("A")
 
     with pytest.raises(KeyError):
-        env.solves.link_stored("nope", version, PERIOD, T0)
-    assert env.solves.solve_key_of(version, PERIOD) is None
+        env.solves.link_stored("nope", version, slot_of(version), T0)
+    assert env.solves.solve_key_of(version, slot_of(version)) is None
 
 
 def test_storing_a_key_that_is_stored_adds_only_the_versions_row(env: Env) -> None:
@@ -194,20 +201,20 @@ def test_storing_a_key_that_is_stored_adds_only_the_versions_row(env: Env) -> No
 
     env.store(second, solve=a_solve(objective=99.0))
 
-    assert env.solves.solve_key_of(second, PERIOD) == KEY
+    assert env.solves.solve_key_of(second, slot_of(second)) == KEY
     assert len(env.solves.rows(KEY)) == 3
-    record = env.solves.solve_of(first, PERIOD)
+    record = env.solves.solve_of(first, slot_of(first))
     assert record is not None
     assert record.quality.objective_value == 12.5
 
 
-def test_a_new_solve_of_the_same_version_and_period_replaces_the_old_row(env: Env) -> None:
+def test_a_new_solve_of_the_same_version_and_slot_replaces_the_old_row(env: Env) -> None:
     version = env.new_version("A")
     env.store(version)
 
     env.store(version, key="n" * 64, at=later(9))
 
-    assert env.solves.solve_key_of(version, PERIOD) == "n" * 64
+    assert env.solves.solve_key_of(version, slot_of(version)) == "n" * 64
 
 
 def test_a_failed_store_leaves_no_artefact_no_rows_and_no_solve(env: Env) -> None:
@@ -219,7 +226,7 @@ def test_a_failed_store_leaves_no_artefact_no_rows_and_no_solve(env: Env) -> Non
 
     assert env.solves.is_stored(KEY) is False
     assert env.artifacts.get(KEY) is None
-    assert env.solves.solve_key_of(version, PERIOD) is None
+    assert env.solves.solve_key_of(version, slot_of(version)) is None
 
 
 def test_an_artefact_a_solve_references_is_never_collected(env: Env) -> None:
@@ -239,7 +246,7 @@ def test_deleting_the_version_removes_its_solve_and_frees_the_artefact_and_its_r
 
     env.pricing.delete(version)
 
-    assert env.solves.solve_key_of(version, PERIOD) is None
+    assert env.solves.solve_key_of(version, slot_of(version)) is None
     assert KEY in {item.input_key for item in env.artifacts.unreferenced()}
     assert env.artifacts.remove(KEY) is True
     assert env.solves.is_stored(KEY) is False
@@ -249,13 +256,13 @@ def test_deleting_the_version_removes_its_solve_and_frees_the_artefact_and_its_r
 def test_the_artefact_stays_while_another_version_still_points_to_it(env: Env) -> None:
     first, second = env.new_version("A"), env.new_version("B")
     env.store(first)
-    env.solves.link_stored(KEY, second, PERIOD, T0)
+    env.solves.link_stored(KEY, second, slot_of(second), T0)
 
     env.pricing.delete(first)
 
     assert KEY not in {item.input_key for item in env.artifacts.unreferenced()}
     assert env.solves.is_stored(KEY) is True
-    assert env.solves.solve_key_of(second, PERIOD) == KEY
+    assert env.solves.solve_key_of(second, slot_of(second)) == KEY
 
 
 def a_summary(

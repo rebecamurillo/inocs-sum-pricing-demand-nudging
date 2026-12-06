@@ -383,7 +383,8 @@ describe('LabShell · an open instance version', () => {
     window.location.hash = '#/lab/geneva-3km.v1';
     renderShell(DEFAULT_LAYOUT, instances());
 
-    expect(await screen.findByText('Period Monday 08:00–09:00')).toBeInTheDocument();
+    // The instance version's routing moment: its date and time.
+    expect(await screen.findByText('Mon 10 Mar 2025 · 08:30')).toBeInTheDocument();
     expect(screen.getByLabelText('Breadcrumb')).toHaveTextContent(
       'Geneva 3 km v1 › Instance set-up',
     );

@@ -4,11 +4,17 @@ import pytest
 from sqlalchemy import Engine, insert, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
+from pricing_demo.application.ports.artifacts import Artifact
 from pricing_demo.application.ports.pricing_versions import PricingVersions
 from pricing_demo.domain.builds import RunActive
 from pricing_demo.domain.pricing_versions import HasPricingVersions
-from pricing_demo.domain.runs import RunKind, RunState
+from pricing_demo.domain.runs import RunKind, RunState, StepName
+from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPRINT
+from pricing_demo.infrastructure.persistence.artifacts import PostgresArtifacts
 from pricing_demo.infrastructure.persistence.builds import PostgresBuilds
+from pricing_demo.infrastructure.persistence.package_fingerprints import (
+    PostgresPackageFingerprints,
+)
 from pricing_demo.infrastructure.persistence.pricing_versions import PostgresPricingVersions
 from pricing_demo.infrastructure.persistence.run_repository import PostgresRunRepository
 from pricing_demo.infrastructure.persistence.tables import run_steps, runs
@@ -128,7 +134,7 @@ def count(engine: Engine, table: str) -> int:
         return int(connection.execute(text(f"SELECT count(*) FROM {table}")).scalar_one())
 
 
-def test_deleting_a_pricing_version_removes_its_periods_runs_and_steps(
+def test_deleting_a_pricing_version_removes_its_slots_runs_and_steps(
     migrated_database: Engine,
 ) -> None:
     version = insert_pricing_version(migrated_database)
@@ -137,7 +143,7 @@ def test_deleting_a_pricing_version_removes_its_periods_runs_and_steps(
     PostgresPricingVersions(migrated_database).delete(version)
 
     assert [
-        count(migrated_database, name) for name in ("pricing_versions", "pricing_version_periods")
+        count(migrated_database, name) for name in ("pricing_versions", "pricing_version_slots")
     ] == [0, 0]
     assert count(migrated_database, "runs") == 0
     assert count(migrated_database, "run_steps") == 0
@@ -216,3 +222,30 @@ def test_the_migration_goes_down_and_up_with_pricing_versions_present(
     assert "next_pricing_letter" not in columns
     migrate_to_head()
     assert count(migrated_database, "pricing_versions") == 0
+
+
+def test_deleting_a_version_that_has_run_leaves_no_slot_slot_steps_row_or_run(
+    migrated_database: Engine,
+) -> None:
+    version = insert_pricing_version(migrated_database)
+    other = insert_pricing_version(migrated_database, letter="B")
+    seal_with_run(migrated_database, version, "r1", RunState.SUCCEEDED)
+    PostgresPackageFingerprints(migrated_database).record(FAKE_FINGERPRINT, T0)
+    artifacts = PostgresArtifacts(migrated_database)
+    for key, step in (("key-routes", StepName.ROUTES), ("key-tab", StepName.TRAVELLERS_AND_BIKES)):
+        artifacts.add(Artifact(key, step, {}, (), key, FAKE_FINGERPRINT.fingerprint, T0))
+        for item in (version, other):
+            artifacts.link_slot(f"{item}.0830", step, key)
+
+    PostgresPricingVersions(migrated_database).delete(version)
+
+    with migrated_database.connect() as connection:
+        slots = connection.execute(
+            text("SELECT id FROM pricing_version_slots ORDER BY id")
+        ).scalars()
+        slot_steps = connection.execute(
+            text("SELECT DISTINCT slot_id FROM slot_steps ORDER BY slot_id")
+        ).scalars()
+        assert (list(slots), list(slot_steps)) == ([f"{other}.0830"], [f"{other}.0830"])
+    assert count(migrated_database, "runs") == 0
+    assert artifacts.stored_keys({"key-routes", "key-tab"}) == {"key-routes", "key-tab"}

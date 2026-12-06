@@ -63,16 +63,6 @@ class MalformedPoint(DomainError):
         super().__init__(f"{text!r} is not a point: write it as lat,lon in degrees.")
 
 
-class PeriodNotPriced(DomainError):
-    def __init__(self, version_id: str, period: str) -> None:
-        super().__init__(f"The pricing version {version_id} did not price the period {period}.")
-
-
-class UnknownPeriodKey(DomainError):
-    def __init__(self, version_id: str, period: str) -> None:
-        super().__init__(f"The instance version {version_id} has no period {period}.")
-
-
 class HubPairNotFound(DomainError):
     def __init__(self, origin_hub: str, destination_hub: str) -> None:
         super().__init__(f"The instance has no hub pair {origin_hub} to {destination_hub}.")

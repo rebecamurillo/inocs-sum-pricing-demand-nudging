@@ -90,11 +90,18 @@ def store(request: pytest.FixtureRequest) -> Iterator[Store]:
 
 
 def test_a_run_is_read_back_with_its_steps(store: Store) -> None:
+    # A pricing run: its steps name the slot of its version (a build's steps name none).
     run = make_run(
         "r1",
+        kind=RunKind.PRICING,
         steps=(
-            step(1, StepName.AREA, StepState.DONE, counts={"hubs": 3}, progress_done=1),
-            step(2, StepName.HUBS, log_excerpt="hubs done", period="geneva-3km.v1.mon-08"),
+            step(1, StepName.PRICING_MODEL, StepState.DONE, counts={"hubs": 3}, progress_done=1),
+            step(
+                2,
+                StepName.TRAVELLER_SIMULATION,
+                log_excerpt="simulation done",
+                slot="geneva-3km.v1.A.0830",
+            ),
         ),
     )
 

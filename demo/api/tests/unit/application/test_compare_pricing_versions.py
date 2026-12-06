@@ -1,12 +1,21 @@
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 
 import pytest
 
 from pricing_demo.domain.comparison import DifferentInstances, VersionCountOutOfRange
-from pricing_demo.domain.pricing_versions import NoResult, PricingVersionNotFound
+from pricing_demo.domain.pricing_versions import (
+    DraftDay,
+    DraftSlot,
+    NoResult,
+    PricingVersionNotFound,
+    new_draft_goals,
+)
+from pricing_demo.domain.slots import ResolvedSlot, SlotUnknown
 from pricing_demo.domain.traveller_simulation import BalancedScore
-from tests.support.results import PERIOD, ResultRig
+from tests.support.results import LEGACY_PERIOD, SLOT, ResultRig
+from tests.support.runs import T0
 
 
 @pytest.fixture
@@ -21,8 +30,8 @@ def test_two_finished_versions_are_compared_with_the_top_level_facts(rig: Result
 
     assert comparison.instance_version_id == "geneva-3km.v1"
     assert comparison.instance_version_name == "Geneva 3 km v1"
-    assert comparison.period_id == PERIOD
-    assert comparison.period_name
+    assert comparison.slot == ResolvedSlot(SLOT, defaulted=True)
+    assert comparison.date == date(2025, 3, 10)
     assert [item.version.letter for item in comparison.versions] == ["A", "B"]
     assert [item.version.id for item in comparison.versions] == [a, b]
     assert comparison.pair_difference_letters == ("A", "B")
@@ -45,7 +54,7 @@ def test_two_finished_versions_are_compared_with_the_top_level_facts(rig: Result
 def test_four_versions_come_in_letter_order_whatever_the_given_order(rig: ResultRig) -> None:
     ids = [rig.finished(cost_bike_chf=0.5 + 0.1 * index) for index in range(4)]
 
-    comparison = rig.compare.execute([ids[2], ids[0], ids[3], ids[1]], PERIOD)
+    comparison = rig.compare.execute([ids[2], ids[0], ids[3], ids[1]], SLOT)
 
     assert [item.version.letter for item in comparison.versions] == ["A", "B", "C", "D"]
     assert comparison.pair_difference_letters == ("C", "D")
@@ -159,3 +168,60 @@ def test_a_version_without_a_result_is_refused_as_no_result(rig: ResultRig) -> N
         rig.compare.execute([a, draft], None)
 
     assert raised.value.version_id == draft
+
+
+def two_slot_draft(rig: ResultRig) -> str:
+    """A version with a grid other than the finished ones': 08:30 and 09:30, no result."""
+    day = DraftDay(
+        date(2025, 3, 10),
+        "0830",
+        "0930",
+        60,
+        (DraftSlot("0830", 100, False), DraftSlot("0930", 100, True)),
+    )
+    return rig.rig.pricing.create_draft(
+        "geneva-3km.v1", None, new_draft_goals(None), day, None, T0
+    ).id
+
+
+def test_a_named_slot_selects_it_in_every_version(rig: ResultRig) -> None:
+    a, b = rig.finished(), rig.finished(cost_bike_chf=0.7)
+
+    comparison = rig.compare.execute([a, b], SLOT)
+
+    assert comparison.slot == ResolvedSlot(SLOT)
+
+
+def test_the_legacy_period_resolves_in_each_one_period_version(rig: ResultRig) -> None:
+    a, b = rig.finished(), rig.finished(cost_bike_chf=0.7)
+    for version in (a, b):
+        rig.rig.pricing.set_origin(version, "one_period")
+
+    comparison = rig.compare.execute([a, b], LEGACY_PERIOD)
+
+    assert comparison.slot == ResolvedSlot(SLOT, resolved_from_legacy=True)
+
+
+def test_a_slot_one_version_does_not_have_is_slot_unknown(rig: ResultRig) -> None:
+    a, b = rig.finished(), two_slot_draft(rig)
+
+    with pytest.raises(SlotUnknown):
+        rig.compare.execute([a, b], "0930")
+
+
+def test_a_named_slot_without_a_result_in_one_version_is_no_result(rig: ResultRig) -> None:
+    a, b = rig.finished(), two_slot_draft(rig)
+
+    with pytest.raises(NoResult) as raised:
+        rig.compare.execute([a, b], SLOT)
+
+    assert raised.value.version_id == b
+
+
+def test_no_slot_with_a_result_in_every_version_is_no_result(rig: ResultRig) -> None:
+    a, b = rig.finished(), two_slot_draft(rig)
+
+    with pytest.raises(NoResult) as raised:
+        rig.compare.execute([a, b], None)
+
+    assert raised.value.version_id == b

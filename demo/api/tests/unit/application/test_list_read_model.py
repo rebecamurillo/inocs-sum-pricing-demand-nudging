@@ -1,17 +1,18 @@
+import inspect
 from pathlib import Path
 
 import pytest
 
+import pricing_demo.domain.city_instances as city_instances
 from pricing_demo.application.use_cases.list_hub_pairs import ListHubPairs
 from pricing_demo.application.use_cases.list_hubs import ListHubs
 from pricing_demo.application.use_cases.list_route_failures import ListRouteFailures
 from pricing_demo.application.use_cases.list_route_pairs import ListRoutePairs
 from pricing_demo.application.use_cases.list_stations import ListStations
-from pricing_demo.domain.city_instances import InstanceVersionNotFound, PeriodNotFound
+from pricing_demo.domain.city_instances import InstanceVersionNotFound
 from pricing_demo.domain.runs import RunNotFound
 from tests.support.builds import MemoryBuilds, build_fake_city
 
-PERIOD = "geneva-3km.v1.mon-08"
 FAILURE = {
     "origin_hub": "H1",
     "destination_hub": "H2",
@@ -39,8 +40,7 @@ def test_a_built_version_lists_its_stations_hubs_and_pairs(tmp_path: Path) -> No
 
     assert len(rig.stations.execute("geneva-3km.v1")) == 42
     assert len(rig.hubs.execute("geneva-3km.v1")) == 6
-    assert len(rig.hub_pairs.execute("geneva-3km.v1", None)) == 24
-    assert len(rig.hub_pairs.execute("geneva-3km.v1", PERIOD)) == 24
+    assert len(rig.hub_pairs.execute("geneva-3km.v1")) == 24
 
 
 def test_a_built_version_lists_the_pairs_its_routes_step_routed(tmp_path: Path) -> None:
@@ -66,7 +66,7 @@ def test_a_version_that_is_not_built_has_nothing_to_list() -> None:
 
     assert rig.stations.execute("geneva-3km.v1") == []
     assert rig.hubs.execute("geneva-3km.v1") == []
-    assert rig.hub_pairs.execute("geneva-3km.v1", None) == []
+    assert rig.hub_pairs.execute("geneva-3km.v1") == []
 
 
 def test_an_unknown_version_is_not_found() -> None:
@@ -75,24 +75,22 @@ def test_an_unknown_version_is_not_found() -> None:
     for call in (
         lambda: rig.stations.execute("nope.v1"),
         lambda: rig.hubs.execute("nope.v1"),
-        lambda: rig.hub_pairs.execute("nope.v1", None),
+        lambda: rig.hub_pairs.execute("nope.v1"),
     ):
         with pytest.raises(InstanceVersionNotFound):
             call()
 
 
-def test_a_period_that_is_not_the_versions_is_refused() -> None:
-    rig = Rig()
-
-    with pytest.raises(PeriodNotFound):
-        rig.hub_pairs.execute("geneva-3km.v1", "other.mon-08")
+def test_the_hub_pairs_take_no_period() -> None:
+    assert list(inspect.signature(ListHubPairs.execute).parameters) == ["self", "version_id"]
+    assert not hasattr(city_instances, "PeriodNotFound")
 
 
-def test_the_route_failures_of_a_run_come_with_their_period(tmp_path: Path) -> None:
+def test_the_route_failures_of_a_build_come_with_no_slot(tmp_path: Path) -> None:
     rig = Rig()
     run_id = build_fake_city(rig.builds, tmp_path, [FAILURE])
 
-    ((failure, period),) = rig.failures.execute(run_id)
+    ((failure, slot),) = rig.failures.execute(run_id)
 
     assert (failure.origin_hub, failure.query, failure.kind, failure.attempts) == (
         "H1",
@@ -100,7 +98,8 @@ def test_the_route_failures_of_a_run_come_with_their_period(tmp_path: Path) -> N
         "no_route",
         1,
     )
-    assert period == PERIOD
+    # A build's failures belong to no slot: they are read through the run.
+    assert slot is None
 
 
 def test_an_unknown_run_is_not_found() -> None:

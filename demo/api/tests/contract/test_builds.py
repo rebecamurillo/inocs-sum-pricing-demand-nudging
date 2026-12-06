@@ -28,11 +28,11 @@ from pricing_demo.infrastructure.fakes.city_instances import InMemoryCityInstanc
 from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPRINT
 from pricing_demo.infrastructure.fakes.pricing_versions import FakePricingVersions
 from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
+from tests.support.pricing_versions import ONE_SLOT_DAY
 from tests.support.runs import T0, later, make_run, step
 
 DATASET = fake_city_dataset("geneva-2026-11-26", T0)
 PARAMETERS = parameters_from_defaults(FAKE_FINGERPRINT.defaults, DATASET.preset)
-PERIOD = "geneva-3km.v1.mon-08"
 
 
 @dataclass
@@ -94,7 +94,8 @@ def env(request: pytest.FixtureRequest) -> Iterator[Env]:
 
 def queued_run(run_id: str, version: str = "geneva-3km.v1", at: int = 0) -> Run:
     steps = tuple(
-        step(position, name, period=PERIOD if position > 2 else None, input_key=f"key-{position}")
+        # A build step works on no slot.
+        step(position, name, input_key=f"key-{position}")
         for position, name in enumerate(
             (
                 StepName.AREA,
@@ -151,11 +152,11 @@ def test_queueing_a_build_seals_the_draft_and_stores_the_run_with_its_steps(env:
     assert (sealed.status, sealed.sealed_at) == ("sealed", later(5))
     stored = env.runs.get("r1")
     assert stored == queued_run("r1")
-    assert [(item.position, item.period, item.input_key) for item in stored.steps] == [
+    assert [(item.position, item.slot, item.input_key) for item in stored.steps] == [
         (1, None, "key-1"),
         (2, None, "key-2"),
-        (3, PERIOD, "key-3"),
-        (4, PERIOD, "key-4"),
+        (3, None, "key-3"),
+        (4, None, "key-4"),
     ]
 
 
@@ -314,14 +315,14 @@ def second_draft(env: Env, slug: str = "geneva-3km") -> InstanceVersion:
     )
 
 
-def test_deleting_a_version_removes_it_with_its_runs_and_periods(env: Env) -> None:
+def test_deleting_a_version_removes_it_with_its_runs(env: Env) -> None:
     version = sealed_with_failed_run(env)
     env.build_run("r-old", version, state=RunState.CANCELLED, queued_at=later(0))
 
     env.builds.delete_version(version)
 
     assert env.instances.get_version(version) is None
-    assert env.instances.periods_of(version) == []
+    assert all(version not in [v.id for v in entry.versions] for entry in env.instances.menu())
     assert env.runs.get("r-geneva-3km") is None
     assert env.runs.get("r-old") is None
     assert env.builds.latest_build_run(version) is None
@@ -451,9 +452,7 @@ def pricing_run(env: Env, run_id: str, pricing_version: str, state: RunState) ->
 
 def two_pricing_versions(env: Env, version: str) -> list[str]:
     return [
-        env.pricing.create_draft(
-            version, None, new_draft_goals(None), f"{version}.mon-08", None, T0
-        ).id
+        env.pricing.create_draft(version, None, new_draft_goals(None), ONE_SLOT_DAY, None, T0).id
         for _ in range(2)
     ]
 
@@ -479,6 +478,7 @@ def test_the_flag_removes_the_pricing_versions_with_their_runs(env: Env) -> None
 
     assert env.instances.get_version(version) is None
     assert [env.pricing.get(item) for item in ids] == [None, None]
+    assert [env.pricing.slot_ids(item) for item in ids] == [[], []]
     assert env.runs.get("r-pricing") is None
     assert env.runs.get("r-geneva-3km") is None
 

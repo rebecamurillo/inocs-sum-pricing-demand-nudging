@@ -73,13 +73,14 @@ class SimulatePricingVersion:
         verdict = status.can_simulate
         if not verdict.allowed:
             raise ComponentUnavailable(verdict.reasons)
-        period_ids = self._pricing_versions.period_ids(version_id)
-        if not period_ids:
+        slot_ids = self._pricing_versions.slot_ids(version_id)
+        if not slot_ids:
             # Deleted since it was read.
             raise PricingVersionNotFound(version_id)
-        period_id = period_ids[0]
+        # A version priced by the interim run has one slot.
+        slot_id = slot_ids[0]
         rule = status.simulation_rule
-        if rule is not None and self._is_current(version_id, period_id, rule):
+        if rule is not None and self._is_current(version_id, slot_id, rule):
             raise SimulationCurrent(version_id)
         run = Run(
             id=self._ids.new_run_id(),
@@ -87,15 +88,15 @@ class SimulatePricingVersion:
             subject=Subject(SubjectType.PRICING_VERSION, version_id),
             state=RunState.QUEUED,
             queued_at=self._clock.now(),
-            steps=(RunStep(position=1, step=StepName.TRAVELLER_SIMULATION, period=period_id),),
+            steps=(RunStep(position=1, step=StepName.TRAVELLER_SIMULATION, slot=slot_id),),
         )
         self._pricing_versions.queue_run(run, None, None)
         return run
 
-    def _is_current(self, version_id: str, period_id: str, rule: SimulationRule) -> bool:
+    def _is_current(self, version_id: str, slot_id: str, rule: SimulationRule) -> bool:
         current = {
             item.price_scheme
             for item in self._simulations.linked_of(version_id)
-            if item.period_id == period_id and has_rule(item, rule)
+            if item.slot_id == slot_id and has_rule(item, rule)
         }
         return all(scheme in current for scheme in SCHEMES)

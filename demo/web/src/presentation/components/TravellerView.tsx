@@ -84,13 +84,13 @@ export function TravellerView({ choices, choice, period, onNavigate }: Traveller
   const [typing, setTyping] = useState<Typing | null>(null);
   const [active, setActive] = useState(-1);
 
-  const slots = useMemo(() => timeSlots(choice.periods), [choice.periods]);
+  const slots = useMemo(() => timeSlots(choice.slots), [choice.slots]);
   const periodKey =
     period !== null && slots.some((slot) => slot.key === period && slot.priced)
       ? period
-      : (slots.find((slot) => slot.priced)?.key ?? choice.periods[0]?.key ?? null);
+      : (slots.find((slot) => slot.priced)?.key ?? null);
   const slot = slots.find((item) => item.key === periodKey);
-  const range = slot?.range ?? choice.periods[0]?.label ?? '';
+  const range = slot?.range ?? '';
 
   const view = useInstanceView(choice.instanceVersionId).data;
   const geometry = useInstanceGeometry(choice.instanceVersionId).data;
@@ -167,10 +167,10 @@ export function TravellerView({ choices, choice, period, onNavigate }: Traveller
     quote === null
       ? undefined
       : quote.options.find((item) => item.mode === selectedMode && item.mostTaken);
-  // The shown quote's own instance version and period: while the quote of a switched version or
+  // The shown quote's own pricing version and period: while the quote of a switched version or
   // time slot loads, the previous quote's route is never asked with the new choice.
   const routes = useRouteOptions(
-    track.shown?.instanceVersionId ?? choice.instanceVersionId,
+    track.shown?.pricingVersionId ?? choice.id,
     track.period,
     priced ? (quote.originHub?.hubId ?? null) : null,
     priced ? (quote.destinationHub?.hubId ?? null) : null,
@@ -270,7 +270,9 @@ export function TravellerView({ choices, choice, period, onNavigate }: Traveller
     const next = choices.find((item) => item.id === id);
     if (next === undefined || next.id === choice.id) return;
     // An explicit period stays when the new version prices it; the default stays unwritten.
-    const keep = next.periods.some((item) => item.key === period) ? period : null;
+    const keep = timeSlots(next.slots).some((item) => item.key === period && item.priced)
+      ? period
+      : null;
     onNavigate(
       travellerRoute({ instanceId: next.instanceId, version: next.number }, next.letter, keep),
     );

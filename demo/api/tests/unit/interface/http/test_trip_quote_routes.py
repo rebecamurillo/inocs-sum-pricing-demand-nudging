@@ -47,6 +47,8 @@ def test_a_priced_quote_carries_the_hubs_points_and_options(results_app: Results
 
     body = get(results_app, version, *CASES["priced"]).json()
 
+    assert (body["slot"], body["date"], body["slot_defaulted"]) == ("0830", "2025-03-10", True)
+    assert (body["slot_not_priced"], body["slot_resolved_from_legacy"]) == (None, False)
     assert body["origin_hub"]["hub_id"] == "H1"
     assert body["destination_hub"]["hub_id"] == "H3"
     assert body["origin_hub"]["hub_name"]
@@ -119,14 +121,30 @@ def test_a_pair_with_a_car_route_failure_says_so(results_app: ResultsApp) -> Non
     assert body["no_car_option"] is True
 
 
-def test_the_period_key_of_the_version_is_accepted(results_app: ResultsApp) -> None:
+def test_the_slot_of_the_version_is_accepted(results_app: ResultsApp) -> None:
     version = results_app.results.finished()
+
+    response = results_app.client.get(
+        URL, params={"pricing_version": version, "period": "0830", "from": near("H1")}
+    )
+
+    assert response.status_code == 200
+    assert (response.json()["slot"], response.json()["slot_defaulted"]) == ("0830", False)
+
+
+def test_the_legacy_key_names_the_slot_of_a_one_period_version(results_app: ResultsApp) -> None:
+    version = results_app.results.finished()
+    results_app.results.rig.pricing.set_origin(version, "one_period")
 
     response = results_app.client.get(
         URL, params={"pricing_version": version, "period": "mon-08", "from": near("H1")}
     )
 
     assert response.status_code == 200
+    assert (response.json()["slot"], response.json()["slot_resolved_from_legacy"]) == (
+        "0830",
+        True,
+    )
 
 
 def problem(response: Any, status: int, code: str) -> None:
@@ -145,14 +163,16 @@ def test_a_version_without_a_finished_result_is_404_no_result(results_app: Resul
     problem(get(results_app, draft, near("H1"), None), 404, "no_result")
 
 
-def test_a_period_the_version_did_not_price_is_422(results_app: ResultsApp) -> None:
+def test_a_key_that_names_no_slot_of_the_version_is_422_slot_unknown(
+    results_app: ResultsApp,
+) -> None:
     version = results_app.results.finished()
 
     response = results_app.client.get(
         URL, params={"pricing_version": version, "period": "tue-17", "from": near("H1")}
     )
 
-    problem(response, 422, "period_not_priced")
+    problem(response, 422, "slot_unknown")
 
 
 def test_no_point_is_422(results_app: ResultsApp) -> None:

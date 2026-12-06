@@ -66,7 +66,8 @@ function result(overrides: Partial<PricingResult> = {}): PricingResult {
   >;
   return {
     pricingVersionId: 'geneva-3km.v1.B',
-    periodId: 'monday-08',
+    slot: '0830',
+    date: '2025-03-10',
     simulations: { modelPrices: sim(), flat: sim({ displaced: 2115 }) },
     modelSplit: null,
     goals,
@@ -324,7 +325,7 @@ describe('the goal tiles', () => {
     const [profit, ridership, balance, price] = goalTiles(full, cost, 118);
     expect(balance?.figure).toBe('22');
     expect(balance?.line).toBe(
-      '22 of 118 stations empty or full at 09:00 · 26 with the flat price · 7 at 08:00',
+      '22 of 118 stations empty or full at the end of the 08:30 slot · 26 with the flat price · 7 at its start',
     );
     expect(balance?.model).toEqual({
       before: 'Pricing model: 22',

@@ -37,6 +37,8 @@ from pricing_demo.application.use_cases.report_components import ReportComponent
 from pricing_demo.application.use_cases.update_instance_version import UpdateInstanceVersion
 from pricing_demo.application.use_cases.update_pricing_version import UpdatePricingVersion
 from pricing_demo.domain.city_datasets import GENEVA_SLUG, dataset_id_for
+from pricing_demo.domain.pricing_versions import Origin, PricingVersionNotFound
+from pricing_demo.domain.slots import ensure_one_period_shape
 from pricing_demo.domain.system_status import (
     PROBED_COMPONENTS,
     ComponentName,
@@ -44,6 +46,7 @@ from pricing_demo.domain.system_status import (
     ComponentStatus,
 )
 from pricing_demo.infrastructure.fakes.city_datasets import InMemoryCityDatasets, fake_city_dataset
+from pricing_demo.infrastructure.fakes.city_instances import InMemoryCityInstances
 from pricing_demo.infrastructure.fakes.clock import FixedClock
 from pricing_demo.infrastructure.fakes.component_probe import FakeProbe, fixed_probe
 from pricing_demo.infrastructure.fakes.component_reports import InMemoryComponentReports
@@ -52,7 +55,9 @@ from pricing_demo.infrastructure.fakes.package_fingerprints import (
     FAKE_FINGERPRINT,
     InMemoryPackageFingerprints,
 )
+from pricing_demo.infrastructure.fakes.pricing_versions import FakePricingVersions
 from pricing_demo.infrastructure.fakes.route_failures import InMemoryRouteFailures
+from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
 from pricing_demo.interface.http.app import create_app
 from pricing_demo.interface.http.routers.city_datasets import build_city_datasets_router
 from pricing_demo.interface.http.routers.city_instances import build_city_instances_router
@@ -77,14 +82,38 @@ AppFactory = Callable[[GetSystemStatus], TestClient]
 
 
 class MemorySeam:
-    """The test-control seam on in-memory settings, with the rules of the real one."""
+    """The test-control seam on in-memory settings and stores, with the rules of the real one."""
 
     def __init__(
-        self, settings: InMemoryFakeSettings, datasets: InMemoryCityDatasets, clock: FixedClock
+        self,
+        settings: InMemoryFakeSettings,
+        datasets: InMemoryCityDatasets,
+        clock: FixedClock,
+        pricing: FakePricingVersions | None = None,
+        instances: InMemoryCityInstances | None = None,
     ) -> None:
         self.settings = settings
         self.datasets = datasets
         self.clock = clock
+        self.pricing = pricing or FakePricingVersions(InMemoryRunRepository())
+        self.instances = instances or InMemoryCityInstances()
+
+    def set_pricing_version_origin(self, version_id: str, origin: Origin) -> None:
+        version = self.pricing.get(version_id)
+        instance_version = (
+            None if version is None else self.instances.get_version(version.instance_version_id)
+        )
+        instance = (
+            None
+            if instance_version is None
+            else self.instances.get_instance(instance_version.instance_id)
+        )
+        dataset = None if instance is None else self.datasets.get(instance.dataset_id)
+        if version is None or dataset is None:
+            raise PricingVersionNotFound(version_id)
+        times = [item.time for item in self.pricing.slots_of(version_id)]
+        ensure_one_period_shape(version, times, dataset.routing_moment)
+        self.pricing.set_origin(version_id, origin)
 
     def set_component(self, name: ComponentName, state: ComponentState, reason: str | None) -> None:
         if name not in PROBED_COMPONENTS:
@@ -273,7 +302,11 @@ class CityInstancesApp:
                     ),
                     build_pricing_versions_router(
                         CreatePricingVersion(
-                            self.instances, self.rig.builds, self.rig.pricing, self.clock
+                            self.instances,
+                            self.rig.builds,
+                            self.rig.pricing,
+                            self.clock,
+                            self.datasets,
                         ),
                         ListPricingVersions(self.instances, self.rig.pricing),
                         GetPricingVersion(self.instances, self.rig.pricing),
@@ -337,7 +370,9 @@ class ResultsApp:
                 api_version=API_VERSION,
                 routers=[
                     build_pricing_versions_router(
-                        CreatePricingVersion(rig.instances, rig.builds, rig.pricing, clock),
+                        CreatePricingVersion(
+                            rig.instances, rig.builds, rig.pricing, clock, rig.datasets
+                        ),
                         ListPricingVersions(rig.instances, rig.pricing),
                         GetPricingVersion(rig.instances, rig.pricing),
                         UpdatePricingVersion(rig.instances, rig.pricing),
@@ -356,6 +391,11 @@ class ResultsApp:
                     build_place_names_router(self.results.place_names),
                     build_route_options_router(self.results.route_options),
                 ],
+                test_control=build_test_control_router(
+                    MemorySeam(
+                        InMemoryFakeSettings(), rig.datasets, clock, rig.pricing, rig.instances
+                    )
+                ),
             ),
             raise_server_exceptions=False,
         )

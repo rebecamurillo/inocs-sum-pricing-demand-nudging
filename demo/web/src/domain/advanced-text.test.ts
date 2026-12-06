@@ -207,7 +207,7 @@ describe('earlierSimulations', () => {
   const stored = (
     overrides: Partial<StoredSimulation> & Pick<StoredSimulation, 'ruleCurrent'>,
   ): StoredSimulation => ({
-    periodId: 'monday-08',
+    slot: '0830',
     priceScheme: 'model_prices',
     ruleId: 'balanced-score',
     ruleVersion: 1,

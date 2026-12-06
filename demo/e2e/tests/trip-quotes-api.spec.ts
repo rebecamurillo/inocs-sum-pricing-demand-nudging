@@ -1,6 +1,6 @@
 import { buildFakeInstance } from '../support/build';
 import { expect, test } from '../support/fixtures';
-import { createPricingVersion, finishVersion } from '../support/pricing';
+import { createPricingVersion, seedOnePeriodVersion } from '../support/pricing';
 
 // The answers of the three routes the traveller view (L-5) reads, on the stack: trip quotes,
 // place names and route options. The screen's own scenario is traveller-view.spec.ts; these
@@ -123,7 +123,7 @@ test.describe('Trip quotes · API', () => {
     control,
   }) => {
     const { version } = await buildFakeInstance(request, control, QUOTES_DISTANCE_M);
-    const { id } = await finishVersion(request, version, 'Baseline');
+    const { id } = await seedOnePeriodVersion(request, version, 'Baseline');
     const hubs = await hubsOf(request, version);
     const hub = (hubId: string) => {
       const found = hubs.get(hubId);
@@ -272,7 +272,7 @@ test.describe('Trip quotes · API', () => {
     });
     const { version } = await buildFakeInstance(request, control, FAILURES_DISTANCE_M);
     await control.setPricingModel({});
-    const { id } = await finishVersion(request, version, 'Baseline');
+    const { id } = await seedOnePeriodVersion(request, version, 'Baseline');
     const hubs = await hubsOf(request, version);
     const point = (hubId: string) => {
       const found = hubs.get(hubId);
@@ -291,12 +291,12 @@ test.describe('Trip quotes · API', () => {
     expect(noCar.options.some((option) => option.mode === 'pt_bike')).toBe(true);
   });
 
-  test('Trip quotes · an unknown version is 404, a draft is 404 no_result; no point, a malformed point and an unpriced period are 422', async ({
+  test('Trip quotes · an unknown version is 404, a draft is 404 no_result; no point, a malformed point and a key that names no slot are 422', async ({
     request,
     control,
   }) => {
     const { version } = await buildFakeInstance(request, control, QUOTES_DISTANCE_M);
-    const { id } = await finishVersion(request, version, 'Baseline');
+    const { id } = await seedOnePeriodVersion(request, version, 'Baseline');
     const draft = await createPricingVersion(request, version);
     const point = at((await hubsOf(request, version)).get('H2') ?? { lat: 0, lon: 0 });
 
@@ -332,7 +332,13 @@ test.describe('Trip quotes · API', () => {
           params: { pricing_version: id, period: 'tue-17', from: point },
         }),
       ),
-    ).toEqual({ status: 422, problem: true, code: 'period_not_priced' });
+    ).toEqual({ status: 422, problem: true, code: 'slot_unknown' });
+    // The hour cell's key names the one slot of a version priced as one period.
+    const legacy = await request.get('/api/v1/trip-quotes', {
+      params: { pricing_version: id, period: 'mon-08', from: point },
+    });
+    expect(legacy.status()).toBe(200);
+    expect(await legacy.json()).toMatchObject({ slot: '0830', slot_resolved_from_legacy: true });
     expect(
       await problemOf(await request.get('/api/v1/trip-quotes', { params: { from: point } })),
     ).toEqual({ status: 422, problem: true, code: 'validation_failed' });
@@ -343,6 +349,8 @@ test.describe('Trip quotes · API', () => {
     control,
   }) => {
     const { version } = await buildFakeInstance(request, control, QUOTES_DISTANCE_M);
+    const { id } = await seedOnePeriodVersion(request, version, 'Baseline');
+    const draft = await createPricingVersion(request, version);
 
     const typed = await request.get('/api/v1/place-names', {
       params: { instance_version: version, q: 'fake BIKES h3' },
@@ -366,11 +374,13 @@ test.describe('Trip quotes · API', () => {
       ),
     ).toEqual({ status: 404, problem: true, code: 'instance_version_not_found' });
 
+    // The options of the version's slot, read through the routes it used.
     const options = await request.get('/api/v1/route-options', {
-      params: { instance_version: version, origin_hub: 'H2', destination_hub: 'H3' },
+      params: { pricing_version: id, origin_hub: 'H2', destination_hub: 'H3' },
     });
     expect(options.status()).toBe(200);
     const listed = (await options.json()) as RouteOptions;
+    expect(listed).toMatchObject({ slot: '0830', slot_defaulted: true });
     expect(typeof listed.bus_shapes).toBe('boolean');
     expect(new Set(listed.items.map((item) => item.mode))).toEqual(
       new Set(['car', 'pt_only', 'pt_bike']),
@@ -385,28 +395,39 @@ test.describe('Trip quotes · API', () => {
     expect(
       await problemOf(
         await request.get('/api/v1/route-options', {
-          params: { instance_version: version, origin_hub: 'H2', destination_hub: 'H99' },
+          params: { pricing_version: id, origin_hub: 'H2', destination_hub: 'H99' },
         }),
       ),
     ).toEqual({ status: 404, problem: true, code: 'hub_pair_not_found' });
     expect(
       await problemOf(
         await request.get('/api/v1/route-options', {
-          params: { instance_version: 'nowhere.v1', origin_hub: 'H2', destination_hub: 'H3' },
+          params: { pricing_version: `${version}.Z`, origin_hub: 'H2', destination_hub: 'H3' },
         }),
       ),
-    ).toEqual({ status: 404, problem: true, code: 'instance_version_not_found' });
+    ).toEqual({ status: 404, problem: true, code: 'pricing_version_not_found' });
+    expect(
+      await problemOf(
+        await request.get('/api/v1/route-options', {
+          params: { pricing_version: draft.id, origin_hub: 'H2', destination_hub: 'H3' },
+        }),
+      ),
+    ).toEqual({ status: 404, problem: true, code: 'no_result' });
     expect(
       await problemOf(
         await request.get('/api/v1/route-options', {
           params: {
-            instance_version: version,
+            pricing_version: id,
             period: 'tue-17',
             origin_hub: 'H2',
             destination_hub: 'H3',
           },
         }),
       ),
-    ).toEqual({ status: 422, problem: true, code: 'unknown_period' });
+    ).toEqual({ status: 422, problem: true, code: 'slot_unknown' });
+    const legacy = await request.get('/api/v1/route-options', {
+      params: { pricing_version: id, period: 'mon-08', origin_hub: 'H2', destination_hub: 'H3' },
+    });
+    expect(await legacy.json()).toMatchObject({ slot: '0830', slot_resolved_from_legacy: true });
   });
 });

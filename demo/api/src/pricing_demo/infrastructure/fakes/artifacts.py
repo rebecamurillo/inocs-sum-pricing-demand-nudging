@@ -19,7 +19,8 @@ class InMemoryArtifacts:
     def __init__(self, read_model: InMemoryReadModel | None = None) -> None:
         self._read_model = read_model
         self._artifacts: dict[str, Artifact] = {}
-        self._links: dict[tuple[str, StepName, str | None], str] = {}
+        self._links: dict[tuple[str, StepName], str] = {}
+        self._slot_links: dict[tuple[str, StepName], str] = {}
         self._lock = threading.Lock()
         self._solves: InMemorySolves | None = None
 
@@ -29,7 +30,7 @@ class InMemoryArtifacts:
 
     def _referenced(self) -> set[str]:
         solved = self._solves.referenced_keys() if self._solves is not None else set()
-        return {*self._links.values(), *solved}
+        return {*self._links.values(), *self._slot_links.values(), *solved}
 
     def stored_keys(self, keys: Collection[str]) -> set[str]:
         with self._lock:
@@ -43,19 +44,33 @@ class InMemoryArtifacts:
         with self._lock:
             self._artifacts.setdefault(artifact.input_key, artifact)
 
-    def link(self, version_id: str, step: StepName, period_id: str | None, key: str) -> None:
+    def link(self, version_id: str, step: StepName, key: str) -> None:
         with self._lock:
             if key not in self._artifacts:
                 raise KeyError(key)
-            self._links[(version_id, step, period_id)] = key
+            self._links[(version_id, step)] = key
 
     def links_of(self, version_id: str) -> Mapping[StepName, str]:
         with self._lock:
             return {
-                step: key
-                for (version, step, _), key in self._links.items()
-                if version == version_id
+                step: key for (version, step), key in self._links.items() if version == version_id
             }
+
+    def link_slot(self, slot_id: str, step: StepName, key: str) -> None:
+        with self._lock:
+            if key not in self._artifacts:
+                raise KeyError(key)
+            self._slot_links[(slot_id, step)] = key
+
+    def links_of_slot(self, slot_id: str) -> Mapping[StepName, str]:
+        with self._lock:
+            return {step: key for (slot, step), key in self._slot_links.items() if slot == slot_id}
+
+    def drop_slot_links(self, slot_ids: Collection[str]) -> None:
+        """What a deletion of pricing versions does to the `slot_steps` rows of their slots."""
+        with self._lock:
+            for link in [link for link in self._slot_links if link[0] in slot_ids]:
+                del self._slot_links[link]
 
     def drop_links(self, version_id: str) -> None:
         """What a deletion of the version does to its links."""
@@ -83,3 +98,4 @@ class InMemoryArtifacts:
         with self._lock:
             self._artifacts.clear()
             self._links.clear()
+            self._slot_links.clear()

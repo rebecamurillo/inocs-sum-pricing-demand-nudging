@@ -122,7 +122,11 @@ e2e/
   is at least 2, because a staged version 1 with other weights would replace the links of the
   version 1 simulations and leave them unlinked, and the worker records it on its next
   heartbeat, so a scenario waits for `/system-status` to show it); failed
-  route queries at named hub pairs). An
+  route queries at named hub pairs). `PUT /api/test-control/pricing-versions/{id}/origin` with
+  `{origin: "one_period"}` gives a sealed version whose day is one slot at its data set's routing
+  moment the origin the migration gives versions priced before days (204; 409
+  `not_one_period_shape` for any other version, 404 for an unknown id): `setOnePeriodOrigin` and
+  `seedOnePeriodVersion` of `e2e/support/pricing.ts` call it. An
   architecture test asserts it is not mounted with the real adapters. It is the only test
   seam: a scenario never stubs the network in the browser (it may hold an answer back with
   `page.route` and then `continue()` it, to look at a loading state).

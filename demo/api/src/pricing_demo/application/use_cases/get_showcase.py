@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 
 from pricing_demo.application.ports.artifacts import Artifacts
 from pricing_demo.application.ports.city_datasets import CityDatasets
@@ -19,6 +20,7 @@ from pricing_demo.domain.derived_result import (
 from pricing_demo.domain.numbers import Number
 from pricing_demo.domain.pricing_versions import NoShowcase, ResultNotFound
 from pricing_demo.domain.runs import StepName
+from pricing_demo.domain.slots import slot_time
 from pricing_demo.domain.system_status import SystemStatus
 
 CAR_SHARE_UNIT = "points"
@@ -60,7 +62,9 @@ class ShowcaseView:
     dataset_id: str
     city: str
     radius_km: Number
-    period_label: str
+    # The marked slot's `HHMM` and the version's date.
+    slot: str
+    date: date | None
     car_share_flat: Number
     car_share_version: Number
     car_share_difference: Number
@@ -119,7 +123,7 @@ class GetShowcase:
         mark = self._showcase.current()
         if mark is None:
             raise NoShowcase()
-        found = self._lookup.find(mark.pricing_version_id, mark.period_id)
+        found = self._lookup.find_exact(mark.pricing_version_id, slot_time(mark.slot_id))
         version = found.version
         instance_version = self._instances.get_version(version.instance_version_id)
         instance = (
@@ -130,18 +134,11 @@ class GetShowcase:
         if instance_version is None or instance is None:
             raise ResultNotFound(version.id)
         dataset = self._datasets.get(instance.dataset_id)
-        period = next(
-            (
-                item
-                for item in self._instances.periods_of(version.instance_version_id)
-                if item.id == found.period_id
-            ),
-            None,
+        hubs_key = self._artifacts.links_of(version.instance_version_id).get(StepName.HUBS)
+        instance_key = self._artifacts.links_of_slot(found.slot_id).get(
+            StepName.TRAVELLERS_AND_BIKES
         )
-        links = self._artifacts.links_of(version.instance_version_id)
-        hubs_key = links.get(StepName.HUBS)
-        instance_key = links.get(StepName.TRAVELLERS_AND_BIKES)
-        if period is None or hubs_key is None or instance_key is None:
+        if hubs_key is None or instance_key is None:
             raise ResultNotFound(version.id)
         flat, with_model = self._summaries(found)
         parameters = instance_version.parameters
@@ -176,7 +173,8 @@ class GetShowcase:
             instance.dataset_id,
             city_name(instance.name if dataset is None else dataset.name),
             Number(parameters.radius_m / 1000, "km", "input", "headline"),
-            period.label,
+            found.slot.time,
+            None if version.day is None else version.day.date,
             Number(flat_share, CAR_SHARE_UNIT, "simulation", "headline"),
             Number(version_share, CAR_SHARE_UNIT, "simulation", "headline"),
             Number(flat_share - version_share, CAR_SHARE_UNIT, "simulation", "headline"),

@@ -1,4 +1,4 @@
-"""What the database itself guarantees about instances, versions, periods and the fingerprint."""
+"""What the database itself guarantees about instances, versions, slots and the fingerprint."""
 
 import threading
 import time
@@ -35,6 +35,7 @@ from pricing_demo.infrastructure.persistence.worker_registry import PostgresWork
 from pricing_demo.worker.main import build_worker
 from tests.support.builds import postgres_built, postgres_planning
 from tests.support.instances import ensure_instance_versions
+from tests.support.pricing_versions import insert_pricing_version
 from tests.support.runs import T0, later
 
 pytestmark = pytest.mark.integration
@@ -234,7 +235,7 @@ def test_numbers_are_never_reused_after_a_discard(migrated_database: Engine) -> 
     assert (second.number, third.number) == (2, 3)
 
 
-def test_deleting_a_draft_removes_its_periods_and_an_only_version_removes_the_instance(
+def test_deleting_a_draft_and_an_only_version_removes_the_instance(
     migrated_database: Engine,
 ) -> None:
     store = create(migrated_database)
@@ -242,7 +243,7 @@ def test_deleting_a_draft_removes_its_periods_and_an_only_version_removes_the_in
     store.delete_draft("geneva-3km.v1")
 
     with migrated_database.connect() as connection:
-        for table in ("city_instances", "instance_versions", "instance_periods"):
+        for table in ("city_instances", "instance_versions"):
             assert connection.execute(text(f"SELECT count(*) FROM {table}")).scalar_one() == 0
 
 
@@ -347,7 +348,7 @@ def test_a_run_naming_a_known_instance_version_is_accepted(migrated_database: En
         )
 
 
-def test_a_step_naming_an_unknown_period_is_refused(migrated_database: Engine) -> None:
+def test_a_step_naming_an_unknown_slot_is_refused(migrated_database: Engine) -> None:
     ensure_instance_versions(migrated_database, ["geneva-3km.v1"])
     with migrated_database.begin() as connection:
         connection.execute(
@@ -362,14 +363,14 @@ def test_a_step_naming_an_unknown_period_is_refused(migrated_database: Engine) -
 
     step = {"run_id": "r1", "position": 1, "step": "area", "state": "pending"}
     with (
-        pytest.raises(IntegrityError, match="fk_run_steps_period_id"),
+        pytest.raises(IntegrityError, match="fk_run_steps_slot_id"),
         migrated_database.begin() as connection,
     ):
-        connection.execute(insert(run_steps).values({**step, "period_id": "nowhere.v1.mon-08"}))
+        connection.execute(insert(run_steps).values({**step, "slot_id": "nowhere.v1.A.0830"}))
 
-    ensure_instance_versions(migrated_database, [], ["geneva-3km.v1.mon-08"])
+    version = insert_pricing_version(migrated_database, "geneva-3km.v1", "A")
     with migrated_database.begin() as connection:
-        connection.execute(insert(run_steps).values({**step, "period_id": "geneva-3km.v1.mon-08"}))
+        connection.execute(insert(run_steps).values({**step, "slot_id": f"{version}.0830"}))
 
 
 def test_a_started_worker_records_the_fingerprint_row_and_names_it(

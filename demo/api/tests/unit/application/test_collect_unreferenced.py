@@ -36,7 +36,7 @@ def test_unreferenced_artefacts_go_with_their_folders_and_linked_ones_stay() -> 
     artifacts, files, runs = InMemoryArtifacts(), RecordingFiles(), InMemoryRunRepository()
     for key in ("kept", "gone-1", "gone-2"):
         artifacts.add(artifact(key))
-    artifacts.link("a.v1", StepName.AREA, None, "kept")
+    artifacts.link("a.v1", StepName.AREA, "kept")
 
     collector(artifacts, files, runs).execute()
 
@@ -103,10 +103,21 @@ def test_nothing_to_collect_is_fine() -> None:
     assert files.removed == []
 
 
+def test_an_artefact_a_slot_links_stays() -> None:
+    artifacts, files, runs = InMemoryArtifacts(), RecordingFiles(), InMemoryRunRepository()
+    artifacts.add(artifact("routes"))
+    artifacts.link_slot("a.v1.A.0830", StepName.ROUTES, "routes")
+
+    collector(artifacts, files, runs).execute()
+
+    assert files.removed == []
+    assert artifacts.get("routes") is not None
+
+
 def stored_simulation(key: str) -> StoredSimulation:
     outputs = BalancedScore().simulate(SimulationInstance((), (), (), ()), FlatPrice(1.0, 2.0, 2.8))
     return StoredSimulation(
-        key, "i", "p", outputs, "flat", None, "per_ride", 1.0, 2.0, 2.8, "0.1.0", 0.0, T0
+        key, "i", outputs, "flat", None, "per_ride", 1.0, 2.0, 2.8, "0.1.0", 0.0, T0
     )
 
 
@@ -115,7 +126,7 @@ def test_the_simulations_no_pricing_version_links_go_and_the_linked_ones_stay() 
     simulations = InMemorySimulations()
     simulations.store(
         [stored_simulation("kept"), stored_simulation("gone")],
-        [SimulationLink("v.A", "p", "flat", "balanced-score", 1, "kept", T0)],
+        [SimulationLink("v.A", "v.A.0830", "flat", "balanced-score", 1, "kept", T0)],
     )
 
     CollectUnreferenced(artifacts, files, runs, simulations).execute()

@@ -63,6 +63,7 @@ import { CompareMap } from './CompareMap';
 import { LoadingCard } from './LoadingCard';
 import { Legend, BarList, StackedBar } from './StackedBars';
 import { SourceTag } from './SourceTag';
+import { slotLabel } from '../../domain/slot-text';
 import styles from './CompareView.module.css';
 
 const NO_HUBS: readonly InstanceHub[] = [];
@@ -265,7 +266,10 @@ function CompareCard({
 
       <div className={styles.scopeRow}>
         <p className={styles.scope}>
-          {compareScopeLine(comparison.instanceVersion.name, comparison.period.name)}
+          {compareScopeLine(
+            comparison.instanceVersion.name,
+            slotLabel(comparison.date, comparison.slot),
+          )}
         </p>
         <button
           type="button"

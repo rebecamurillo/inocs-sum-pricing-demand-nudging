@@ -36,7 +36,8 @@ export interface SimulationOutcome {
 
 /** One stored simulation of a version (`GET …/simulations`), the current rule's or an earlier one's. */
 export interface StoredSimulation {
-  readonly periodId: string;
+  /** The slot's time, `HHMM`. */
+  readonly slot: string;
   readonly priceScheme: 'model_prices' | 'flat';
   readonly ruleId: string;
   readonly ruleVersion: number;
@@ -107,7 +108,9 @@ export type HeadlineName = (typeof HEADLINE_NAMES)[number];
 
 export interface PricingResult {
   readonly pricingVersionId: string;
-  readonly periodId: string;
+  /** The slot shown, `HHMM`, and the version's date (null when it has none). */
+  readonly slot: string;
+  readonly date: string | null;
   readonly simulations: {
     /** The traveller simulation with the pricing model's prices. */
     readonly modelPrices: SimulationOutcome;

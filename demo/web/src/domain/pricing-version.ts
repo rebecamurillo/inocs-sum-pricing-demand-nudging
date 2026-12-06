@@ -26,11 +26,23 @@ export interface PricingRule {
   readonly message: string;
 }
 
-export interface PricingPeriod {
-  readonly id: string;
-  readonly key: string;
-  readonly label: string;
+/** One slot of a version's day: its time `HHMM`, its demand level in percent, whether it is the last. */
+export interface PricingSlot {
+  readonly slot: string;
+  readonly level: number;
+  readonly isLast: boolean;
 }
+
+/** The day a version prices: its date (null until set), first and last slot `HHMM`, minutes between slots. */
+export interface PricingDay {
+  readonly date: string | null;
+  readonly from: string;
+  readonly to: string;
+  readonly every: number;
+}
+
+/** `one_period`: priced as the one period before days, migrated to a one-slot day; `day`: set up as a day. */
+export type PricingOrigin = 'one_period' | 'day';
 
 export interface PricingVersion {
   /** `{instance version}.{letter}`. */
@@ -47,8 +59,10 @@ export interface PricingVersion {
   /** The sealed version whose fare, parking fee, options and flat price this draft kept. */
   readonly keptFrom: { readonly id: string; readonly letter: string } | null;
   readonly goals: PricingGoals;
-  /** The periods the version prices, as the API keys them (`mon-08`). */
-  readonly periods: readonly PricingPeriod[];
+  readonly day: PricingDay;
+  readonly origin: PricingOrigin;
+  /** The slots of the day, in time order. */
+  readonly slots: readonly PricingSlot[];
   readonly rules: readonly PricingRule[];
   /** Seconds the pricing model last took on this data set and radius; null when it has not run. */
   readonly lastDurationS: number | null;

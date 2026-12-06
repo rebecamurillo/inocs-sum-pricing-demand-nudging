@@ -42,7 +42,8 @@ const flat = (id: string, letters: string[]): FlatReference => ({
 
 const comparison = (over: Partial<Comparison>): Comparison => ({
   instanceVersion: { id: 'geneva-3km.v1', name: 'Geneva 3 km v1' },
-  period: { id: 'monday', name: 'Monday 08:00–09:00' },
+  slot: '0830',
+  date: '2025-03-10',
   versions: [],
   flatReferences: [],
   groups: [],

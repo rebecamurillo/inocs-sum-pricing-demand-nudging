@@ -26,12 +26,12 @@ export function quoteTrip(
 /** The stored options of a hub pair, for the route of the selected card. */
 export function loadRouteOptions(
   { trips }: { trips: TripGateway },
-  instanceVersionId: string,
+  pricingVersionId: string,
   period: string | null,
   originHubId: string,
   destinationHubId: string,
 ): Promise<RouteOptionList> {
-  return trips.routeOptions(instanceVersionId, period, originHubId, destinationHubId);
+  return trips.routeOptions(pricingVersionId, period, originHubId, destinationHubId);
 }
 
 /** The place names that match what is typed; nothing before two characters. */

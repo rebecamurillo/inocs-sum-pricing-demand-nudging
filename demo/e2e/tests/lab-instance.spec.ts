@@ -102,7 +102,8 @@ test.describe('Lab', () => {
       page.getByRole('definition').filter({ hasText: /^Geneva · tpg \+ Donkey Republic$/ }),
     ).toBeVisible();
     await expect(page.getByLabel('Breadcrumb')).toHaveText('Geneva 3 km v1 › Instance set-up');
-    await expect(page.getByText('Period Monday 08:00–09:00')).toBeVisible();
+    // The chip names the instance version's routing moment: its date and time.
+    await expect(page.getByText('Mon 10 Mar 2025 · 08:30')).toBeVisible();
 
     // The Routes line, from the version's own numbers.
     const pct = routes.failure_pct.toFixed(1);

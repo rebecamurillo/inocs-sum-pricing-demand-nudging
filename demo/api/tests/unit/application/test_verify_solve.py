@@ -12,7 +12,7 @@ from pricing_demo.domain.pricing_keys import solve_id
 from pricing_demo.domain.solve_verification import report_lines
 from pricing_demo.domain.traveller_simulation import BalancedScore, StationEnd
 from pricing_demo.infrastructure.fakes.pricing_solver import FakePricingSolver
-from tests.support.pricing_runs import PricingRig
+from tests.support.pricing_runs import SLOT, PricingRig, slot_id_of
 
 
 class Rig(PricingRig):
@@ -21,7 +21,7 @@ class Rig(PricingRig):
         self.folder = folder
         self.version_id = self.version()
         self.run(self.version_id)
-        self.solve = solve_id(self.version_id, "mon-08")
+        self.solve = solve_id(self.version_id, SLOT)
         self.verify = VerifySolve(
             self.rig.solves,
             self.rig.pricing,
@@ -53,9 +53,7 @@ class Rig(PricingRig):
         )
 
     def key(self) -> str:
-        key = self.rig.solves.solve_key_of(
-            self.version_id, f"{self.version_id.rsplit('.', 1)[0]}.mon-08"
-        )
+        key = self.rig.solves.solve_key_of(self.version_id, slot_id_of(self.version_id))
         assert key is not None
         return key
 
@@ -167,7 +165,7 @@ def test_a_changed_stored_choice_is_reported_with_the_scheme_and_its_key(rig: Ri
 
 def test_an_unknown_solve_id_cannot_be_verified(rig: Rig) -> None:
     with pytest.raises(SolveNotFound):
-        rig.verify.execute("geneva-3km.v1.Z.mon-08", threading.Event())
+        rig.verify.execute("geneva-3km.v1.Z.0830", threading.Event())
 
 
 def test_a_solve_without_a_stored_simulation_cannot_be_verified(rig: Rig) -> None:
@@ -197,7 +195,7 @@ def test_a_rule_the_worker_cannot_build_cannot_be_verified(tmp_path: Path) -> No
     )
 
     with pytest.raises(SolveNotVerifiable, match="other-rule"):
-        verify.execute(solve_id(version, "mon-08"), threading.Event())
+        verify.execute(solve_id(version, SLOT), threading.Event())
 
 
 def test_a_re_solve_that_fails_is_a_failure_and_leaves_no_folder(rig: Rig) -> None:

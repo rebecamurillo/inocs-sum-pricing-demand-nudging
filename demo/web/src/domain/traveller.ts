@@ -2,7 +2,7 @@
 import type { InstanceMenuEntry } from './city-instance';
 import type { GeoPoint } from './map';
 import type { RouteLegResult } from './pricing-result';
-import type { PricingPeriod, PricingVersion } from './pricing-version';
+import type { PricingSlot, PricingVersion } from './pricing-version';
 
 export const TRAVELLER_BRIEF = {
   title: 'Traveller view',
@@ -95,12 +95,13 @@ export interface VersionChoice {
   readonly letter: string;
   /** "Geneva 3 km v1 · Version B · Incentive". */
   readonly label: string;
-  readonly periods: readonly PricingPeriod[];
+  readonly slots: readonly PricingSlot[];
 }
 
 /**
  * Every finished version of the built instance versions: the menu's order (instances as listed,
- * then versions), then letter order. Drafts, queued, running, failed and cancelled are absent.
+ * then versions), then letter order. Drafts, queued, running, failed and cancelled are absent,
+ * and so are versions set up as a day (`origin = day`): the view prices one period's hour cells.
  */
 export function finishedVersionChoices(
   menu: readonly InstanceMenuEntry[],
@@ -109,7 +110,7 @@ export function finishedVersionChoices(
   return menu.flatMap((entry) =>
     entry.versions.flatMap((version) =>
       [...(byInstanceVersion[version.id] ?? [])]
-        .filter((item) => item.state === 'result')
+        .filter((item) => item.state === 'result' && item.origin === 'one_period')
         .sort((a, b) => a.letter.localeCompare(b.letter))
         .map((item) => ({
           id: item.id,
@@ -119,7 +120,7 @@ export function finishedVersionChoices(
           number: version.number,
           letter: item.letter,
           label: `${entry.name} v${String(version.number)} · Version ${item.letter} · ${item.name}`,
-          periods: item.periods,
+          slots: item.slots,
         })),
     ),
   );
@@ -146,9 +147,13 @@ const FIRST_HOUR = 6;
 const LAST_HOUR = 22;
 const two = (hour: number) => String(hour).padStart(2, '0');
 
-/** One slot per hour cell of L-2's period row, 06 to 22; the version's periods are priced. */
-export function timeSlots(periods: readonly PricingPeriod[]): TimeSlot[] {
-  const priced = new Set(periods.map((period) => period.key));
+/**
+ * One cell per hour of L-2's period row, 06 to 22. The cell of hour HH is priced when the
+ * version has a slot whose `HHMM` starts with HH (slot 0830 prices cell 08); its key stays
+ * `mon-HH`, which the API resolves to that slot on a version priced as one period.
+ */
+export function timeSlots(versionSlots: readonly PricingSlot[]): TimeSlot[] {
+  const priced = new Set(versionSlots.map((item) => `mon-${item.slot.slice(0, 2)}`));
   const slots: TimeSlot[] = [];
   for (let hour = FIRST_HOUR; hour <= LAST_HOUR; hour += 1) {
     const key = `mon-${two(hour)}`;

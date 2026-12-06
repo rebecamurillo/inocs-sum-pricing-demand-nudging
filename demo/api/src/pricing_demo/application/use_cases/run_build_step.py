@@ -24,7 +24,11 @@ from pricing_demo.domain.build_plan import (
     PlannedStep,
 )
 from pricing_demo.domain.city_datasets import CityDataset
-from pricing_demo.domain.city_instances import InstanceVersion, InstanceVersionNotFound
+from pricing_demo.domain.city_instances import (
+    InstanceVersion,
+    InstanceVersionNotFound,
+    first_period,
+)
 from pricing_demo.domain.failure_codes import TIMETABLE_MISMATCH, failure_reason
 from pricing_demo.domain.run_recovery import STAGE_ERROR
 from pricing_demo.domain.runs import Run, RunStep, StepName
@@ -78,7 +82,7 @@ class BuildStepExecutor:
         # An artefact whose ingestion failed is not kept: the step runs and only ingests it.
         if key is None or self._artifacts.get(key) is None or not self._read_model.is_ingested(key):
             return False
-        self._artifacts.link(run.subject.id, step.step, planned.period_id, key)
+        self._artifacts.link(run.subject.id, step.step, key)
         counts = self._read_model.counts_of([key])[key]
         # The kept step shows what the artefact counted, as a step that ran does.
         self._write_counts(run.id, step, counts)
@@ -93,8 +97,9 @@ class BuildStepExecutor:
             return StepOutcome.failed(STAGE_ERROR, NO_KEY_REASON)
         instance = self._instances.get_instance(version.instance_id)
         dataset = self._datasets.get(instance.dataset_id) if instance else None
-        period = self._instances.periods_of(version.id)[0]
         assert dataset is not None  # the instance's foreign key
+        # The routing moment of the build's steps 3-4: the data set's.
+        period = first_period(version.id, dataset)
         existing = self._artifacts.get(key)
         if existing is not None:
             # The files are stored and the ingestion failed before: ingest them, nothing else.
@@ -117,7 +122,12 @@ class BuildStepExecutor:
             lambda done, total: self._progress(run.id, step, done, total),
             stop,
             lambda failure: self._route_failures.add(
-                run.id, step.position, period.id, failure, self._clock.now()
+                # A build's failures belong to no slot: they are read through its run.
+                run.id,
+                step.position,
+                None,
+                failure,
+                self._clock.now(),
             ),
         )
         if outcome.stopped:
@@ -189,7 +199,7 @@ class BuildStepExecutor:
                 log_excerpt=log_excerpt,
                 peak_rss_bytes=peak_rss_bytes,
             )
-        self._artifacts.link(version.id, step.step, planned.period_id, artifact.input_key)
+        self._artifacts.link(version.id, step.step, artifact.input_key)
         if step.step is StepName.ROUTES:
             self._set_failure_pct(run.id, counts)
         return StepOutcome.done(counts, log_excerpt=log_excerpt, peak_rss_bytes=peak_rss_bytes)

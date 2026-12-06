@@ -18,6 +18,7 @@ import {
   type SimulationOutcome,
 } from './pricing-result';
 import type { PricingVersion } from './pricing-version';
+import { slotSpan } from './slot-text';
 
 export const RESULT_BRIEF = 'Result · pipeline step 6';
 export const RESULT_SENTENCE =
@@ -47,13 +48,14 @@ export const SOURCE_LABELS: Readonly<Record<ResultSource, string>> = {
 };
 export const NO_STORED_RESULT = 'The result could not be read: no stored result.';
 
+/** `slotText` names the slot shown: "Mon 10 Mar 2025 · 08:30". */
 export function scopeLine(
   letter: string,
   name: string,
   instanceLabel: string,
-  periodLabel: string,
+  slotText: string,
 ): string {
-  return `Version ${letter} · ${name} · ${instanceLabel} · ${periodLabel}`;
+  return `Version ${letter} · ${name} · ${instanceLabel} · ${slotText}`;
 }
 
 export const versionBarLabel = (letter: string): string => `With Version ${letter}'s prices`;
@@ -268,11 +270,11 @@ export function goalTiles(
     balanceSums === null
       ? null
       : [
-          `${balance.figure} of ${groupThousands(bikeStations)} stations empty or full at 09:00`,
+          `${balance.figure} of ${groupThousands(bikeStations)} stations empty or full at the end of the ${slotSpan(result.slot)}`,
           `${balance.flat ?? ''} with the flat price`,
           ...(startEmpty === undefined || startFull === undefined
             ? []
-            : [`${amount(startEmpty.value + startFull.value, 0)} at 08:00`]),
+            : [`${amount(startEmpty.value + startFull.value, 0)} at its start`]),
         ].join(' · ');
 
   return [

@@ -21,6 +21,7 @@ from pricing_demo.domain.city_instances import (
     InstancePeriod,
     InstanceVersion,
     InstanceVersionNotFound,
+    first_period,
     version_state,
 )
 from pricing_demo.domain.runs import StepName
@@ -71,11 +72,11 @@ def _context(
 ) -> tuple[CityDataset, InstancePeriod]:
     instance = instances.get_instance(version.instance_id)
     dataset = datasets.get(instance.dataset_id) if instance else None
-    periods = instances.periods_of(version.id)
-    # A version always has an instance, a data set and a period (foreign keys, creation).
-    if dataset is None or not periods:
+    # A version always has an instance and a data set (foreign keys, creation); its period is
+    # the data set's routing moment.
+    if dataset is None:
         raise InstanceVersionNotFound(version.id)
-    return dataset, periods[0]
+    return dataset, first_period(version.id, dataset)
 
 
 class BuildPlanning:

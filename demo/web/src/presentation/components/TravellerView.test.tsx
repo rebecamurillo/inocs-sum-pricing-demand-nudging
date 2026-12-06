@@ -22,7 +22,8 @@ import { MapFactoryProvider, MapProvider } from '../map/MapContext';
 import { MapPane } from '../map/MapPane';
 import { TravellerView } from './TravellerView';
 
-const period = [{ id: 'monday-08', key: 'mon-08', label: 'Monday 08:00–09:00' }];
+// A version priced as the one period: its slot 0830 prices the hour cell mon-08.
+const slots = [{ slot: '0830', level: 100, isLast: true }];
 const sealed = (instanceVersionId: string, letter: string, name: string): PricingVersion =>
   ({
     id: `${instanceVersionId}.${letter}`,
@@ -30,7 +31,8 @@ const sealed = (instanceVersionId: string, letter: string, name: string): Pricin
     letter,
     name,
     state: 'result',
-    periods: period,
+    origin: 'one_period',
+    slots,
   }) as unknown as PricingVersion;
 
 const menu = [
@@ -788,14 +790,14 @@ describe('TravellerView · the route of the selected option', () => {
     });
   });
 
-  it('asks for the route options of the hub pair and period', async () => {
+  it('asks for the route options of the pricing version, the hub pair and the period', async () => {
     const { trips } = priced();
     await screen.findByText('Monday 08:00–09:00 · Version B');
 
     await waitFor(() => {
       expect(trips.routeCalls).toEqual([
         {
-          instanceVersionId: 'geneva-3km.v1',
+          pricingVersionId: 'geneva-3km.v1.B',
           period: 'mon-08',
           originHubId: 'H4',
           destinationHubId: 'H1',
@@ -804,7 +806,7 @@ describe('TravellerView · the route of the selected option', () => {
     });
   });
 
-  it('asks the route options of the shown quote’s instance version while a switched one loads', async () => {
+  it('asks the route options of the shown quote’s pricing version while a switched one loads', async () => {
     const { trips, user } = priced();
     await waitFor(() => {
       expect(trips.routeCalls).toHaveLength(1);
@@ -824,13 +826,13 @@ describe('TravellerView · the route of the selected option', () => {
       'geneva-2km.v1.A',
     );
     await act(() => Promise.resolve());
-    expect(trips.routeCalls.map((call) => call.instanceVersionId)).toEqual(['geneva-3km.v1']);
+    expect(trips.routeCalls.map((call) => call.pricingVersionId)).toEqual(['geneva-3km.v1.B']);
 
     act(() => {
       release();
     });
     await waitFor(() => {
-      expect(trips.routeCalls.at(-1)?.instanceVersionId).toBe('geneva-2km.v1');
+      expect(trips.routeCalls.at(-1)?.pricingVersionId).toBe('geneva-2km.v1.A');
     });
   });
 

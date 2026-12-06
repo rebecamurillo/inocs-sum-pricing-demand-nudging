@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
-import { MAP_MEASURES, mapLegend, periodSpan, type MapMeasure } from '../../domain/hub-pair-table';
+import { MAP_MEASURES, mapLegend, type MapMeasure } from '../../domain/hub-pair-table';
 import { circleBounds, type GeoPoint, type MapHubPair } from '../../domain/map';
 import type { HubResult } from '../../domain/pricing-result';
+import { slotSpan } from '../../domain/slot-text';
 import { useMapFit, useMapLayers, useMapPanel } from '../map/MapContext';
 import { RAMP, l3Layers, pairLineLayer } from '../map/l3-layers';
 import type { MapDeclaration } from '../map/map-factory';
@@ -16,7 +17,8 @@ interface ResultMapProps {
   readonly onMeasure: (measure: MapMeasure) => void;
   /** The pair "Show on map" draws, or null. */
   readonly shownPair: MapHubPair | null;
-  readonly periodLabel: string;
+  /** The slot the hubs' numbers belong to, `HHMM`. */
+  readonly slot: string;
 }
 
 /**
@@ -30,7 +32,7 @@ export function ResultMap({
   measure,
   onMeasure,
   shownPair,
-  periodLabel,
+  slot,
 }: ResultMapProps) {
   // Keyed on the values: a new centre object each render would refit the camera and re-add
   // every layer whenever the card renders again (a sort, a click, a measure).
@@ -54,7 +56,7 @@ export function ResultMap({
   useMapLayers(declaration);
   useMapFit(bounds);
 
-  const legend = mapLegend(measure, periodSpan(periodLabel));
+  const legend = mapLegend(measure, slotSpan(slot));
   const panel = useMemo(
     () => (
       <div className={styles.panel}>

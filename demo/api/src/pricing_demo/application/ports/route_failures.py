@@ -11,7 +11,7 @@ class RouteFailures(Protocol):
         self,
         run_id: str,
         position: int,
-        period_id: str | None,
+        slot_id: str | None,
         failure: RouteFailure,
         occurred_at: datetime,
     ) -> None:
@@ -23,7 +23,8 @@ class RouteFailures(Protocol):
         ...
 
     def of_run(self, run_id: str) -> list[tuple[RouteFailure, str | None]]:
-        """Each failure with its period, ordered by origin, destination and query."""
+        """Each failure with its slot (None for a build step), ordered by origin,
+        destination and query."""
         ...
 
     def of_step(self, run_id: str, position: int) -> list[RouteFailure]:

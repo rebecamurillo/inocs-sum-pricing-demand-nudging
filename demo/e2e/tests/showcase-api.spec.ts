@@ -26,13 +26,14 @@ interface Point {
 
 interface Showcase {
   pricing_version_id: string;
-  period_id: string;
+  slot: string;
+  date: string | null;
   marked_at: string;
   letter: string;
   instance_version_id: string;
   instance_version_name: string;
   headline: Record<string, NumberResource>;
-  scope: { dataset_id: string; city: string; radius_km: NumberResource; period_label: string };
+  scope: { dataset_id: string; city: string; radius_km: NumberResource };
   car_share_flat: NumberResource;
   car_share_version: NumberResource;
   car_share_difference: NumberResource;
@@ -104,10 +105,11 @@ test.describe('Showcase API', () => {
     const { version } = await buildFakeInstance(request, control);
     const { id, letter } = await finishVersion(request, version, 'Showcased');
     const result = (await (await request.get(`/api/v1/pricing-versions/${id}/result`)).json()) as {
-      period_id: string;
+      slot: string;
+      date: string | null;
     };
 
-    // Without a period, the version's first one is shown.
+    // Without a slot, the version's first slot with a result is shown.
     const marked = await request.put('/api/v1/showcase', { data: { pricing_version_id: id } });
     expect(marked.status()).toBe(200);
     const answer = (await marked.json()) as Showcase;
@@ -117,7 +119,8 @@ test.describe('Showcase API', () => {
 
     expect(answer).toMatchObject({
       pricing_version_id: id,
-      period_id: result.period_id,
+      slot: result.slot,
+      date: result.date,
       letter,
       instance_version_id: version,
     });
@@ -125,7 +128,7 @@ test.describe('Showcase API', () => {
     expect(answer.instance_version_name).not.toBe('');
     expect(answer.scope.city).toBe('Geneva');
     expect(answer.scope.dataset_id).not.toBe('');
-    expect(answer.scope.period_label).not.toBe('');
+    expect([answer.slot, answer.date]).toEqual(['0830', '2025-03-10']);
     expect(answer.scope.radius_km).toMatchObject({ unit: 'km', source: 'input' });
     expect(answer.rule.id).toBe('balanced-score');
     expect(answer.rule.version).toBeGreaterThanOrEqual(1);
@@ -183,24 +186,24 @@ test.describe('Showcase API', () => {
     const firstResult = await runToResult(request, first.id);
     const secondResult = await runToResult(request, second.id);
 
-    await putShowcase(request, first.id, firstResult.period_id);
+    await putShowcase(request, first.id, firstResult.slot);
     expect(((await (await request.get('/api/v1/showcase')).json()) as Showcase).letter).toBe(
       first.letter,
     );
 
-    // A period the version does not price is refused, and the showcase stays.
+    // A key that names no slot of the version is refused, and the showcase stays.
     await expectProblem(
       await request.put('/api/v1/showcase', {
         data: { pricing_version_id: second.id, period_id: 'no-such-period' },
       }),
-      409,
-      'no_result',
+      422,
+      'slot_unknown',
     );
     expect(((await (await request.get('/api/v1/showcase')).json()) as Showcase).letter).toBe(
       first.letter,
     );
 
-    await putShowcase(request, second.id, secondResult.period_id);
+    await putShowcase(request, second.id, secondResult.slot);
     const showcase = (await (await request.get('/api/v1/showcase')).json()) as Showcase;
     expect(showcase.pricing_version_id).toBe(second.id);
 

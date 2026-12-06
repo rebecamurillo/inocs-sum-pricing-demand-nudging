@@ -21,7 +21,7 @@ from pricing_demo.infrastructure.fakes.package_fingerprints import (
     InMemoryPackageFingerprints,
 )
 from pricing_demo.infrastructure.fakes.trip_reads import InMemoryTripReads
-from tests.support.pricing_runs import PERIOD, PricingRig
+from tests.support.pricing_runs import LEGACY_PERIOD, SLOT, PricingRig, slot_id_of
 from tests.support.runs import T0
 
 
@@ -49,18 +49,23 @@ class ResultRig(PricingRig):
             base.status,
         )
         self.compare = ComparePricingVersions(
-            base.pricing, self.result, base.solves, base.instances
+            base.pricing, self.result, base.solves, base.instances, self.lookup
         )
         self.hub_pairs = ListHubPairResults(
             self.lookup, base.solves, base.artifacts, base.read_model
         )
         self.hubs = ListHubResults(self.lookup, base.artifacts, base.read_model)
         self.trips = InMemoryTripReads(
-            base.instances, base.datasets, base.artifacts, base.read_model, base.route_failures
+            base.instances,
+            base.datasets,
+            base.artifacts,
+            base.read_model,
+            base.route_failures,
+            base.runs,
         )
         self.quote = QuoteTrip(self.lookup, base.pricing, base.solves, self.trips)
         self.place_names = ListPlaceNames(base.instances, self.trips)
-        self.route_options = ListRouteOptions(base.instances, self.trips)
+        self.route_options = ListRouteOptions(self.lookup, self.trips)
         self.mark = MarkShowcase(self.lookup, base.showcase, base.clock)
         self.get_showcase = GetShowcase(
             base.showcase,
@@ -88,4 +93,4 @@ class ResultRig(PricingRig):
         )
 
 
-__all__ = ["PERIOD", "ResultRig"]
+__all__ = ["LEGACY_PERIOD", "SLOT", "ResultRig", "slot_id_of"]

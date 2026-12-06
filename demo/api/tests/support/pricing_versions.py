@@ -1,24 +1,33 @@
 """Pricing versions for the tests: stored rows in PostgreSQL, a built version in memory."""
 
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import Engine, insert, select
 
 from pricing_demo.domain.city_instances import InstanceVersion
 from pricing_demo.domain.pricing_versions import (
+    DraftDay,
+    DraftSlot,
     PricingVersion,
+    VersionDay,
     new_draft_goals,
     pricing_version_id,
 )
 from pricing_demo.domain.runs import RunKind, RunState
-from pricing_demo.infrastructure.persistence.pricing_versions import pricing_version_values
+from pricing_demo.infrastructure.persistence.pricing_versions import (
+    pricing_version_values,
+    slot_values,
+)
 from pricing_demo.infrastructure.persistence.tables import (
-    pricing_version_periods,
+    pricing_version_slots,
     pricing_versions,
 )
 from tests.support.builds import MemoryBuilds
 from tests.support.instances import ensure_instance_versions
 from tests.support.runs import T0, later, make_run
+
+# The day of one slot at the fake data set's routing moment: what a period was.
+ONE_SLOT_DAY = DraftDay(date(2025, 3, 10), "0830", "0830", 60, (DraftSlot("0830", 100, True),))
 
 
 def insert_pricing_version(
@@ -28,9 +37,10 @@ def insert_pricing_version(
     status: str = "draft",
     **goals: float,
 ) -> str:
-    """Store a pricing version (and the instance version and period it needs); returns its id."""
-    period_id = f"{instance_version_id}.mon-08"
-    ensure_instance_versions(engine, [instance_version_id], periods=[period_id])
+    """Store a pricing version with the day `ONE_SLOT_DAY` (and the instance version it needs);
+    returns its id. Its one slot is `{id}.0830`."""
+    ensure_instance_versions(engine, [instance_version_id])
+    day = ONE_SLOT_DAY
     version = PricingVersion(
         id=pricing_version_id(instance_version_id, letter),
         instance_version_id=instance_version_id,
@@ -41,14 +51,11 @@ def insert_pricing_version(
         goals=new_draft_goals(None).replacing(goals),
         created_at=T0,
         sealed_at=T0 if status == "sealed" else None,
+        day=VersionDay(day.date, day.from_, day.to, day.every),
     )
     with engine.begin() as connection:
         connection.execute(insert(pricing_versions).values(pricing_version_values(version)))
-        connection.execute(
-            insert(pricing_version_periods).values(
-                pricing_version_id=version.id, period_id=period_id
-            )
-        )
+        connection.execute(insert(pricing_version_slots), slot_values(version.id, day.slots))
     return version.id
 
 

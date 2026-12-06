@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -11,10 +11,11 @@ from pricing_demo.domain.pricing_versions import (
     new_draft_goals,
 )
 from pricing_demo.domain.runs import RunState
+from pricing_demo.domain.slots import ResolvedSlot, SlotUnknown
 from pricing_demo.domain.traveller_simulation import BalancedScore
 from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPRINT
-from tests.support.pricing_versions import sealed_pricing_version
-from tests.support.results import PERIOD, ResultRig
+from tests.support.pricing_versions import ONE_SLOT_DAY, sealed_pricing_version
+from tests.support.results import LEGACY_PERIOD, SLOT, ResultRig, slot_id_of
 from tests.support.runs import T0
 from tests.support.simulations import simulate_under
 
@@ -29,7 +30,8 @@ def test_a_finished_version_has_a_result_with_every_number_sourced(rig: ResultRi
 
     result = rig.result.execute(version)
 
-    assert result.period_id == PERIOD
+    assert result.slot == ResolvedSlot(SLOT, defaulted=True)
+    assert result.date == date(2025, 3, 10)
     assert result.headline["ridership"].source == "model"
     assert result.headline["mean_bike_price"].source == "derived"
     assert result.headline["stations_empty_start"].source == "input"
@@ -119,7 +121,7 @@ def test_the_latest_simulation_of_each_scheme_is_shown_and_all_of_them_are_liste
     newer = BalancedScore(0.6, 0.4, rule_version=2)
     # Later than the run's own: its heartbeat may have moved the clock past T0.
     later = rig.rig.clock.now() + timedelta(seconds=1)
-    simulate_under(rig.rig.simulations, version, PERIOD, newer, created_at=later)
+    simulate_under(rig.rig.simulations, version, slot_id_of(version), newer, created_at=later)
     rig.current_rule(newer)
 
     result = rig.result.execute(version)
@@ -257,22 +259,32 @@ def test_a_version_missing_one_of_its_two_simulations_has_no_result(rig: ResultR
         rig.result.execute(version)
 
 
-def test_a_period_the_version_does_not_price_has_no_result(rig: ResultRig) -> None:
+def test_a_key_that_names_no_slot_of_the_version_is_slot_unknown(rig: ResultRig) -> None:
     version = rig.finished()
 
-    with pytest.raises(ResultNotFound):
+    with pytest.raises(SlotUnknown):
         rig.result.execute(version, "geneva-3km.v1.tue-08")
-    assert rig.result.execute(version, PERIOD).period_id == PERIOD
+    assert rig.result.execute(version, SLOT).slot == ResolvedSlot(SLOT)
+
+
+def test_a_legacy_period_names_the_slot_of_a_one_period_version(rig: ResultRig) -> None:
+    version = rig.finished()
+    rig.rig.pricing.set_origin(version, "one_period")
+
+    for key in (LEGACY_PERIOD, "mon-08"):
+        assert rig.result.execute(version, key).slot == ResolvedSlot(
+            SLOT, resolved_from_legacy=True
+        )
 
 
 def test_a_sealed_version_with_a_succeeded_run_and_no_stored_solve_has_no_result(
     rig: ResultRig,
 ) -> None:
     version = rig.rig.pricing.create_draft(
-        "geneva-3km.v1", None, new_draft_goals(None), PERIOD, None, T0
+        "geneva-3km.v1", None, new_draft_goals(None), ONE_SLOT_DAY, None, T0
     ).id
     sealed_pricing_version(rig.rig, version, RunState.SUCCEEDED)
-    simulate_under(rig.rig.simulations, version, PERIOD, BalancedScore())
+    simulate_under(rig.rig.simulations, version, slot_id_of(version), BalancedScore())
 
     with pytest.raises(ResultNotFound):
         rig.result.execute(version)

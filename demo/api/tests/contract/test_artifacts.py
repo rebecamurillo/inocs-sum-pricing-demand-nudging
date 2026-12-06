@@ -12,7 +12,9 @@ from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPR
 from tests.support.runs import T0
 
 FINGERPRINT = FAKE_FINGERPRINT.fingerprint
-PERIOD = "a.v1.mon-08"
+# The one slot of the pricing version `a.v1.A` (`insert_pricing_version`).
+SLOT = "a.v1.A.0830"
+OTHER_SLOT = "a.v1.B.0830"
 
 
 @pytest.fixture(
@@ -30,10 +32,13 @@ def store(request: pytest.FixtureRequest) -> Iterator[Artifacts]:
         PostgresPackageFingerprints,
     )
     from tests.support.instances import ensure_instance_versions
+    from tests.support.pricing_versions import insert_pricing_version
 
     engine: Engine = request.getfixturevalue("migrated_database")
     PostgresPackageFingerprints(engine).record(FAKE_FINGERPRINT, T0)
-    ensure_instance_versions(engine, ["a.v1", "a.v2"], periods=[PERIOD, "a.v2.mon-08"])
+    ensure_instance_versions(engine, ["a.v1", "a.v2"])
+    for letter in "AB":
+        insert_pricing_version(engine, "a.v1", letter)
     yield PostgresArtifacts(engine)
 
 
@@ -85,14 +90,14 @@ def test_a_link_names_the_artefact_of_a_step_of_a_version(store: Artifacts) -> N
     store.add(artifact("k1"))
     store.add(artifact("k3", StepName.ROUTES))
 
-    store.link("a.v1", StepName.AREA, None, "k1")
-    store.link("a.v1", StepName.ROUTES, PERIOD, "k3")
+    store.link("a.v1", StepName.AREA, "k1")
+    store.link("a.v1", StepName.ROUTES, "k3")
 
     assert store.links_of("a.v1") == {StepName.AREA: "k1", StepName.ROUTES: "k3"}
     assert store.links_of("a.v2") == {}
 
 
-def test_a_new_link_replaces_the_artefact_of_the_step_whether_its_period_is_null_or_not(
+def test_a_new_link_replaces_the_artefact_of_the_step(
     store: Artifacts,
 ) -> None:
     for key, step in (
@@ -102,11 +107,11 @@ def test_a_new_link_replaces_the_artefact_of_the_step_whether_its_period_is_null
         ("k4", StepName.ROUTES),
     ):
         store.add(artifact(key, step))
-    store.link("a.v1", StepName.AREA, None, "k1")
-    store.link("a.v1", StepName.ROUTES, PERIOD, "k3")
+    store.link("a.v1", StepName.AREA, "k1")
+    store.link("a.v1", StepName.ROUTES, "k3")
 
-    store.link("a.v1", StepName.AREA, None, "k2")
-    store.link("a.v1", StepName.ROUTES, PERIOD, "k4")
+    store.link("a.v1", StepName.AREA, "k2")
+    store.link("a.v1", StepName.ROUTES, "k4")
 
     assert store.links_of("a.v1") == {StepName.AREA: "k2", StepName.ROUTES: "k4"}
 
@@ -114,8 +119,8 @@ def test_a_new_link_replaces_the_artefact_of_the_step_whether_its_period_is_null
 def test_two_versions_link_the_same_artefact(store: Artifacts) -> None:
     store.add(artifact("k1"))
 
-    store.link("a.v1", StepName.AREA, None, "k1")
-    store.link("a.v2", StepName.AREA, None, "k1")
+    store.link("a.v1", StepName.AREA, "k1")
+    store.link("a.v2", StepName.AREA, "k1")
 
     assert store.links_of("a.v1") == store.links_of("a.v2") == {StepName.AREA: "k1"}
 
@@ -124,8 +129,8 @@ def test_an_artefact_no_version_links_is_unreferenced(store: Artifacts) -> None:
     store.add(artifact("k1"))
     store.add(artifact("k2", StepName.HUBS))
     store.add(artifact("k3", StepName.ROUTES))
-    store.link("a.v1", StepName.AREA, None, "k1")
-    store.link("a.v2", StepName.HUBS, None, "k2")
+    store.link("a.v1", StepName.AREA, "k1")
+    store.link("a.v2", StepName.HUBS, "k2")
 
     assert [item.input_key for item in store.unreferenced()] == ["k3"]
 
@@ -141,10 +146,41 @@ def test_removing_an_unreferenced_artefact_deletes_it(store: Artifacts) -> None:
 
 def test_an_artefact_a_version_links_is_not_removed(store: Artifacts) -> None:
     store.add(artifact("k1"))
-    store.link("a.v1", StepName.AREA, None, "k1")
-    store.link("a.v2", StepName.AREA, None, "k1")
+    store.link("a.v1", StepName.AREA, "k1")
+    store.link("a.v2", StepName.AREA, "k1")
 
     assert store.remove("k1") is False
 
     assert store.get("k1") is not None
     assert store.unreferenced() == []
+
+
+def test_a_slot_link_names_the_artefact_of_a_step_of_a_slot_and_a_new_one_replaces_it(
+    store: Artifacts,
+) -> None:
+    for key, step in (
+        ("k3", StepName.ROUTES),
+        ("k4", StepName.ROUTES),
+        ("k5", StepName.TRAVELLERS_AND_BIKES),
+    ):
+        store.add(artifact(key, step))
+
+    store.link_slot(SLOT, StepName.ROUTES, "k3")
+    store.link_slot(SLOT, StepName.TRAVELLERS_AND_BIKES, "k5")
+    store.link_slot(SLOT, StepName.ROUTES, "k4")
+
+    assert store.links_of_slot(SLOT) == {
+        StepName.ROUTES: "k4",
+        StepName.TRAVELLERS_AND_BIKES: "k5",
+    }
+    assert store.links_of_slot(OTHER_SLOT) == {}
+    assert store.links_of("a.v1") == {}
+
+
+def test_an_artefact_a_slot_links_is_referenced_and_not_removed(store: Artifacts) -> None:
+    store.add(artifact("k3", StepName.ROUTES))
+    store.link_slot(SLOT, StepName.ROUTES, "k3")
+
+    assert store.unreferenced() == []
+    assert store.remove("k3") is False
+    assert store.get("k3") is not None

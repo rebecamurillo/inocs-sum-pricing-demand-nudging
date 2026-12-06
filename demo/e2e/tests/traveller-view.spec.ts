@@ -1,6 +1,6 @@
 import { buildFakeInstance } from '../support/build';
 import { expect, test } from '../support/fixtures';
-import { finishVersion } from '../support/pricing';
+import { finishVersion, seedOnePeriodVersion } from '../support/pricing';
 import { legLinesOf, pricedPair, quotedHubs, quoteOf, sameHubPair } from '../support/trips';
 
 // Its own distance, so no other scenario's build finds this one's routes already computed.
@@ -13,18 +13,21 @@ test.describe('Traveller view', () => {
     control,
   }) => {
     const built = await buildFakeInstance(request, control, TRAVELLER_DISTANCE_M);
-    await finishVersion(request, built.version, 'Baseline');
-    await finishVersion(request, built.version, 'Incentive', {
+    // Until the view prices a day, it offers versions priced as one period only.
+    await seedOnePeriodVersion(request, built.version, 'Baseline');
+    await seedOnePeriodVersion(request, built.version, 'Incentive', {
       pt_fare_chf: 3,
       car_parking_fee_chf: 4,
       lowest_price_chf: 0.8,
     });
-    await finishVersion(request, built.version, 'Steeper', {
+    await seedOnePeriodVersion(request, built.version, 'Steeper', {
       pt_fare_chf: 4,
       car_parking_fee_chf: 5,
       lowest_price_chf: 1.2,
       ridership_weight: 20,
     });
+    // A version set up as a day is not offered.
+    await finishVersion(request, built.version, 'A day');
 
     const [stopA, stopB] = await pricedPair(request, built.version, `${built.version}.B`);
     const { prices: pricesB } = await quoteOf(request, `${built.version}.B`, stopA, stopB);

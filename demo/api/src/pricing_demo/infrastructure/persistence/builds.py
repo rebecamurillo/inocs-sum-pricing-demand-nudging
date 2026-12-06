@@ -211,7 +211,7 @@ class PostgresBuilds:
         """Inside the transaction that holds the version rows: refuse while a run of a version
         or of its pricing versions is active, then while pricing versions remain unless they
         are included; then remove the pricing versions with their runs, and the runs and the
-        versions (periods and step links cascade)."""
+        versions (step links and pair constants cascade)."""
         if not version_ids:
             return
         pricing_ids = list(

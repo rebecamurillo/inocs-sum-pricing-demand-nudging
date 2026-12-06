@@ -5,6 +5,7 @@ from pricing_demo.infrastructure.persistence.city_datasets import PostgresCityDa
 from pricing_demo.infrastructure.persistence.city_instances import PostgresCityInstances
 from pricing_demo.infrastructure.persistence.read_model import PostgresReadModel
 from pricing_demo.infrastructure.persistence.route_failures import PostgresRouteFailures
+from pricing_demo.infrastructure.persistence.run_repository import PostgresRunRepository
 from pricing_demo.infrastructure.trip_reads import StoredTripReads
 
 
@@ -18,4 +19,5 @@ class PostgresTripReads(StoredTripReads):
             PostgresArtifacts(engine),
             PostgresReadModel(engine),
             PostgresRouteFailures(engine),
+            PostgresRunRepository(engine),
         )

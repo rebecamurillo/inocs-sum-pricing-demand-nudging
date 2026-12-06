@@ -2,6 +2,7 @@
 import { comparisonColumns, type Comparison } from './comparison';
 import { flatColumnHeader, tableGroups, versionHeader } from './comparison-text';
 import { SOURCE_LABELS } from './result-text';
+import { slotLabel } from './slot-text';
 
 const DASH = '—';
 
@@ -66,7 +67,7 @@ export function buildComparisonCsv(comparison: Comparison, advancedView: boolean
       'instance version',
       `${comparison.instanceVersion.name} (${comparison.instanceVersion.id})`,
     ),
-    same('period', comparison.period.name),
+    same('slot', slotLabel(comparison.date, comparison.slot)),
     ...goals,
     '',
     head,

@@ -70,6 +70,7 @@ from pricing_demo.infrastructure.persistence.solves import PostgresSolves
 from pricing_demo.infrastructure.persistence.worker_registry import PostgresWorkerRegistry
 from pricing_demo.infrastructure.worker_build_sources import WorkerBuildSources
 from tests.support.builds import all_available
+from tests.support.pricing_versions import ONE_SLOT_DAY
 from tests.support.runs import T0
 
 pytestmark = pytest.mark.integration
@@ -77,7 +78,14 @@ pytestmark = pytest.mark.integration
 DATASET = fake_city_dataset("geneva-2026-11-26", T0)
 SLUG = "geneva-3km"
 INSTANCE_VERSION = f"{SLUG}.v1"
-PERIOD = f"{INSTANCE_VERSION}.mon-08"
+# The one slot of a version priced by the interim run: the data set's routing time.
+SLOT = "0830"
+
+
+def slot_of(version: str) -> str:
+    return f"{version}.{SLOT}"
+
+
 FINGERPRINT = FAKE_FINGERPRINT.fingerprint
 
 
@@ -98,7 +106,7 @@ class Rig:
 
     def version(self, **changes: float) -> str:
         goals = new_draft_goals(None).replacing(changes)
-        return self.pricing.create_draft(INSTANCE_VERSION, None, goals, PERIOD, None, T0).id
+        return self.pricing.create_draft(INSTANCE_VERSION, None, goals, ONE_SLOT_DAY, None, T0).id
 
     def run(self, version: str) -> Run:
         """Queue the version's pricing run, have the worker process it, return it as stored."""
@@ -120,7 +128,7 @@ class Rig:
         return len(self.rows(table))
 
     def key_of(self, version: str) -> str:
-        found = self.solves.solve_key_of(version, PERIOD)
+        found = self.solves.solve_key_of(version, slot_of(version))
         assert found is not None
         return found
 
@@ -246,7 +254,9 @@ def rig(migrated_database: Engine, tmp_path: Path) -> Rig:
         pricing,
         solves,
         simulations,
-        RunPricingVersion(pricing, all_available, UuidV7Source(), clock),
+        RunPricingVersion(
+            pricing, all_available, UuidV7Source(), clock, instances, datasets, artifacts
+        ),
         SimulatePricingVersion(pricing, simulations, current_status, UuidV7Source(), clock),
         process,
         CollectUnreferenced(artifacts, files, runs, simulations),
@@ -311,7 +321,7 @@ def test_the_showcased_version_is_not_deleted_and_another_is(rig: Rig) -> None:
     first, second = rig.version(), rig.version(flat_price_per_ride_chf=2.5)
     rig.run(first)
     rig.run(second)
-    PostgresShowcase(rig.engine).mark(first, PERIOD, T0)
+    PostgresShowcase(rig.engine).mark(first, slot_of(first), T0)
 
     with pytest.raises(IsShowcase):
         rig.pricing.delete(first)
@@ -329,7 +339,7 @@ def test_what_holds_the_showcase_is_not_deleted_and_the_mark_stays(
     first = rig.version()
     rig.run(first)
     showcase = PostgresShowcase(rig.engine)
-    showcase.mark(first, PERIOD, T0)
+    showcase.mark(first, slot_of(first), T0)
     builds = PostgresBuilds(rig.engine)
     instance_version = first.rsplit(".", 1)[0]
     instance = instance_version.rsplit(".", 1)[0]

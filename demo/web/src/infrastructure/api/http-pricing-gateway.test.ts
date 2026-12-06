@@ -26,7 +26,9 @@ const wire = {
     flat_price_kind: 'per_ride',
     flat_price_per_ride_chf: 1,
   },
-  periods: [],
+  day: { date: null, from: '0600', to: '1800', every: 60 },
+  origin: 'day',
+  slots: [{ slot: '0600', level: 100, is_last: false }],
   rules: [
     {
       rule: 'options_shown_at_least_1',
@@ -236,7 +238,11 @@ describe('HttpPricingGateway', () => {
     });
     const body = {
       pricing_version_id: 'x.v1.B',
-      period_id: 'monday-08',
+      slot: '0830',
+      date: '2025-03-10',
+      slot_defaulted: true,
+      slot_not_priced: null,
+      slot_resolved_from_legacy: false,
       headline: { profit: num(4175, 'derived', 'chf') },
       goals: [
         {
@@ -295,7 +301,7 @@ describe('HttpPricingGateway', () => {
 
       expect(fetchImpl.mock.calls[0]?.[0]).toBe('/api/v1/pricing-versions/x.v1.B/result');
       expect(result?.pricingVersionId).toBe('x.v1.B');
-      expect(result?.periodId).toBe('monday-08');
+      expect([result?.slot, result?.date]).toEqual(['0830', '2025-03-10']);
       expect(result?.simulations.modelPrices).toEqual({
         ruleId: 'balanced-score',
         ruleVersion: 1,
@@ -420,6 +426,23 @@ describe('HttpPricingGateway', () => {
       ],
     };
 
+    it('passes the slot a link names to the three result routes', async () => {
+      const fetchImpl = vi.fn<typeof fetch>(() =>
+        Promise.resolve(new Response(JSON.stringify({ items: [] }), { status: 200 })),
+      );
+      const gateway = new HttpPricingGateway(fetchImpl);
+
+      await gateway.result('x.v1.B', '0830').catch(() => null);
+      await gateway.hubPairResults('x.v1.B', '0830');
+      await gateway.hubResults('x.v1.B', 'mon-08');
+
+      expect(fetchImpl.mock.calls.map((call) => call[0])).toEqual([
+        '/api/v1/pricing-versions/x.v1.B/result?period=0830',
+        '/api/v1/pricing-versions/x.v1.B/hub-pair-results?period=0830',
+        '/api/v1/pricing-versions/x.v1.B/hub-results?period=mon-08',
+      ]);
+    });
+
     it('reads the hub-pair route and maps the pair, its options and its legs', async () => {
       const fetchImpl = answering(200, { items: [pair] });
 
@@ -498,7 +521,7 @@ describe('HttpPricingGateway', () => {
     it('reads every stored simulation with its rule parameters', async () => {
       const item = {
         simulation_key: 'k',
-        period_id: 'monday-08',
+        slot: '0830',
         price_scheme: 'flat',
         rule_id: 'balanced-score',
         rule_version: 0,
@@ -513,7 +536,7 @@ describe('HttpPricingGateway', () => {
       expect(fetchImpl.mock.calls[0]?.[0]).toBe('/api/v1/pricing-versions/x.v1.B/simulations');
       expect(found).toEqual([
         {
-          periodId: 'monday-08',
+          slot: '0830',
           priceScheme: 'flat',
           ruleId: 'balanced-score',
           ruleVersion: 0,
@@ -543,7 +566,11 @@ describe('HttpPricingGateway', () => {
     });
     const comparison = {
       instance_version: { id: 'geneva-3km.v1', name: 'Geneva 3 km v1' },
-      period: { id: 'monday-08', name: 'Monday 08:00–09:00' },
+      slot: '0830',
+      date: '2025-03-10',
+      slot_defaulted: false,
+      slot_not_priced: null,
+      slot_resolved_from_legacy: false,
       versions: [
         {
           id: 'geneva-3km.v1.A',
@@ -638,18 +665,19 @@ describe('HttpPricingGateway', () => {
       },
     };
 
-    it('reads the ids and the period and maps columns, groups and numbers', async () => {
+    it('reads the ids and the slot and maps columns, groups and numbers', async () => {
       const fetchImpl = answering(200, comparison);
 
       const found = await new HttpPricingGateway(fetchImpl).compare(
         ['geneva-3km.v1.A', 'geneva-3km.v1.B'],
-        'monday-08',
+        '0830',
       );
 
       expect(fetchImpl.mock.calls[0]?.[0]).toBe(
-        '/api/v1/comparisons?pricing_versions=geneva-3km.v1.A,geneva-3km.v1.B&period=monday-08',
+        '/api/v1/comparisons?pricing_versions=geneva-3km.v1.A,geneva-3km.v1.B&period=0830',
       );
       expect(found.instanceVersion.name).toBe('Geneva 3 km v1');
+      expect([found.slot, found.date]).toEqual(['0830', '2025-03-10']);
       expect(found.versions[0]).toMatchObject({
         letter: 'A',
         flatReference: 'flat-1',
@@ -712,17 +740,17 @@ describe('HttpPricingGateway', () => {
   });
 
   describe('setShowcase', () => {
-    it('PUTs the version and the period to /showcase', async () => {
+    it('PUTs the version and the slot to /showcase', async () => {
       const fetchImpl = answering(200, {});
 
-      await new HttpPricingGateway(fetchImpl).setShowcase('x.v1.B', 'monday-08');
+      await new HttpPricingGateway(fetchImpl).setShowcase('x.v1.B', '0830');
 
       expect(fetchImpl.mock.calls[0]?.[0]).toBe('/api/v1/showcase');
       const init = fetchImpl.mock.calls[0]?.[1];
       expect(init?.method).toBe('PUT');
       expect(JSON.parse(init?.body as string)).toEqual({
         pricing_version_id: 'x.v1.B',
-        period_id: 'monday-08',
+        period_id: '0830',
       });
     });
 
@@ -758,7 +786,8 @@ describe('HttpPricingGateway', () => {
       });
       const fetchImpl = answering(200, {
         pricing_version_id: 'x.v1.B',
-        period_id: 'monday-08',
+        slot: '0830',
+        date: '2025-03-10',
         instance_version_id: 'x.v1',
         instance_version_name: 'X',
         letter: 'B',
@@ -768,7 +797,6 @@ describe('HttpPricingGateway', () => {
           dataset_id: 'd-1',
           city: 'Geneva',
           radius_km: number(3, 'km', 'input'),
-          period_label: 'Monday 08:00\u201309:00',
         },
         car_share_flat: number(30, 'points', 'simulation'),
         car_share_version: number(26, 'points', 'simulation'),
@@ -810,7 +838,8 @@ describe('HttpPricingGateway', () => {
       expect(fetchImpl.mock.calls[0]?.[0]).toBe('/api/v1/showcase');
       expect(found).toEqual({
         pricingVersionId: 'x.v1.B',
-        periodId: 'monday-08',
+        slot: '0830',
+        date: '2025-03-10',
         instanceVersionId: 'x.v1',
         instanceVersionName: 'X',
         letter: 'B',
@@ -818,7 +847,6 @@ describe('HttpPricingGateway', () => {
         datasetId: 'd-1',
         city: 'Geneva',
         radiusKm: number(3, 'km', 'input'),
-        periodLabel: 'Monday 08:00\u201309:00',
         carShareFlat: number(30, 'points', 'simulation'),
         carShareVersion: number(26, 'points', 'simulation'),
         carShareDifference: number(4, 'points', 'simulation'),

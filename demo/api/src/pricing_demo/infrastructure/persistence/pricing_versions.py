@@ -1,4 +1,4 @@
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import datetime
 
 from sqlalchemy import Connection, Engine, delete, extract, func, insert, select, update
@@ -8,12 +8,17 @@ from pricing_demo.domain.builds import DraftChanged, RunActive
 from pricing_demo.domain.city_instances import InstanceVersionNotFound, Number, VersionSealed
 from pricing_demo.domain.pricing_versions import (
     GOAL_NAMES,
+    DraftDay,
+    DraftSlot,
     IsShowcase,
+    Origin,
     PricingGoals,
     PricingVersion,
     PricingVersionNotFound,
     PricingVersionSummary,
+    Slot,
     UnknownBasedOn,
+    VersionDay,
     pricing_letter,
     pricing_version_id,
     pricing_version_state,
@@ -29,12 +34,13 @@ from pricing_demo.infrastructure.persistence.run_repository import (
 from pricing_demo.infrastructure.persistence.tables import (
     city_instances,
     instance_versions,
-    pricing_version_periods,
     pricing_version_simulations,
+    pricing_version_slots,
     pricing_versions,
     run_steps,
     runs,
     showcase,
+    slot_steps,
     solves,
 )
 
@@ -59,7 +65,23 @@ def _version(row) -> PricingVersion:  # type: ignore[no-untyped-def]
         ),
         created_at=row.created_at,
         sealed_at=row.sealed_at,
+        origin=row.origin,
+        day=VersionDay(row.date, getattr(row, "from"), row.to, row.every),
     )
+
+
+def slot_values(version_id: str, slots: Iterable[DraftSlot]) -> list[dict[str, object]]:
+    """The `pricing_version_slots` rows of a version's day."""
+    return [
+        {
+            "id": f"{version_id}.{item.time}",
+            "pricing_version_id": version_id,
+            "time": item.time,
+            "level": item.level,
+            "is_last": item.is_last,
+        }
+        for item in slots
+    ]
 
 
 def pricing_version_values(version: PricingVersion) -> dict[str, object]:
@@ -75,6 +97,17 @@ def pricing_version_values(version: PricingVersion) -> dict[str, object]:
         "flat_price_kind": version.goals.flat_price_kind,
         "created_at": version.created_at,
         "sealed_at": version.sealed_at,
+        "origin": version.origin,
+        **(
+            {}
+            if version.day is None
+            else {
+                "date": version.day.date,
+                "from": version.day.from_,
+                "to": version.day.to,
+                "every": version.day.every,
+            }
+        ),
     }
 
 
@@ -87,7 +120,7 @@ class PostgresPricingVersions:
         instance_version_id: str,
         name: str | None,
         goals: PricingGoals,
-        period_id: str,
+        day: DraftDay,
         based_on_id: str | None,
         created_at: datetime,
         kept_from_id: str | None = None,
@@ -140,13 +173,11 @@ class PostgresPricingVersions:
                 kept_from_id=kept_from_id,
                 goals=goals,
                 created_at=created_at,
+                origin="day",
+                day=VersionDay(day.date, day.from_, day.to, day.every),
             )
             connection.execute(insert(pricing_versions).values(pricing_version_values(version)))
-            connection.execute(
-                insert(pricing_version_periods).values(
-                    pricing_version_id=version.id, period_id=period_id
-                )
-            )
+            connection.execute(insert(pricing_version_slots), slot_values(version.id, day.slots))
             return version
 
     def get(self, version_id: str) -> PricingVersion | None:
@@ -156,14 +187,34 @@ class PostgresPricingVersions:
             ).first()
         return _version(row) if row else None
 
-    def period_ids(self, version_id: str) -> Sequence[str]:
+    def slot_ids(self, version_id: str) -> Sequence[str]:
         with self._engine.connect() as connection:
             return list(
                 connection.execute(
-                    select(pricing_version_periods.c.period_id)
-                    .where(pricing_version_periods.c.pricing_version_id == version_id)
-                    .order_by(pricing_version_periods.c.period_id)
+                    select(pricing_version_slots.c.id)
+                    .where(pricing_version_slots.c.pricing_version_id == version_id)
+                    .order_by(pricing_version_slots.c.time)
                 ).scalars()
+            )
+
+    def slots_of(self, version_id: str) -> Sequence[Slot]:
+        with self._engine.connect() as connection:
+            return [
+                Slot(row.id, row.time, row.level, row.is_last)
+                for row in connection.execute(
+                    select(pricing_version_slots)
+                    .where(pricing_version_slots.c.pricing_version_id == version_id)
+                    .order_by(pricing_version_slots.c.time)
+                )
+            ]
+
+    def set_origin(self, version_id: str, origin: Origin) -> None:
+        """Set the version's origin, nothing else (the e2e suite's seam)."""
+        with self._engine.begin() as connection:
+            connection.execute(
+                update(pricing_versions)
+                .where(pricing_versions.c.id == version_id)
+                .values(origin=origin)
             )
 
     def list_for(self, instance_version_id: str) -> Sequence[PricingVersionSummary]:
@@ -367,9 +418,10 @@ def active_run_of(connection: Connection, pricing_version_ids: list[str]) -> str
 
 def remove_pricing_versions(connection: Connection, ids: list[str]) -> None:
     """Inside the transaction that holds the rows: refuse while a run is active, then remove
-    the versions' solves and links to simulations, the runs (steps first) and the versions
-    (periods cascade); runs go before the versions so the foreign key of
-    `runs.pricing_version_id` never blocks an allowed deletion."""
+    the versions' solves and links to simulations, the runs (steps first), the `slot_steps`
+    rows of their slots and the versions (slots cascade); runs go before the versions so the
+    foreign key of `runs.pricing_version_id` never blocks an allowed deletion, and the runs'
+    steps before the slots they name."""
     if not ids:
         return
     active = active_run_of(connection, ids)
@@ -384,4 +436,8 @@ def remove_pricing_versions(connection: Connection, ids: list[str]) -> None:
     run_ids = select(runs.c.id).where(runs.c.pricing_version_id.in_(ids))
     connection.execute(delete(run_steps).where(run_steps.c.run_id.in_(run_ids)))
     connection.execute(delete(runs).where(runs.c.pricing_version_id.in_(ids)))
+    slot_ids = select(pricing_version_slots.c.id).where(
+        pricing_version_slots.c.pricing_version_id.in_(ids)
+    )
+    connection.execute(delete(slot_steps).where(slot_steps.c.slot_id.in_(slot_ids)))
     connection.execute(delete(pricing_versions).where(pricing_versions.c.id.in_(ids)))

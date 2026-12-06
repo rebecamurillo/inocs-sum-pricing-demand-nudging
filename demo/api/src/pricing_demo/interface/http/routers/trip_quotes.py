@@ -26,10 +26,10 @@ def build_trip_quotes_router(quote: QuoteTrip) -> APIRouter:
         response_model=TripQuoteResponse,
         responses={
             404: _problem(
-                "`pricing_version_not_found`, or `no_result`: the version has no finished result"
+                "`pricing_version_not_found`, or `no_result`: no slot of the version has a result"
             ),
             422: _problem(
-                "`no_point`, `malformed_point`, `period_not_priced`, or the request is not valid"
+                "`no_point`, `malformed_point`, `slot_unknown`, or the request is not valid"
             ),
             500: _problem("Unexpected error"),
         },
@@ -38,7 +38,10 @@ def build_trip_quotes_router(quote: QuoteTrip) -> APIRouter:
         pricing_version: Annotated[str, Query(description="The pricing version's id.")],
         period: Annotated[
             str | None,
-            Query(description="The period's key; the version's only period when absent."),
+            Query(
+                description="The slot, as `HHMM` (or a legacy period id or `mon-08` on a "
+                "version priced as one period); the first slot with a result when absent."
+            ),
         ] = None,
         from_point: Annotated[
             str | None, Query(alias="from", description="Point A as `lat,lon`.")

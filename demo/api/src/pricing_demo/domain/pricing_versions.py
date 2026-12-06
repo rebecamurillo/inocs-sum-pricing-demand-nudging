@@ -1,7 +1,7 @@
 """Pricing versions: the goals of one built instance version, saved under a letter."""
 
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pricing_demo.domain.city_instances import Number, VersionStatus
@@ -15,6 +15,10 @@ DEFAULT_GOALS: tuple[Number, Number, Number, Number] = (0.60, 0.60, 8.0, 0.5)
 FALLBACK_KEPT: tuple[Number, Number, Number, Number] = (2.0, 2.8, 10, 1.00)
 
 PricingState = Literal["draft", "queued", "running", "failed", "cancelled", "result"]
+# `one_period`: a version that priced the one period before days existed, migrated to a
+# one-slot day; `day`: a version set up as a day.
+Origin = Literal["one_period", "day"]
+ORIGINS: tuple[Origin, ...] = ("one_period", "day")
 
 _RUN_STATES: dict[RunState, PricingState] = {
     RunState.QUEUED: "queued",
@@ -103,6 +107,30 @@ class SimulationCurrent(DomainError):
         )
 
 
+class DayRunNotAvailable(DomainError):
+    """Until the day run exists, a pricing run prices only a day of one slot at the routing
+    moment of the data set."""
+
+    def __init__(self, version_id: str) -> None:
+        self.version_id = version_id
+        super().__init__(
+            f"The pricing version {version_id} has a day other than one slot at the routing "
+            "moment of its data set: a run of such a day is not available yet."
+        )
+
+
+class NotOnePeriodShape(DomainError):
+    """Only a sealed version whose day is one slot at the routing moment of its data set can
+    take the origin `one_period`."""
+
+    def __init__(self, version_id: str) -> None:
+        self.version_id = version_id
+        super().__init__(
+            f"The pricing version {version_id} is not a sealed day of one slot at the routing "
+            "moment of its data set."
+        )
+
+
 class SealedWithoutRun(DomainError):
     """A sealed pricing version always has a run: sealing and queueing are one transaction."""
 
@@ -146,6 +174,46 @@ GOAL_NAMES = (
 
 
 @dataclass(frozen=True)
+class VersionDay:
+    """The day of a pricing version: its date (None until it is set), the first and last slot
+    times (`HHMM`) and the minutes between two slots."""
+
+    date: date | None
+    from_: str
+    to: str
+    every: int
+
+
+@dataclass(frozen=True)
+class Slot:
+    """One slot of a pricing version: its id `{pricing version}.{HHMM}`, its time, its demand
+    level in percent and whether it is the last of the day."""
+
+    id: str
+    time: str
+    level: int
+    is_last: bool
+
+
+@dataclass(frozen=True)
+class DraftSlot:
+    time: str
+    level: int
+    is_last: bool
+
+
+@dataclass(frozen=True)
+class DraftDay:
+    """The day a new draft is stored with, its slots computed by the caller."""
+
+    date: date | None
+    from_: str
+    to: str
+    every: int
+    slots: tuple[DraftSlot, ...]
+
+
+@dataclass(frozen=True)
 class PricingVersion:
     id: str
     instance_version_id: str
@@ -159,6 +227,8 @@ class PricingVersion:
     # The sealed version whose fare, parking fee, options shown and flat price this draft kept;
     # None when it started from the fallback values or that version was deleted.
     kept_from_id: str | None = None
+    origin: Origin = "day"
+    day: VersionDay | None = None
 
 
 @dataclass(frozen=True)

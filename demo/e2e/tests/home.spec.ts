@@ -48,6 +48,30 @@ function tileLine(figure: number, flat: number): string {
   return `${what} for every 100 simulated travellers, against a flat bike price of ${price}`;
 }
 
+/** How a screen names a slot: "Mon 10 Mar 2025 · 08:30" (the e2e data's date is a Monday). */
+function slotText(date: string | null, slot: string): string {
+  const time = `${slot.slice(0, 2)}:${slot.slice(2, 4)}`;
+  if (date === null) return time;
+  const [year, month, day] = date.split('-').map(Number);
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const weekday = weekdays[new Date(Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1)).getUTCDay()];
+  return `${weekday ?? ''} ${String(day)} ${months[(month ?? 1) - 1] ?? ''} ${String(year)} \u00b7 ${time}`;
+}
+
 async function expectShowcase(page: Page, showcase: ShowcaseAnswer) {
   const figure = roundHalfAway(showcase.car_share_difference.value);
   const tile = page.getByTestId('home-tile');
@@ -60,7 +84,7 @@ async function expectShowcase(page: Page, showcase: ShowcaseAnswer) {
       (showcase.rule.rule_current ? '' : ` \u00b7 older rule (v${String(showcase.rule.version)})`),
   );
   await expect(tile).toContainText(
-    `${showcase.scope.city}, ${String(showcase.scope.radius_km.value)} km zone, ${showcase.scope.period_label} \u00b7 Version ${showcase.letter} of ${showcase.instance_version_name}`,
+    `${showcase.scope.city}, ${String(showcase.scope.radius_km.value)} km zone, ${slotText(showcase.date, showcase.slot)} \u00b7 Version ${showcase.letter} of ${showcase.instance_version_name}`,
   );
   await expect(tile).toContainText(PROVISIONAL);
   await expect(page.getByTestId('home-legend')).toHaveText(LEGEND);
@@ -170,9 +194,9 @@ test.describe('Home', () => {
     const { version } = await buildFakeInstance(request, control);
     const { id } = await finishVersion(request, version, 'Showcased');
     const result = (await (await request.get(`/api/v1/pricing-versions/${id}/result`)).json()) as {
-      period_id: string;
+      slot: string;
     };
-    await putShowcase(request, id, result.period_id);
+    await putShowcase(request, id, result.slot);
     const showcase = await readShowcase(request);
     expect(showcase.hubs.length).toBeGreaterThan(0);
     expect(showcase.hub_pairs.length).toBeGreaterThan(0);

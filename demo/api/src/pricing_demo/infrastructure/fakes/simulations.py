@@ -15,7 +15,7 @@ from pricing_demo.domain.traveller_simulation import SimulationRule
 def _slot(link: SimulationLink) -> tuple[str, str, str, str, int]:
     return (
         link.pricing_version_id,
-        link.period_id,
+        link.slot_id,
         link.price_scheme,
         link.rule_id,
         link.rule_version,
@@ -56,7 +56,7 @@ class InMemorySimulations:
             ]
         return sorted(
             found,
-            key=lambda item: (item.period_id, item.price_scheme, item.rule_id, item.rule_version),
+            key=lambda item: (item.slot_id, item.price_scheme, item.rule_id, item.rule_version),
         )
 
     def linked_of(self, pricing_version_id: str) -> list[LinkedSimulation]:
@@ -65,7 +65,7 @@ class InMemorySimulations:
             return [
                 LinkedSimulation(
                     item.pricing_version_id,
-                    item.period_id,
+                    item.slot_id,
                     item.price_scheme,
                     item.rule_id,
                     item.rule_version,

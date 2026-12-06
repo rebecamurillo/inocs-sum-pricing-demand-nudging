@@ -79,8 +79,9 @@ export function flatColumnHeader(reference: FlatReference, all: readonly FlatRef
   return parts.join(' · ');
 }
 
-export const compareScopeLine = (instanceLabel: string, periodLabel: string): string =>
-  `${instanceLabel} · ${periodLabel}`;
+/** "Geneva 3 km v1 · Mon 10 Mar 2025 · 08:30": the instance version and the slot compared. */
+export const compareScopeLine = (instanceLabel: string, slotText: string): string =>
+  `${instanceLabel} · ${slotText}`;
 
 function joinAnd(items: readonly string[]): string {
   const last = items[items.length - 1] ?? '';
@@ -270,7 +271,7 @@ const ROW_LABELS: Readonly<Record<string, string>> = {
   revenue: 'Revenue',
   cost: 'Cost',
   mean_bike_price: 'Mean price paid per bike ride',
-  stations_empty_or_full: 'Stations empty or full at 09:00',
+  stations_empty_or_full: 'Stations empty or full at the end of the slot',
   displaced: 'Travellers who did not get their first choice',
   bike_price_range: 'Range of the prices offered',
   rides_under_cost: 'Rides under the cost',

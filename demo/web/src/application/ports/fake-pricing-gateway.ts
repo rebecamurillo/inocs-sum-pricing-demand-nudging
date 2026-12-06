@@ -43,7 +43,8 @@ const headlineNumber = (
 /** A showcase of the fakes' city: two hubs, one pair with bike rides, flat 4 points above. */
 export const sampleShowcase: Showcase = {
   pricingVersionId: 'geneva-3km.v1.B',
-  periodId: 'monday-08',
+  slot: '0830',
+  date: '2025-03-10',
   instanceVersionId: 'geneva-3km.v1',
   instanceVersionName: 'Geneva 3 km v1',
   letter: 'B',
@@ -51,7 +52,6 @@ export const sampleShowcase: Showcase = {
   datasetId: 'geneva-1',
   city: 'Geneva',
   radiusKm: headlineNumber(3, 'km', 'input'),
-  periodLabel: 'Monday 08:00\u201309:00',
   carShareFlat: headlineNumber(30, 'points', 'simulation'),
   carShareVersion: headlineNumber(26, 'points', 'simulation'),
   carShareDifference: headlineNumber(4, 'points', 'simulation'),
@@ -153,7 +153,10 @@ export function samplePricingDraft(
     runId: null,
     keptFrom: { id: 'geneva-3km.v1.C', letter: 'C' },
     goals,
-    periods: [{ id: 'monday-08', key: 'mon-08', label: 'Monday 08:00–09:00' }],
+    // A version priced as the one period: the traveller view offers it.
+    day: { date: '2025-03-10', from: '0830', to: '0830', every: 60 },
+    origin: 'one_period',
+    slots: [{ slot: '0830', level: 100, isLast: true }],
     rules: pricingRulesOf(goals),
     lastDurationS: null,
     ...rest,
@@ -269,7 +272,8 @@ export function samplePricingResult(overrides: Partial<PricingResult> = {}): Pri
     n(value, source, unit, 'advanced');
   return {
     pricingVersionId: 'geneva-3km.v1.A',
-    periodId: 'monday-08',
+    slot: '0830',
+    date: '2025-03-10',
     simulations: {
       modelPrices: outcome(30000, 30000, 12240, 1240, 12000, 11544.4, 7369),
       flat: outcome(33000, 28000, 11240, 2115, 11000, 11269.2, 7369),
@@ -362,7 +366,7 @@ export function sampleStoredSimulations(earlier = false): StoredSimulation[] {
     parameters: Record<string, number>,
     createdAt: string,
   ): StoredSimulation => ({
-    periodId: 'monday-08',
+    slot: '0830',
     priceScheme,
     ruleId: 'balanced-score',
     ruleVersion,
@@ -691,7 +695,8 @@ export function fakeComparison(
   ];
   return {
     instanceVersion: { id: sorted[0]?.instanceVersionId ?? '', name: 'Geneva 3 km v1' },
-    period: { id: 'monday-0800', name: 'Monday 08:00–09:00' },
+    slot: '0830',
+    date: '2025-03-10',
     versions: sorted.map((version) => ({
       id: version.id,
       letter: version.letter,
@@ -749,7 +754,13 @@ export interface FakePricing {
   /** The ids of the versions a simulation run was queued for, in order. */
   readonly simulated: () => readonly string[];
   /** The `setShowcase` calls, in order. */
-  readonly showcaseSet: () => readonly { pricingVersionId: string; periodId: string }[];
+  readonly showcaseSet: () => readonly { pricingVersionId: string; slot: string }[];
+  /** The slot each result, hub-pair results and hub results read asked for, in order. */
+  readonly resultCalls: () => readonly {
+    readonly kind: 'result' | 'hub-pairs' | 'hubs';
+    readonly id: string;
+    readonly period: string | null;
+  }[];
 }
 
 /**
@@ -777,7 +788,12 @@ export function fakePricing(
 ): FakePricing {
   let stored = [...initial];
   const simulated: string[] = [];
-  const showcaseSet: { pricingVersionId: string; periodId: string }[] = [];
+  const showcaseSet: { pricingVersionId: string; slot: string }[] = [];
+  const resultCalls: {
+    kind: 'result' | 'hub-pairs' | 'hubs';
+    id: string;
+    period: string | null;
+  }[] = [];
   let showcaseNow = details.showcase ?? null;
   const replace = (next: PricingVersion) => {
     stored = stored.map((version) => (version.id === next.id ? next : version));
@@ -789,35 +805,38 @@ export function fakePricing(
     get: (id) => Promise.resolve(stored.find((version) => version.id === id) ?? null),
     getShowcase: () =>
       showcaseNow instanceof Error ? Promise.reject(showcaseNow) : Promise.resolve(showcaseNow),
-    setShowcase: (pricingVersionId, periodId) => {
+    setShowcase: (pricingVersionId, slot) => {
       if (details.setShowcaseFails === true) {
         return Promise.reject(new Error("The demonstrator's API did not answer."));
       }
-      showcaseSet.push({ pricingVersionId, periodId });
+      showcaseSet.push({ pricingVersionId, slot });
       const found = stored.find((version) => version.id === pricingVersionId);
       showcaseNow = {
         ...sampleShowcase,
         pricingVersionId,
-        periodId,
+        slot,
         letter: found?.letter ?? pricingVersionId.slice(pricingVersionId.lastIndexOf('.') + 1),
       };
       return Promise.resolve();
     },
-    result: (id) => {
+    result: (id, period = null) => {
+      resultCalls.push({ kind: 'result', id, period });
       if (id in results) return Promise.resolve(results[id] ?? null);
       const found = stored.find((version) => version.id === id);
       return Promise.resolve(
         found?.state === 'result' ? samplePricingResult({ pricingVersionId: id }) : null,
       );
     },
-    hubPairResults: (id) => {
+    hubPairResults: (id, period = null) => {
+      resultCalls.push({ kind: 'hub-pairs', id, period });
       if (details.hubPairs !== undefined && id in details.hubPairs) {
         return Promise.resolve(details.hubPairs[id] ?? null);
       }
       const found = stored.find((version) => version.id === id);
       return Promise.resolve(found?.state === 'result' ? sampleHubPairResults() : null);
     },
-    hubResults: (id) => {
+    hubResults: (id, period = null) => {
+      resultCalls.push({ kind: 'hubs', id, period });
       if (details.hubs !== undefined && id in details.hubs) {
         return Promise.resolve(details.hubs[id] ?? null);
       }
@@ -915,6 +934,7 @@ export function fakePricing(
     versions: () => stored,
     simulated: () => simulated,
     showcaseSet: () => showcaseSet,
+    resultCalls: () => resultCalls,
   };
 }
 

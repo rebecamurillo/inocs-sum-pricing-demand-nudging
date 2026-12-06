@@ -200,7 +200,7 @@ export interface FakeTrips {
   /** Whether the following route options say the data set has bus shapes (default true). */
   readonly busShapes: (value: boolean) => void;
   readonly routeCalls: {
-    instanceVersionId: string;
+    pricingVersionId: string;
     period: string | null;
     originHubId: string;
     destinationHubId: string;
@@ -252,8 +252,8 @@ export function fakeTrips(places: readonly PlaceLine[] = samplePlaces): FakeTrip
       };
       return Promise.resolve(quote);
     },
-    routeOptions: (instanceVersionId, period, originHubId, destinationHubId) => {
-      routeCalls.push({ instanceVersionId, period, originHubId, destinationHubId });
+    routeOptions: (pricingVersionId, period, originHubId, destinationHubId) => {
+      routeCalls.push({ pricingVersionId, period, originHubId, destinationHubId });
       return Promise.resolve(sampleRouteOptions(busShapes));
     },
   };

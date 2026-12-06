@@ -92,6 +92,7 @@ const pricing = (
   letter: string,
   state: PricingVersion['state'],
   name = `Version ${letter}`,
+  origin: PricingVersion['origin'] = 'one_period',
 ): PricingVersion =>
   ({
     id: `${instanceVersionId}.${letter}`,
@@ -99,7 +100,8 @@ const pricing = (
     letter,
     name,
     state,
-    periods: [{ id: 'p', key: 'mon-08', label: 'Monday 08:00–09:00' }],
+    origin,
+    slots: [{ slot: '0830', level: 100, isLast: true }],
   }) as unknown as PricingVersion;
 
 describe('finishedVersionChoices', () => {
@@ -143,6 +145,16 @@ describe('finishedVersionChoices', () => {
     expect(choices.map((choice) => choice.letter)).toEqual(['A', 'C']);
   });
 
+  it('does not offer a version set up as a day', () => {
+    const choices = finishedVersionChoices(menu, {
+      'geneva-3km.v1': [
+        pricing('geneva-3km.v1', 'A', 'result', 'Day', 'day'),
+        pricing('geneva-3km.v1', 'B', 'result'),
+      ],
+    });
+    expect(choices.map((choice) => choice.letter)).toEqual(['B']);
+  });
+
   it('offers nothing without a finished version', () => {
     expect(
       finishedVersionChoices(menu, { 'geneva-3km.v1': [pricing('geneva-3km.v1', 'A', 'draft')] }),
@@ -163,7 +175,8 @@ describe('the instance sentence and the time slots', () => {
   });
 
   it('lists the 17 hours from 06:00 to 23:00 with the priced ones selectable', () => {
-    const slots = timeSlots([{ id: 'p', key: 'mon-08', label: 'Monday 08:00–09:00' }]);
+    // Slot 0830 prices the cell of hour 08, which keeps its key mon-08.
+    const slots = timeSlots([{ slot: '0830', level: 100, isLast: true }]);
     expect(slots).toHaveLength(17);
     expect(slots[0]).toEqual({
       key: 'mon-06',

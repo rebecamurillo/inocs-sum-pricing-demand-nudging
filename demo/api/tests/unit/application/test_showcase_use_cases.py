@@ -1,3 +1,4 @@
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -9,10 +10,12 @@ from pricing_demo.domain.pricing_versions import (
     NoShowcase,
     PricingVersionNotFound,
     ResultNotFound,
+    Slot,
 )
 from pricing_demo.domain.runs import StepName
+from pricing_demo.domain.slots import SlotUnknown
 from pricing_demo.domain.traveller_simulation import BalancedScore
-from tests.support.results import PERIOD, ResultRig
+from tests.support.results import LEGACY_PERIOD, SLOT, ResultRig, slot_id_of
 
 
 @pytest.fixture
@@ -33,7 +36,7 @@ def test_a_finished_version_is_marked_and_read_back_with_its_headline_numbers(
     mark = rig.mark.execute(version)
     view = rig.get_showcase.execute()
 
-    assert (mark.pricing_version_id, mark.period_id) == (version, PERIOD)
+    assert (mark.pricing_version_id, mark.slot_id) == (version, slot_id_of(version))
     assert view.mark == mark
     assert view.letter == "A"
     assert view.instance_version_id == "geneva-3km.v1"
@@ -61,11 +64,29 @@ def test_a_version_without_a_result_cannot_be_marked(rig: ResultRig) -> None:
     assert rig.rig.showcase.current() is None
 
 
-def test_a_period_the_version_does_not_price_cannot_be_marked(rig: ResultRig) -> None:
+def test_a_key_that_names_no_slot_of_the_version_is_slot_unknown(rig: ResultRig) -> None:
     version = rig.finished()
 
-    with pytest.raises(NoResult):
+    with pytest.raises(SlotUnknown):
         rig.mark.execute(version, "geneva-3km.v1.tue-08")
+    assert rig.rig.showcase.current() is None
+
+
+def test_a_slot_without_a_result_is_never_replaced_by_another(rig: ResultRig) -> None:
+    version = rig.finished()
+    rig.rig.pricing._slots[version].append(Slot(f"{version}.0930", "0930", 100, True))
+
+    with pytest.raises(NoResult):
+        rig.mark.execute(version, "0930")
+    assert rig.rig.showcase.current() is None
+
+
+def test_the_slot_or_the_legacy_period_of_a_one_period_version_is_marked(rig: ResultRig) -> None:
+    version = rig.finished()
+    rig.rig.pricing.set_origin(version, "one_period")
+
+    for key in (SLOT, LEGACY_PERIOD):
+        assert rig.mark.execute(version, key).slot_id == slot_id_of(version)
 
 
 def test_an_unknown_version_cannot_be_marked(rig: ResultRig) -> None:
@@ -105,7 +126,7 @@ def test_the_showcase_carries_the_scope_the_flat_price_and_the_study_circle(
     view = rig.get_showcase.execute()
 
     assert view.dataset_id
-    assert (view.city, view.period_label) == ("Geneva", "Monday 08:00\u201309:00")
+    assert (view.city, view.slot, view.date) == ("Geneva", SLOT, date(2025, 3, 10))
     assert view.radius_km.value == 3
     assert (view.radius_km.unit, view.radius_km.source) == ("km", "input")
     assert view.flat_price.value == 1.25
@@ -171,7 +192,9 @@ def test_the_hub_pairs_are_the_pairs_with_bike_rides_with_their_hub_centres(
     version = rig.finished()
     rig.mark.execute(version)
     found = rig.lookup.find(version)
-    instance_key = rig.rig.artifacts.links_of("geneva-3km.v1")[StepName.TRAVELLERS_AND_BIKES]
+    instance_key = rig.rig.artifacts.links_of_slot(slot_id_of(version))[
+        StepName.TRAVELLERS_AND_BIKES
+    ]
     expected = derived_pair_bike_rides(
         offered_rides(
             rig.rig.solves.rows(found.solve.key), rig.rig.read_model.route_options(instance_key)

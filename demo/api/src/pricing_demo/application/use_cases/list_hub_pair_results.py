@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from pricing_demo.application.ports.artifacts import Artifacts
 from pricing_demo.application.ports.read_model import ReadModel
 from pricing_demo.application.ports.solves import Solves
-from pricing_demo.application.result_lookup import ResultLookup
+from pricing_demo.application.result_lookup import FoundResult, ResultLookup
 from pricing_demo.domain.derived_result import PairNumbers
 from pricing_demo.domain.numbers import Number
 from pricing_demo.domain.pricing_versions import ResultNotFound
@@ -47,9 +47,13 @@ class ListHubPairResults:
         self._artifacts = artifacts
         self._read_model = read_model
 
-    def execute(self, version_id: str, period_id: str | None = None) -> list[HubPairResult]:
-        found = self._lookup.find(version_id, period_id)
-        instance_key = self._artifacts.links_of(found.version.instance_version_id).get(
+    def execute(
+        self, version_id: str, slot: str | None = None
+    ) -> tuple[FoundResult, list[HubPairResult]]:
+        """The slot shown and its hub pairs; `slot` is read by the one slot parser. The options
+        are the slot's, read through its `slot_steps` row."""
+        found = self._lookup.find(version_id, slot)
+        instance_key = self._artifacts.links_of_slot(found.slot_id).get(
             StepName.TRAVELLERS_AND_BIKES
         )
         if instance_key is None:
@@ -78,7 +82,7 @@ class ListHubPairResults:
                     None if row is None else Number(row.flow, "travellers", "model", "headline"),
                 )
             )
-        return [
+        return found, [
             HubPairResult(pair, tuple(by_pair.get((pair.origin_hub, pair.destination_hub), ())))
             for pair in found.summary.numbers.pairs
         ]

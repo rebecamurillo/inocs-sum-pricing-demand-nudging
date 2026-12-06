@@ -42,7 +42,6 @@ from pricing_demo.domain.city_instances import (
     DraftExists,
     InstanceVersionNotFound,
     InvalidInstanceName,
-    PeriodNotFound,
     VersionSealed,
 )
 from pricing_demo.domain.comparison import DifferentInstances, VersionCountOutOfRange
@@ -51,11 +50,13 @@ from pricing_demo.domain.failure_codes import UnknownFailureCode
 from pricing_demo.domain.pricing_rules import PricingRuleBroken
 from pricing_demo.domain.pricing_versions import (
     AlreadyRun,
+    DayRunNotAvailable,
     HasPricingVersions,
     InstanceNotBuilt,
     IsShowcase,
     NoResult,
     NoShowcase,
+    NotOnePeriodShape,
     PricingVersionNotFound,
     ResultNotFound,
     SealedWithoutRun,
@@ -68,14 +69,13 @@ from pricing_demo.domain.runs import (
     RunAlreadyFinished,
     RunNotFound,
 )
+from pricing_demo.domain.slots import SlotUnknown
 from pricing_demo.domain.system_status import IncompleteSystemStatus, InvalidComponentStatus
 from pricing_demo.domain.traveller_simulation import SimulationCheckFailed
 from pricing_demo.domain.trip_quotes import (
     HubPairNotFound,
     MalformedPoint,
     NoPoint,
-    PeriodNotPriced,
-    UnknownPeriodKey,
 )
 from pricing_demo.interface.http.schemas import (
     BlockingReasonResponse,
@@ -153,7 +153,6 @@ DOMAIN_PROBLEMS: Mapping[type[DomainError], Problem] = {
         404, "instance_version_not_found", "The instance version does not exist"
     ),
     VersionNotBuilt: Problem(409, "version_not_built", "The version has no stored build"),
-    PeriodNotFound: Problem(404, "period_not_found", "The version has no such period"),
     CityInstanceNotFound: Problem(
         404, "city_instance_not_found", "The city instance does not exist"
     ),
@@ -174,10 +173,17 @@ DOMAIN_PROBLEMS: Mapping[type[DomainError], Problem] = {
     ),
     NoPoint: Problem(422, "no_point", "A trip quote needs at least one point"),
     MalformedPoint: Problem(422, "malformed_point", "The point is not a latitude and longitude"),
-    PeriodNotPriced: Problem(
-        422, "period_not_priced", "The pricing version did not price the period"
+    SlotUnknown: Problem(422, "slot_unknown", "The pricing version has no such slot"),
+    DayRunNotAvailable: Problem(
+        409,
+        "day_run_not_available",
+        "Only a day of one slot at the routing moment of its data set can run yet",
     ),
-    UnknownPeriodKey: Problem(422, "unknown_period", "The instance version has no such period"),
+    NotOnePeriodShape: Problem(
+        409,
+        "not_one_period_shape",
+        "The pricing version is not a sealed day of one slot at its data set's routing moment",
+    ),
     HubPairNotFound: Problem(404, "hub_pair_not_found", "The instance has no such hub pair"),
     IsShowcase: Problem(409, "is_showcase", "The pricing version is the showcase"),
     NoShowcase: Problem(404, "no_showcase", "No pricing version is the showcase"),

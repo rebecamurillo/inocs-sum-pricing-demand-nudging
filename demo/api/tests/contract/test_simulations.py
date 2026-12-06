@@ -29,10 +29,10 @@ from pricing_demo.domain.traveller_simulation import (
 from pricing_demo.infrastructure.fakes.pricing_versions import FakePricingVersions
 from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
 from pricing_demo.infrastructure.fakes.simulations import InMemorySimulations
+from tests.support.pricing_versions import ONE_SLOT_DAY
 from tests.support.runs import T0, later
 
 VERSION = "geneva-3km.v1"
-PERIOD = f"{VERSION}.mon-08"
 
 
 def outputs() -> SimulationOutputs:
@@ -54,7 +54,6 @@ def stored(key: str, kind: str = "flat", at: datetime = T0) -> StoredSimulation:
     return StoredSimulation(
         key=key,
         instance_key="i" * 64,
-        period_id=PERIOD,
         outputs=outputs(),
         scheme_kind=kind,  # type: ignore[arg-type]
         solve_key=None if kind == "flat" else "s" * 64,
@@ -69,7 +68,8 @@ def stored(key: str, kind: str = "flat", at: datetime = T0) -> StoredSimulation:
 
 
 def link(version: str, key: str, scheme: str = "flat", at: datetime = T0) -> SimulationLink:
-    return SimulationLink(version, PERIOD, scheme, "balanced-score", 1, key, at)
+    # The one slot of a version stored with `ONE_SLOT_DAY`.
+    return SimulationLink(version, f"{version}.0830", scheme, "balanced-score", 1, key, at)
 
 
 @dataclass
@@ -95,7 +95,9 @@ def env(request: pytest.FixtureRequest) -> Iterator[Env]:
         pricing = FakePricingVersions(runs, simulations=simulations)
 
         def new_fake_version(letter: str) -> str:
-            return pricing.create_draft(VERSION, None, new_draft_goals(None), PERIOD, None, T0).id
+            return pricing.create_draft(
+                VERSION, None, new_draft_goals(None), ONE_SLOT_DAY, None, T0
+            ).id
 
         def fake_children(key: str) -> tuple[int, int, int, int]:
             found = simulations.get(key)

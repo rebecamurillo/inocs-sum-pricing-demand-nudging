@@ -3,11 +3,13 @@ from typing import Protocol
 
 from fastapi import APIRouter, Response
 
+from pricing_demo.domain.pricing_versions import Origin
 from pricing_demo.domain.system_status import ComponentName, ComponentState
 from pricing_demo.interface.http.schemas import (
     ComponentAnswerRequest,
     CreatedCityDataset,
     PricingModelSettings,
+    PricingVersionOriginRequest,
 )
 
 
@@ -37,6 +39,12 @@ class E2ETestSeam(Protocol):
 
     def release_run(self, run_id: str) -> None:
         """Let the held step of the run finish."""
+        ...
+
+    def set_pricing_version_origin(self, version_id: str, origin: Origin) -> None:
+        """Set the origin of a sealed pricing version whose day is one slot at its data set's
+        routing moment, and nothing else. Raises `PricingVersionNotFound`, and
+        `NotOnePeriodShape` for any other version."""
         ...
 
     def reset(self) -> None:
@@ -76,6 +84,13 @@ def build_test_control_router(seam: E2ETestSeam) -> APIRouter:
     @router.post("/runs/{run_id}/release", status_code=204)
     def release_run(run_id: str) -> Response:
         seam.release_run(run_id)
+        return Response(status_code=204)
+
+    @router.put("/pricing-versions/{version_id}/origin", status_code=204)
+    def set_pricing_version_origin(
+        version_id: str, request: PricingVersionOriginRequest
+    ) -> Response:
+        seam.set_pricing_version_origin(version_id, request.origin)
         return Response(status_code=204)
 
     @router.post("/reset", status_code=204)

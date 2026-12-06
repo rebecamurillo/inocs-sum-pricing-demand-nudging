@@ -84,7 +84,9 @@ export interface HubDifference {
 
 export interface Comparison {
   readonly instanceVersion: { readonly id: string; readonly name: string };
-  readonly period: { readonly id: string; readonly name: string };
+  /** The slot compared, `HHMM`, and the first version's date (null when it has none). */
+  readonly slot: string;
+  readonly date: string | null;
   readonly versions: readonly ComparedVersion[];
   readonly flatReferences: readonly FlatReference[];
   readonly groups: readonly ComparisonGroup[];

@@ -123,7 +123,7 @@ describe('the in-memory pricing gateway', () => {
     expect((await gateway.result('geneva-3km.v1.A'))?.pricingVersionId).toBe('geneva-3km.v1.A');
     expect(await gateway.result('geneva-3km.v1.D')).toBeNull();
 
-    const own = samplePricingResult({ periodId: 'other' });
+    const own = samplePricingResult({ slot: '0930' });
     const supplied = fakePricing([sampleSealedPricing()], {
       'geneva-3km.v1.A': own,
       'geneva-3km.v1.D': null,
@@ -291,18 +291,16 @@ describe('fakePricing showcase', () => {
 });
 
 describe('fakePricing setShowcase', () => {
-  it('records the call and replaces the showcase with that version and period', async () => {
+  it('records the call and replaces the showcase with that version and slot', async () => {
     const fake = fakePricing([], {}, { showcase: sampleShowcase });
 
-    await fake.gateway.setShowcase('geneva-3km.v1.C', 'tuesday-09');
+    await fake.gateway.setShowcase('geneva-3km.v1.C', '0930');
 
-    expect(fake.showcaseSet()).toEqual([
-      { pricingVersionId: 'geneva-3km.v1.C', periodId: 'tuesday-09' },
-    ]);
+    expect(fake.showcaseSet()).toEqual([{ pricingVersionId: 'geneva-3km.v1.C', slot: '0930' }]);
     const now = await fake.gateway.getShowcase();
     expect(now).toMatchObject({
       pricingVersionId: 'geneva-3km.v1.C',
-      periodId: 'tuesday-09',
+      slot: '0930',
       letter: 'C',
     });
   });

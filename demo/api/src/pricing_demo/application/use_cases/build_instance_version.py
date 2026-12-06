@@ -11,7 +11,7 @@ from pricing_demo.domain.builds import (
     RuleBroken,
     RunActive,
 )
-from pricing_demo.domain.city_instances import InstanceVersionNotFound
+from pricing_demo.domain.city_instances import InstanceVersionNotFound, first_period
 from pricing_demo.domain.instance_rules import check_rules
 from pricing_demo.domain.runs import (
     Run,
@@ -64,15 +64,16 @@ class BuildInstanceVersion:
         version = self._instances.get_version(version_id)
         if version is None:
             raise InstanceVersionNotFound(version_id)
-        periods = self._instances.periods_of(version_id)
         instance = self._instances.get_instance(version.instance_id)
         dataset = self._datasets.get(instance.dataset_id) if instance else None
-        if dataset is None or not periods:
+        if dataset is None:
             raise InstanceVersionNotFound(version_id)
         if version.status == "draft":
             failing = [
                 result
-                for result in check_rules(version.parameters, dataset, periods[0])
+                for result in check_rules(
+                    version.parameters, dataset, first_period(version_id, dataset)
+                )
                 if not result.passed
             ]
             if failing:
@@ -94,12 +95,8 @@ class BuildInstanceVersion:
             state=RunState.QUEUED,
             queued_at=now,
             steps=tuple(
-                RunStep(
-                    position=item.position,
-                    step=item.step,
-                    period=item.period_id,
-                    input_key=item.input_key,
-                )
+                # A build step works on no slot.
+                RunStep(position=item.position, step=item.step, input_key=item.input_key)
                 for item in plan.steps
             ),
         )

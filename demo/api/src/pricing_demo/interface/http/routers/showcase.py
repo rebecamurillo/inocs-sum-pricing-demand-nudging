@@ -22,11 +22,12 @@ def build_showcase_router(mark: MarkShowcase, get: GetShowcase) -> APIRouter:
     @router.put(
         "/showcase",
         operation_id="markShowcase",
-        summary="Make a finished pricing version and period the showcase",
+        summary="Make a finished pricing version and slot the showcase",
         response_model=ShowcaseResponse,
         responses={
             404: _problem("`pricing_version_not_found`"),
-            409: _problem("`no_result`: the version has no result, or does not price the period"),
+            409: _problem("`no_result`: the version has no result, or not at the slot asked"),
+            422: _problem("`slot_unknown`: `period_id` names no slot of the version"),
             **UNEXPECTED,
         },
     )

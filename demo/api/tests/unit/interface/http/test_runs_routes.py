@@ -10,6 +10,7 @@ from pricing_demo.domain.runs import (
     StepName,
     StepState,
 )
+from tests.support.pricing_versions import ONE_SLOT_DAY
 from tests.support.runs import T0, later, make_run, step
 from tests.unit.interface.http.conftest import RunsApp
 
@@ -36,7 +37,7 @@ def test_a_queued_build_run_has_the_documented_shape(runs_app: RunsApp) -> None:
                     progress_done=1,
                     progress_total=4,
                 ),
-                step(3, StepName.ROUTES, period="geneva-3km.v1.mon-08"),
+                step(3, StepName.ROUTES, slot="geneva-3km.v1.A.0830"),
             ),
         )
     )
@@ -85,7 +86,7 @@ def test_a_queued_build_run_has_the_documented_shape(runs_app: RunsApp) -> None:
             {
                 "step": "routes",
                 "number": 3,
-                "period": "geneva-3km.v1.mon-08",
+                "period": "geneva-3km.v1.A.0830",
                 "state": "pending",
                 "started_at": None,
                 "finished_at": None,
@@ -280,7 +281,7 @@ def _a_pricing_run(runs_app: RunsApp, run_id: str, queued_at: float, seconds: fl
         "geneva-3km.v1",
         None,
         new_draft_goals(None),
-        "geneva-3km.v1.mon-08",
+        ONE_SLOT_DAY,
         None,
         T0,
     )

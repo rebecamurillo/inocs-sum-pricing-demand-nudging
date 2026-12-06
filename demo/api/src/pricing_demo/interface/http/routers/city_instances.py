@@ -159,7 +159,7 @@ def build_city_instances_router(
     @router.get(
         "/instance-versions/{version_id}",
         operation_id="getInstanceVersion",
-        summary="One version: parameters, periods, rule results and what changes",
+        summary="One version: parameters, period, rule results and what changes",
         response_model=InstanceVersionResource,
         responses={**VERSION_NOT_FOUND, **UNEXPECTED},
     )
@@ -195,29 +195,14 @@ def build_city_instances_router(
     @router.get(
         "/instance-versions/{version_id}/hub-pairs",
         operation_id="listHubPairs",
-        summary="The hub pairs of one period of a built version",
-        description="Ordered by `origin_hub`, then `destination_hub`.",
+        summary="The hub pairs of a built version's travellers step",
+        description="Ordered by `origin_hub`, then `destination_hub`; empty without the step.",
         response_model=HubPairList,
-        responses={
-            404: _problem(
-                "`instance_version_not_found`, or `period_not_found` (the period is not one "
-                "of the version's)"
-            ),
-            **UNEXPECTED,
-        },
+        responses={404: _problem("`instance_version_not_found`"), **UNEXPECTED},
     )
-    def read_hub_pairs(
-        version_id: str,
-        period: Annotated[
-            str | None,
-            Query(description="The id of a period of the version; the only period by default."),
-        ] = None,
-    ) -> HubPairList:
+    def read_hub_pairs(version_id: str) -> HubPairList:
         return HubPairList(
-            items=[
-                HubPairResource.from_domain(row)
-                for row in list_hub_pairs.execute(version_id, period)
-            ]
+            items=[HubPairResource.from_domain(row) for row in list_hub_pairs.execute(version_id)]
         )
 
     @router.get(

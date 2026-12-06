@@ -1,6 +1,9 @@
 from dataclasses import replace
+from datetime import date
 from typing import Any
 
+from pricing_demo.domain.pricing_versions import DraftDay, DraftSlot, new_draft_goals
+from tests.support.runs import T0
 from tests.unit.interface.http.conftest import ResultsApp
 from tests.unit.interface.http.test_pricing_result_routes import NUMBER_KEYS, SOURCES, numbers_in
 
@@ -34,8 +37,8 @@ def test_two_versions_answer_200_with_the_top_level_facts_and_every_number_sourc
     assert response.status_code == 200
     body = response.json()
     assert body["instance_version"] == {"id": "geneva-3km.v1", "name": "Geneva 3 km v1"}
-    assert body["period"]["id"] == "geneva-3km.v1.mon-08"
-    assert body["period"]["name"]
+    assert (body["slot"], body["date"], body["slot_defaulted"]) == ("0830", "2025-03-10", True)
+    assert (body["slot_not_priced"], body["slot_resolved_from_legacy"]) == (None, False)
     assert [item["letter"] for item in body["versions"]] == ["A", "B"]
     first = body["versions"][0]
     assert first["id"] == a
@@ -139,3 +142,55 @@ def test_the_contract_documents_the_route_with_200_404_409_and_422(
     operation = schema["paths"]["/api/v1/comparisons"]["get"]
 
     assert {"200", "404", "409", "422"} <= set(operation["responses"])
+
+
+def two_slot_draft(app: ResultsApp) -> str:
+    """A version whose grid is 08:30 and 09:30, without a result."""
+    day = DraftDay(
+        date(2025, 3, 10),
+        "0830",
+        "0930",
+        60,
+        (DraftSlot("0830", 100, False), DraftSlot("0930", 100, True)),
+    )
+    return app.results.rig.pricing.create_draft(
+        "geneva-3km.v1", None, new_draft_goals(None), day, None, T0
+    ).id
+
+
+def test_a_slot_one_of_two_grids_lacks_is_422_slot_unknown(results_app: ResultsApp) -> None:
+    a, b = results_app.results.finished(), two_slot_draft(results_app)
+
+    response = compare(results_app, a, b, query="0930")
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "slot_unknown"
+
+
+def test_a_named_slot_without_a_result_in_one_version_is_409_no_result(
+    results_app: ResultsApp,
+) -> None:
+    a, b = results_app.results.finished(), two_slot_draft(results_app)
+
+    response = compare(results_app, a, b, query="0830")
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "no_result"
+
+
+def test_no_slot_with_a_result_in_both_grids_is_409_no_result(results_app: ResultsApp) -> None:
+    a, b = results_app.results.finished(), two_slot_draft(results_app)
+
+    response = compare(results_app, a, b)
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "no_result"
+
+
+def test_a_named_slot_of_both_versions_is_compared(results_app: ResultsApp) -> None:
+    a = results_app.results.finished()
+    b = results_app.results.finished(cost_bike_chf=0.7)
+
+    body = compare(results_app, a, b, query="0830").json()
+
+    assert (body["slot"], body["slot_defaulted"]) == ("0830", False)

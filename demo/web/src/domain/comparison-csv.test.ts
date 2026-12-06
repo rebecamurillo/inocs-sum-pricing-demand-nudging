@@ -57,7 +57,8 @@ function comparisonOf(goals: Record<string, Record<string, number>>): Comparison
   );
   return {
     instanceVersion: { id: 'geneva-3km.v1', name: 'Geneva 3 km v1' },
-    period: { id: 'monday', name: 'Monday 08:00–09:00' },
+    slot: '0830',
+    date: '2025-03-10',
     versions: letters.map((letter) => ({
       id: `geneva-3km.v1.${letter}`,
       letter,
@@ -134,12 +135,12 @@ const find = (lines: readonly string[], first: string): string[] =>
   fields(lines.find((line) => line.startsWith(`${first},`)));
 
 describe('buildComparisonCsv', () => {
-  it('opens with the names, the instance version, the period and the eight goals', () => {
+  it('opens with the names, the instance version, the slot and the eight goals', () => {
     const lines = records(buildComparisonCsv(three(), false));
     expect(lines.slice(0, 3)).toEqual([
       'version,Version A · Version A,Version B · Version B,Version C · Version C',
       'instance version,Geneva 3 km v1 (geneva-3km.v1),Geneva 3 km v1 (geneva-3km.v1),Geneva 3 km v1 (geneva-3km.v1)',
-      'period,Monday 08:00–09:00,Monday 08:00–09:00,Monday 08:00–09:00',
+      'slot,Mon 10 Mar 2025 · 08:30,Mon 10 Mar 2025 · 08:30,Mon 10 Mar 2025 · 08:30',
     ]);
     expect(lines.slice(3, 11).map((line) => fields(line)[0])).toEqual([
       'cost of one ride (CHF)',

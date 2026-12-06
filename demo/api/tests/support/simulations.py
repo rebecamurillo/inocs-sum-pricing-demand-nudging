@@ -17,7 +17,7 @@ SCHEMES = ("model_prices", "flat")
 def simulate_under(
     simulations: InMemorySimulations,
     version_id: str,
-    period_id: str,
+    slot_id: str,
     rule: BalancedScore,
     schemes: tuple[str, ...] = SCHEMES,
     created_at: datetime = T0,
@@ -31,7 +31,6 @@ def simulate_under(
             StoredSimulation(
                 key=key,
                 instance_key="i",
-                period_id=period_id,
                 outputs=outputs,
                 scheme_kind=scheme,  # type: ignore[arg-type]
                 solve_key=None,
@@ -46,7 +45,7 @@ def simulate_under(
         )
         links.append(
             SimulationLink(
-                version_id, period_id, scheme, rule.rule_id, rule.rule_version, key, created_at
+                version_id, slot_id, scheme, rule.rule_id, rule.rule_version, key, created_at
             )
         )
     simulations.store(new, links)

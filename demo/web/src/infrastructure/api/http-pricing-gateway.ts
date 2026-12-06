@@ -57,10 +57,17 @@ function toVersion(wire: Schemas['PricingVersionResource']): PricingVersion {
     state: wire.state,
     basedOnId: wire.based_on_id,
     runId: wire.run_id,
-    periods: wire.periods.map((period) => ({
-      id: period.id,
-      key: period.key,
-      label: period.label,
+    day: {
+      date: wire.day.date,
+      from: wire.day.from,
+      to: wire.day.to,
+      every: wire.day.every,
+    },
+    origin: wire.origin,
+    slots: wire.slots.map((item) => ({
+      slot: item.slot,
+      level: item.level,
+      isLast: item.is_last,
     })),
     keptFrom:
       wire.kept_from === null ? null : { id: wire.kept_from.id, letter: wire.kept_from.letter },
@@ -95,7 +102,8 @@ function toOutline(outline: Schemas['ShowcaseHubResource']['outline']): MapHub['
 function toShowcase(wire: Schemas['ShowcaseResponse']): Showcase {
   return {
     pricingVersionId: wire.pricing_version_id,
-    periodId: wire.period_id,
+    slot: wire.slot,
+    date: wire.date,
     instanceVersionId: wire.instance_version_id,
     instanceVersionName: wire.instance_version_name,
     letter: wire.letter,
@@ -103,7 +111,6 @@ function toShowcase(wire: Schemas['ShowcaseResponse']): Showcase {
     datasetId: wire.scope.dataset_id,
     city: wire.scope.city,
     radiusKm: toNumber(wire.scope.radius_km),
-    periodLabel: wire.scope.period_label,
     carShareFlat: toNumber(wire.car_share_flat),
     carShareVersion: toNumber(wire.car_share_version),
     carShareDifference: toNumber(wire.car_share_difference),
@@ -244,7 +251,8 @@ function toHubDifference(wire: Schemas['HubDifferenceResource']): HubDifference 
 function toComparison(wire: Schemas['ComparisonResponse']): Comparison {
   return {
     instanceVersion: { id: wire.instance_version.id, name: wire.instance_version.name },
-    period: { id: wire.period.id, name: wire.period.name },
+    slot: wire.slot,
+    date: wire.date,
     versions: wire.versions.map(toComparedVersion),
     flatReferences: wire.flat_references.map(toFlatReference),
     groups: wire.groups.map((group): ComparisonGroup => ({
@@ -263,7 +271,7 @@ function toComparison(wire: Schemas['ComparisonResponse']): Comparison {
 
 function toStoredSimulation(wire: Schemas['PricingVersionSimulationResource']): StoredSimulation {
   return {
-    periodId: wire.period_id,
+    slot: wire.slot,
     priceScheme: wire.price_scheme,
     ruleId: wire.rule_id,
     ruleVersion: wire.rule_version,
@@ -328,7 +336,8 @@ function toResult(wire: Schemas['PricingResultResponse']): PricingResult {
   ) as Partial<Record<HeadlineName, ResultNumber>>;
   return {
     pricingVersionId: wire.pricing_version_id,
-    periodId: wire.period_id,
+    slot: wire.slot,
+    date: wire.date,
     simulations: { modelPrices: simulation('model_prices'), flat: simulation('flat') },
     modelSplit: modes(wire.model_split, (mode) => `travellers_${mode}`),
     goals,
@@ -395,6 +404,11 @@ function toHub(wire: Schemas['HubResultResource']): HubResult {
   };
 }
 
+/** `?period=…` for a named slot; nothing leaves the choice to the API. */
+function periodQuery(period: string | null): string {
+  return period === null ? '' : `?${new URLSearchParams({ period }).toString()}`;
+}
+
 function problemOf(body: unknown): Schemas['ProblemDetails'] | null {
   if (typeof body !== 'object' || body === null) return null;
   const candidate = body as Partial<Schemas['ProblemDetails']>;
@@ -443,35 +457,36 @@ export class HttpPricingGateway implements PricingGateway {
     return toShowcase(answer.body as Schemas['ShowcaseResponse']);
   }
 
-  async setShowcase(pricingVersionId: string, periodId: string): Promise<void> {
+  async setShowcase(pricingVersionId: string, slot: string): Promise<void> {
     const path = `${apiRoot}/showcase`;
+    // The request field keeps its name until it is renamed `slot`; it takes the slot's HHMM.
     const answer = await this.call('PUT', path, {
       pricing_version_id: pricingVersionId,
-      period_id: periodId,
+      period_id: slot,
     });
     if (answer.status < 200 || answer.status > 299) {
       throw unexpected(answer.status, answer.body, path);
     }
   }
 
-  async result(id: string): Promise<PricingResult | null> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/result`;
+  async result(id: string, period: string | null = null): Promise<PricingResult | null> {
+    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/result${periodQuery(period)}`;
     const answer = await this.call('GET', path, undefined);
     if (answer.status === 404) return null;
     if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
     return toResult(answer.body as Schemas['PricingResultResponse']);
   }
 
-  async hubPairResults(id: string): Promise<HubPairResult[] | null> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/hub-pair-results`;
+  async hubPairResults(id: string, period: string | null = null): Promise<HubPairResult[] | null> {
+    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/hub-pair-results${periodQuery(period)}`;
     const answer = await this.call('GET', path, undefined);
     if (answer.status === 404) return null;
     if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
     return (answer.body as Schemas['HubPairResultList']).items.map(toHubPair);
   }
 
-  async hubResults(id: string): Promise<HubResult[] | null> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/hub-results`;
+  async hubResults(id: string, period: string | null = null): Promise<HubResult[] | null> {
+    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/hub-results${periodQuery(period)}`;
     const answer = await this.call('GET', path, undefined);
     if (answer.status === 404) return null;
     if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);

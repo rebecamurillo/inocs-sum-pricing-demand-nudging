@@ -39,6 +39,8 @@ function mount(
     /** Other versions stored with the open one. */
     extra?: readonly ReturnType<typeof sampleSealedPricing>[];
     onCompareOff?: () => void;
+    /** The link's `?period=`. */
+    period?: string | null;
   } = {},
 ) {
   const fake = fakePricing(
@@ -73,6 +75,7 @@ function mount(
             number={1}
             letter="A"
             advancedView={options.advancedView ?? false}
+            period={options.period ?? null}
             onNavigate={onNavigate}
             onCompareOff={options.onCompareOff}
           />
@@ -146,12 +149,34 @@ const withUnserved = (unserved: number): PricingResult => {
 };
 
 describe('PricingResultView', () => {
+  it('reads the result, the hub pairs and the hubs of the slot the link names', async () => {
+    const { fake } = mount({ period: '0830' });
+
+    await screen.findByText(/^Version A · Incentive · Geneva 3 km v1 · Mon 10 Mar 2025 · 08:30$/);
+
+    await vi.waitFor(() => {
+      expect(
+        new Set(fake.resultCalls().map((call) => `${call.kind}:${String(call.period)}`)),
+      ).toEqual(new Set(['result:0830', 'hub-pairs:0830', 'hubs:0830']));
+    });
+  });
+
+  it('leaves the slot to the API when the link names none', async () => {
+    const { fake } = mount();
+
+    await screen.findByText(/^Version A · Incentive · Geneva 3 km v1 · Mon 10 Mar 2025 · 08:30$/);
+
+    await vi.waitFor(() => {
+      expect(fake.resultCalls().map((call) => call.period)).toEqual([null, null, null]);
+    });
+  });
+
   it('reads top to bottom: brief, scope, simulation group, the model group, the goal tiles', async () => {
     mount();
 
     expect(await screen.findByText('Result · pipeline step 6')).toBeVisible();
     expect(
-      screen.getByText(/^Version A · Incentive · Geneva 3 km v1 · Monday 08:00–09:00$/),
+      screen.getByText(/^Version A · Incentive · Geneva 3 km v1 · Mon 10 Mar 2025 · 08:30$/),
     ).toBeVisible();
     const simulation = screen.getByTestId('simulation-group');
     const model = screen.getByTestId('model-group');
@@ -258,7 +283,7 @@ describe('PricingResultView', () => {
     ).toBeVisible();
     expect(
       within(balance).getByText(
-        '22 of 118 stations empty or full at 09:00 · 26 with the flat price · 7 at 08:00',
+        '22 of 118 stations empty or full at the end of the 08:30 slot · 26 with the flat price · 7 at its start',
       ),
     ).toBeVisible();
   });
@@ -774,7 +799,7 @@ describe('PricingResultView · the home page', () => {
 
     await vi.waitFor(() => {
       expect(fake.showcaseSet()).toEqual([
-        { pricingVersionId: 'geneva-3km.v1.A', periodId: samplePricingResult().periodId },
+        { pricingVersionId: 'geneva-3km.v1.A', slot: samplePricingResult().slot },
       ]);
     });
     const link = await screen.findByRole('link', { name: 'On the home page' });

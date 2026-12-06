@@ -58,8 +58,8 @@ def _normal(value: Any) -> Any:
 def solve_inputs(
     goals: PricingGoals, instance_key: str, package_fingerprint: str
 ) -> dict[str, Any]:
-    """What the solve of a period reads: the goals except the flat price, the fixed solver
-    inputs, the period's step-4 artefact and the package."""
+    """What the solve of a slot reads: the goals except the flat price, the fixed solver
+    inputs, the slot's step-4 artefact and the package."""
     values = goals.as_dict()
     return {
         "step": StepName.PRICING_MODEL.value,
@@ -74,8 +74,9 @@ def solve_key(goals: PricingGoals, instance_key: str, package_fingerprint: str) 
     return input_key(solve_inputs(goals, instance_key, package_fingerprint))
 
 
-def solve_id(pricing_version_id: str, period_key: str) -> str:
-    return f"{pricing_version_id}.{period_key}"
+def solve_id(pricing_version_id: str, slot_time: str) -> str:
+    """A solve's id is the id of its slot, `{pricing version}.{HHMM}`."""
+    return f"{pricing_version_id}.{slot_time}"
 
 
 def simulation_inputs(
@@ -92,8 +93,10 @@ def simulation_inputs(
     car_parking_fee_chf: float,
 ) -> dict[str, Any]:
     """What a simulation reads. The scheme names the solve (model prices) or the flat price,
-    never both: pricing versions of one period with the same flat price, fare and parking fee
-    share one flat simulation."""
+    never both: pricing versions of one slot with the same flat price, fare and parking fee
+    share one flat simulation. `period_id` is the id of the period the slot was (version 1 of
+    these inputs, kept until the slot's own key replaces it), so a migrated version finds its
+    stored simulations again."""
     scheme: dict[str, Any] = {"kind": scheme_kind}
     if scheme_kind == "model_prices":
         scheme["solve_key"] = solve_key

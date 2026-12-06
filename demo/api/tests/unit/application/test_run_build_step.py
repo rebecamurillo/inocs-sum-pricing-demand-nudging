@@ -7,11 +7,18 @@ from pricing_demo.application.ports.read_model import IngestionBatch
 from pricing_demo.application.ports.step_executor import StepOutcome
 from pricing_demo.application.use_cases.run_build_step import NO_KEY_REASON, BuildStepExecutor
 from pricing_demo.domain.build_plan import STEP_OUTPUTS, PlannedStep
-from pricing_demo.domain.city_instances import InstanceVersion
+from pricing_demo.domain.city_instances import InstanceVersion, first_period
 from pricing_demo.domain.read_model import RouteFailure
 from pricing_demo.domain.runs import Run, RunStep, StepName
 from pricing_demo.infrastructure.fakes.build_sources import InMemoryBuildSources
-from tests.support.builds import FINGERPRINT, MemoryBuilds, RecordingFiles, ScriptedPreparation
+from pricing_demo.infrastructure.fakes.city_datasets import fake_city_dataset
+from tests.support.builds import (
+    DATASET_ID,
+    FINGERPRINT,
+    MemoryBuilds,
+    RecordingFiles,
+    ScriptedPreparation,
+)
 from tests.support.runs import T0
 
 AREA, HUBS, ROUTES, TRAVELLERS = (
@@ -157,11 +164,7 @@ def test_a_step_whose_key_has_an_artefact_is_kept_and_linked_and_nothing_runs() 
         "geneva-3km.v1",
         rig.version().parameters,
         T0,
-        lambda version: replace(
-            rig.builds.instances.periods_of("geneva-3km.v1")[0],
-            id=f"{version}.mon-08",
-            instance_version_id=version,
-        ),
+        lambda version: first_period(version, fake_city_dataset(DATASET_ID, T0)),
     )
     second = rig.builds.build.execute("geneva-3km.v2")
     requests = len(rig.preparation.requests)
@@ -334,7 +337,7 @@ def failure(origin: str, query: str) -> RouteFailure:
     return RouteFailure(origin, "H2", query, "no_route", "none", 1)  # type: ignore[arg-type]
 
 
-def test_the_failed_queries_are_recorded_for_the_routes_step_with_its_period() -> None:
+def test_the_failed_queries_are_recorded_for_the_routes_step_with_no_slot() -> None:
     rig = Rig()
     run = queued(rig)
     rig.preparation.route_failures = [failure("H1", "pt_bike"), failure("H3", "car")]
@@ -342,8 +345,8 @@ def test_the_failed_queries_are_recorded_for_the_routes_step_with_its_period() -
     rig.execute(run, ROUTES)
 
     assert rig.builds.route_failures.of_run(run.id) == [
-        (failure("H1", "pt_bike"), "geneva-3km.v1.mon-08"),
-        (failure("H3", "car"), "geneva-3km.v1.mon-08"),
+        (failure("H1", "pt_bike"), None),
+        (failure("H3", "car"), None),
     ]
     assert len(rig.builds.route_failures.of_step(run.id, 3)) == 2
 

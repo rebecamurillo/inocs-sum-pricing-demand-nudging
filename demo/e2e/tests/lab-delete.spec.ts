@@ -94,7 +94,7 @@ test.describe('Lab · deleting a version', () => {
     const second = await createPricingVersion(request, version, { name: 'Cheaper' });
     const firstResult = await runToResult(request, first.id);
     await runToResult(request, second.id);
-    await putShowcase(request, second.id, firstResult.period_id);
+    await putShowcase(request, second.id, firstResult.slot);
     await page.goto(`/#/lab/${version}/result/B`);
     await page.reload();
     const main = page.getByRole('main');

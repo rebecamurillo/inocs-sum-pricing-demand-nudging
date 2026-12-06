@@ -508,7 +508,7 @@ def two_versions_sharing_three_steps(rig: Rig) -> tuple[str, str]:
     return first, second
 
 
-def test_deleting_a_built_version_removes_its_runs_links_periods_and_route_failures(
+def test_deleting_a_built_version_removes_its_runs_links_and_route_failures(
     rig: Rig,
 ) -> None:
     first, second = two_versions_sharing_three_steps(rig)
@@ -526,7 +526,7 @@ def test_deleting_a_built_version_removes_its_runs_links_periods_and_route_failu
     assert count(rig, "run_steps") == 4
     assert count(rig, "route_failures") == 0
     assert count(rig, "instance_version_steps") == 4
-    assert [row[0] for row in rig.rows("instance_periods")] == [f"{second}.mon-08"]
+    assert [row[0] for row in rig.rows("instance_versions")] == [second]
     # The artefacts stay until the collection runs.
     assert count(rig, "artifacts") == 5
 
@@ -559,7 +559,7 @@ def test_a_build_queued_or_running_refuses_the_deletion_of_the_version_and_of_th
     builds.delete_instance(SLUG)
 
     assert (count(rig, "city_instances"), count(rig, "instance_versions")) == (0, 0)
-    assert (count(rig, "runs"), count(rig, "run_steps"), count(rig, "instance_periods")) == (
+    assert (count(rig, "runs"), count(rig, "run_steps"), count(rig, "pricing_version_slots")) == (
         0,
         0,
         0,

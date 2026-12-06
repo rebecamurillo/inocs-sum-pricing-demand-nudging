@@ -11,7 +11,7 @@ import {
 } from '../../domain/layout';
 import { NEW_INSTANCE_ACTION, NO_CITY_DATA } from '../../domain/draft-text';
 import { compareBreadcrumb } from '../../domain/comparison-text';
-import { breadcrumb, periodChip } from '../../domain/l1-text';
+import { breadcrumb, routingMomentChip } from '../../domain/l1-text';
 import { pricingBreadcrumb, pricingVersionName } from '../../domain/pricing-goals-text';
 import { pricingVersionId, type PricingVersionState } from '../../domain/pricing-version';
 import { travellerRoute, type LabRoute } from '../../domain/route';
@@ -568,7 +568,7 @@ export function LabShell() {
                 : choiceLabels[current ?? 'instances']}
             </nav>
             {firstPeriod !== undefined && (
-              <span className={styles.chip}>{periodChip(firstPeriod.label)}</span>
+              <span className={styles.chip}>{routingMomentChip(firstPeriod)}</span>
             )}
             {!noMap && (
               <button
@@ -647,6 +647,7 @@ export function LabShell() {
                     number={linkedVersion.number}
                     letter={pricingRoute.letter}
                     advancedView={advancedView}
+                    period={route.period}
                     onNavigate={navigate}
                     onCompareOff={() => {
                       setCompareFor(openVersion.versionId);

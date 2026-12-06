@@ -30,6 +30,7 @@ from pricing_demo.interface.http.schemas import (
     PricingVersionSimulationResource,
     ProblemDetails,
     RunResource,
+    slot_selection,
 )
 
 Responses = dict[int | str, dict[str, Any]]
@@ -43,13 +44,21 @@ UNEXPECTED: Responses = {500: _problem("Unexpected error")}
 NOT_FOUND: Responses = {404: _problem("No pricing version has this id")}
 NO_RESULT: Responses = {
     404: _problem(
-        "`pricing_version_not_found`, or `no_result`: the version's latest pricing run has not "
-        "succeeded, or its solve, its summary or one of its two simulations is missing"
-    )
+        "`pricing_version_not_found`, or `no_result`: no slot of the version has a result (its "
+        "latest pricing run has not succeeded, or a slot's solve, summary or one of its two "
+        "simulations is missing)"
+    ),
+    422: _problem("`slot_unknown`: `period` names no slot of the version"),
 }
 Period = Annotated[
     str | None,
-    Query(description="The period's id; the version's first period when absent."),
+    Query(
+        description=(
+            "The slot, as `HHMM`; on a version priced as one period also its legacy period "
+            "id or `mon-08`. Absent: the first slot with a result. A slot without a result: the "
+            "first slot with one, named in `slot_not_priced`."
+        ),
+    ),
 ]
 
 
@@ -110,7 +119,7 @@ def build_pricing_versions_router(
     @router.get(
         "/pricing-versions/{pricing_version_id}",
         operation_id="getPricingVersion",
-        summary="One pricing version: goals, periods, state and rule results",
+        summary="One pricing version: goals, day, slots, state and rule results",
         response_model=PricingVersionResource,
         responses={**NOT_FOUND, **UNEXPECTED},
     )
@@ -175,7 +184,9 @@ def build_pricing_versions_router(
             **NOT_FOUND,
             409: _problem(
                 "`rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its "
-                "goal and value), `run_active` (`run_id` is the run) or `already_run`"
+                "goal and value), `run_active` (`run_id` is the run), `already_run`, or "
+                "`day_run_not_available` (the version's day is not one slot at its data set's "
+                "routing moment: only such a day can run until the day run exists)"
             ),
             503: _problem(
                 "`component_unavailable`: `reasons` names each component the run needs and lacks"
@@ -249,11 +260,10 @@ def build_pricing_versions_router(
         responses={**NO_RESULT, **UNEXPECTED},
     )
     def hub_pair_results_route(pricing_version_id: str, period: Period = None) -> HubPairResultList:
+        found, items = list_hub_pair_results.execute(pricing_version_id, period)
         return HubPairResultList(
-            items=[
-                HubPairResultResource.from_domain(item)
-                for item in list_hub_pair_results.execute(pricing_version_id, period)
-            ]
+            **slot_selection(found.slot, found.version.day.date if found.version.day else None),
+            items=[HubPairResultResource.from_domain(item) for item in items],
         )
 
     @router.get(
@@ -264,11 +274,10 @@ def build_pricing_versions_router(
         responses={**NO_RESULT, **UNEXPECTED},
     )
     def hub_results_route(pricing_version_id: str, period: Period = None) -> HubResultList:
+        found, items = list_hub_results.execute(pricing_version_id, period)
         return HubResultList(
-            items=[
-                HubResultResource.from_domain(item)
-                for item in list_hub_results.execute(pricing_version_id, period)
-            ]
+            **slot_selection(found.slot, found.version.day.date if found.version.day else None),
+            items=[HubResultResource.from_domain(item) for item in items],
         )
 
     return router

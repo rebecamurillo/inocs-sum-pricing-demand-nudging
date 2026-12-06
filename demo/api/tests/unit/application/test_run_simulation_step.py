@@ -18,7 +18,7 @@ from pricing_demo.domain.traveller_simulation import (
     SimulationOutputs,
 )
 from pricing_demo.infrastructure.fakes.simulations import InMemorySimulations
-from tests.support.pricing_runs import PERIOD, PricingRig
+from tests.support.pricing_runs import PricingRig, slot_id_of
 
 
 @pytest.fixture
@@ -64,7 +64,7 @@ def test_a_run_simulates_with_the_models_prices_and_with_the_flat_price(rig: Pri
     assert set(found) == {"model_prices", "flat"}
     model, flat = simulation(rig, found["model_prices"]), simulation(rig, found["flat"])
     assert (model.scheme_kind, flat.scheme_kind) == ("model_prices", "flat")
-    assert model.solve_key == rig.rig.solves.solve_key_of(version, PERIOD)
+    assert model.solve_key == rig.rig.solves.solve_key_of(version, slot_id_of(version))
     assert (flat.flat_price_kind, flat.flat_price_amount_chf) == ("per_ride", 1.0)
     assert (flat.solve_key, model.flat_price_amount_chf) == (None, None)
     for stored in (model, flat):
@@ -73,7 +73,11 @@ def test_a_run_simulates_with_the_models_prices_and_with_the_flat_price(rig: Pri
         assert stored.demonstrator_version == "0.1.0"
         assert stored.adapter == "domain"
     link = rig.rig.simulations.links_of(version)[0]
-    assert (link.period_id, link.rule_id, link.rule_version) == (PERIOD, "balanced-score", 1)
+    assert (link.slot_id, link.rule_id, link.rule_version) == (
+        slot_id_of(version),
+        "balanced-score",
+        1,
+    )
 
 
 def test_the_two_simulations_differ_when_the_flat_price_undercuts_the_model(
@@ -197,7 +201,7 @@ def test_a_broken_check_fails_the_step_keeps_the_solve_and_writes_no_simulation(
     assert run.failure is not None
     assert (run.failure.step, run.failure.code) == ("traveller_simulation", SIMULATION_CHECK_FAILED)
     assert "conservation" in run.failure.reason
-    assert rig.rig.solves.solve_key_of(version, PERIOD) is not None
+    assert rig.rig.solves.solve_key_of(version, slot_id_of(version)) is not None
     assert rig.rig.simulations.links_of(version) == []
 
 

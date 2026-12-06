@@ -526,7 +526,8 @@ def parser() -> argparse.ArgumentParser:
         help="re-run a stored solve and its simulations and compare them with the stored rows",
     )
     verifying_solve.add_argument(
-        "solve", help="the solve id, {pricing version}.{period key}, e.g. geneva-3km.v1.B.mon-08"
+        "solve",
+        help="the solve id, its slot's: {pricing version}.{HHMM}, e.g. geneva-3km.v1.B.0830",
     )
     return root
 

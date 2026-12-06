@@ -8,6 +8,7 @@ import type {
   RoutesSummary,
 } from './city-instance';
 import { ordinal } from './ordinal';
+import { slotLabel } from './slot-text';
 
 const SHORT_MONTHS = [
   'Jan',
@@ -186,8 +187,9 @@ export function breadcrumb(name: string, number: number): string {
   return `${name} v${String(number)} › Instance set-up`;
 }
 
-export function periodChip(label: string): string {
-  return `Period ${label}`;
+/** The top-bar chip: the routing moment of the open instance version, "Mon 10 Mar 2025 · 08:30". */
+export function routingMomentChip(period: InstancePeriod): string {
+  return slotLabel(period.routingDate, period.routingTime);
 }
 
 /**

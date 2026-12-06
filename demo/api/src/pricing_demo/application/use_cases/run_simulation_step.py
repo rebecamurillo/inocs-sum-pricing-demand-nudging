@@ -23,6 +23,7 @@ from pricing_demo.domain.pricing_versions import PricingVersion, PricingVersionN
 from pricing_demo.domain.run_recovery import STAGE_ERROR
 from pricing_demo.domain.runs import Run, RunStep, StepName
 from pricing_demo.domain.simulation_inputs import simulation_instance_from
+from pricing_demo.domain.slots import legacy_period_id
 from pricing_demo.domain.solves import model_bike_prices
 from pricing_demo.domain.traveller_simulation import (
     FlatPrice,
@@ -42,7 +43,7 @@ SCHEMES = ("model_prices", "flat")
 class _Context:
     rule: TravellerSimulation  # read once per keep or execute: keys, outputs and links agree
     version: PricingVersion
-    period_id: str
+    slot_id: str
     instance_key: str
     solve_key: str
     keys: dict[str, str]  # the simulation key of each scheme
@@ -50,11 +51,13 @@ class _Context:
 
 class TravellerSimulationStepExecutor:
     """Runs and keeps the traveller simulation step of a pricing run (`StepExecutor` and
-    `StepKeeper`): the rule simulates the period's travellers twice, with the model's prices
+    `StepKeeper`): the rule simulates the slot's travellers twice, with the model's prices
     and with the flat price, and the two simulations are stored with their links.
 
     A simulation stored under the same key (the same instance, rule, prices and solve) is
-    reused, so versions of one period with the same flat price share one flat simulation.
+    reused, so versions of one slot with the same flat price share one flat simulation. Until
+    the slot's own key replaces it, the key names the period the slot was (the legacy period
+    id of the instance version), so a migrated version finds its stored simulations again.
 
     The rule is read from a callable, once per `keep` and once per `execute`, so a rule the
     worker's composition root changes simulates a stored version again under new keys and links
@@ -117,7 +120,6 @@ class TravellerSimulationStepExecutor:
                     StoredSimulation(
                         key=context.keys[name],
                         instance_key=context.instance_key,
-                        period_id=context.period_id,
                         outputs=outputs,
                         scheme_kind=name,  # type: ignore[arg-type]
                         solve_key=context.solve_key if name == "model_prices" else None,
@@ -166,7 +168,7 @@ class TravellerSimulationStepExecutor:
         return [
             SimulationLink(
                 context.version.id,
-                context.period_id,
+                context.slot_id,
                 name,
                 context.rule.rule_id,
                 context.rule.rule_version,
@@ -182,19 +184,19 @@ class TravellerSimulationStepExecutor:
         version = self._pricing_versions.get(run.subject.id)
         if version is None:
             raise PricingVersionNotFound(run.subject.id)
-        period_id = step.period or self._pricing_versions.period_ids(version.id)[0]
+        slot_id = step.slot or self._pricing_versions.slot_ids(version.id)[0]
         instance_key = self._artifacts.links_of(version.instance_version_id).get(
             StepName.TRAVELLERS_AND_BIKES
         )
         if instance_key is None:
             return NO_INSTANCE_REASON
-        solve_key = self._solves.solve_key_of(version.id, period_id)
+        solve_key = self._solves.solve_key_of(version.id, slot_id)
         if solve_key is None:
             return NO_SOLVE_REASON
         goals = version.goals
         common: dict[str, Any] = {
             "instance_key": instance_key,
-            "period_id": period_id,
+            "period_id": legacy_period_id(version.instance_version_id),
             "rule_id": rule.rule_id,
             "rule_version": rule.rule_version,
             "rule_parameters": rule.parameters,
@@ -217,4 +219,4 @@ class TravellerSimulationStepExecutor:
                 flat_price_amount_chf=float(goals.flat_price_per_ride_chf),
             ),
         }
-        return _Context(rule, version, period_id, instance_key, solve_key, keys)
+        return _Context(rule, version, slot_id, instance_key, solve_key, keys)

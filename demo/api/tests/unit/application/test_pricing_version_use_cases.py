@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 
 from pricing_demo.application.use_cases.create_pricing_version import CreatePricingVersion
@@ -15,6 +17,7 @@ from pricing_demo.domain.pricing_versions import (
     IsShowcase,
     PricingVersionNotFound,
     UnknownBasedOn,
+    VersionDay,
 )
 from pricing_demo.domain.runs import RunState
 from tests.support.builds import MemoryBuilds
@@ -32,7 +35,11 @@ class Rig:
             built_in_memory(self.rig, build_state)
         args = (self.rig.instances, self.rig.pricing)
         self.create = CreatePricingVersion(
-            self.rig.instances, self.rig.builds, self.rig.pricing, self.rig.clock
+            self.rig.instances,
+            self.rig.builds,
+            self.rig.pricing,
+            self.rig.clock,
+            self.rig.datasets,
         )
         self.list = ListPricingVersions(*args)
         self.get = GetPricingVersion(*args)
@@ -54,7 +61,14 @@ def test_a_draft_takes_the_next_letter_and_the_defaults() -> None:
     assert (second.version.letter, second.version.name) == ("B", "Cheaper")
     assert first.state == "draft"
     assert (first.version.goals.cost_bike_chf, first.version.goals.ridership_weight) == (0.6, 8.0)
-    assert [period.id for period in first.periods] == ["geneva-3km.v1.mon-08"]
+    # Until the default day exists: one slot at the data set's routing moment.
+    assert (first.version.origin, first.version.day) == (
+        "day",
+        VersionDay(date(2025, 3, 10), "0830", "0830", 60),
+    )
+    assert [(slot.id, slot.time, slot.level, slot.is_last) for slot in first.slots] == [
+        ("geneva-3km.v1.A.0830", "0830", 100, True)
+    ]
     assert all(rule.passed for rule in first.rules)
 
 
@@ -227,7 +241,7 @@ def test_an_active_pricing_run_refuses_a_deletion_even_with_the_flag() -> None:
 
 
 def _showcased(rig: Rig, pricing_version_id: str = "geneva-3km.v1.A") -> None:
-    rig.rig.showcase.mark(pricing_version_id, "geneva-3km.v1.mon-08", rig.rig.clock.now())
+    rig.rig.showcase.mark(pricing_version_id, f"{pricing_version_id}.0830", rig.rig.clock.now())
 
 
 @pytest.mark.parametrize("including", [False, True])

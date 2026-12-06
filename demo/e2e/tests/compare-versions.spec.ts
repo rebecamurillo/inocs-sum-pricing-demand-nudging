@@ -59,7 +59,7 @@ test.describe('Compare versions', () => {
     await compare.click();
     await expect(page).toHaveURL(new RegExp(`#/lab/${built.version}/compare/A,B,C$`));
 
-    // The brief, the picker, the scope, no screen-wide tag, the period chip.
+    // The brief, the picker, the scope, no screen-wide tag, the routing moment chip.
     await expect(main.getByText('Versions of one city instance, side by side')).toBeVisible();
     const picker = main.getByRole('list', { name: 'Versions to compare' });
     await expect(picker.getByRole('button')).toHaveText([
@@ -71,8 +71,8 @@ test.describe('Compare versions', () => {
       await expect(pill).toHaveAttribute('aria-pressed', 'true');
     }
     await expect(picker.getByText('Flat price 1.00 CHF · simulated · always shown')).toBeVisible();
-    await expect(main.getByText(/^Geneva 3 km v1 · .+$/)).toBeVisible();
-    await expect(page.getByText(/^Period .+/)).toBeVisible();
+    await expect(main.getByText('Geneva 3 km v1 · Mon 10 Mar 2025 · 08:30')).toBeVisible();
+    await expect(page.getByText('Mon 10 Mar 2025 · 08:30', { exact: true })).toBeVisible();
     const title = main.getByRole('heading', { level: 2 });
     await expect(title).toHaveText(/^In the simulation, /);
 

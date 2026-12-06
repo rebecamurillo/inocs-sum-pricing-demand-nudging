@@ -58,8 +58,8 @@ def test_a_valid_draft_is_sealed_and_a_build_run_with_four_steps_is_queued() -> 
     assert [(item.position, item.step) for item in stored.steps] == list(
         enumerate(BUILD_STEPS, start=1)
     )
-    period = "geneva-3km.v1.mon-08"
-    assert [item.period for item in stored.steps] == [None, None, period, period]
+    # A build step works on no slot.
+    assert [item.slot for item in stored.steps] == [None, None, None, None]
     assert all(item.state is StepState.PENDING for item in stored.steps)
     version = rig.instances.get_version("geneva-3km.v1")
     assert version is not None

@@ -5,17 +5,22 @@ from datetime import datetime
 from pricing_demo.domain.builds import DraftChanged, RunActive
 from pricing_demo.domain.city_instances import InstanceVersionNotFound, Number, VersionSealed
 from pricing_demo.domain.pricing_versions import (
+    DraftDay,
     IsShowcase,
+    Origin,
     PricingGoals,
     PricingVersion,
     PricingVersionNotFound,
     PricingVersionSummary,
+    Slot,
     UnknownBasedOn,
+    VersionDay,
     pricing_letter,
     pricing_version_id,
     pricing_version_state,
 )
 from pricing_demo.domain.runs import Run, RunKind, RunState, StepName, StepState
+from pricing_demo.infrastructure.fakes.artifacts import InMemoryArtifacts
 from pricing_demo.infrastructure.fakes.city_instances import InMemoryCityInstances
 from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
 from pricing_demo.infrastructure.fakes.showcase import InMemoryShowcase
@@ -40,14 +45,16 @@ class FakePricingVersions:
         solves: InMemorySolves | None = None,
         simulations: InMemorySimulations | None = None,
         showcase: InMemoryShowcase | None = None,
+        artifacts: InMemoryArtifacts | None = None,
     ) -> None:
         self._runs = runs
         self._instances = instances
         self._solves = solves
         self._simulations = simulations
         self._showcase = showcase
+        self._artifacts = artifacts
         self._versions: dict[str, PricingVersion] = {}
-        self._periods: dict[str, list[str]] = {}
+        self._slots: dict[str, list[Slot]] = {}
         self._next_index: dict[str, int] = {}
         self._duration_instances = instances
 
@@ -61,7 +68,7 @@ class FakePricingVersions:
         instance_version_id: str,
         name: str | None,
         goals: PricingGoals,
-        period_id: str,
+        day: DraftDay,
         based_on_id: str | None,
         created_at: datetime,
         kept_from_id: str | None = None,
@@ -85,16 +92,31 @@ class FakePricingVersions:
             kept_from_id=kept_from_id,
             goals=goals,
             created_at=created_at,
+            origin="day",
+            day=VersionDay(day.date, day.from_, day.to, day.every),
         )
         self._versions[version.id] = version
-        self._periods[version.id] = [period_id]
+        self._slots[version.id] = sorted(
+            (
+                Slot(f"{version.id}.{item.time}", item.time, item.level, item.is_last)
+                for item in day.slots
+            ),
+            key=lambda item: item.time,
+        )
         return version
 
     def get(self, version_id: str) -> PricingVersion | None:
         return self._versions.get(version_id)
 
-    def period_ids(self, version_id: str) -> Sequence[str]:
-        return list(self._periods.get(version_id, []))
+    def slot_ids(self, version_id: str) -> Sequence[str]:
+        return [item.id for item in self._slots.get(version_id, [])]
+
+    def slots_of(self, version_id: str) -> Sequence[Slot]:
+        return list(self._slots.get(version_id, []))
+
+    def set_origin(self, version_id: str, origin: Origin) -> None:
+        """Set the version's origin, nothing else (the e2e suite's seam)."""
+        self._versions[version_id] = replace(self._versions[version_id], origin=origin)
 
     def _last_run_state(self, version_id: str) -> RunState | None:
         latest = self.latest_run(version_id)
@@ -235,7 +257,9 @@ class FakePricingVersions:
             self._showcase.drop_version(ids)
         for version_id in ids:
             self._versions.pop(version_id, None)
-            self._periods.pop(version_id, None)
+            slots = self._slots.pop(version_id, [])
+            if self._artifacts is not None:
+                self._artifacts.drop_slot_links([item.id for item in slots])
         for other_id, other in list(self._versions.items()):
             if other.based_on_id in ids:
                 self._versions[other_id] = replace(other, based_on_id=None)

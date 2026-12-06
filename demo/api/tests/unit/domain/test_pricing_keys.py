@@ -107,8 +107,8 @@ def test_a_whole_number_is_the_same_value_whatever_its_type() -> None:
     )
 
 
-def test_the_solve_id_names_the_version_and_the_period() -> None:
-    assert solve_id("geneva-3km.v1.A", "mon-08") == "geneva-3km.v1.A.mon-08"
+def test_the_solve_id_is_the_id_of_its_slot() -> None:
+    assert solve_id("geneva-3km.v1.A", "0830") == "geneva-3km.v1.A.0830"
 
 
 def test_the_kept_reasons_say_what_was_reused() -> None:

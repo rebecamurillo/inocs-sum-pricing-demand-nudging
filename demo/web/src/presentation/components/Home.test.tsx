@@ -231,7 +231,7 @@ describe('Home · the visual', () => {
     );
     expect(tile).not.toHaveTextContent('(v1)');
     expect(tile).toHaveTextContent(
-      'Geneva, 3 km zone, Monday 08:00\u201309:00 \u00b7 Version B of Geneva 3 km v1',
+      'Geneva, 3 km zone, Mon 10 Mar 2025 \u00b7 08:30 \u00b7 Version B of Geneva 3 km v1',
     );
     expect(tile).toHaveTextContent(
       "Provisional: the model's author has not yet validated the simulation's rule or the claims of this page.",

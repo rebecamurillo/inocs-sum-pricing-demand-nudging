@@ -5,6 +5,7 @@ import {
   putShowcase,
   runPricingVersion,
   runToResult,
+  setOnePeriodOrigin,
   simulatePricingVersion,
   waitForRun,
 } from '../support/pricing';
@@ -41,7 +42,9 @@ interface PricingVersion {
   based_on_id: string | null;
   run_id: string | null;
   goals: Record<string, number | string>;
-  periods: { id: string; key: string; label: string }[];
+  day: { date: string | null; from: string; to: string; every: number };
+  origin: string;
+  slots: { slot: string; level: number; is_last: boolean }[];
   rules: RuleResult[];
 }
 
@@ -49,7 +52,7 @@ const versionOf = async (response: { json: () => Promise<unknown> }) =>
   (await response.json()) as PricingVersion;
 
 test.describe('Pricing versions · API', () => {
-  test('Pricing versions · a draft on a built version is A with the Monday 08:00 period and every rule passing; an unbuilt version is 409 instance_not_built', async ({
+  test('Pricing versions · a draft on a built version is A with the one slot of the routing moment and every rule passing; an unbuilt version is 409 instance_not_built', async ({
     request,
     control,
   }) => {
@@ -70,7 +73,10 @@ test.describe('Pricing versions · API', () => {
       based_on_id: null,
       run_id: null,
     });
-    expect(draft.periods).toEqual([expect.objectContaining({ id: `${version}.mon-08` })]);
+    // Until the default day exists, a draft's day is one slot at the data set's routing moment.
+    expect(draft.day).toEqual({ date: '2025-03-10', from: '0830', to: '0830', every: 60 });
+    expect(draft.origin).toBe('day');
+    expect(draft.slots).toEqual([{ slot: '0830', level: 100, is_last: true }]);
     expect(draft.rules.length).toBeGreaterThan(0);
     expect(draft.rules.every((rule) => rule.passed)).toBe(true);
 
@@ -267,7 +273,7 @@ test.describe('Pricing versions · API', () => {
       goals: source.goals,
     });
 
-    await putShowcase(request, first.id, result.period_id);
+    await putShowcase(request, first.id, result.slot);
     const showcase = await request.delete(`/api/v1/pricing-versions/${first.id}`);
     expect(showcase.status()).toBe(409);
     expect(((await showcase.json()) as Problem).code).toBe('is_showcase');
@@ -282,5 +288,70 @@ test.describe('Pricing versions · API', () => {
       await request.get(`/api/v1/instance-versions/${version}/pricing-versions`)
     ).json()) as { items: PricingVersion[] };
     expect(listed.items.map((item) => item.letter)).toEqual(['A', 'C']);
+  });
+
+  test('Pricing versions · read routes take ?period=HHMM and answer the slot; an unknown slot is 422 slot_unknown', async ({
+    request,
+    control,
+  }) => {
+    const { version } = await buildFakeInstance(request, control, API_DISTANCE_M);
+    const { id } = await createPricingVersion(request, version);
+    await runToResult(request, id);
+    const routes = ['result', 'hub-pair-results', 'hub-results'];
+    const flags = (body: Record<string, unknown>) => [
+      body.slot,
+      body.date,
+      body.slot_defaulted,
+      body.slot_not_priced,
+      body.slot_resolved_from_legacy,
+    ];
+
+    for (const route of routes) {
+      const path = `/api/v1/pricing-versions/${id}/${route}`;
+      // Absent: the first slot with a result, said to be defaulted.
+      const absent = await request.get(path);
+      expect(absent.status()).toBe(200);
+      expect(flags((await absent.json()) as Record<string, unknown>)).toEqual([
+        '0830',
+        '2025-03-10',
+        true,
+        null,
+        false,
+      ]);
+      // The slot named by its time.
+      const named = await request.get(path, { params: { period: '0830' } });
+      expect(flags((await named.json()) as Record<string, unknown>)).toEqual([
+        '0830',
+        '2025-03-10',
+        false,
+        null,
+        false,
+      ]);
+      // A key that names no slot of the version.
+      for (const key of ['0900', 'mon-08', 'tue-17']) {
+        const unknown = await request.get(path, { params: { period: key } });
+        expect(unknown.status()).toBe(422);
+        expect(unknown.headers()['content-type']).toContain(problemType);
+        expect(((await unknown.json()) as Problem).code).toBe('slot_unknown');
+      }
+    }
+
+    // On a version priced as one period, its legacy period id and the key mon-08 name its slot.
+    await setOnePeriodOrigin(request, id);
+    for (const key of ['mon-08', `${version}.mon-08`]) {
+      const legacy = await request.get(`/api/v1/pricing-versions/${id}/result`, {
+        params: { period: key },
+      });
+      expect(legacy.status()).toBe(200);
+      expect(flags((await legacy.json()) as Record<string, unknown>)).toEqual([
+        '0830',
+        '2025-03-10',
+        false,
+        null,
+        true,
+      ]);
+    }
+    const read = await versionOf(await request.get(`/api/v1/pricing-versions/${id}`));
+    expect(read.origin).toBe('one_period');
   });
 });

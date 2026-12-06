@@ -149,7 +149,15 @@ class MemoryBuilds:
         self.build = BuildInstanceVersion(
             self.instances, self.datasets, self.builds, self.planning, self.ids, self.clock
         )
-        self.run_pricing = RunPricingVersion(self.pricing, self.status, self.ids, self.clock)
+        self.run_pricing = RunPricingVersion(
+            self.pricing,
+            self.status,
+            self.ids,
+            self.clock,
+            self.instances,
+            self.datasets,
+            self.artifacts,
+        )
         self.simulate = SimulatePricingVersion(
             self.pricing, self.simulations, self.status, self.ids, self.clock
         )

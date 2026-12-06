@@ -15,6 +15,13 @@ generated from the code by `make contract`.
   UTC. A number that has a unit says it in its name (`radius_m`, `duration_s`).
 - A route does three things: validate the request, call one use case, map the result. It
   holds no rule.
+- A slot of a pricing version's day is named by its time `HHMM` in every request and response
+  field (`slot`); the database names it by its id `{pricing version}.{HHMM}` (`slot_id`). Only
+  the query parameter of the read routes is called `period`: one parser (`resolve_slot`) reads
+  it everywhere and every answer says which slot it shows (`slot`, the version's `date`,
+  `slot_defaulted`, `slot_not_priced`, `slot_resolved_from_legacy`). The periods of before days
+  were replaced by slots in one change of `v1` (story h1-1), with the web and the e2e suite in
+  the same change.
 
 ## Status codes
 

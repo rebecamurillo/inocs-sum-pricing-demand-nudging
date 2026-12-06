@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 
@@ -45,7 +45,13 @@ def test_a_draft_is_created_with_201_and_its_location(instances_app: CityInstanc
         "flat_price_kind": "per_ride",
         "flat_price_per_ride_chf": 1.0,
     }
-    assert [period["id"] for period in body["periods"]] == ["geneva-3km.v1.mon-08"]
+    # Until the default day exists: one slot at the data set's routing moment.
+    assert (body["day"], body["origin"]) == (
+        {"date": "2025-03-10", "from": "0830", "to": "0830", "every": 60},
+        "day",
+    )
+    assert body["slots"] == [{"slot": "0830", "level": 100, "is_last": True}]
+    assert "periods" not in body
     assert body["instance_version_id"] == VERSION
     assert all(rule["passed"] for rule in body["rules"])
 
@@ -237,6 +243,35 @@ def test_running_a_draft_answers_202_with_the_run_and_its_location(
     assert (sealed["status"], sealed["state"]) == ("sealed", "queued")
 
 
+def test_the_run_names_the_one_slot_of_the_version_on_its_two_steps(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_draft(instances_app)
+
+    body = instances_app.client.post(runs_path(version)).json()
+
+    assert [item["period"] for item in body["steps"]] == [f"{version}.0830"] * 2
+
+
+def test_a_day_other_than_one_slot_at_the_routing_moment_answers_409_day_run_not_available(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_draft(instances_app)
+    stored = instances_app.rig.pricing.get(version)
+    assert stored is not None
+    assert stored.day is not None
+    instances_app.rig.pricing._versions[version] = replace(
+        stored, day=replace(stored.day, date=date(2025, 3, 11))
+    )
+
+    response = instances_app.client.post(runs_path(version))
+
+    assert (response.status_code, response.json()["code"]) == (409, "day_run_not_available")
+    assert instances_app.client.get(f"/api/v1/pricing-versions/{version}").json()["status"] == (
+        "draft"
+    )
+
+
 def test_an_unknown_version_answers_404(instances_app: CityInstancesApp) -> None:
     response = instances_app.client.post(runs_path("geneva-3km.v1.Q"))
 
@@ -334,7 +369,7 @@ def a_result(app: CityInstancesApp, current: BalancedScore | None = V2) -> str:
     live worker that records `current`."""
     version = a_draft(app)
     sealed_pricing_version(app.rig, version, RunState.SUCCEEDED)
-    simulate_under(app.rig.simulations, version, f"{VERSION}.mon-08", V1)
+    simulate_under(app.rig.simulations, version, f"{version}.0830", V1)
     app.status.value = replace(
         app.status.value,
         simulation_rule=None if current is None else SimulationRule.of(current),
@@ -355,7 +390,7 @@ def test_simulating_a_version_answers_202_with_the_run_and_its_location(
     assert (body["kind"], body["state"]) == ("simulation", "queued")
     assert body["subject"] == {"type": "pricing_version", "id": version}
     assert [(item["step"], item["state"], item["period"]) for item in body["steps"]] == [
-        ("traveller_simulation", "pending", f"{VERSION}.mon-08")
+        ("traveller_simulation", "pending", f"{version}.0830")
     ]
 
 
@@ -406,7 +441,7 @@ def test_simulating_a_version_already_simulated_with_the_current_rule_answers_40
     instances_app: CityInstancesApp,
 ) -> None:
     version = a_result(instances_app)
-    simulate_under(instances_app.rig.simulations, version, f"{VERSION}.mon-08", V2)
+    simulate_under(instances_app.rig.simulations, version, f"{version}.0830", V2)
 
     response = instances_app.client.post(SIMULATIONS.format(version))
 
@@ -441,26 +476,26 @@ def test_the_simulations_of_a_version_are_listed_with_their_rule_and_whether_it_
     instances_app: CityInstancesApp,
 ) -> None:
     version = a_result(instances_app)
-    simulate_under(instances_app.rig.simulations, version, f"{VERSION}.mon-08", V2)
+    simulate_under(instances_app.rig.simulations, version, f"{version}.0830", V2)
 
     response = instances_app.client.get(SIMULATIONS.format(version))
 
     assert response.status_code == 200
     items = response.json()["items"]
     assert [
-        (item["period_id"], item["price_scheme"], item["rule_id"], item["rule_version"])
+        (item["slot"], item["price_scheme"], item["rule_id"], item["rule_version"])
         for item in items
     ] == [
-        (f"{VERSION}.mon-08", "flat", "balanced-score", 1),
-        (f"{VERSION}.mon-08", "flat", "balanced-score", 2),
-        (f"{VERSION}.mon-08", "model_prices", "balanced-score", 1),
-        (f"{VERSION}.mon-08", "model_prices", "balanced-score", 2),
+        ("0830", "flat", "balanced-score", 1),
+        ("0830", "flat", "balanced-score", 2),
+        ("0830", "model_prices", "balanced-score", 1),
+        ("0830", "model_prices", "balanced-score", 2),
     ]
     assert [item["rule_current"] for item in items] == [False, True, False, True]
     assert items[0]["rule_parameters"] == {"price_weight": 0.5, "time_weight": 0.5}
     assert items[1]["rule_parameters"] == {"price_weight": 0.6, "time_weight": 0.4}
     assert set(items[0]) == {
-        "period_id",
+        "slot",
         "price_scheme",
         "rule_id",
         "rule_version",

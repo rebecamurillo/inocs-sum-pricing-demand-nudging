@@ -9,6 +9,7 @@ from pricing_demo.domain.runs import StepName
 from pricing_demo.infrastructure.persistence.tables import (
     artifacts,
     instance_version_steps,
+    slot_steps,
     solves,
 )
 
@@ -46,6 +47,7 @@ class PostgresArtifacts:
     def unreferenced(self) -> Sequence[Artifact]:
         query = select(artifacts).where(
             ~exists().where(instance_version_steps.c.input_key == artifacts.c.input_key),
+            ~exists().where(slot_steps.c.input_key == artifacts.c.input_key),
             ~exists().where(solves.c.input_key == artifacts.c.input_key),
         )
         with self._engine.connect() as connection:
@@ -67,6 +69,11 @@ class PostgresArtifacts:
                 .limit(1)
             ).scalar()
             if linked is not None:
+                return False
+            used = connection.execute(
+                select(slot_steps.c.input_key).where(slot_steps.c.input_key == key).limit(1)
+            ).scalar()
+            if used is not None:
                 return False
             solved = connection.execute(
                 select(solves.c.input_key).where(solves.c.input_key == key).limit(1)
@@ -103,9 +110,9 @@ class PostgresArtifacts:
         )
         connection.execute(statement)
 
-    def link(self, version_id: str, step: StepName, period_id: str | None, key: str) -> None:
+    def link(self, version_id: str, step: StepName, key: str) -> None:
         statement = insert(instance_version_steps).values(
-            instance_version_id=version_id, step=step.value, period_id=period_id, input_key=key
+            instance_version_id=version_id, step=step.value, input_key=key
         )
         statement = statement.on_conflict_do_update(
             constraint="uq_instance_version_steps_instance_version_id",
@@ -117,6 +124,21 @@ class PostgresArtifacts:
     def links_of(self, version_id: str) -> Mapping[StepName, str]:
         query = select(instance_version_steps.c.step, instance_version_steps.c.input_key).where(
             instance_version_steps.c.instance_version_id == version_id
+        )
+        with self._engine.connect() as connection:
+            return {StepName(step): key for step, key in connection.execute(query)}
+
+    def link_slot(self, slot_id: str, step: StepName, key: str) -> None:
+        statement = insert(slot_steps).values(slot_id=slot_id, step=step.value, input_key=key)
+        statement = statement.on_conflict_do_update(
+            constraint="pk_slot_steps", set_={"input_key": statement.excluded.input_key}
+        )
+        with self._engine.begin() as connection:
+            connection.execute(statement)
+
+    def links_of_slot(self, slot_id: str) -> Mapping[StepName, str]:
+        query = select(slot_steps.c.step, slot_steps.c.input_key).where(
+            slot_steps.c.slot_id == slot_id
         )
         with self._engine.connect() as connection:
             return {StepName(step): key for step, key in connection.execute(query)}

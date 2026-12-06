@@ -24,10 +24,19 @@ from pricing_demo.infrastructure.fakes.pricing_solver import FakePricingSolver
 from pricing_demo.infrastructure.fakes.waiter import FakeWaiter
 from pricing_demo.infrastructure.fakes.worker_registry import InMemoryWorkerRegistry
 from tests.support.builds import SLUG, MemoryBuilds, build_fake_city
+from tests.support.pricing_versions import ONE_SLOT_DAY
 from tests.support.runs import T0
 
 INSTANCE_VERSION = f"{SLUG}.v1"
-PERIOD = f"{INSTANCE_VERSION}.mon-08"
+# The one slot of a version priced by the interim run: the data set's routing time.
+SLOT = "0830"
+# The id of the period that slot was before days, which `simulation_inputs` still reads.
+LEGACY_PERIOD = f"{INSTANCE_VERSION}.mon-08"
+
+
+def slot_id_of(version_id: str) -> str:
+    """The id of the version's one slot."""
+    return f"{version_id}.{SLOT}"
 
 
 class PricingRig:
@@ -97,7 +106,9 @@ class PricingRig:
 
     def version(self, **changes: float) -> str:
         goals: PricingGoals = new_draft_goals(None).replacing(changes)
-        return self.rig.pricing.create_draft(INSTANCE_VERSION, None, goals, PERIOD, None, T0).id
+        return self.rig.pricing.create_draft(
+            INSTANCE_VERSION, None, goals, ONE_SLOT_DAY, None, T0
+        ).id
 
     def run(self, version_id: str) -> Run:
         """Queue the version's pricing run, have the worker process it, and return it as stored."""

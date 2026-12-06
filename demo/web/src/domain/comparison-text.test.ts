@@ -3,6 +3,7 @@ import {
   DIFFERENCES_CAPTION,
   buildsNotice,
   changePoints,
+  compareScopeLine,
   compareLegendAnchors,
   compareMeasureLabel,
   compareMeasureValue,
@@ -48,7 +49,8 @@ function comparisonOf(figures: Figures): Comparison {
   });
   return {
     instanceVersion: { id: 'geneva-3km.v1', name: 'Geneva 3 km v1' },
-    period: { id: 'monday', name: 'Monday 08:00–09:00' },
+    slot: '0830',
+    date: '2025-03-10',
     versions: [],
     flatReferences: [],
     identicalSolves: [],
@@ -525,7 +527,16 @@ describe('the export fields of the table', () => {
     const profit = rows.find((row) => row.key === 'profit');
     expect(profit?.unit).toBe('CHF');
     expect(profit?.cells.map((cell) => cell.csv)).toEqual(['—', '1234', '-90']);
-    expect(rows.find((row) => row.key === 'stations_empty_or_full')?.unit).toBe('stations');
+    const balance = rows.find((row) => row.key === 'stations_empty_or_full');
+    expect(balance?.unit).toBe('stations');
+    // The row names no clock time: the slot is the one the comparison shows.
+    expect(balance?.label).toBe('Stations empty or full at the end of the slot');
+  });
+
+  it('writes the scope line with the instance version and the slot compared', () => {
+    expect(compareScopeLine('Geneva 3 km v1', 'Mon 10 Mar 2025 · 08:30')).toBe(
+      'Geneva 3 km v1 · Mon 10 Mar 2025 · 08:30',
+    );
   });
 
   it('keeps a dash as a dash and takes the group source of a row without numbers', () => {

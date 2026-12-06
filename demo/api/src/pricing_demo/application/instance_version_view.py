@@ -13,6 +13,7 @@ from pricing_demo.domain.city_instances import (
     InstanceVersion,
     InstanceVersionNotFound,
     ParameterChange,
+    first_period,
     parameters_from_defaults,
     what_changes,
 )
@@ -50,14 +51,15 @@ def build_view(
     built: BuiltCounts,
     fingerprints: PackageFingerprints,
 ) -> InstanceVersionView:
-    """The version with its periods, the rule results of its values, what differs from the
-    version it is based on, its build plan and the verdict on that plan."""
-    periods = tuple(instances.periods_of(version.id))
+    """The version with its period (its data set's routing moment, `first_period`), the rule
+    results of its values, what differs from the version it is based on, its build plan and
+    the verdict on that plan."""
     instance = instances.get_instance(version.instance_id)
     dataset = datasets.get(instance.dataset_id) if instance else None
-    # A version always has an instance, a data set and a period (foreign keys, creation).
-    if instance is None or dataset is None or not periods:
+    # A version always has an instance and a data set (foreign keys, creation).
+    if instance is None or dataset is None:
         raise InstanceVersionNotFound(version.id)
+    periods = (first_period(version.id, dataset),)
     rules = check_rules(version.parameters, dataset, periods[0])
     based_on = instances.get_version(version.based_on_id) if version.based_on_id else None
     changes = what_changes(based_on.parameters, version.parameters) if based_on else []

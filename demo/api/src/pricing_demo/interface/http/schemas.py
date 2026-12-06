@@ -75,6 +75,7 @@ from pricing_demo.domain.runs import (
     StepState,
     SubjectType,
 )
+from pricing_demo.domain.slots import ResolvedSlot, slot_time
 from pricing_demo.domain.system_status import (
     BlockingReason,
     ComponentName,
@@ -279,7 +280,8 @@ class RunStepResource(BaseModel):
         return cls(
             step=step.step,
             number=STEP_NUMBERS[step.step],
-            period=step.period,
+            # The step's slot id, until the run resource names its slot by `HHMM`.
+            period=step.slot,
             state=step.state,
             started_at=step.started_at,
             finished_at=step.finished_at,
@@ -671,6 +673,43 @@ class BuildPlanResource(BaseModel):
         )
 
 
+# A field named `date` hides the type inside its class body.
+OptionalDate = date | None
+
+
+class PricingVersionOriginRequest(BaseModel):
+    """The origin the e2e suite gives a seeded version (test control only)."""
+
+    origin: Literal["one_period"]
+
+
+class SlotSelection(BaseModel):
+    """The slot an answer is about, and how the request's `?period=` selected it."""
+
+    slot: str = Field(description="The slot's time, `HHMM`.")
+    date: OptionalDate = Field(description="The pricing version's date; null when it has none.")
+    slot_defaulted: bool = Field(
+        description="True when no slot was asked and the first slot with a result was chosen."
+    )
+    slot_not_priced: str | None = Field(
+        description="The `HHMM` asked when that slot has no result and the first slot with a "
+        "result was chosen instead; null otherwise."
+    )
+    slot_resolved_from_legacy: bool = Field(
+        description="True when the slot was asked by the period id or key of before days."
+    )
+
+
+def slot_selection(slot: ResolvedSlot, day: date | None) -> dict[str, Any]:
+    return {
+        "slot": slot.time,
+        "date": day,
+        "slot_defaulted": slot.defaulted,
+        "slot_not_priced": slot.not_priced,
+        "slot_resolved_from_legacy": slot.resolved_from_legacy,
+    }
+
+
 class NumberResource(BaseModel):
     """A number with its unit and where it comes from."""
 
@@ -914,10 +953,12 @@ class RouteFailureResource(BaseModel):
     kind: Literal["technical", "no_route"]
     message: str
     attempts: int
-    period: str | None = Field(description="The id of the period the query was made for.")
+    slot: str | None = Field(
+        description="The `HHMM` of the slot the query was made for; null for a build's query."
+    )
 
     @classmethod
-    def from_domain(cls, failure: RouteFailure, period: str | None) -> "RouteFailureResource":
+    def from_domain(cls, failure: RouteFailure, slot_id: str | None) -> "RouteFailureResource":
         return cls(
             origin_hub=failure.origin_hub,
             destination_hub=failure.destination_hub,
@@ -925,7 +966,7 @@ class RouteFailureResource(BaseModel):
             kind=failure.kind,
             message=failure.message,
             attempts=failure.attempts,
-            period=period,
+            slot=None if slot_id is None else slot_time(slot_id),
         )
 
 
@@ -992,10 +1033,19 @@ class PricingGoalsResource(BaseModel):
     flat_price_per_ride_chf: float
 
 
-class PricingPeriodResource(BaseModel):
-    id: str
-    key: str
-    label: str
+class PricingDayResource(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    date: OptionalDate = Field(description="The day's date; null until it is set.")
+    from_: str = Field(alias="from", description="The first slot's time, `HHMM`.")
+    to: str = Field(description="The last slot's time at the latest, `HHMM`.")
+    every: int = Field(description="Minutes between two slots: 15, 30, 60 or 120.")
+
+
+class PricingSlotResource(BaseModel):
+    slot: str = Field(description="The slot's time, `HHMM`.")
+    level: int = Field(description="The slot's demand level, in percent of the baseline.")
+    is_last: bool
 
 
 class PricingVersionRef(BaseModel):
@@ -1027,7 +1077,12 @@ class PricingVersionResource(BaseModel):
     created_at: datetime
     sealed_at: datetime | None
     goals: PricingGoalsResource
-    periods: list[PricingPeriodResource]
+    day: PricingDayResource
+    origin: Literal["one_period", "day"] = Field(
+        description="`one_period`: priced as the one period before days, migrated to a one-slot "
+        "day; `day`: set up as a day."
+    )
+    slots: list[PricingSlotResource] = Field(description="In time order.")
     rules: list[PricingRuleResultResource]
 
     @classmethod
@@ -1053,9 +1108,16 @@ class PricingVersionResource(BaseModel):
             goals=PricingGoalsResource(
                 **version.goals.as_dict(), flat_price_kind=version.goals.flat_price_kind
             ),
-            periods=[
-                PricingPeriodResource(id=item.id, key=item.key, label=item.label)
-                for item in view.periods
+            day=PricingDayResource(
+                date=None if version.day is None else version.day.date,
+                from_="" if version.day is None else version.day.from_,
+                to="" if version.day is None else version.day.to,
+                every=0 if version.day is None else version.day.every,
+            ),
+            origin=version.origin,
+            slots=[
+                PricingSlotResource(slot=item.time, level=item.level, is_last=item.is_last)
+                for item in view.slots
             ],
             rules=[PricingRuleResultResource.from_domain(item) for item in view.rules],
         )
@@ -1066,9 +1128,9 @@ class PricingVersionList(BaseModel):
 
 
 class PricingVersionSimulationResource(BaseModel):
-    """One stored simulation of a pricing version: a period under a price scheme and a rule."""
+    """One stored simulation of a pricing version: a slot under a price scheme and a rule."""
 
-    period_id: str
+    slot: str = Field(description="The slot's time, `HHMM`.")
     price_scheme: Literal["model_prices", "flat"]
     rule_id: str
     rule_version: int
@@ -1084,7 +1146,7 @@ class PricingVersionSimulationResource(BaseModel):
     def from_view(cls, view: VersionSimulation) -> "PricingVersionSimulationResource":
         linked = view.linked
         return cls(
-            period_id=linked.period_id,
+            slot=slot_time(linked.slot_id),
             price_scheme=linked.price_scheme,
             rule_id=linked.rule_id,
             rule_version=linked.rule_version,
@@ -1143,7 +1205,7 @@ class SimulationResultResource(BaseModel):
     """The latest simulation of one price scheme."""
 
     price_scheme: Literal["model_prices", "flat"]
-    period_id: str
+    slot: str = Field(description="The slot's time, `HHMM`.")
     rule_id: str
     rule_version: int
     rule_parameters: dict[str, float]
@@ -1164,7 +1226,7 @@ class SimulationResultResource(BaseModel):
         summary = item.summary
         return cls(
             price_scheme=item.link.price_scheme,
-            period_id=item.link.period_id,
+            slot=slot_time(item.link.slot_id),
             rule_id=item.link.rule_id,
             rule_version=item.link.rule_version,
             rule_parameters=dict(summary.rule_parameters),
@@ -1196,7 +1258,7 @@ class StoredSimulationResource(BaseModel):
     read it."""
 
     price_scheme: Literal["model_prices", "flat"]
-    period_id: str
+    slot: str = Field(description="The slot's time, `HHMM`.")
     rule_id: str
     rule_version: int
     simulation_key: str
@@ -1209,7 +1271,7 @@ class StoredSimulationResource(BaseModel):
     def from_domain(cls, item: StoredSimulationFigures) -> "StoredSimulationResource":
         return cls(
             price_scheme=item.link.price_scheme,
-            period_id=item.link.period_id,
+            slot=slot_time(item.link.slot_id),
             rule_id=item.link.rule_id,
             rule_version=item.link.rule_version,
             simulation_key=item.link.simulation_key,
@@ -1294,9 +1356,8 @@ class ProvenanceResource(BaseModel):
         return cls(**fields)
 
 
-class PricingResultResponse(BaseModel):
+class PricingResultResponse(SlotSelection):
     pricing_version_id: str
-    period_id: str
     headline: dict[str, NumberResource]
     goals: list[GoalResource]
     simulations: list[SimulationResultResource] = Field(
@@ -1316,7 +1377,7 @@ class PricingResultResponse(BaseModel):
     def from_domain(cls, result: PricingResult) -> "PricingResultResponse":
         return cls(
             pricing_version_id=result.version.id,
-            period_id=result.period_id,
+            **slot_selection(result.slot, result.date),
             headline=_numbers(result.headline),
             goals=[GoalResource.from_domain(item) for item in result.goals],
             simulations=[SimulationResultResource.from_domain(item) for item in result.simulations],
@@ -1429,7 +1490,7 @@ class HubPairResultResource(BaseModel):
         )
 
 
-class HubPairResultList(BaseModel):
+class HubPairResultList(SlotSelection):
     items: list[HubPairResultResource]
 
 
@@ -1457,14 +1518,17 @@ class HubResultResource(BaseModel):
         )
 
 
-class HubResultList(BaseModel):
+class HubResultList(SlotSelection):
     items: list[HubResultResource]
 
 
 class ShowcaseRequest(BaseModel):
     pricing_version_id: str
     period_id: str | None = Field(
-        default=None, description="The period to show; the version's first when absent."
+        default=None,
+        description="The slot to show, read as `?period=` is: its `HHMM`, or on a version "
+        "priced as one period its legacy period id or `mon-08`; the first slot with a result "
+        "when absent. A slot without a result is refused, never replaced.",
     )
 
 
@@ -1483,7 +1547,6 @@ class ShowcaseScope(BaseModel):
     dataset_id: str = Field(description="The city data set of the instance version.")
     city: str = Field(description='The city of the data set, e.g. "Geneva".')
     radius_km: NumberResource = Field(description="The radius of the instance version, in km.")
-    period_label: str = Field(description="The label of the period priced.")
 
 
 class ShowcaseRule(BaseModel):
@@ -1524,7 +1587,8 @@ class ShowcaseHubPairResource(BaseModel):
 
 class ShowcaseResponse(BaseModel):
     pricing_version_id: str
-    period_id: str
+    slot: str = Field(description="The marked slot's time, `HHMM`.")
+    date: OptionalDate = Field(description="The version's date; null when it has none.")
     marked_at: datetime
     letter: str
     instance_version_id: str
@@ -1554,7 +1618,8 @@ class ShowcaseResponse(BaseModel):
     def from_view(cls, view: ShowcaseView) -> "ShowcaseResponse":
         return cls(
             pricing_version_id=view.mark.pricing_version_id,
-            period_id=view.mark.period_id,
+            slot=view.slot,
+            date=view.date,
             marked_at=view.mark.marked_at,
             letter=view.letter,
             instance_version_id=view.instance_version_id,
@@ -1564,7 +1629,6 @@ class ShowcaseResponse(BaseModel):
                 dataset_id=view.dataset_id,
                 city=view.city,
                 radius_km=NumberResource.from_domain(view.radius_km),
-                period_label=view.period_label,
             ),
             car_share_flat=NumberResource.from_domain(view.car_share_flat),
             car_share_version=NumberResource.from_domain(view.car_share_version),
@@ -1602,11 +1666,6 @@ class ShowcaseResponse(BaseModel):
 class ComparisonInstanceVersion(BaseModel):
     id: str
     name: str = Field(description='The instance name and number, as "{name} v{number}".')
-
-
-class ComparisonPeriod(BaseModel):
-    id: str
-    name: str
 
 
 class PackageResource(BaseModel):
@@ -1797,9 +1856,8 @@ class HubDifferenceResource(BaseModel):
         )
 
 
-class ComparisonResponse(BaseModel):
+class ComparisonResponse(SlotSelection):
     instance_version: ComparisonInstanceVersion
-    period: ComparisonPeriod
     versions: list[ComparedVersionResource] = Field(description="In letter order.")
     flat_references: list[FlatReferenceResource]
     groups: list[ComparisonGroupResource] = Field(
@@ -1817,7 +1875,7 @@ class ComparisonResponse(BaseModel):
             instance_version=ComparisonInstanceVersion(
                 id=item.instance_version_id, name=item.instance_version_name
             ),
-            period=ComparisonPeriod(id=item.period_id, name=item.period_name),
+            **slot_selection(item.slot, item.date),
             versions=[ComparedVersionResource.from_view(view) for view in item.versions],
             flat_references=[
                 FlatReferenceResource.from_domain(ref) for ref in item.flat_references
@@ -1923,7 +1981,7 @@ class QuotedOptionResource(BaseModel):
         )
 
 
-class TripQuoteResponse(BaseModel):
+class TripQuoteResponse(SlotSelection):
     status: Literal[
         "one_point",
         "outside_zone",
@@ -1953,6 +2011,7 @@ class TripQuoteResponse(BaseModel):
     @classmethod
     def from_domain(cls, item: TripQuote) -> "TripQuoteResponse":
         return cls(
+            **slot_selection(item.slot, item.date),
             status=item.status,
             from_point=None
             if item.from_point is None
@@ -2039,7 +2098,7 @@ class RouteOptionItem(BaseModel):
         )
 
 
-class RouteOptionList(BaseModel):
+class RouteOptionList(SlotSelection):
     items: list[RouteOptionItem] = Field(description="Ordered by arc id.")
     bus_shapes: bool = Field(
         description="False when the city data set recorded `bus_shapes = none`."
@@ -2048,6 +2107,7 @@ class RouteOptionList(BaseModel):
     @classmethod
     def from_domain(cls, item: RouteOptions) -> "RouteOptionList":
         return cls(
+            **slot_selection(item.slot, item.date),
             items=[RouteOptionItem.from_domain(option) for option in item.items],
             bus_shapes=item.bus_shapes,
         )

@@ -58,6 +58,7 @@ import {
   usePricingVersion,
   useSimulationEnd,
 } from '../hooks/usePricingVersions';
+import { slotLabel } from '../../domain/slot-text';
 import { useActiveRuns, useNow } from '../hooks/useRuns';
 import { useSetShowcase, useShowcase } from '../hooks/useShowcase';
 import { useCurrentSimulationRule, useSystemStatus } from '../hooks/useSystemStatus';
@@ -77,6 +78,8 @@ interface PricingResultViewProps {
   readonly number: number;
   readonly letter: string;
   readonly advancedView: boolean;
+  /** The link's `?period=` (`HHMM`, or a legacy key); null leaves the slot to the API's default. */
+  readonly period?: string | null;
   readonly onNavigate: (route: LabRoute) => void;
   /** "Compare versions →" with fewer than two finished versions: the shell shows L-4's off state. */
   readonly onCompareOff?: () => void;
@@ -178,7 +181,6 @@ interface CardProps extends PricingResultViewProps {
   readonly result: PricingResult;
   readonly instanceName: string;
   readonly instanceLabel: string;
-  readonly periodLabel: string;
   readonly bikeStations: number;
   readonly hubPairsWithRoutes: number | null;
   readonly centre: GeoPoint;
@@ -192,12 +194,12 @@ function ResultCard({
   number,
   instanceName,
   instanceLabel,
-  periodLabel,
   bikeStations,
   hubPairsWithRoutes,
   centre,
   radiusM,
   advancedView,
+  period = null,
   onNavigate,
   onCompareOff,
 }: CardProps) {
@@ -207,8 +209,8 @@ function ResultCard({
   const showcaseQuery = useShowcase();
   const showcase = showcaseQuery.data ?? null;
   const setShowcase = useSetShowcase();
-  const hubPairs = useHubPairResults(id).data ?? null;
-  const hubs = useHubResults(id).data ?? null;
+  const hubPairs = useHubPairResults(id, period).data ?? null;
+  const hubs = useHubResults(id, period).data ?? null;
   const stored = usePricingSimulations(advancedView ? id : null).data ?? null;
   const [tableOpen, setTableOpen] = useState(false);
   const [measure, setMeasure] = useState<MapMeasure>('ridesStarting');
@@ -243,7 +245,12 @@ function ResultCard({
         <span>{RESULT_SENTENCE}</span>
       </p>
       <p className={styles.scope}>
-        {scopeLine(version.letter, pricingVersionName(version), instanceLabel, periodLabel)}
+        {scopeLine(
+          version.letter,
+          pricingVersionName(version),
+          instanceLabel,
+          slotLabel(result.date, result.slot),
+        )}
       </p>
       {showcase?.pricingVersionId === id && (
         <p className={styles.small}>
@@ -431,7 +438,7 @@ function ResultCard({
             title={homeTitle(showcase?.letter ?? null)}
             disabled={setShowcase.isPending}
             onClick={() => {
-              setShowcase.mutate({ pricingVersionId: id, periodId: result.periodId });
+              setShowcase.mutate({ pricingVersionId: id, slot: result.slot });
             }}
           >
             {USE_ON_HOME_PAGE}
@@ -495,7 +502,7 @@ function ResultCard({
         measure={measure}
         onMeasure={setMeasure}
         shownPair={shown}
-        periodLabel={periodLabel}
+        slot={result.slot}
       />
     </div>
   );
@@ -506,7 +513,10 @@ export function PricingResultView(props: PricingResultViewProps) {
   const id = pricingVersionId(props.instanceVersionId, props.letter);
   const version = usePricingVersion(id);
   const view = useInstanceView(props.instanceVersionId);
-  const result = usePricingResult(version.data?.state === 'result' ? id : null);
+  const result = usePricingResult(
+    version.data?.state === 'result' ? id : null,
+    props.period ?? null,
+  );
 
   if (version.isPending || view.isPending || result.isPending) return <LoadingCard />;
   // A failed re-read keeps the result already shown; only a read with nothing to show is an error.
@@ -523,8 +533,6 @@ export function PricingResultView(props: PricingResultViewProps) {
   if (stored === null) {
     return <p className={styles.error}>{NO_STORED_RESULT}</p>;
   }
-  const periods = view.data?.version.periods ?? [];
-  const period = periods.find((item) => item.id === stored.periodId) ?? periods[0];
   const card = (
     <ResultCard
       {...props}
@@ -532,7 +540,6 @@ export function PricingResultView(props: PricingResultViewProps) {
       result={stored}
       instanceName={instanceName}
       instanceLabel={instanceLabel}
-      periodLabel={period?.label ?? ''}
       bikeStations={view.data?.version.counts?.bikeStations ?? 0}
       hubPairsWithRoutes={view.data?.version.counts?.hubPairsWithRoutes ?? null}
       centre={{

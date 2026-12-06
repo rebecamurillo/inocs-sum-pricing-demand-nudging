@@ -5,7 +5,7 @@ from pricing_demo.domain.runs import RunNotFound
 
 
 class ListRouteFailures:
-    """The failed trip-planner queries a run recorded, each with its period."""
+    """The failed trip-planner queries a run recorded, each with its slot (none for a build)."""
 
     def __init__(self, runs: RunRepository, route_failures: RouteFailures) -> None:
         self._runs = runs

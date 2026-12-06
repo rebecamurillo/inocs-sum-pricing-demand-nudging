@@ -24,7 +24,6 @@ class InMemoryCityInstances:
     def __init__(self) -> None:
         self._instances: dict[str, CityInstance] = {}
         self._versions: dict[str, InstanceVersion] = {}
-        self._periods: dict[str, list[InstancePeriod]] = {}
 
     def create(
         self, instance: CityInstance, draft: InstanceVersion, period: InstancePeriod
@@ -33,9 +32,10 @@ class InMemoryCityInstances:
             item.name == instance.name for item in self._instances.values()
         ):
             raise CityInstanceNameTaken(instance.name)
+        # The period is no longer stored: an instance version's routing moment is its data
+        # set's.
         self._instances[instance.id] = instance
         self._versions[draft.id] = draft
-        self._periods[draft.id] = [period]
 
     def get_instance(self, instance_id: str) -> CityInstance | None:
         return self._instances.get(instance_id)
@@ -65,15 +65,12 @@ class InMemoryCityInstances:
             parameters=parameters,
             created_at=created_at,
         )
+        # `period_for` is not called: the period is no longer stored.
         self._versions[draft.id] = draft
-        self._periods[draft.id] = [period_for(draft.id)]
         return draft
 
     def get_version(self, version_id: str) -> InstanceVersion | None:
         return self._versions.get(version_id)
-
-    def periods_of(self, version_id: str) -> Sequence[InstancePeriod]:
-        return list(self._periods.get(version_id, []))
 
     def update_draft_parameters(
         self, version_id: str, changes: Mapping[str, Number]
@@ -107,7 +104,6 @@ class InMemoryCityInstances:
         if version is None:
             raise InstanceVersionNotFound(version_id)
         del self._versions[version_id]
-        self._periods.pop(version_id, None)
         for other_id, other in list(self._versions.items()):
             if other.based_on_id == version_id:
                 self._versions[other_id] = replace(other, based_on_id=None)
@@ -134,7 +130,6 @@ class InMemoryCityInstances:
     def clear(self) -> None:
         self._instances.clear()
         self._versions.clear()
-        self._periods.clear()
 
     def seal(self, version_id: str, at: datetime) -> None:
         """What story 2-5's build will do; tests use it to get a sealed version."""

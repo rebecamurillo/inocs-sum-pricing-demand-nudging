@@ -200,13 +200,8 @@ export function measureValue(hub: HubResult, measure: MapMeasure): number | null
   return hub.meanBikePrice === null ? null : hub.meanBikePrice.value;
 }
 
-export function mapLegend(measure: MapMeasure, periodSpanText: string): string {
+/** The legend of the map and the caption of the hub pairs: `slotSpanText` is "08:30 slot". */
+export function mapLegend(measure: MapMeasure, slotSpanText: string): string {
   const label = MAP_MEASURES.find((item) => item.key === measure)?.label ?? '';
-  return `${label}, ${periodSpanText} · One disc per hub; a bike ride is one bike leg. Computed from the model's flows.`;
-}
-
-/** "Monday 08:00–09:00" → "08:00–09:00": the part after the day. */
-export function periodSpan(periodLabel: string): string {
-  const found = /\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}/.exec(periodLabel);
-  return found === null ? periodLabel : found[0];
+  return `${label}, ${slotSpanText} · One disc per hub; a bike ride is one bike leg. Computed from the model's flows.`;
 }

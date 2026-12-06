@@ -93,7 +93,8 @@ class RunStep:
     position: int
     step: StepName
     state: StepState = StepState.PENDING
-    period: str | None = None
+    # The id of the slot the step works on (`{pricing version}.{HHMM}`); None for a build step.
+    slot: str | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
     counts: Mapping[str, Any] = field(default_factory=dict)
@@ -271,3 +272,25 @@ def queue_positions(runs: Iterable[Run]) -> dict[str, int]:
         key=lambda run: (run.queued_at, run.id),
     )
     return {run.id: rank for rank, run in enumerate(queued, start=1)}
+
+
+def routes_step_position(run: Run, routing_time: str | None) -> int | None:
+    """The position of the step of `run` that produced a routes artefact asked at
+    `routing_time` (`HH:MM`, the artefact's `inputs["routing_moment"]["time"]`).
+
+    A build has one routes step, number 3, whatever the time. Another run has one routes step
+    per slot: the one whose slot time (`HHMM` of its slot id) is the routing time without its
+    colon. None when the time is unknown or no step matches."""
+    if run.kind is RunKind.BUILD:
+        return STEP_NUMBERS[StepName.ROUTES]
+    if routing_time is None:
+        return None
+    wanted = routing_time.replace(":", "")
+    for item in run.steps:
+        if (
+            item.step is StepName.ROUTES
+            and item.slot is not None
+            and item.slot.rsplit(".", 1)[-1] == wanted
+        ):
+            return item.position
+    return None

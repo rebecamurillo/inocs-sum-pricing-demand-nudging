@@ -9,6 +9,7 @@ import {
   putShowcase,
   runPricingVersion,
   runToResult,
+  setOnePeriodOrigin,
   waitForRun,
   waitForSimulationRule,
 } from '../support/pricing';
@@ -71,6 +72,9 @@ async function twoTravellerVersions(
     pt_fare_chf: 3,
     lowest_price_chf: 0.8,
   });
+  // The traveller view offers versions priced as one period only, until it prices a day.
+  await setOnePeriodOrigin(request, `${version}.A`);
+  await setOnePeriodOrigin(request, `${version}.B`);
   return version;
 }
 
@@ -280,7 +284,7 @@ test.describe('Lab', () => {
 
     // With the showcase set, "Delete…" on L-1 and on the menu row shows its note.
     await page.unroute('**/api/v1/pricing-versions/*/result');
-    await putShowcase(request, finished.id, finishedResult.period_id);
+    await putShowcase(request, finished.id, finishedResult.slot);
     const homeNote = `Version ${finished.letter} of Geneva 3 km v1 is the home page's result: choose another one first.`;
     await page.goto(`/#/lab/${version}`);
     await page.reload();
@@ -757,6 +761,8 @@ test.describe('Lab', () => {
     const [simulationRun] = await control.activeRunIds();
     await control.releaseRun(simulationRun ?? '');
     await waitForRun(request, simulationRun ?? '', 'succeeded');
+    // The traveller view offers versions priced as one period only, until it prices a day.
+    await setOnePeriodOrigin(request, `${version}.A`);
     // L-5: the form and its prices have no transition or animation either.
     await page.goto(`/#/lab/traveller/${version}/A`);
     await page.reload();

@@ -216,14 +216,14 @@ describe('HttpTripGateway', () => {
     });
 
     const list = await new HttpTripGateway(fetchImpl).routeOptions(
-      'geneva-3km.v1',
+      'geneva-3km.v1.B',
       'mon-08',
       'H4',
       'H1',
     );
 
     expect(fetchImpl.mock.calls[0]?.[0]).toBe(
-      '/api/v1/route-options?instance_version=geneva-3km.v1&origin_hub=H4&destination_hub=H1&period=mon-08',
+      '/api/v1/route-options?pricing_version=geneva-3km.v1.B&origin_hub=H4&destination_hub=H1&period=mon-08',
     );
     expect(list).toEqual({
       busShapes: false,
@@ -266,11 +266,11 @@ describe('HttpTripGateway', () => {
       detail: 'No such pair.',
     });
     const gateway = new HttpTripGateway(fetchImpl);
-    await expect(gateway.routeOptions('v1', null, 'H4', 'H1')).rejects.toBeInstanceOf(
+    await expect(gateway.routeOptions('v1.A', null, 'H4', 'H1')).rejects.toBeInstanceOf(
       ApiProblemError,
     );
     expect(fetchImpl.mock.calls[0]?.[0]).toBe(
-      '/api/v1/route-options?instance_version=v1&origin_hub=H4&destination_hub=H1',
+      '/api/v1/route-options?pricing_version=v1.A&origin_hub=H4&destination_hub=H1',
     );
   });
 });

@@ -79,20 +79,20 @@ export function useTripQuote(
   });
 }
 
-/** The stored options of a hub pair, for the route of the selected card. */
+/** The stored options of a hub pair of a pricing version's slot, for the route of the selected card. */
 export function useRouteOptions(
-  instanceVersionId: string,
+  pricingVersionId: string,
   period: string | null,
   originHubId: string | null,
   destinationHubId: string | null,
 ) {
   const { trips } = useGateways();
   return useQuery({
-    queryKey: ['route-options', instanceVersionId, period ?? '-', originHubId, destinationHubId],
+    queryKey: ['route-options', pricingVersionId, period ?? '-', originHubId, destinationHubId],
     queryFn: () =>
       loadRouteOptions(
         { trips },
-        instanceVersionId,
+        pricingVersionId,
         period,
         originHubId ?? '',
         destinationHubId ?? '',

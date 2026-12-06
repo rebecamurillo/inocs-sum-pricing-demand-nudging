@@ -19,11 +19,7 @@ from pricing_demo.domain.city_instances import (
     VersionSealed,
     version_id,
 )
-from pricing_demo.infrastructure.persistence.tables import (
-    city_instances,
-    instance_periods,
-    instance_versions,
-)
+from pricing_demo.infrastructure.persistence.tables import city_instances, instance_versions
 
 NAME_CONSTRAINTS = {"pk_city_instances", "uq_city_instances_name"}
 
@@ -58,22 +54,6 @@ def version_values(version: InstanceVersion) -> dict[str, object]:
     }
 
 
-def period_values(period: InstancePeriod) -> dict[str, object]:
-    return {
-        "id": period.id,
-        "instance_version_id": period.instance_version_id,
-        "key": period.key,
-        "label": period.label,
-        "weekday": period.weekday,
-        "start_time": period.start_time,
-        "end_time": period.end_time,
-        "routing_date": period.routing_date,
-        "routing_time": period.routing_time,
-        "arrive_by": period.arrive_by,
-        "routing_date_provisional": period.routing_date_provisional,
-    }
-
-
 class PostgresCityInstances:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
@@ -92,8 +72,9 @@ class PostgresCityInstances:
                         created_at=instance.created_at,
                     )
                 )
+                # The period is no longer stored: an instance version's routing moment is its
+                # data set's.
                 connection.execute(instance_versions.insert().values(version_values(draft)))
-                connection.execute(instance_periods.insert().values(period_values(period)))
         except IntegrityError as error:
             if _constraint(error) in NAME_CONSTRAINTS:
                 raise CityInstanceNameTaken(instance.name) from error
@@ -143,10 +124,8 @@ class PostgresCityInstances:
                     parameters,
                     created_at,
                 )
+                # `period_for` is not called: the period is no longer stored.
                 connection.execute(instance_versions.insert().values(version_values(draft)))
-                connection.execute(
-                    instance_periods.insert().values(period_values(period_for(draft.id)))
-                )
                 return draft
         except IntegrityError as error:
             if _constraint(error) != "uq_instance_versions_one_draft":
@@ -161,30 +140,6 @@ class PostgresCityInstances:
                 select(instance_versions).where(instance_versions.c.id == version_id)
             ).first()
         return _version(row) if row else None
-
-    def periods_of(self, version_id: str) -> Sequence[InstancePeriod]:
-        query = (
-            select(instance_periods)
-            .where(instance_periods.c.instance_version_id == version_id)
-            .order_by(instance_periods.c.id)
-        )
-        with self._engine.connect() as connection:
-            return [
-                InstancePeriod(
-                    id=row.id,
-                    instance_version_id=row.instance_version_id,
-                    key=row.key,
-                    label=row.label,
-                    weekday=row.weekday,
-                    start_time=row.start_time,
-                    end_time=row.end_time,
-                    routing_date=row.routing_date,
-                    routing_time=row.routing_time,
-                    arrive_by=row.arrive_by,
-                    routing_date_provisional=row.routing_date_provisional,
-                )
-                for row in connection.execute(query)
-            ]
 
     def update_draft_parameters(
         self, version_id: str, changes: Mapping[str, Number]

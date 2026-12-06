@@ -150,7 +150,7 @@ describe('CompareView', () => {
     expect(
       within(picker).getByText('Flat price 1.00 CHF · simulated · always shown'),
     ).toBeVisible();
-    expect(screen.getByText('Geneva 3 km v1 · Monday 08:00–09:00')).toBeVisible();
+    expect(screen.getByText('Geneva 3 km v1 · Mon 10 Mar 2025 · 08:30')).toBeVisible();
     expect(screen.getByRole('switch', { name: 'Advanced view' })).toBeVisible();
     // Only the bars' source block and the table's group carry a SIMULATION tag.
     const insight = screen.getByRole('heading', { level: 2 });

@@ -156,7 +156,7 @@ def test_a_failed_ingestion_fails_the_step_and_the_next_build_only_ingests(rig: 
     assert len(rig.rows("artifacts")) == 4
 
 
-def test_the_failed_queries_are_rows_with_run_step_and_period(rig: Rig) -> None:  # noqa: F811
+def test_the_failed_queries_are_rows_with_run_step_and_no_slot(rig: Rig) -> None:  # noqa: F811
     version = rig.draft()
     rig.settings.set_pricing_model({"route_failures": FAILURES})
     queued = rig.build.execute(version)
@@ -166,15 +166,15 @@ def test_the_failed_queries_are_rows_with_run_step_and_period(rig: Rig) -> None:
     with rig.engine.connect() as connection:
         rows = connection.execute(
             text(
-                "SELECT f.run_id, s.step, f.instance_period_id, f.origin_hub, f.query, f.kind,"
+                "SELECT f.run_id, s.step, f.slot_id, f.origin_hub, f.query, f.kind,"
                 " f.message, f.attempts FROM route_failures f JOIN run_steps s"
                 " ON s.id = f.run_step_id ORDER BY f.origin_hub, f.destination_hub"
             )
         ).all()
-    period = f"{version}.mon-08"
+    # A build's failures belong to no slot: they are read through its run.
     assert [tuple(row) for row in rows] == [
-        (queued.id, "routes", period, "H1", "pt_bike", "technical", "timeout", 4),
-        (queued.id, "routes", period, "H1", "car", "no_route", "no car route", 1),
+        (queued.id, "routes", None, "H1", "pt_bike", "technical", "timeout", 4),
+        (queued.id, "routes", None, "H1", "car", "no_route", "no car route", 1),
     ]
     run = rig.run_of(queued.id)
     assert run.failure_pct == pytest.approx(100 * 2 / 48)

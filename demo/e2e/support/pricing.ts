@@ -90,14 +90,15 @@ export async function waitForSimulationRule(
     .toBe(version);
 }
 
-/** Marks a finished version and period as the home page's result (`PUT /showcase`). */
+/** Marks a finished version and slot (`HHMM`) as the home page's result (`PUT /showcase`). */
 export async function putShowcase(
   request: APIRequestContext,
   pricingVersionId: string,
-  periodId: string,
+  slot: string,
 ): Promise<void> {
+  // The request field keeps its name `period_id` until it is renamed `slot`.
   const marked = await request.put('/api/v1/showcase', {
-    data: { pricing_version_id: pricingVersionId, period_id: periodId },
+    data: { pricing_version_id: pricingVersionId, period_id: slot },
   });
   expect(marked.status()).toBe(200);
 }
@@ -106,7 +107,9 @@ export async function putShowcase(
 export interface ShowcaseAnswer {
   letter: string;
   instance_version_name: string;
-  scope: { city: string; radius_km: { value: number }; period_label: string };
+  slot: string;
+  date: string | null;
+  scope: { city: string; radius_km: { value: number } };
   car_share_difference: { value: number; unit: string; source: string; group: string };
   flat_price: { value: number };
   rule: { id: string; version: number; rule_current: boolean };
@@ -130,7 +133,12 @@ export interface ResultNumberAnswer {
 
 export interface PricingResultAnswer {
   pricing_version_id: string;
-  period_id: string;
+  /** The slot shown, `HHMM`, the version's date, and how `?period=` selected the slot. */
+  slot: string;
+  date: string | null;
+  slot_defaulted: boolean;
+  slot_not_priced: string | null;
+  slot_resolved_from_legacy: boolean;
   goals: {
     name: string;
     model: ResultNumberAnswer | null;
@@ -194,6 +202,45 @@ export async function finishVersion(
     expect(changed.status()).toBe(200);
   }
   await runToResult(request, created.id);
+  return created;
+}
+
+/**
+ * Gives a sealed version whose day is one slot at its data set's routing moment the origin
+ * `one_period`, as the migration gives the versions priced before days (test control only).
+ */
+export async function setOnePeriodOrigin(
+  request: APIRequestContext,
+  pricingVersionId: string,
+): Promise<void> {
+  const set = await request.put(`/api/test-control/pricing-versions/${pricingVersionId}/origin`, {
+    data: { origin: 'one_period' },
+  });
+  expect(set.status()).toBe(204);
+}
+
+/**
+ * A version as the migration leaves one priced before days: a draft whose day is one slot at the
+ * data set's routing moment (a new draft has it until the default day exists), run to its result,
+ * then given the origin `one_period`. The traveller view offers only such versions.
+ */
+export async function seedOnePeriodVersion(
+  request: APIRequestContext,
+  instanceVersionId: string,
+  name?: string,
+  goals: Record<string, number> = {},
+): Promise<CreatedPricingVersion> {
+  const created = await createPricingVersion(
+    request,
+    instanceVersionId,
+    name === undefined ? {} : { name },
+  );
+  if (Object.keys(goals).length > 0) {
+    const changed = await request.patch(`/api/v1/pricing-versions/${created.id}`, { data: goals });
+    expect(changed.status()).toBe(200);
+  }
+  await runToResult(request, created.id);
+  await setOnePeriodOrigin(request, created.id);
   return created;
 }
 

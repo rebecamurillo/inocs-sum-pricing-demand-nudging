@@ -28,19 +28,22 @@ export interface PricingGateway {
   patch(id: string, changes: PricingChanges): Promise<PricingVersion>;
   /** Removes a draft. */
   discard(id: string): Promise<void>;
-  /** The stored result of a version; null when it has none (the API's 404 `no_result`). */
-  result(id: string): Promise<PricingResult | null>;
+  /**
+   * The stored result of a version's slot (`period`: its `HHMM` or a legacy key; null leaves the
+   * choice to the API); null when no slot has one (the API's 404 `no_result`).
+   */
+  result(id: string, period?: string | null): Promise<PricingResult | null>;
   /** The result marked for the home page; null when none is marked (the API's 404, either code). */
   getShowcase(): Promise<Showcase | null>;
-  /** Makes the version's result for the period the home page's showcase; rejects on no answer or any error status. */
-  setShowcase(pricingVersionId: string, periodId: string): Promise<void>;
-  /** The model's price and flow per hub pair; null when the version has no result. */
-  hubPairResults(id: string): Promise<HubPairResult[] | null>;
-  /** The model's bike rides and mean price per hub; null when the version has no result. */
-  hubResults(id: string): Promise<HubResult[] | null>;
+  /** Makes the version's result for the slot (`HHMM`) the home page's showcase; rejects on no answer or any error status. */
+  setShowcase(pricingVersionId: string, slot: string): Promise<void>;
+  /** The model's price and flow per hub pair of the slot `period` names; null when no slot has a result. */
+  hubPairResults(id: string, period?: string | null): Promise<HubPairResult[] | null>;
+  /** The model's bike rides and mean price per hub of the slot `period` names; null when no slot has a result. */
+  hubResults(id: string, period?: string | null): Promise<HubResult[] | null>;
   /** Every stored simulation of the version, the current rule's and earlier ones; null without a version. */
   simulations(id: string): Promise<StoredSimulation[] | null>;
-  /** The comparison of two to four finished versions of one instance version, for one period (the API's default when null). */
+  /** The comparison of two to four finished versions of one instance version, at one slot (the API's default when null). */
   compare(ids: readonly string[], period: string | null): Promise<Comparison>;
   /** Seals the draft and queues its pricing run. */
   run(id: string): Promise<PricingRunQueued>;

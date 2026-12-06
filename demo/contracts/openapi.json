@@ -405,26 +405,21 @@
         "title": "ComparisonInstanceVersion",
         "type": "object"
       },
-      "ComparisonPeriod": {
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name"
-        ],
-        "title": "ComparisonPeriod",
-        "type": "object"
-      },
       "ComparisonResponse": {
         "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pricing version's date; null when it has none.",
+            "title": "Date"
+          },
           "flat_references": {
             "items": {
               "$ref": "#/components/schemas/FlatReferenceResource"
@@ -464,8 +459,32 @@
           "pair_differences": {
             "$ref": "#/components/schemas/PairDifferences"
           },
-          "period": {
-            "$ref": "#/components/schemas/ComparisonPeriod"
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "slot_defaulted": {
+            "description": "True when no slot was asked and the first slot with a result was chosen.",
+            "title": "Slot Defaulted",
+            "type": "boolean"
+          },
+          "slot_not_priced": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `HHMM` asked when that slot has no result and the first slot with a result was chosen instead; null otherwise.",
+            "title": "Slot Not Priced"
+          },
+          "slot_resolved_from_legacy": {
+            "description": "True when the slot was asked by the period id or key of before days.",
+            "title": "Slot Resolved From Legacy",
+            "type": "boolean"
           },
           "versions": {
             "description": "In letter order.",
@@ -477,8 +496,12 @@
           }
         },
         "required": [
+          "slot",
+          "date",
+          "slot_defaulted",
+          "slot_not_priced",
+          "slot_resolved_from_legacy",
           "instance_version",
-          "period",
           "versions",
           "flat_references",
           "groups",
@@ -1017,15 +1040,60 @@
       },
       "HubPairResultList": {
         "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pricing version's date; null when it has none.",
+            "title": "Date"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/HubPairResultResource"
             },
             "title": "Items",
             "type": "array"
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "slot_defaulted": {
+            "description": "True when no slot was asked and the first slot with a result was chosen.",
+            "title": "Slot Defaulted",
+            "type": "boolean"
+          },
+          "slot_not_priced": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `HHMM` asked when that slot has no result and the first slot with a result was chosen instead; null otherwise.",
+            "title": "Slot Not Priced"
+          },
+          "slot_resolved_from_legacy": {
+            "description": "True when the slot was asked by the period id or key of before days.",
+            "title": "Slot Resolved From Legacy",
+            "type": "boolean"
           }
         },
         "required": [
+          "slot",
+          "date",
+          "slot_defaulted",
+          "slot_not_priced",
+          "slot_resolved_from_legacy",
           "items"
         ],
         "title": "HubPairResultList",
@@ -1168,15 +1236,60 @@
       },
       "HubResultList": {
         "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pricing version's date; null when it has none.",
+            "title": "Date"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/HubResultResource"
             },
             "title": "Items",
             "type": "array"
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "slot_defaulted": {
+            "description": "True when no slot was asked and the first slot with a result was chosen.",
+            "title": "Slot Defaulted",
+            "type": "boolean"
+          },
+          "slot_not_priced": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `HHMM` asked when that slot has no result and the first slot with a result was chosen instead; null otherwise.",
+            "title": "Slot Not Priced"
+          },
+          "slot_resolved_from_legacy": {
+            "description": "True when the slot was asked by the period id or key of before days.",
+            "title": "Slot Resolved From Legacy",
+            "type": "boolean"
           }
         },
         "required": [
+          "slot",
+          "date",
+          "slot_defaulted",
+          "slot_not_priced",
+          "slot_resolved_from_legacy",
           "items"
         ],
         "title": "HubResultList",
@@ -2263,6 +2376,46 @@
         "title": "PresetResource",
         "type": "object"
       },
+      "PricingDayResource": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day's date; null until it is set.",
+            "title": "Date"
+          },
+          "every": {
+            "description": "Minutes between two slots: 15, 30, 60 or 120.",
+            "title": "Every",
+            "type": "integer"
+          },
+          "from": {
+            "description": "The first slot's time, `HHMM`.",
+            "title": "From",
+            "type": "string"
+          },
+          "to": {
+            "description": "The last slot's time at the latest, `HHMM`.",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "from",
+          "to",
+          "every"
+        ],
+        "title": "PricingDayResource",
+        "type": "object"
+      },
       "PricingGoalsResource": {
         "properties": {
           "car_parking_fee_chf": {
@@ -2317,29 +2470,6 @@
         "title": "PricingGoalsResource",
         "type": "object"
       },
-      "PricingPeriodResource": {
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "key",
-          "label"
-        ],
-        "title": "PricingPeriodResource",
-        "type": "object"
-      },
       "PricingResultResponse": {
         "properties": {
           "advanced": {
@@ -2367,6 +2497,19 @@
             "description": "The choice-model coefficients read from the package source, each null when not found; null as a whole when the package fingerprint is not stored.",
             "title": "Coefficients"
           },
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pricing version's date; null when it has none.",
+            "title": "Date"
+          },
           "goals": {
             "items": {
               "$ref": "#/components/schemas/GoalResource"
@@ -2391,10 +2534,6 @@
             "title": "Model Split",
             "type": "object"
           },
-          "period_id": {
-            "title": "Period Id",
-            "type": "string"
-          },
           "pricing_version_id": {
             "title": "Pricing Version Id",
             "type": "string"
@@ -2416,11 +2555,42 @@
             },
             "title": "Simulations",
             "type": "array"
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "slot_defaulted": {
+            "description": "True when no slot was asked and the first slot with a result was chosen.",
+            "title": "Slot Defaulted",
+            "type": "boolean"
+          },
+          "slot_not_priced": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `HHMM` asked when that slot has no result and the first slot with a result was chosen instead; null otherwise.",
+            "title": "Slot Not Priced"
+          },
+          "slot_resolved_from_legacy": {
+            "description": "True when the slot was asked by the period id or key of before days.",
+            "title": "Slot Resolved From Legacy",
+            "type": "boolean"
           }
         },
         "required": [
+          "slot",
+          "date",
+          "slot_defaulted",
+          "slot_not_priced",
+          "slot_resolved_from_legacy",
           "pricing_version_id",
-          "period_id",
           "headline",
           "goals",
           "simulations",
@@ -2467,6 +2637,31 @@
           "message"
         ],
         "title": "PricingRuleResultResource",
+        "type": "object"
+      },
+      "PricingSlotResource": {
+        "properties": {
+          "is_last": {
+            "title": "Is Last",
+            "type": "boolean"
+          },
+          "level": {
+            "description": "The slot's demand level, in percent of the baseline.",
+            "title": "Level",
+            "type": "integer"
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot",
+          "level",
+          "is_last"
+        ],
+        "title": "PricingSlotResource",
         "type": "object"
       },
       "PricingVersionList": {
@@ -2647,6 +2842,9 @@
             "title": "Created At",
             "type": "string"
           },
+          "day": {
+            "$ref": "#/components/schemas/PricingDayResource"
+          },
           "goals": {
             "$ref": "#/components/schemas/PricingGoalsResource"
           },
@@ -2689,12 +2887,14 @@
             "title": "Name",
             "type": "string"
           },
-          "periods": {
-            "items": {
-              "$ref": "#/components/schemas/PricingPeriodResource"
-            },
-            "title": "Periods",
-            "type": "array"
+          "origin": {
+            "description": "`one_period`: priced as the one period before days, migrated to a one-slot day; `day`: set up as a day.",
+            "enum": [
+              "one_period",
+              "day"
+            ],
+            "title": "Origin",
+            "type": "string"
           },
           "rules": {
             "items": {
@@ -2726,6 +2926,14 @@
               }
             ],
             "title": "Sealed At"
+          },
+          "slots": {
+            "description": "In time order.",
+            "items": {
+              "$ref": "#/components/schemas/PricingSlotResource"
+            },
+            "title": "Slots",
+            "type": "array"
           },
           "state": {
             "description": "Derived from the status and the version's last run.",
@@ -2763,7 +2971,9 @@
           "created_at",
           "sealed_at",
           "goals",
-          "periods",
+          "day",
+          "origin",
+          "slots",
           "rules"
         ],
         "title": "PricingVersionResource",
@@ -2786,15 +2996,11 @@
         "type": "object"
       },
       "PricingVersionSimulationResource": {
-        "description": "One stored simulation of a pricing version: a period under a price scheme and a rule.",
+        "description": "One stored simulation of a pricing version: a slot under a price scheme and a rule.",
         "properties": {
           "created_at": {
             "format": "date-time",
             "title": "Created At",
-            "type": "string"
-          },
-          "period_id": {
-            "title": "Period Id",
             "type": "string"
           },
           "price_scheme": {
@@ -2828,10 +3034,15 @@
           "simulation_key": {
             "title": "Simulation Key",
             "type": "string"
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
           }
         },
         "required": [
-          "period_id",
+          "slot",
           "price_scheme",
           "rule_id",
           "rule_version",
@@ -3532,7 +3743,15 @@
             "title": "Origin Hub",
             "type": "string"
           },
-          "period": {
+          "query": {
+            "enum": [
+              "pt_bike",
+              "car"
+            ],
+            "title": "Query",
+            "type": "string"
+          },
+          "slot": {
             "anyOf": [
               {
                 "type": "string"
@@ -3541,16 +3760,8 @@
                 "type": "null"
               }
             ],
-            "description": "The id of the period the query was made for.",
-            "title": "Period"
-          },
-          "query": {
-            "enum": [
-              "pt_bike",
-              "car"
-            ],
-            "title": "Query",
-            "type": "string"
+            "description": "The `HHMM` of the slot the query was made for; null for a build's query.",
+            "title": "Slot"
           }
         },
         "required": [
@@ -3560,7 +3771,7 @@
           "kind",
           "message",
           "attempts",
-          "period"
+          "slot"
         ],
         "title": "RouteFailureResource",
         "type": "object"
@@ -3762,6 +3973,19 @@
             "title": "Bus Shapes",
             "type": "boolean"
           },
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pricing version's date; null when it has none.",
+            "title": "Date"
+          },
           "items": {
             "description": "Ordered by arc id.",
             "items": {
@@ -3769,9 +3993,41 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "slot_defaulted": {
+            "description": "True when no slot was asked and the first slot with a result was chosen.",
+            "title": "Slot Defaulted",
+            "type": "boolean"
+          },
+          "slot_not_priced": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `HHMM` asked when that slot has no result and the first slot with a result was chosen instead; null otherwise.",
+            "title": "Slot Not Priced"
+          },
+          "slot_resolved_from_legacy": {
+            "description": "True when the slot was asked by the period id or key of before days.",
+            "title": "Slot Resolved From Legacy",
+            "type": "boolean"
           }
         },
         "required": [
+          "slot",
+          "date",
+          "slot_defaulted",
+          "slot_not_priced",
+          "slot_resolved_from_legacy",
           "items",
           "bus_shapes"
         ],
@@ -4382,7 +4638,7 @@
                 "type": "null"
               }
             ],
-            "description": "The period to show; the version's first when absent.",
+            "description": "The slot to show, read as `?period=` is: its `HHMM`, or on a version priced as one period its legacy period id or `mon-08`; the first slot with a result when absent. A slot without a result is refused, never replaced.",
             "title": "Period Id"
           },
           "pricing_version_id": {
@@ -4409,6 +4665,19 @@
           "car_share_version": {
             "$ref": "#/components/schemas/NumberResource",
             "description": "Car trips per 100 simulated travellers with the version's prices, in points."
+          },
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version's date; null when it has none.",
+            "title": "Date"
           },
           "flat_price": {
             "$ref": "#/components/schemas/NumberResource",
@@ -4453,10 +4722,6 @@
             "title": "Marked At",
             "type": "string"
           },
-          "period_id": {
-            "title": "Period Id",
-            "type": "string"
-          },
           "pricing_version_id": {
             "title": "Pricing Version Id",
             "type": "string"
@@ -4467,13 +4732,19 @@
           "scope": {
             "$ref": "#/components/schemas/ShowcaseScope"
           },
+          "slot": {
+            "description": "The marked slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
           "study_circle": {
             "$ref": "#/components/schemas/ShowcaseStudyCircle"
           }
         },
         "required": [
           "pricing_version_id",
-          "period_id",
+          "slot",
+          "date",
           "marked_at",
           "letter",
           "instance_version_id",
@@ -4530,11 +4801,6 @@
             "title": "Dataset Id",
             "type": "string"
           },
-          "period_label": {
-            "description": "The label of the period priced.",
-            "title": "Period Label",
-            "type": "string"
-          },
           "radius_km": {
             "$ref": "#/components/schemas/NumberResource",
             "description": "The radius of the instance version, in km."
@@ -4543,8 +4809,7 @@
         "required": [
           "dataset_id",
           "city",
-          "radius_km",
-          "period_label"
+          "radius_km"
         ],
         "title": "ShowcaseScope",
         "type": "object"
@@ -4615,10 +4880,6 @@
           "displaced": {
             "$ref": "#/components/schemas/NumberResource"
           },
-          "period_id": {
-            "title": "Period Id",
-            "type": "string"
-          },
           "price_scheme": {
             "enum": [
               "model_prices",
@@ -4653,6 +4914,11 @@
             "title": "Simulation Key",
             "type": "string"
           },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
           "travellers": {
             "additionalProperties": {
               "$ref": "#/components/schemas/NumberResource"
@@ -4667,7 +4933,7 @@
         },
         "required": [
           "price_scheme",
-          "period_id",
+          "slot",
           "rule_id",
           "rule_version",
           "rule_parameters",
@@ -4821,10 +5087,6 @@
             "title": "Created At",
             "type": "string"
           },
-          "period_id": {
-            "title": "Period Id",
-            "type": "string"
-          },
           "price_scheme": {
             "enum": [
               "model_prices",
@@ -4847,11 +5109,16 @@
           "simulation_key": {
             "title": "Simulation Key",
             "type": "string"
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
           }
         },
         "required": [
           "price_scheme",
-          "period_id",
+          "slot",
           "rule_id",
           "rule_version",
           "simulation_key",
@@ -4913,6 +5180,19 @@
       },
       "TripQuoteResponse": {
         "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pricing version's date; null when it has none.",
+            "title": "Date"
+          },
           "destination_hub": {
             "anyOf": [
               {
@@ -4975,6 +5255,33 @@
               }
             ]
           },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "slot_defaulted": {
+            "description": "True when no slot was asked and the first slot with a result was chosen.",
+            "title": "Slot Defaulted",
+            "type": "boolean"
+          },
+          "slot_not_priced": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `HHMM` asked when that slot has no result and the first slot with a result was chosen instead; null otherwise.",
+            "title": "Slot Not Priced"
+          },
+          "slot_resolved_from_legacy": {
+            "description": "True when the slot was asked by the period id or key of before days.",
+            "title": "Slot Resolved From Legacy",
+            "type": "boolean"
+          },
           "status": {
             "description": "The first that applies, in this order.",
             "enum": [
@@ -5004,6 +5311,11 @@
           }
         },
         "required": [
+          "slot",
+          "date",
+          "slot_defaulted",
+          "slot_not_priced",
+          "slot_resolved_from_legacy",
           "status",
           "from_point",
           "to_point",
@@ -5355,7 +5667,7 @@
             }
           },
           {
-            "description": "The period's id; the versions' first period when absent.",
+            "description": "The slot, as `HHMM` (each version also reads its legacy period id or `mon-08` when priced as one period); it must be a slot of every version. Absent: the earliest slot with a result in every version.",
             "in": "query",
             "name": "period",
             "required": false,
@@ -5368,7 +5680,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The period's id; the versions' first period when absent.",
+              "description": "The slot, as `HHMM` (each version also reads its legacy period id or `mon-08` when priced as one period); it must be a slot of every version. Absent: the earliest slot with a result in every version.",
               "title": "Period"
             }
           }
@@ -5402,7 +5714,7 @@
                 }
               }
             },
-            "description": "`different_instances`: the versions belong to different instance versions, or `no_result`: a version has no result"
+            "description": "`different_instances`: the versions belong to different instance versions, or `no_result`: a version has no result at the slot asked, or no slot has a result in every version"
           },
           "422": {
             "content": {
@@ -5412,7 +5724,7 @@
                 }
               }
             },
-            "description": "`version_count_out_of_range`: fewer than two or more than four versions, or the request is not valid"
+            "description": "`version_count_out_of_range`: fewer than two or more than four versions, `slot_unknown`: `period` names no slot of a version, or the request is not valid"
           },
           "500": {
             "content": {
@@ -5560,7 +5872,7 @@
             "description": "Unexpected error"
           }
         },
-        "summary": "One version: parameters, periods, rule results and what changes",
+        "summary": "One version: parameters, period, rule results and what changes",
         "tags": [
           "city-instances"
         ]
@@ -5738,7 +6050,7 @@
     },
     "/api/v1/instance-versions/{version_id}/hub-pairs": {
       "get": {
-        "description": "Ordered by `origin_hub`, then `destination_hub`.",
+        "description": "Ordered by `origin_hub`, then `destination_hub`; empty without the step.",
         "operationId": "listHubPairs",
         "parameters": [
           {
@@ -5748,24 +6060,6 @@
             "schema": {
               "title": "Version Id",
               "type": "string"
-            }
-          },
-          {
-            "description": "The id of a period of the version; the only period by default.",
-            "in": "query",
-            "name": "period",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The id of a period of the version; the only period by default.",
-              "title": "Period"
             }
           }
         ],
@@ -5788,7 +6082,7 @@
                 }
               }
             },
-            "description": "`instance_version_not_found`, or `period_not_found` (the period is not one of the version's)"
+            "description": "`instance_version_not_found`"
           },
           "422": {
             "content": {
@@ -5811,7 +6105,7 @@
             "description": "Unexpected error"
           }
         },
-        "summary": "The hub pairs of one period of a built version",
+        "summary": "The hub pairs of a built version's travellers step",
         "tags": [
           "city-instances"
         ]
@@ -6351,7 +6645,7 @@
             "description": "Unexpected error"
           }
         },
-        "summary": "One pricing version: goals, periods, state and rule results",
+        "summary": "One pricing version: goals, day, slots, state and rule results",
         "tags": [
           "pricing-versions"
         ]
@@ -6451,7 +6745,7 @@
             }
           },
           {
-            "description": "The period's id; the version's first period when absent.",
+            "description": "The slot, as `HHMM`; on a version priced as one period also its legacy period id or `mon-08`. Absent: the first slot with a result. A slot without a result: the first slot with one, named in `slot_not_priced`.",
             "in": "query",
             "name": "period",
             "required": false,
@@ -6464,7 +6758,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The period's id; the version's first period when absent.",
+              "description": "The slot, as `HHMM`; on a version priced as one period also its legacy period id or `mon-08`. Absent: the first slot with a result. A slot without a result: the first slot with one, named in `slot_not_priced`.",
               "title": "Period"
             }
           }
@@ -6488,7 +6782,7 @@
                 }
               }
             },
-            "description": "`pricing_version_not_found`, or `no_result`: the version's latest pricing run has not succeeded, or its solve, its summary or one of its two simulations is missing"
+            "description": "`pricing_version_not_found`, or `no_result`: no slot of the version has a result (its latest pricing run has not succeeded, or a slot's solve, summary or one of its two simulations is missing)"
           },
           "422": {
             "content": {
@@ -6498,7 +6792,7 @@
                 }
               }
             },
-            "description": "The request is not valid"
+            "description": "`slot_unknown`: `period` names no slot of the version"
           },
           "500": {
             "content": {
@@ -6531,7 +6825,7 @@
             }
           },
           {
-            "description": "The period's id; the version's first period when absent.",
+            "description": "The slot, as `HHMM`; on a version priced as one period also its legacy period id or `mon-08`. Absent: the first slot with a result. A slot without a result: the first slot with one, named in `slot_not_priced`.",
             "in": "query",
             "name": "period",
             "required": false,
@@ -6544,7 +6838,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The period's id; the version's first period when absent.",
+              "description": "The slot, as `HHMM`; on a version priced as one period also its legacy period id or `mon-08`. Absent: the first slot with a result. A slot without a result: the first slot with one, named in `slot_not_priced`.",
               "title": "Period"
             }
           }
@@ -6568,7 +6862,7 @@
                 }
               }
             },
-            "description": "`pricing_version_not_found`, or `no_result`: the version's latest pricing run has not succeeded, or its solve, its summary or one of its two simulations is missing"
+            "description": "`pricing_version_not_found`, or `no_result`: no slot of the version has a result (its latest pricing run has not succeeded, or a slot's solve, summary or one of its two simulations is missing)"
           },
           "422": {
             "content": {
@@ -6578,7 +6872,7 @@
                 }
               }
             },
-            "description": "The request is not valid"
+            "description": "`slot_unknown`: `period` names no slot of the version"
           },
           "500": {
             "content": {
@@ -6611,7 +6905,7 @@
             }
           },
           {
-            "description": "The period's id; the version's first period when absent.",
+            "description": "The slot, as `HHMM`; on a version priced as one period also its legacy period id or `mon-08`. Absent: the first slot with a result. A slot without a result: the first slot with one, named in `slot_not_priced`.",
             "in": "query",
             "name": "period",
             "required": false,
@@ -6624,7 +6918,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The period's id; the version's first period when absent.",
+              "description": "The slot, as `HHMM`; on a version priced as one period also its legacy period id or `mon-08`. Absent: the first slot with a result. A slot without a result: the first slot with one, named in `slot_not_priced`.",
               "title": "Period"
             }
           }
@@ -6648,7 +6942,7 @@
                 }
               }
             },
-            "description": "`pricing_version_not_found`, or `no_result`: the version's latest pricing run has not succeeded, or its solve, its summary or one of its two simulations is missing"
+            "description": "`pricing_version_not_found`, or `no_result`: no slot of the version has a result (its latest pricing run has not succeeded, or a slot's solve, summary or one of its two simulations is missing)"
           },
           "422": {
             "content": {
@@ -6658,7 +6952,7 @@
                 }
               }
             },
-            "description": "The request is not valid"
+            "description": "`slot_unknown`: `period` names no slot of the version"
           },
           "500": {
             "content": {
@@ -6728,7 +7022,7 @@
                 }
               }
             },
-            "description": "`rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its goal and value), `run_active` (`run_id` is the run) or `already_run`"
+            "description": "`rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its goal and value), `run_active` (`run_id` is the run), `already_run`, or `day_run_not_available` (the version's day is not one slot at its data set's routing moment: only such a day can run until the day run exists)"
           },
           "422": {
             "content": {
@@ -6919,17 +7213,17 @@
     },
     "/api/v1/route-options": {
       "get": {
-        "description": "Each leg says whether its line follows a street path, a timetable shape or a straight line.",
+        "description": "The slot's options, read through the routes it used. Each leg says whether its line follows a street path, a timetable shape or a straight line.",
         "operationId": "listRouteOptions",
         "parameters": [
           {
-            "description": "The instance version's id.",
+            "description": "The pricing version's id.",
             "in": "query",
-            "name": "instance_version",
+            "name": "pricing_version",
             "required": true,
             "schema": {
-              "description": "The instance version's id.",
-              "title": "Instance Version",
+              "description": "The pricing version's id.",
+              "title": "Pricing Version",
               "type": "string"
             }
           },
@@ -6956,7 +7250,7 @@
             }
           },
           {
-            "description": "The period's key; checked against the version.",
+            "description": "The slot, as `HHMM` (or a legacy period id or `mon-08` on a version priced as one period); the first slot with a result when absent.",
             "in": "query",
             "name": "period",
             "required": false,
@@ -6969,7 +7263,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The period's key; checked against the version.",
+              "description": "The slot, as `HHMM` (or a legacy period id or `mon-08` on a version priced as one period); the first slot with a result when absent.",
               "title": "Period"
             }
           }
@@ -6993,7 +7287,7 @@
                 }
               }
             },
-            "description": "`instance_version_not_found`, or `hub_pair_not_found`"
+            "description": "`pricing_version_not_found`, `no_result` (no slot of the version has a result), or `hub_pair_not_found`"
           },
           "422": {
             "content": {
@@ -7003,7 +7297,7 @@
                 }
               }
             },
-            "description": "`unknown_period`, or the request is not valid"
+            "description": "`slot_unknown`, or the request is not valid"
           },
           "500": {
             "content": {
@@ -7016,7 +7310,7 @@
             "description": "Unexpected error"
           }
         },
-        "summary": "The stored options of one hub pair, with legs and geometry",
+        "summary": "The stored options of one hub pair of a pricing version's slot, with legs and geometry",
         "tags": [
           "route-options"
         ]
@@ -7441,7 +7735,7 @@
                 }
               }
             },
-            "description": "`no_result`: the version has no result, or does not price the period"
+            "description": "`no_result`: the version has no result, or not at the slot asked"
           },
           "422": {
             "content": {
@@ -7451,7 +7745,7 @@
                 }
               }
             },
-            "description": "The request is not valid"
+            "description": "`slot_unknown`: `period_id` names no slot of the version"
           },
           "500": {
             "content": {
@@ -7464,7 +7758,7 @@
             "description": "Unexpected error"
           }
         },
-        "summary": "Make a finished pricing version and period the showcase",
+        "summary": "Make a finished pricing version and slot the showcase",
         "tags": [
           "showcase"
         ]
@@ -7518,7 +7812,7 @@
             }
           },
           {
-            "description": "The period's key; the version's only period when absent.",
+            "description": "The slot, as `HHMM` (or a legacy period id or `mon-08` on a version priced as one period); the first slot with a result when absent.",
             "in": "query",
             "name": "period",
             "required": false,
@@ -7531,7 +7825,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The period's key; the version's only period when absent.",
+              "description": "The slot, as `HHMM` (or a legacy period id or `mon-08` on a version priced as one period); the first slot with a result when absent.",
               "title": "Period"
             }
           },
@@ -7591,7 +7885,7 @@
                 }
               }
             },
-            "description": "`pricing_version_not_found`, or `no_result`: the version has no finished result"
+            "description": "`pricing_version_not_found`, or `no_result`: no slot of the version has a result"
           },
           "422": {
             "content": {
@@ -7601,7 +7895,7 @@
                 }
               }
             },
-            "description": "`no_point`, `malformed_point`, `period_not_priced`, or the request is not valid"
+            "description": "`no_point`, `malformed_point`, `slot_unknown`, or the request is not valid"
           },
           "500": {
             "content": {

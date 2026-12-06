@@ -53,9 +53,19 @@ class PostgresSimulations:
             for simulation in new:
                 self._insert(connection, simulation)
             for link in links:
+                # A link of the same version, slot, scheme and rule replaces the earlier one.
+                connection.execute(
+                    delete(pricing_version_simulations).where(
+                        pricing_version_simulations.c.pricing_version_id == link.pricing_version_id,
+                        pricing_version_simulations.c.slot_id == link.slot_id,
+                        pricing_version_simulations.c.price_scheme == link.price_scheme,
+                        pricing_version_simulations.c.rule_id == link.rule_id,
+                        pricing_version_simulations.c.rule_version == link.rule_version,
+                    )
+                )
                 values = {
                     "pricing_version_id": link.pricing_version_id,
-                    "period_id": link.period_id,
+                    "slot_id": link.slot_id,
                     "price_scheme": link.price_scheme,
                     "rule_id": link.rule_id,
                     "rule_version": link.rule_version,
@@ -67,7 +77,9 @@ class PostgresSimulations:
                     statement.on_conflict_do_update(
                         constraint="pk_pricing_version_simulations",
                         set_={
-                            "simulation_key": statement.excluded.simulation_key,
+                            "price_scheme": statement.excluded.price_scheme,
+                            "rule_id": statement.excluded.rule_id,
+                            "rule_version": statement.excluded.rule_version,
                             "created_at": statement.excluded.created_at,
                         },
                     )
@@ -78,15 +90,13 @@ class PostgresSimulations:
         query = (
             select(table)
             .where(table.c.pricing_version_id == pricing_version_id)
-            .order_by(
-                table.c.period_id, table.c.price_scheme, table.c.rule_id, table.c.rule_version
-            )
+            .order_by(table.c.slot_id, table.c.price_scheme, table.c.rule_id, table.c.rule_version)
         )
         with self._engine.connect() as connection:
             return [
                 SimulationLink(
                     row.pricing_version_id,
-                    row.period_id,
+                    row.slot_id,
                     row.price_scheme,
                     row.rule_id,
                     row.rule_version,
@@ -102,15 +112,13 @@ class PostgresSimulations:
             select(table, simulations.c.rule_parameters)
             .join(simulations, simulations.c.simulation_key == table.c.simulation_key)
             .where(table.c.pricing_version_id == pricing_version_id)
-            .order_by(
-                table.c.period_id, table.c.price_scheme, table.c.rule_id, table.c.rule_version
-            )
+            .order_by(table.c.slot_id, table.c.price_scheme, table.c.rule_id, table.c.rule_version)
         )
         with self._engine.connect() as connection:
             return [
                 LinkedSimulation(
                     row.pricing_version_id,
-                    row.period_id,
+                    row.slot_id,
                     row.price_scheme,
                     row.rule_id,
                     row.rule_version,
@@ -217,7 +225,6 @@ class PostgresSimulations:
             .values(
                 simulation_key=key,
                 instance_key=simulation.instance_key,
-                period_id=simulation.period_id,
                 rule_id=out.rule_id,
                 rule_version=out.rule_version,
                 rule_parameters=dict(out.parameters),

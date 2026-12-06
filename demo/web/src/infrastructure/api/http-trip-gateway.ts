@@ -152,13 +152,13 @@ export class HttpTripGateway implements TripGateway {
   }
 
   async routeOptions(
-    instanceVersionId: string,
+    pricingVersionId: string,
     period: string | null,
     originHubId: string,
     destinationHubId: string,
   ): Promise<RouteOptionList> {
     const query = new URLSearchParams({
-      instance_version: instanceVersionId,
+      pricing_version: pricingVersionId,
       origin_hub: originHubId,
       destination_hub: destinationHubId,
     });

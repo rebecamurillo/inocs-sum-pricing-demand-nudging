@@ -12,9 +12,9 @@ class InMemoryShowcase:
         self._mark: ShowcaseMark | None = None
         self._lock = threading.Lock()
 
-    def mark(self, pricing_version_id: str, period_id: str, at: datetime) -> None:
+    def mark(self, pricing_version_id: str, slot_id: str, at: datetime) -> None:
         with self._lock:
-            self._mark = ShowcaseMark(pricing_version_id, period_id, at)
+            self._mark = ShowcaseMark(pricing_version_id, slot_id, at)
 
     def current(self) -> ShowcaseMark | None:
         with self._lock:

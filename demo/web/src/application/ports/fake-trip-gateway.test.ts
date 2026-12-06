@@ -46,10 +46,10 @@ describe('fakeTrips', () => {
 
   it('answers the stored options of a pair with each leg kind, and records the call', async () => {
     const { gateway, routeCalls, busShapes } = fakeTrips();
-    const list = await gateway.routeOptions('geneva-3km.v1', 'mon-08', 'H4', 'H1');
+    const list = await gateway.routeOptions('geneva-3km.v1.B', 'mon-08', 'H4', 'H1');
     expect(routeCalls).toEqual([
       {
-        instanceVersionId: 'geneva-3km.v1',
+        pricingVersionId: 'geneva-3km.v1.B',
         period: 'mon-08',
         originHubId: 'H4',
         destinationHubId: 'H1',

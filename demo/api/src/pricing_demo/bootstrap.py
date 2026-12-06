@@ -55,6 +55,8 @@ from pricing_demo.application.use_cases.simulate_pricing_version import Simulate
 from pricing_demo.application.use_cases.update_instance_version import UpdateInstanceVersion
 from pricing_demo.application.use_cases.update_pricing_version import UpdatePricingVersion
 from pricing_demo.domain.city_datasets import GENEVA_SLUG, dataset_id_for
+from pricing_demo.domain.pricing_versions import Origin, PricingVersionNotFound
+from pricing_demo.domain.slots import ensure_one_period_shape
 from pricing_demo.domain.system_status import (
     PROBED_COMPONENTS,
     ComponentName,
@@ -118,6 +120,8 @@ class _E2ESeam:
         self._engine = engine
         self._datasets = datasets
         self._clock = clock
+        self._pricing = PostgresPricingVersions(engine)
+        self._instances = PostgresCityInstances(engine)
 
     def set_component(self, name: ComponentName, state: ComponentState, reason: str | None) -> None:
         if name not in PROBED_COMPONENTS:
@@ -139,6 +143,23 @@ class _E2ESeam:
 
     def release_run(self, run_id: str) -> None:
         self._fake_settings.release_run(run_id)
+
+    def set_pricing_version_origin(self, version_id: str, origin: Origin) -> None:
+        version = self._pricing.get(version_id)
+        if version is None:
+            raise PricingVersionNotFound(version_id)
+        instance_version = self._instances.get_version(version.instance_version_id)
+        instance = (
+            None
+            if instance_version is None
+            else self._instances.get_instance(instance_version.instance_id)
+        )
+        dataset = None if instance is None else self._datasets.get(instance.dataset_id)
+        if dataset is None:
+            raise PricingVersionNotFound(version_id)
+        times = [item.time for item in self._pricing.slots_of(version_id)]
+        ensure_one_period_shape(version, times, dataset.routing_moment)
+        self._pricing.set_origin(version_id, origin)
 
     def reset(self) -> None:
         truncate_all(self._engine, metadata)
@@ -233,7 +254,7 @@ def create_application(settings: Settings) -> FastAPI:
                 ListRoutePairs(instances, artifacts, read_model),
             ),
             build_pricing_versions_router(
-                CreatePricingVersion(instances, builds, pricing_versions, clock),
+                CreatePricingVersion(instances, builds, pricing_versions, clock, datasets),
                 ListPricingVersions(instances, pricing_versions),
                 GetPricingVersion(instances, pricing_versions),
                 UpdatePricingVersion(instances, pricing_versions),
@@ -243,6 +264,9 @@ def create_application(settings: Settings) -> FastAPI:
                     get_system_status.execute,
                     UuidV7Source(),
                     clock,
+                    instances,
+                    datasets,
+                    artifacts,
                 ),
                 GetRun(run_repository, clock, durations),
                 SimulatePricingVersion(
@@ -260,11 +284,11 @@ def create_application(settings: Settings) -> FastAPI:
                 ListHubResults(lookup, artifacts, read_model),
             ),
             build_comparisons_router(
-                ComparePricingVersions(pricing_versions, get_result, solves, instances)
+                ComparePricingVersions(pricing_versions, get_result, solves, instances, lookup)
             ),
             build_trip_quotes_router(QuoteTrip(lookup, pricing_versions, solves, trips)),
             build_place_names_router(ListPlaceNames(instances, trips)),
-            build_route_options_router(ListRouteOptions(instances, trips)),
+            build_route_options_router(ListRouteOptions(lookup, trips)),
             build_showcase_router(
                 MarkShowcase(lookup, showcase, clock),
                 GetShowcase(

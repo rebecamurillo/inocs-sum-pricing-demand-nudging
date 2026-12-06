@@ -18,7 +18,11 @@ import { ACTIVE_RUNS_KEY, useActiveRuns } from './useRuns';
 
 export const pricingListKey = (instanceVersionId: string | null) =>
   ['pricing-list', instanceVersionId] as const;
-export const pricingResultKey = (id: string | null) => ['pricing-result', id] as const;
+/** Without `period`, every slot's result of the version (what an invalidation names). */
+export const pricingResultKey = (id: string | null, period?: string | null) =>
+  period === undefined
+    ? (['pricing-result', id] as const)
+    : (['pricing-result', id, period] as const);
 export const comparisonKey = (
   instanceVersionId: string | null,
   letters: readonly string[],
@@ -92,29 +96,32 @@ export function usePricingVersion(id: string | null) {
 }
 
 /**
- * The stored result of a pricing version; data is null when it has none. A re-read keeps the
- * previous result as placeholder data (`isPlaceholderData`) so the card can stay under its skeleton.
+ * The stored result of a pricing version's slot (`period` from the link, null for the API's
+ * default); data is null when it has none. A re-read keeps the previous result as placeholder data
+ * (`isPlaceholderData`) so the card can stay under its skeleton.
  */
-export function usePricingResult(id: string | null) {
+export function usePricingResult(id: string | null, period: string | null = null) {
   const { pricing } = useGateways();
   return useQuery({
-    queryKey: pricingResultKey(id),
-    queryFn: () => pricing.result(id ?? ''),
+    queryKey: pricingResultKey(id, period),
+    queryFn: () => pricing.result(id ?? '', period),
     enabled: id !== null,
     placeholderData: keepPreviousData,
     retry: false,
   });
 }
 
-export const hubPairResultsKey = (id: string | null) => ['pricing-hub-pairs', id] as const;
-export const hubResultsKey = (id: string | null) => ['pricing-hubs', id] as const;
+export const hubPairResultsKey = (id: string | null, period: string | null = null) =>
+  ['pricing-hub-pairs', id, period] as const;
+export const hubResultsKey = (id: string | null, period: string | null = null) =>
+  ['pricing-hubs', id, period] as const;
 
-/** The model's price and flow per hub pair; `id` null reads nothing. */
-export function useHubPairResults(id: string | null) {
+/** The model's price and flow per hub pair of the slot `period` names; `id` null reads nothing. */
+export function useHubPairResults(id: string | null, period: string | null = null) {
   const { pricing } = useGateways();
   return useQuery({
-    queryKey: hubPairResultsKey(id),
-    queryFn: () => pricing.hubPairResults(id ?? ''),
+    queryKey: hubPairResultsKey(id, period),
+    queryFn: () => pricing.hubPairResults(id ?? '', period),
     enabled: id !== null,
     retry: false,
   });
@@ -133,12 +140,12 @@ export function usePricingSimulations(id: string | null) {
   });
 }
 
-/** The model's bike rides and mean price per hub; `id` null reads nothing. */
-export function useHubResults(id: string | null) {
+/** The model's bike rides and mean price per hub of the slot `period` names; `id` null reads nothing. */
+export function useHubResults(id: string | null, period: string | null = null) {
   const { pricing } = useGateways();
   return useQuery({
-    queryKey: hubResultsKey(id),
-    queryFn: () => pricing.hubResults(id ?? ''),
+    queryKey: hubResultsKey(id, period),
+    queryFn: () => pricing.hubResults(id ?? '', period),
     enabled: id !== null,
     retry: false,
   });
