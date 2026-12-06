@@ -317,11 +317,34 @@ incremented under a row lock in the transaction that creates a draft (`PricingVe
 reused; letters past Z go on as AA, AB. `POST /api/v1/instance-versions/{id}/pricing-versions`
 (`CreatePricingVersion`) needs a built version (`instance_not_built` otherwise) and starts from
 the provisional goals, keeping the fare, parking fee, options shown and flat price of the last
-sealed pricing version, or copies `based_on` (its goals, not its day). Until the default day
-exists, a new draft's day is one slot at its data set's routing moment (`one_slot_day`). The eight goals are `double precision` columns
-stored as sent; a `BEFORE UPDATE` trigger (in the migration only) raises when a sealed row has
-one of them changed. `PATCH` answers the rule results of `domain/pricing_rules.py` (every
-amount 0 or more, options shown at least 1), each failure naming its value. The state of a
+sealed pricing version, or copies `based_on`: its goals, and its day with its date and slot
+levels when it was set up as a day (`origin = day`), the default day when it was priced as one
+period (`copied_day`). A new draft starts with the default day (`default_day`: no date, `0600`
+to `1800` every 60, 13 slots at level 100). The grid is the server's: `POST` and `PATCH` take
+`day {date, from, to, every}` and `levels {HHMM: level}`, and `next_day` (`domain/
+pricing_versions.py`) derives the slots with `day_grid(from, to, every)` (`domain/day_grid.py`,
+anchored at `from`, the last grid time ≤ `to` `is_last`); `levels` is complete (a grid time
+absent from it is 100), and a `day` without `levels` keeps the stored level of each time still
+on the grid. The refusals come in this order, the first answering and nothing stored: 422
+`time_not_allowed` (`from`, then `to`, off the 15-min grid of 0000 … 2345), `every_not_allowed`
+(not 15, 30, 60 or 120), `to_not_after_from`, `slot_not_on_grid`, `level_not_allowed` (not 10 to
+300 in steps of 10); then, only when the request sets a non-null date other than the stored
+one (`date_changed`), `ListServiceDates` is read (its 409s) and a date not among them is 422
+`date_not_offered`. A save that leaves the date as stored never reads the dates, so the autosave
+works while the trip planner is down. `update_draft` writes the day columns and replaces the slot
+rows in one transaction under the version's row lock. Every answer lists each slot with its
+`travellers {per_pair_low, per_pair_high, total}` (`travellers_at` of `domain/
+pair_constants.py`: `slot_travellers` of the instance version's `baseline_bounds`, and the sum
+over its `pair_constants`, null while it has none). Until the day run exists (H2.1) the run
+accepts only a day of one slot at the data set's routing moment, so a draft on the default day
+answers `day_run_not_available`. The eight goals are `double precision` columns stored as sent;
+a `BEFORE UPDATE` trigger (in the migrations only) raises when a sealed row has one of them or
+one of its day columns (`date`, `from`, `to`, `every`) changed (`origin` and the name stay
+free), and a trigger on `pricing_version_slots` refuses an insert, an update of `time`, `level`
+or `is_last`, or a delete of a sealed version's slot while the version row exists (deleting the
+version still removes its slots by the cascade). `PATCH` answers the rule results of
+`domain/pricing_rules.py` (every amount 0 or more, options shown at least 1), each failure
+naming its value. The state of a
 version (`draft`, `queued`, `running`, `failed`, `cancelled`, `result`) is derived from its
 status and its last run. `runs.pricing_version_id` is a foreign key to `pricing_versions.id`.
 Deleting a pricing version removes its slots (with the `slot_steps` rows of its slots), finished

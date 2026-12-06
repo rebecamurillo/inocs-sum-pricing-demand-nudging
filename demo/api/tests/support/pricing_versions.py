@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 
-from sqlalchemy import Engine, insert, select
+from sqlalchemy import Engine, insert, select, update
 
 from pricing_demo.domain.city_instances import InstanceVersion
 from pricing_demo.domain.pricing_versions import (
@@ -38,7 +38,8 @@ def insert_pricing_version(
     **goals: float,
 ) -> str:
     """Store a pricing version with the day `ONE_SLOT_DAY` (and the instance version it needs);
-    returns its id. Its one slot is `{id}.0830`."""
+    returns its id. Its one slot is `{id}.0830`. A sealed version is stored as a draft with its
+    slot, then sealed: the database refuses a slot of a sealed version."""
     ensure_instance_versions(engine, [instance_version_id])
     day = ONE_SLOT_DAY
     version = PricingVersion(
@@ -46,16 +47,21 @@ def insert_pricing_version(
         instance_version_id=instance_version_id,
         letter=letter,
         name=f"Version {letter}",
-        status="sealed" if status == "sealed" else "draft",
+        status="draft",
         based_on_id=None,
         goals=new_draft_goals(None).replacing(goals),
         created_at=T0,
-        sealed_at=T0 if status == "sealed" else None,
         day=VersionDay(day.date, day.from_, day.to, day.every),
     )
     with engine.begin() as connection:
         connection.execute(insert(pricing_versions).values(pricing_version_values(version)))
         connection.execute(insert(pricing_version_slots), slot_values(version.id, day.slots))
+        if status == "sealed":
+            connection.execute(
+                update(pricing_versions)
+                .where(pricing_versions.c.id == version.id)
+                .values(status="sealed", sealed_at=T0)
+            )
     return version.id
 
 

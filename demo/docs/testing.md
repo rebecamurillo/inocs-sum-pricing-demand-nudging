@@ -126,7 +126,10 @@ e2e/
   `{origin: "one_period"}` gives a sealed version whose day is one slot at its data set's routing
   moment the origin the migration gives versions priced before days (204; 409
   `not_one_period_shape` for any other version, 404 for an unknown id): `setOnePeriodOrigin` and
-  `seedOnePeriodVersion` of `e2e/support/pricing.ts` call it. `PUT
+  `seedOnePeriodVersion` of `e2e/support/pricing.ts` call it. Until the day run exists (H2.1)
+  a draft on the default day cannot run, so `runPricingVersion` first gives a draft the one-slot
+  day `ONE_SLOT_DAY` (2025-03-10, `0830` to `0845` every 60) and `seedOnePeriodVersion` creates
+  its draft with it. `PUT
   /api/test-control/trip-planner-graph` with `{bike_feed: "frozen" | "live", timetable:
   "matching" | "other"}` (an omitted field takes the first value) sets what the worker's fake
   graph fingerprints report at their next report: a router config that reads a live bike feed,

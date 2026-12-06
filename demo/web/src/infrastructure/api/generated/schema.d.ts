@@ -279,7 +279,7 @@ export interface paths {
         delete: operations["deletePricingVersion"];
         options?: never;
         head?: never;
-        /** Change the goals or the name of a draft; the answer reports every rule */
+        /** Change the goals, the name, the day or the slots' levels of a draft; the answer reports every rule */
         patch: operations["updatePricingVersion"];
         trace?: never;
     };
@@ -868,6 +868,15 @@ export interface components {
              * @description A pricing version of the same instance version to copy.
              */
             based_on?: string | null;
+            /** @description The day; absent, the default day (no date, 0600 to 1800 every 60), or the day of `based_on` when it was set up as a day. */
+            day?: components["schemas"]["PricingDayRequest"] | null;
+            /**
+             * Levels
+             * @description The demand level of each slot, by its `HHMM`, in percent of the baseline: 10 to 300 in steps of 10. Complete: a slot of the day's grid absent from it is at 100. A time not on the grid is 422 `slot_not_on_grid`.
+             */
+            levels?: {
+                [key: string]: number;
+            } | null;
             /** Name */
             name?: string | null;
         };
@@ -1222,6 +1231,11 @@ export interface components {
             id: string;
             /** Instance Id */
             instance_id: string;
+            /**
+             * Last Slot Duration S
+             * @description Seconds the last slot of a day run took on this version; null until a day run measures one.
+             */
+            last_slot_duration_s: number | null;
             /** Number */
             number: number;
             /** @description The model package's default values with the data set's preset centre and radius, for a draft; null for a saved version or while the package is not known. */
@@ -1460,6 +1474,34 @@ export interface components {
             /** Radius M */
             radius_m: number;
         };
+        /**
+         * PricingDayRequest
+         * @description The day of a pricing version as a request sets it. The server derives its slots; the
+         *     rules of the values are the domain's (422 `time_not_allowed`, `every_not_allowed`,
+         *     `to_not_after_from`, `date_not_offered`).
+         */
+        PricingDayRequest: {
+            /**
+             * Date
+             * @description The day's date, one of the dates offered by `GET /api/v1/instance-versions/{id}/dates`; null leaves it unset. Checked only when it differs from the stored date.
+             */
+            date: string | null;
+            /**
+             * Every
+             * @description Minutes between two slots: 15, 30, 60 or 120.
+             */
+            every: number;
+            /**
+             * From
+             * @description The first slot's time, `HHMM` on the 15-min grid (0000 to 2345).
+             */
+            from: string;
+            /**
+             * To
+             * @description The last slot's time at the latest, `HHMM` on the 15-min grid, after `from`.
+             */
+            to: string;
+        };
         /** PricingDayResource */
         PricingDayResource: {
             /**
@@ -1597,6 +1639,7 @@ export interface components {
              * @description The slot's time, `HHMM`.
              */
             slot: string;
+            travellers: components["schemas"]["SlotTravellersResource"];
         };
         /** PricingVersionList */
         PricingVersionList: {
@@ -1613,8 +1656,17 @@ export interface components {
             car_parking_fee_chf?: number;
             /** Cost Bike Chf */
             cost_bike_chf?: number;
+            /** @description The new day; its slots are derived again. Without `levels`, each time still on the grid keeps its stored level and a new time is at 100. */
+            day?: components["schemas"]["PricingDayRequest"];
             /** Flat Price Per Ride Chf */
             flat_price_per_ride_chf?: number;
+            /**
+             * Levels
+             * @description The demand level of each slot, by its `HHMM`, in percent of the baseline: 10 to 300 in steps of 10. Complete: a slot of the day's grid absent from it is at 100. A time not on the grid is 422 `slot_not_on_grid`.
+             */
+            levels?: {
+                [key: string]: number;
+            };
             /** Lowest Price Chf */
             lowest_price_chf?: number;
             /** Max Displayed Options */
@@ -2463,6 +2515,28 @@ export interface components {
             };
             /** Version */
             version: number;
+        };
+        /**
+         * SlotTravellersResource
+         * @description Rule `baseline-per-pair v1`: the slot's travellers, each figure `slot_travellers(baseline,
+         *     level)` = the baseline times the level, rounded half up, at least 1.
+         */
+        SlotTravellersResource: {
+            /**
+             * Per Pair High
+             * @description A hub pair's travellers at the slot's level from the highest baseline of the instance version (`baseline.highest`).
+             */
+            per_pair_high: number;
+            /**
+             * Per Pair Low
+             * @description A hub pair's travellers at the slot's level from the lowest baseline of the instance version (`baseline.lowest`).
+             */
+            per_pair_low: number;
+            /**
+             * Total
+             * @description The sum of `slot_travellers` over the instance version's stored hub pair baselines; null until they are stored.
+             */
+            total: number | null;
         };
         /** StationList */
         StationList: {
@@ -3389,7 +3463,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The instance version is not built: `instance_not_built` */
+            /** @description The instance version is not built: `instance_not_built`; or the request sets a date and the dates offered cannot be read: `trip_planner_unavailable`, `dates_unavailable`, `timetable_mismatch` or `bike_feed_live`; nothing is stored */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3398,7 +3472,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The request is not valid, or `based_on` is not a version of this one */
+            /** @description The request is not valid (`validation_failed`), `based_on` is not a version of this one (`unknown_based_on`), or the day breaks a rule, the first in this order answering: `time_not_allowed` (`from`, then `to`, off the 15-min grid of 0000 to 2345), `every_not_allowed` (not 15, 30, 60 or 120), `to_not_after_from`, `slot_not_on_grid` (a level at a time off the grid), `level_not_allowed` (not 10 to 300 in steps of 10); then, when the request sets a date other than the stored one, the dates' 409 and `date_not_offered` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3706,7 +3780,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The version is saved: `version_sealed` */
+            /** @description The version is saved: `version_sealed`; or the request changes the date and the dates offered cannot be read: `trip_planner_unavailable`, `dates_unavailable`, `timetable_mismatch` or `bike_feed_live`; nothing is stored */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3715,7 +3789,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description A value is not a JSON number, a field is not a goal or the name, or the name is blank */
+            /** @description `validation_failed` (a value is not a JSON number, a field is not a goal, the name, the day or the levels, or the name is blank), or the day breaks a rule, the first in this order answering: `time_not_allowed` (`from`, then `to`, off the 15-min grid of 0000 to 2345), `every_not_allowed` (not 15, 30, 60 or 120), `to_not_after_from`, `slot_not_on_grid` (a level at a time off the grid), `level_not_allowed` (not 10 to 300 in steps of 10); then, when the request sets a date other than the stored one, the dates' 409 and `date_not_offered` */
             422: {
                 headers: {
                     [name: string]: unknown;

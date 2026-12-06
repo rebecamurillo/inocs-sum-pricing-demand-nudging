@@ -1,10 +1,13 @@
 """Pricing versions: the goals of one built instance version, saved under a letter."""
 
+import re
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Literal
 
 from pricing_demo.domain.city_instances import Number, VersionStatus
+from pricing_demo.domain.day_grid import day_grid
 from pricing_demo.domain.errors import DomainError
 from pricing_demo.domain.runs import RunState
 
@@ -13,6 +16,18 @@ from pricing_demo.domain.runs import RunState
 DEFAULT_GOALS: tuple[Number, Number, Number, Number] = (0.60, 0.60, 8.0, 0.5)
 # What a first pricing version keeps: fare, parking fee, options shown, flat price per ride.
 FALLBACK_KEPT: tuple[Number, Number, Number, Number] = (2.0, 2.8, 10, 1.00)
+
+# The day a draft starts with, and the rules of a slot's demand level in percent of the
+# baseline (ARCHITECTURE.md § 3.2, § 5).
+DEFAULT_LEVEL = 100
+DEFAULT_EVERY_MIN = 60
+DEFAULT_FROM = "0600"
+DEFAULT_TO = "1800"
+LEVEL_MIN, LEVEL_MAX, LEVEL_STEP = 10, 300, 10
+# `from` and `to` lie on the 15-min grid of a day: 00:00 … 23:45.
+_QUARTER_HOUR = re.compile(r"([01]\d|2[0-3])(00|15|30|45)")
+
+_LevelAt = Callable[[str], int]
 
 PricingState = Literal["draft", "queued", "running", "failed", "cancelled", "result"]
 # `one_period`: a version that priced the one period before days existed, migrated to a
@@ -129,6 +144,46 @@ class NotOnePeriodShape(DomainError):
             f"The pricing version {version_id} is not a sealed day of one slot at the routing "
             "moment of its data set."
         )
+
+
+class TimeNotAllowed(DomainError):
+    """A day's `from` or `to` is not an `HHMM` time on the 15-min grid of 00:00 … 23:45."""
+
+    def __init__(self, field: Literal["from", "to"], value: str) -> None:
+        self.field = field
+        self.value = value
+        super().__init__(
+            f"{field.capitalize()} {value!r} is not a time of the day on the 15-min grid "
+            "(0000 to 2345)."
+        )
+
+
+class SlotNotOnGrid(DomainError):
+    """A level names a time that is not on the day's grid."""
+
+    def __init__(self, time: str) -> None:
+        self.time = time
+        super().__init__(f"{time!r} is not a slot of the day's grid.")
+
+
+class LevelNotAllowed(DomainError):
+    """A slot's level is outside 10 to 300 % or not a multiple of 10."""
+
+    def __init__(self, time: str, level: int) -> None:
+        self.time = time
+        self.level = level
+        super().__init__(
+            f"The level {level} of the slot {time} is not allowed: it is {LEVEL_MIN} to "
+            f"{LEVEL_MAX} %, in steps of {LEVEL_STEP}."
+        )
+
+
+class DateNotOffered(DomainError):
+    """The date is not among the dates the trip planner serves for the data set."""
+
+    def __init__(self, day_date: date) -> None:
+        self.date = day_date
+        super().__init__(f"The date {day_date.isoformat()} is not among the dates offered.")
 
 
 class SealedWithoutRun(DomainError):
@@ -289,3 +344,93 @@ def pricing_version_state(
     if last_run_state is None:
         raise SealedWithoutRun(version_id)
     return _RUN_STATES[last_run_state]
+
+
+def default_day() -> DraftDay:
+    """The day a draft starts with: no date, 06:00 to 18:00 every hour, every slot at 100 %."""
+    return _on_grid(None, DEFAULT_FROM, DEFAULT_TO, DEFAULT_EVERY_MIN, lambda _: DEFAULT_LEVEL)
+
+
+def _on_grid(
+    day_date: date | None, from_: str, to: str, every: int, level_at: _LevelAt
+) -> DraftDay:
+    grid = day_grid(from_, to, every)
+    slots = tuple(DraftSlot(item.time, level_at(item.time), item.is_last) for item in grid)
+    return DraftDay(day_date, from_, to, every, slots)
+
+
+def _check_time(field: Literal["from", "to"], value: str) -> None:
+    if not _QUARTER_HOUR.fullmatch(value):
+        raise TimeNotAllowed(field, value)
+
+
+def _level_allowed(level: int) -> bool:
+    return LEVEL_MIN <= level <= LEVEL_MAX and level % LEVEL_STEP == 0
+
+
+def next_day(
+    current: DraftDay, day: VersionDay | None, levels: Mapping[str, int] | None
+) -> DraftDay:
+    """The day a save stores: `day` (or the current date, from, to and every when it is None),
+    its slots derived by `day_grid`, each at its level in `levels` when given (100 when
+    absent), else at the current level of that time (100 for a time new to the grid).
+
+    The refusals come in this order, the first answering: `TimeNotAllowed` (`from`, then
+    `to`; only when `day` is given), `EveryNotAllowed`, `ToNotAfterFrom`, `SlotNotOnGrid`,
+    `LevelNotAllowed` (each naming the lowest time that breaks it)."""
+    if day is not None:
+        _check_time("from", day.from_)
+        _check_time("to", day.to)
+    chosen = day or VersionDay(current.date, current.from_, current.to, current.every)
+    grid = {item.time for item in day_grid(chosen.from_, chosen.to, chosen.every)}
+    if levels is not None:
+        for time in sorted(levels):
+            if time not in grid:
+                raise SlotNotOnGrid(time)
+        for time in sorted(levels):
+            if not _level_allowed(levels[time]):
+                raise LevelNotAllowed(time, levels[time])
+        given = levels
+        return _on_grid(
+            chosen.date,
+            chosen.from_,
+            chosen.to,
+            chosen.every,
+            lambda time: given.get(time, DEFAULT_LEVEL),
+        )
+    stored = {item.time: item.level for item in current.slots}
+    return _on_grid(
+        chosen.date,
+        chosen.from_,
+        chosen.to,
+        chosen.every,
+        lambda time: stored.get(time, DEFAULT_LEVEL),
+    )
+
+
+def copied_day(source: PricingVersion, source_slots: Sequence[Slot]) -> DraftDay:
+    """The day of a draft `based_on` the source: a version priced as one period gives the
+    default day; a version set up as a day gives its day, its date and its slots' levels."""
+    if source.origin == "one_period":
+        return default_day()
+    return draft_day_of(source, source_slots)
+
+
+def draft_day_of(version: PricingVersion, slots: Sequence[Slot]) -> DraftDay:
+    """A stored version's day with its slots, as a save starts from it."""
+    if version.day is None:
+        return default_day()
+    day = version.day
+    return DraftDay(
+        day.date,
+        day.from_,
+        day.to,
+        day.every,
+        tuple(DraftSlot(item.time, item.level, item.is_last) for item in slots),
+    )
+
+
+def date_changed(current: date | None, requested: VersionDay | None) -> bool:
+    """Whether a request sets the date to a non-null value other than `current`: only then are
+    the dates offered read."""
+    return requested is not None and requested.date is not None and requested.date != current

@@ -55,6 +55,9 @@ class InstanceVersionView:
     package_defaults: InstanceParameters | None = None
     # The version's latest build run; None for a draft or a version never built.
     build_run_id: str | None = None
+    # Seconds the last slot of a day run took on this version; None until a day run measures
+    # one (Epic H2).
+    last_slot_duration_s: float | None = None
 
 
 def build_view(

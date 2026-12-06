@@ -53,10 +53,16 @@ class PricingVersions(Protocol):
         ...
 
     def update_draft(
-        self, version_id: str, changes: Mapping[str, Number], name: str | None = None
+        self,
+        version_id: str,
+        changes: Mapping[str, Number],
+        name: str | None = None,
+        day: DraftDay | None = None,
     ) -> PricingVersion:
-        """Set the named goals, leaving the others as stored, and the name when given. Raises
-        `PricingVersionNotFound` and `VersionSealed`."""
+        """Set the named goals, leaving the others as stored, and the name when given; when
+        `day` is given, set the day's date, from, to and every and replace the version's slots
+        by `day.slots`, in the same transaction under the version's row lock. Raises
+        `PricingVersionNotFound` and `VersionSealed`; nothing is stored then."""
         ...
 
     def last_pricing_model_duration_s(self, dataset_id: str, radius_m: float) -> float | None:

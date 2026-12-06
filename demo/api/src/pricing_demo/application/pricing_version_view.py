@@ -1,10 +1,12 @@
-"""A pricing version as a client reads it: its state, its day and slots and the rule
-results."""
+"""A pricing version as a client reads it: its state, its day and slots with their travellers
+and the rule results."""
 
 from dataclasses import dataclass
 
 from pricing_demo.application.ports.city_instances import CityInstances
+from pricing_demo.application.ports.pair_constants import PairConstantsStore
 from pricing_demo.application.ports.pricing_versions import PricingVersions
+from pricing_demo.domain.pair_constants import SlotTravellers, baseline_bounds, travellers_at
 from pricing_demo.domain.pricing_rules import PricingRuleResult, check_pricing_rules
 from pricing_demo.domain.pricing_versions import PricingState, PricingVersion, Slot
 
@@ -18,6 +20,7 @@ class PricingVersionView:
     kept_from: tuple[str, str] | None  # id and letter of the version the kept values came from
     last_duration_s: float | None  # the last pricing model step on this data set and radius
     run_id: str | None = None  # the version's latest pricing run
+    travellers: tuple[SlotTravellers, ...] = ()  # one per slot, in the order of `slots`
 
 
 def build_view(
@@ -25,7 +28,10 @@ def build_view(
     state: PricingState,
     instances: CityInstances,
     pricing: PricingVersions,
+    pair_constants: PairConstantsStore,
 ) -> PricingVersionView:
+    """The version as read, each slot with its travellers: per hub pair at the baseline
+    bounds of the instance version, and the sum over its stored pair constants."""
     slots = tuple(pricing.slots_of(version.id))
     kept = pricing.get(version.kept_from_id) if version.kept_from_id else None
     instance_version = instances.get_version(version.instance_version_id)
@@ -38,6 +44,12 @@ def build_view(
         else None
     )
     latest_run = pricing.latest_run(version.id)
+    travellers: tuple[SlotTravellers, ...] = ()
+    if instance_version is not None:
+        parameters = instance_version.parameters
+        bounds = baseline_bounds(parameters.min_demand, parameters.max_demand)
+        baselines = [item.baseline for item in pair_constants.of_version(instance_version.id)]
+        travellers = tuple(travellers_at(item.level, bounds, baselines) for item in slots)
     return PricingVersionView(
         version,
         state,
@@ -46,4 +58,5 @@ def build_view(
         (kept.id, kept.letter) if kept else None,
         duration,
         latest_run.id if latest_run else None,
+        travellers,
     )

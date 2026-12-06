@@ -12,6 +12,12 @@ from pricing_demo.domain.city_datasets import RoutingMoment
 from pricing_demo.domain.city_instances import FIRST_PERIOD_KEY
 from pricing_demo.domain.errors import DomainError
 from pricing_demo.domain.pricing_versions import (
+    DEFAULT_EVERY_MIN as DEFAULT_EVERY_MIN,
+)
+from pricing_demo.domain.pricing_versions import (
+    DEFAULT_LEVEL as DEFAULT_LEVEL,
+)
+from pricing_demo.domain.pricing_versions import (
     DraftDay,
     DraftSlot,
     NotOnePeriodShape,
@@ -19,10 +25,6 @@ from pricing_demo.domain.pricing_versions import (
     PricingVersion,
     ResultNotFound,
 )
-
-# The demand level of a slot in percent of the baseline.
-DEFAULT_LEVEL = 100
-DEFAULT_EVERY_MIN = 60
 
 
 class SlotUnknown(DomainError):

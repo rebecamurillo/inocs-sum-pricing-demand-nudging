@@ -6,11 +6,27 @@ export interface CreatedPricingVersion {
   letter: string;
 }
 
+/** The day of a pricing version as a request sets it. */
+export interface PricingDay {
+  date: string | null;
+  from: string;
+  to: string;
+  every: number;
+}
+
+/**
+ * The day of one slot at the fake data set's routing moment (2025-03-10 08:30): the only day the
+ * interim pricing run accepts until the day run exists (story H2.1). A draft created without a day
+ * has the default day (06:00 to 18:00 every hour), which that run refuses with 409
+ * `day_run_not_available`.
+ */
+export const ONE_SLOT_DAY: PricingDay = { date: '2025-03-10', from: '0830', to: '0845', every: 60 };
+
 /** Starts a pricing version (a draft) on a built instance version through the API. */
 export async function createPricingVersion(
   request: APIRequestContext,
   instanceVersionId: string,
-  body: { name?: string; based_on?: string } = {},
+  body: { name?: string; based_on?: string; day?: PricingDay } = {},
 ): Promise<CreatedPricingVersion> {
   const created = await request.post(
     `/api/v1/instance-versions/${instanceVersionId}/pricing-versions`,
@@ -22,8 +38,19 @@ export async function createPricingVersion(
   return (await created.json()) as CreatedPricingVersion;
 }
 
-/** Asks for the run of a pricing version (the same request seals a draft and runs a failed one again). */
+/**
+ * Asks for the run of a pricing version (the same request seals a draft and runs a failed one
+ * again). A draft is first given the one-slot day `ONE_SLOT_DAY`, the only day the interim run
+ * accepts until H2.1; a sealed version is run as it is (its `PATCH` answers 409 `version_sealed`).
+ */
 export async function runPricingVersion(request: APIRequestContext, id: string) {
+  const read = await request.get(`/api/v1/pricing-versions/${id}`);
+  if (read.ok() && ((await read.json()) as { status: string }).status === 'draft') {
+    const set = await request.patch(`/api/v1/pricing-versions/${id}`, {
+      data: { day: ONE_SLOT_DAY },
+    });
+    expect(set.status()).toBe(200);
+  }
   return request.post(`/api/v1/pricing-versions/${id}/runs`);
 }
 
@@ -220,9 +247,9 @@ export async function setOnePeriodOrigin(
 }
 
 /**
- * A version as the migration leaves one priced before days: a draft whose day is one slot at the
- * data set's routing moment (a new draft has it until the default day exists), run to its result,
- * then given the origin `one_period`. The traveller view offers only such versions.
+ * A version as the migration leaves one priced before days: a draft created with the day of one
+ * slot at the data set's routing moment (`ONE_SLOT_DAY`), run to its result, then given the origin
+ * `one_period`. The traveller view offers only such versions.
  */
 export async function seedOnePeriodVersion(
   request: APIRequestContext,
@@ -233,7 +260,7 @@ export async function seedOnePeriodVersion(
   const created = await createPricingVersion(
     request,
     instanceVersionId,
-    name === undefined ? {} : { name },
+    name === undefined ? { day: ONE_SLOT_DAY } : { name, day: ONE_SLOT_DAY },
   );
   if (Object.keys(goals).length > 0) {
     const changed = await request.patch(`/api/v1/pricing-versions/${created.id}`, { data: goals });

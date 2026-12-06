@@ -10,7 +10,7 @@ I/O.
 
 import math
 import random
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from pricing_demo.domain.city_instances import Number
@@ -65,3 +65,24 @@ def slot_travellers(baseline: int, level: int) -> int:
     """The travellers of a pair in a slot at a demand level in percent: the baseline scaled and
     rounded half up, in integer arithmetic, and never below one."""
     return max(1, (baseline * level + 50) // 100)
+
+
+@dataclass(frozen=True)
+class SlotTravellers:
+    """A slot's travellers at its level: per hub pair at the lowest and the highest baseline a
+    pair can draw, and the sum over the instance version's hub pairs (None while it has no
+    pair constants). Every figure is `slot_travellers`."""
+
+    per_pair_low: int
+    per_pair_high: int
+    total: int | None
+
+
+def travellers_at(
+    level: int, bounds: tuple[int, int], baselines: Sequence[int] | None
+) -> SlotTravellers:
+    """The travellers of a slot at `level`, from the baseline bounds and the stored
+    baselines."""
+    low, high = bounds
+    total = sum(slot_travellers(item, level) for item in baselines) if baselines else None
+    return SlotTravellers(slot_travellers(low, level), slot_travellers(high, level), total)

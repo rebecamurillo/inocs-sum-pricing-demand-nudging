@@ -1,6 +1,7 @@
 import { expect, test } from '../support/fixtures';
 import { buildFakeInstance, queueFakeInstance } from '../support/build';
 import {
+  ONE_SLOT_DAY,
   createPricingVersion,
   runPricingVersion,
   simulatePricingVersion,
@@ -89,6 +90,11 @@ test.describe('Pricing · run', () => {
     const menu = page.getByRole('complementary', { name: 'Menu' });
     await menu.getByRole('button', { name: '+ New pricing version' }).click();
     await expect(page).toHaveURL(new RegExp(`#/lab/${escaped(built.version)}/pricing/A$`));
+    // The run accepts only the one-slot day until H2.1; the screen's autosave sends the goals only.
+    const dayed = await request.patch(`/api/v1/pricing-versions/${built.version}.A`, {
+      data: { day: ONE_SLOT_DAY },
+    });
+    expect(dayed.status()).toBe(200);
 
     // The defaults say what each goal means: break-even, and the order the model favours.
     await expect(page.getByText('Pricing version · pipeline step 5')).toBeVisible();
@@ -266,7 +272,7 @@ test.describe('Pricing · run', () => {
   }) => {
     const built = await buildFakeInstance(request, control, PRICING_DISTANCE_M);
     await control.setPricingModel({ hold_at: 'pricing_model' });
-    const first = await createPricingVersion(request, built.version);
+    const first = await createPricingVersion(request, built.version, { day: ONE_SLOT_DAY });
     const menu = page.getByRole('complementary', { name: 'Menu' });
 
     await page.goto(`/#/lab/${built.version}/pricing/${first.letter}`);

@@ -246,7 +246,11 @@ class PostgresPricingVersions:
         return _version(row) if row else None
 
     def update_draft(
-        self, version_id: str, changes: Mapping[str, Number], name: str | None = None
+        self,
+        version_id: str,
+        changes: Mapping[str, Number],
+        name: str | None = None,
+        day: DraftDay | None = None,
     ) -> PricingVersion:
         with self._engine.begin() as connection:
             status = connection.execute(
@@ -258,12 +262,26 @@ class PostgresPricingVersions:
                 raise PricingVersionNotFound(version_id)
             if status == "sealed":
                 raise VersionSealed(version_id)
-            values = {**changes, **({} if name is None else {"name": name})}
+            values: dict[str, object] = {**changes, **({} if name is None else {"name": name})}
+            if day is not None:
+                values.update(date=day.date, to=day.to, every=day.every)
+                values["from"] = day.from_
             if values:
                 connection.execute(
                     update(pricing_versions)
                     .where(pricing_versions.c.id == version_id)
                     .values(**values)
+                )
+            if day is not None:
+                # A draft has no solve, simulation or slot step referencing its slots: they
+                # are replaced whole.
+                connection.execute(
+                    delete(pricing_version_slots).where(
+                        pricing_version_slots.c.pricing_version_id == version_id
+                    )
+                )
+                connection.execute(
+                    insert(pricing_version_slots), slot_values(version_id, day.slots)
                 )
             row = connection.execute(
                 select(pricing_versions).where(pricing_versions.c.id == version_id)

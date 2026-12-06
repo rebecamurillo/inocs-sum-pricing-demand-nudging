@@ -223,6 +223,9 @@ def create_application(settings: Settings) -> FastAPI:
     lookup = ResultLookup(pricing_versions, solves, simulations)
     showcase = PostgresShowcase(engine)
     trips = PostgresTripReads(engine)
+    dates = ListServiceDates(
+        instances, datasets, PostgresBuildSources(engine), get_system_status.execute
+    )
     get_result = GetPricingResult(
         lookup,
         simulations,
@@ -264,15 +267,15 @@ def create_application(settings: Settings) -> FastAPI:
                 ListHubs(instances, artifacts, read_model),
                 ListHubPairs(instances, artifacts, read_model),
                 ListRoutePairs(instances, artifacts, read_model),
-                ListServiceDates(
-                    instances, datasets, PostgresBuildSources(engine), get_system_status.execute
-                ),
+                dates,
             ),
             build_pricing_versions_router(
-                CreatePricingVersion(instances, builds, pricing_versions, clock, datasets),
-                ListPricingVersions(instances, pricing_versions),
-                GetPricingVersion(instances, pricing_versions),
-                UpdatePricingVersion(instances, pricing_versions),
+                CreatePricingVersion(
+                    instances, builds, pricing_versions, clock, datasets, pair_constants, dates
+                ),
+                ListPricingVersions(instances, pricing_versions, pair_constants),
+                GetPricingVersion(instances, pricing_versions, pair_constants),
+                UpdatePricingVersion(instances, pricing_versions, pair_constants, dates),
                 DeletePricingVersion(pricing_versions),
                 RunPricingVersion(
                     pricing_versions,

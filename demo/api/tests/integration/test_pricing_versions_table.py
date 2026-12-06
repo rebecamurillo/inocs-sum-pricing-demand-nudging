@@ -249,3 +249,70 @@ def test_deleting_a_version_that_has_run_leaves_no_slot_slot_steps_row_or_run(
         assert (list(slots), list(slot_steps)) == ([f"{other}.0830"], [f"{other}.0830"])
     assert count(migrated_database, "runs") == 0
     assert artifacts.stored_keys({"key-routes", "key-tab"}) == {"key-routes", "key-tab"}
+
+
+def test_a_sealed_versions_day_and_slots_are_frozen(migrated_database: Engine) -> None:
+    sealed = insert_pricing_version(migrated_database, letter="A", status="sealed")
+    draft = insert_pricing_version(migrated_database, letter="B")
+    slot = f"{sealed}.0830"
+
+    for change in ("date = '2025-03-11'", "\"from\" = '0800'", "\"to\" = '0900'", "every = 30"):
+        with pytest.raises(DBAPIError, match="cannot change"):
+            update(migrated_database, f"UPDATE pricing_versions SET {change} WHERE id = '{sealed}'")
+    for change in ("time = '0845'", "level = 150", "is_last = false"):
+        with pytest.raises(DBAPIError, match="cannot change"):
+            update(
+                migrated_database, f"UPDATE pricing_version_slots SET {change} WHERE id = '{slot}'"
+            )
+    with pytest.raises(DBAPIError, match="cannot change"):
+        update(
+            migrated_database,
+            "INSERT INTO pricing_version_slots (id, pricing_version_id, time, level, is_last) "
+            f"VALUES ('{sealed}.0930', '{sealed}', '0930', 100, false)",
+        )
+    with pytest.raises(DBAPIError, match="cannot change"):
+        update(migrated_database, f"DELETE FROM pricing_version_slots WHERE id = '{slot}'")
+
+    # The origin (the e2e suite's seam) and the name stay free.
+    update(
+        migrated_database,
+        f"UPDATE pricing_versions SET origin = 'one_period', name = 'Kept' WHERE id = '{sealed}'",
+    )
+    # A draft's day and slots change freely.
+    update(
+        migrated_database,
+        f"UPDATE pricing_versions SET date = NULL, \"from\" = '0600', \"to\" = '1800' "
+        f"WHERE id = '{draft}'",
+    )
+    update(
+        migrated_database,
+        f"UPDATE pricing_version_slots SET level = 150 WHERE pricing_version_id = '{draft}'",
+    )
+    update(
+        migrated_database, f"DELETE FROM pricing_version_slots WHERE pricing_version_id = '{draft}'"
+    )
+    update(
+        migrated_database,
+        "INSERT INTO pricing_version_slots (id, pricing_version_id, time, level, is_last) "
+        f"VALUES ('{draft}.0600', '{draft}', '0600', 100, true)",
+    )
+
+    with migrated_database.connect() as connection:
+        origin, name = connection.execute(
+            text(f"SELECT origin, name FROM pricing_versions WHERE id = '{sealed}'")
+        ).one()
+        kept = connection.execute(
+            text(f"SELECT time, level, is_last FROM pricing_version_slots WHERE id = '{slot}'")
+        ).one()
+    assert (origin, name) == ("one_period", "Kept")
+    assert tuple(kept) == ("0830", 100, True)
+
+    # Deleting the sealed version itself (not the showcase) removes its slots by the cascade.
+    PostgresPricingVersions(migrated_database).delete(sealed)
+
+    with migrated_database.connect() as connection:
+        left = connection.execute(
+            text("SELECT id FROM pricing_version_slots ORDER BY id")
+        ).scalars()
+        assert list(left) == [f"{draft}.0600"]
+    assert count(migrated_database, "pricing_versions") == 1

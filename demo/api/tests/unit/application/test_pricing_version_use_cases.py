@@ -8,22 +8,42 @@ from pricing_demo.application.use_cases.delete_instance_version import DeleteIns
 from pricing_demo.application.use_cases.delete_pricing_version import DeletePricingVersion
 from pricing_demo.application.use_cases.get_pricing_version import GetPricingVersion
 from pricing_demo.application.use_cases.list_pricing_versions import ListPricingVersions
+from pricing_demo.application.use_cases.list_service_dates import ListServiceDates, ServiceDates
 from pricing_demo.application.use_cases.update_pricing_version import UpdatePricingVersion
 from pricing_demo.domain.builds import RunActive
+from pricing_demo.domain.city_datasets import TripPlannerUnavailable
 from pricing_demo.domain.city_instances import InstanceVersionNotFound, VersionSealed
+from pricing_demo.domain.pair_constants import PairConstant, slot_travellers
 from pricing_demo.domain.pricing_versions import (
+    DateNotOffered,
     HasPricingVersions,
     InstanceNotBuilt,
     IsShowcase,
+    LevelNotAllowed,
     PricingVersionNotFound,
     UnknownBasedOn,
     VersionDay,
 )
 from pricing_demo.domain.runs import RunState
-from tests.support.builds import MemoryBuilds
+from pricing_demo.domain.system_status import ComponentName
+from pricing_demo.infrastructure.fakes.graph_fingerprints import FAKE_GRAPH_MANIFEST
+from pricing_demo.infrastructure.fakes.pair_constants import InMemoryPairConstants
+from tests.support.builds import MemoryBuilds, unavailable
 from tests.support.pricing_versions import built_in_memory, sealed_pricing_version
 
 VERSION = "geneva-3km.v1"
+DEFAULT_TIMES = [f"{hour:02d}00" for hour in range(6, 19)]
+MONDAY = date(2025, 3, 10)
+
+
+class CountedDates(ListServiceDates):
+    """The dates offered, counting each read."""
+
+    calls = 0
+
+    def execute(self, version_id: str) -> ServiceDates:
+        self.calls += 1
+        return super().execute(version_id)
 
 
 class Rig:
@@ -33,18 +53,29 @@ class Rig:
             self.rig.add_draft()
         else:
             built_in_memory(self.rig, build_state)
-        args = (self.rig.instances, self.rig.pricing)
+        # The fake trip planner's manifest: a service window and the frozen bike feed.
+        self.rig.sources.manifest = dict(FAKE_GRAPH_MANIFEST)
+        self.pair_constants = InMemoryPairConstants()
+        self.dates = CountedDates(
+            self.rig.instances, self.rig.datasets, self.rig.sources, self.rig.status
+        )
+        args = (self.rig.instances, self.rig.pricing, self.pair_constants)
         self.create = CreatePricingVersion(
             self.rig.instances,
             self.rig.builds,
             self.rig.pricing,
             self.rig.clock,
             self.rig.datasets,
+            self.pair_constants,
+            self.dates,
         )
         self.list = ListPricingVersions(*args)
         self.get = GetPricingVersion(*args)
-        self.update = UpdatePricingVersion(*args)
+        self.update = UpdatePricingVersion(*args, self.dates)
         self.delete = DeletePricingVersion(self.rig.pricing)
+
+    def trip_planner_down(self) -> None:
+        self.rig.status.value = unavailable(ComponentName.TRIP_PLANNER)
 
 
 def test_a_draft_takes_the_next_letter_and_the_defaults() -> None:
@@ -61,13 +92,13 @@ def test_a_draft_takes_the_next_letter_and_the_defaults() -> None:
     assert (second.version.letter, second.version.name) == ("B", "Cheaper")
     assert first.state == "draft"
     assert (first.version.goals.cost_bike_chf, first.version.goals.ridership_weight) == (0.6, 8.0)
-    # Until the default day exists: one slot at the data set's routing moment.
+    # The default day: no date, 06:00 to 18:00 every hour, 13 slots at 100 %.
     assert (first.version.origin, first.version.day) == (
         "day",
-        VersionDay(date(2025, 3, 10), "0830", "0830", 60),
+        VersionDay(None, "0600", "1800", 60),
     )
     assert [(slot.id, slot.time, slot.level, slot.is_last) for slot in first.slots] == [
-        ("geneva-3km.v1.A.0830", "0830", 100, True)
+        (f"geneva-3km.v1.A.{time}", time, 100, time == "1800") for time in DEFAULT_TIMES
     ]
     assert all(rule.passed for rule in first.rules)
 
@@ -296,3 +327,191 @@ def test_another_instance_version_or_instance_is_not_refused_for_the_showcase() 
     _showcased(other, "other-city.v1.A")
     DeleteCityInstance(other.rig.builds, other.rig.showcase).execute("geneva-3km", True)
     assert other.rig.instances.get_instance("geneva-3km") is None
+
+
+def _day_of(rig: Rig, version_id: str) -> tuple[VersionDay | None, list[tuple[str, int, bool]]]:
+    stored = rig.rig.pricing.get(version_id)
+    assert stored is not None
+    slots = [(item.time, item.level, item.is_last) for item in rig.rig.pricing.slots_of(version_id)]
+    return stored.day, slots
+
+
+def test_a_draft_is_created_with_its_day_and_levels_reading_the_dates_once() -> None:
+    rig = Rig()
+
+    view = rig.create.execute(
+        VERSION, None, None, VersionDay(MONDAY, "0800", "1000", 60), {"0900": 150}
+    )
+
+    assert view.version.day == VersionDay(MONDAY, "0800", "1000", 60)
+    assert [(item.time, item.level, item.is_last) for item in view.slots] == [
+        ("0800", 100, False),
+        ("0900", 150, False),
+        ("1000", 100, True),
+    ]
+    assert rig.dates.calls == 1
+
+
+def test_a_draft_with_a_date_not_offered_is_refused_and_nothing_is_created() -> None:
+    rig = Rig()
+
+    with pytest.raises(DateNotOffered) as refused:
+        rig.create.execute(VERSION, None, None, VersionDay(date(2024, 12, 1), "0600", "1800", 60))
+
+    assert "2024-12-01" in str(refused.value)
+    assert rig.list.execute(VERSION) == []
+
+
+def test_a_draft_breaking_a_rule_and_a_date_not_offered_answers_the_rule_without_a_read() -> None:
+    rig = Rig()
+
+    with pytest.raises(LevelNotAllowed):
+        rig.create.execute(
+            VERSION, None, None, VersionDay(date(2024, 12, 1), "0600", "1800", 60), {"0600": 5}
+        )
+
+    assert rig.dates.calls == 0
+    assert rig.list.execute(VERSION) == []
+
+
+def test_a_patch_of_levels_only_saves_while_the_trip_planner_is_down_without_a_read() -> None:
+    rig = Rig()
+    draft = rig.create.execute(VERSION, None, None, VersionDay(MONDAY, "0600", "1800", 60))
+    rig.trip_planner_down()
+    reads = rig.dates.calls
+
+    view = rig.update.execute(draft.version.id, {}, levels={"0700": 140})
+
+    assert rig.dates.calls == reads
+    assert {item.time: item.level for item in view.slots}["0700"] == 140
+    assert _day_of(rig, draft.version.id)[0] == VersionDay(MONDAY, "0600", "1800", 60)
+
+
+def test_a_patch_keeping_the_stored_date_does_not_read_the_dates() -> None:
+    rig = Rig()
+    draft = rig.create.execute(VERSION, None, None, VersionDay(MONDAY, "0600", "1800", 60))
+    rig.trip_planner_down()
+    reads = rig.dates.calls
+
+    view = rig.update.execute(
+        draft.version.id, {"pt_fare_chf": 2.5}, day=VersionDay(MONDAY, "0700", "0900", 30)
+    )
+
+    assert rig.dates.calls == reads
+    assert view.version.day == VersionDay(MONDAY, "0700", "0900", 30)
+    assert view.version.goals.pt_fare_chf == 2.5
+
+
+def test_a_changed_date_while_the_dates_cannot_be_read_answers_409_and_stores_nothing() -> None:
+    rig = Rig()
+    draft = rig.create.execute(VERSION, None, None)
+    rig.update.execute(draft.version.id, {}, levels={"0800": 120})
+    before = _day_of(rig, draft.version.id)
+    rig.trip_planner_down()
+
+    with pytest.raises(TripPlannerUnavailable):
+        rig.update.execute(
+            draft.version.id,
+            {"pt_fare_chf": 9},
+            day=VersionDay(MONDAY, "0700", "0900", 60),
+            levels={"0700": 200},
+        )
+
+    assert _day_of(rig, draft.version.id) == before
+    stored = rig.rig.pricing.get(draft.version.id)
+    assert stored is not None
+    assert stored.goals.pt_fare_chf == 2.0
+
+
+def test_a_changed_date_not_offered_is_refused_and_stores_nothing() -> None:
+    rig = Rig()
+    draft = rig.create.execute(VERSION, None, None)
+    before = _day_of(rig, draft.version.id)
+
+    with pytest.raises(DateNotOffered):
+        rig.update.execute(
+            draft.version.id, {}, day=VersionDay(date(2024, 12, 1), "0600", "1800", 60)
+        )
+
+    assert _day_of(rig, draft.version.id) == before
+
+
+def test_a_null_date_is_stored_without_reading_the_dates() -> None:
+    rig = Rig()
+    draft = rig.create.execute(VERSION, None, None, VersionDay(MONDAY, "0600", "1800", 60))
+    rig.trip_planner_down()
+    reads = rig.dates.calls
+
+    view = rig.update.execute(draft.version.id, {}, day=VersionDay(None, "0600", "1800", 60))
+
+    assert view.version.day is not None
+    assert view.version.day.date is None
+    assert rig.dates.calls == reads
+
+
+def test_a_new_day_without_levels_keeps_the_levels_of_the_times_still_on_the_grid() -> None:
+    rig = Rig()
+    draft = rig.create.execute(VERSION, None, None, levels={"0700": 150, "0800": 200})
+
+    view = rig.update.execute(draft.version.id, {}, day=VersionDay(None, "0700", "0830", 30))
+
+    assert [(item.time, item.level, item.is_last) for item in view.slots] == [
+        ("0700", 150, False),
+        ("0730", 100, False),
+        ("0800", 200, False),
+        ("0830", 100, True),
+    ]
+
+
+def test_a_copy_of_a_one_period_version_takes_its_goals_and_the_default_day() -> None:
+    rig = Rig()
+    first = rig.create.execute(VERSION, None, None, VersionDay(MONDAY, "0830", "0845", 60))
+    rig.update.execute(first.version.id, {"ridership_weight": 5.0})
+    sealed_pricing_version(rig.rig, first.version.id, RunState.SUCCEEDED)
+    rig.rig.pricing.set_origin(first.version.id, "one_period")
+
+    copy = rig.create.execute(VERSION, None, first.version.id)
+
+    assert copy.version.goals.ridership_weight == 5.0
+    assert copy.version.day == VersionDay(None, "0600", "1800", 60)
+    assert [item.time for item in copy.slots] == DEFAULT_TIMES
+    assert {item.level for item in copy.slots} == {100}
+
+
+def test_a_copy_of_a_day_version_takes_its_day_its_date_and_its_levels_without_a_read() -> None:
+    rig = Rig()
+    first = rig.create.execute(
+        VERSION, None, None, VersionDay(MONDAY, "0800", "1000", 60), {"0900": 180}
+    )
+    rig.trip_planner_down()
+    reads = rig.dates.calls
+
+    copy = rig.create.execute(VERSION, None, first.version.id)
+
+    assert rig.dates.calls == reads
+    assert copy.version.day == VersionDay(MONDAY, "0800", "1000", 60)
+    assert [(item.time, item.level, item.is_last) for item in copy.slots] == [
+        ("0800", 100, False),
+        ("0900", 180, False),
+        ("1000", 100, True),
+    ]
+
+
+def test_each_slot_carries_its_travellers_and_a_total_once_the_pair_constants_exist() -> None:
+    rig = Rig()
+    draft = rig.create.execute(VERSION, None, None, levels={"0600": 150})
+
+    (first, *_) = draft.travellers
+    assert len(draft.travellers) == len(draft.slots) == 13
+    assert (first.per_pair_low, first.per_pair_high, first.total) == (15, 105, None)
+
+    rig.pair_constants.add(
+        VERSION,
+        [PairConstant("h1", "h2", 12, 5.0), PairConstant("h2", "h1", 33, 7.0)],
+        "baseline-per-pair v1",
+    )
+    view = rig.get.execute(draft.version.id)
+
+    assert view.travellers[0].total == slot_travellers(12, 150) + slot_travellers(33, 150)
+    assert view.travellers[1].total == 12 + 33
+    assert rig.list.execute(VERSION)[0].travellers == view.travellers

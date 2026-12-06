@@ -44,15 +44,24 @@ interface PricingVersion {
   goals: Record<string, number | string>;
   day: { date: string | null; from: string; to: string; every: number };
   origin: string;
-  slots: { slot: string; level: number; is_last: boolean }[];
+  slots: {
+    slot: string;
+    level: number;
+    is_last: boolean;
+    travellers: { per_pair_low: number; per_pair_high: number; total: number | null };
+  }[];
   rules: RuleResult[];
 }
+
+/** `slot_travellers(baseline, level)`: the baseline scaled, rounded half up, at least 1. */
+const slotTravellers = (baseline: number, level: number) =>
+  Math.max(1, Math.floor((baseline * level + 50) / 100));
 
 const versionOf = async (response: { json: () => Promise<unknown> }) =>
   (await response.json()) as PricingVersion;
 
 test.describe('Pricing versions · API', () => {
-  test('Pricing versions · a draft on a built version is A with the one slot of the routing moment and every rule passing; an unbuilt version is 409 instance_not_built', async ({
+  test('Pricing versions · a draft on a built version is A with the default day of 13 slots and every rule passing; an unbuilt version is 409 instance_not_built', async ({
     request,
     control,
   }) => {
@@ -73,10 +82,18 @@ test.describe('Pricing versions · API', () => {
       based_on_id: null,
       run_id: null,
     });
-    // Until the default day exists, a draft's day is one slot at the data set's routing moment.
-    expect(draft.day).toEqual({ date: '2025-03-10', from: '0830', to: '0830', every: 60 });
+    // The default day: no date, 06:00 to 18:00 every hour, 13 slots at 100 %.
+    expect(draft.day).toEqual({ date: null, from: '0600', to: '1800', every: 60 });
     expect(draft.origin).toBe('day');
-    expect(draft.slots).toEqual([{ slot: '0830', level: 100, is_last: true }]);
+    expect(draft.slots.map((item) => [item.slot, item.level, item.is_last])).toEqual(
+      Array.from({ length: 13 }, (_, index) => {
+        const time = `${String(6 + index).padStart(2, '0')}00`;
+        return [time, 100, time === '1800'];
+      }),
+    );
+    for (const item of draft.slots) {
+      expect(item.travellers).toMatchObject({ per_pair_low: 10, per_pair_high: 70 });
+    }
     expect(draft.rules.length).toBeGreaterThan(0);
     expect(draft.rules.every((rule) => rule.passed)).toBe(true);
 
@@ -98,6 +115,76 @@ test.describe('Pricing versions · API', () => {
     expect(refused.status()).toBe(409);
     expect(refused.headers()['content-type']).toContain(problemType);
     expect(((await refused.json()) as Problem).code).toBe('instance_not_built');
+  });
+
+  test('Pricing versions · a day from 06:00 to 18:00 every 1 h has 13 slots and every 30 min 25; to 18:15 ends at 18:00; a time off the grid, a level outside the rules and a date not offered are 422', async ({
+    request,
+    control,
+  }) => {
+    const { version } = await buildFakeInstance(request, control, API_DISTANCE_M);
+    const draft = await createPricingVersion(request, version, {
+      day: { date: '2025-03-10', from: '0600', to: '1800', every: 60 },
+    });
+    const path = `/api/v1/pricing-versions/${draft.id}`;
+    const patch = (data: object) => request.patch(path, { data });
+    const day = (from: string, to: string, every: number) => ({
+      day: { date: '2025-03-10', from, to, every },
+    });
+
+    const hourly = await versionOf(await request.get(path));
+    expect(hourly.day).toEqual({ date: '2025-03-10', from: '0600', to: '1800', every: 60 });
+    expect(hourly.slots).toHaveLength(13);
+
+    const halfHourly = await patch(day('0600', '1800', 30));
+    expect(halfHourly.status()).toBe(200);
+    const thirty = await versionOf(halfHourly);
+    expect(thirty.slots).toHaveLength(25);
+    expect(thirty.slots.map((item) => item.slot).slice(0, 3)).toEqual(['0600', '0630', '0700']);
+
+    const offGrid = await patch({ ...day('0600', '1815', 60), levels: { '0700': 150 } });
+    expect(offGrid.status()).toBe(200);
+    const ending = await versionOf(offGrid);
+    expect(ending.slots).toHaveLength(13);
+    expect(ending.slots.at(-1)).toMatchObject({ slot: '1800', is_last: true });
+    expect(ending.slots.filter((item) => item.is_last)).toHaveLength(1);
+
+    // At 150 %, each slot's travellers are `slot_travellers` of the instance version's baseline.
+    const instance = (await (await request.get(`/api/v1/instance-versions/${version}`)).json()) as {
+      baseline: { lowest: number; highest: number; total: number | null };
+    };
+    const raised = ending.slots.find((item) => item.slot === '0700');
+    expect(raised?.level).toBe(150);
+    expect(raised?.travellers).toMatchObject({
+      per_pair_low: slotTravellers(instance.baseline.lowest, 150),
+      per_pair_high: slotTravellers(instance.baseline.highest, 150),
+    });
+    expect([instance.baseline.lowest, instance.baseline.highest]).toEqual([10, 70]);
+    expect([raised?.travellers.per_pair_low, raised?.travellers.per_pair_high]).toEqual([15, 105]);
+    expect(raised?.travellers.total).toEqual(expect.any(Number));
+
+    const refusals: [object, string, string][] = [
+      [day('0600', '1810', 60), 'time_not_allowed', '1810'],
+      [{ levels: { '0700': 155 } }, 'level_not_allowed', '155'],
+      [{ levels: { '0615': 100 } }, 'slot_not_on_grid', '0615'],
+      [
+        { day: { date: '2024-12-01', from: '0600', to: '1800', every: 60 } },
+        'date_not_offered',
+        '2024-12-01',
+      ],
+    ];
+    for (const [body, code, value] of refusals) {
+      const refused = await patch(body);
+      expect(refused.status()).toBe(422);
+      expect(refused.headers()['content-type']).toContain(problemType);
+      const problem = (await refused.json()) as Problem & { detail: string };
+      expect(problem.code).toBe(code);
+      expect(problem.detail).toContain(value);
+    }
+    // Nothing was stored by the refusals.
+    expect(await versionOf(await request.get(path))).toMatchObject({
+      day: ending.day,
+      slots: ending.slots,
+    });
   });
 
   test('Pricing versions · an unknown id answers a 404 problem with its code; an unknown based_on is 422 unknown_based_on', async ({

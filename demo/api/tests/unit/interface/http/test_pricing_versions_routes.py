@@ -1,11 +1,20 @@
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import date, timedelta
+from typing import Any
 
 import pytest
 
+from pricing_demo.application.use_cases.list_service_dates import ServiceDates
+from pricing_demo.domain.pair_constants import PairConstant
 from pricing_demo.domain.runs import RunKind, RunState, StepState
 from pricing_demo.domain.system_status import ComponentName, ComponentStatus, SystemStatus
 from pricing_demo.domain.traveller_simulation import BalancedScore, SimulationRule
+from pricing_demo.infrastructure.fakes.graph_fingerprints import (
+    FAKE_GRAPH_MANIFEST,
+    LIVE_ROUTER_CONFIG,
+    OTHER_GTFS_SHA256,
+)
 from tests.support.builds import unavailable
 from tests.support.pricing_versions import built_in_memory, sealed_pricing_version
 from tests.support.simulations import simulate_under
@@ -13,10 +22,16 @@ from tests.unit.interface.http.conftest import CityInstancesApp
 
 VERSION = "geneva-3km.v1"
 LIST = f"/api/v1/instance-versions/{VERSION}/pricing-versions"
+DEFAULT_TIMES = [f"{hour:02d}00" for hour in range(6, 19)]
+# The day of one slot at the fake data set's routing moment, the only day the interim pricing
+# run accepts until the day run exists (story H2.1).
+ONE_SLOT_DAY = {"date": "2025-03-10", "from": "0830", "to": "0845", "every": 60}
 
 
 def built(app: CityInstancesApp) -> None:
     built_in_memory(app.rig)
+    # The fake trip planner's manifest: a service window and the frozen bike feed.
+    app.rig.sources.manifest = dict(FAKE_GRAPH_MANIFEST)
 
 
 def test_a_draft_is_created_with_201_and_its_location(instances_app: CityInstancesApp) -> None:
@@ -45,12 +60,21 @@ def test_a_draft_is_created_with_201_and_its_location(instances_app: CityInstanc
         "flat_price_kind": "per_ride",
         "flat_price_per_ride_chf": 1.0,
     }
-    # Until the default day exists: one slot at the data set's routing moment.
+    # The default day: no date, 06:00 to 18:00 every hour, 13 slots at 100 %, each with its
+    # travellers (no total: the fake build stored no pair constants).
     assert (body["day"], body["origin"]) == (
-        {"date": "2025-03-10", "from": "0830", "to": "0830", "every": 60},
+        {"date": None, "from": "0600", "to": "1800", "every": 60},
         "day",
     )
-    assert body["slots"] == [{"slot": "0830", "level": 100, "is_last": True}]
+    assert body["slots"] == [
+        {
+            "slot": time,
+            "level": 100,
+            "is_last": time == "1800",
+            "travellers": {"per_pair_low": 10, "per_pair_high": 70, "total": None},
+        }
+        for time in DEFAULT_TIMES
+    ]
     assert "periods" not in body
     assert body["instance_version_id"] == VERSION
     assert all(rule["passed"] for rule in body["rules"])
@@ -219,8 +243,9 @@ def runs_path(version_id: str) -> str:
 
 
 def a_draft(app: CityInstancesApp) -> str:
+    """A draft on the one-slot day, which the interim pricing run accepts."""
     built(app)
-    return str(app.client.post(LIST, json={}).json()["id"])
+    return str(app.client.post(LIST, json={"day": ONE_SLOT_DAY}).json()["id"])
 
 
 def test_running_a_draft_answers_202_with_the_run_and_its_location(
@@ -626,3 +651,318 @@ def test_run_id_is_null_on_a_draft_and_names_the_latest_run_after_each_run(
 
     assert second != first
     assert instances_app.client.get(path).json()["run_id"] == second
+
+
+DRAFT = f"/api/v1/pricing-versions/{VERSION}.A"
+
+
+def counted_dates(app: CityInstancesApp) -> list[str]:
+    """Count the reads of the dates offered: the list grows by one per read."""
+    calls: list[str] = []
+    read: Callable[[str], ServiceDates] = app.dates.execute
+
+    def counting(version_id: str) -> ServiceDates:
+        calls.append(version_id)
+        return read(version_id)
+
+    app.dates.execute = counting  # type: ignore[method-assign]
+    return calls
+
+
+def a_default_draft(app: CityInstancesApp) -> dict[str, Any]:
+    built(app)
+    response = app.client.post(LIST, json={})
+    assert response.status_code == 201
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def test_a_draft_is_created_with_its_day_and_levels_derived_by_the_server(
+    instances_app: CityInstancesApp,
+) -> None:
+    built(instances_app)
+    instances_app.pair_constants.add(
+        VERSION,
+        [PairConstant("h1", "h2", 12, 5.0), PairConstant("h2", "h1", 40, 6.0)],
+        "baseline-per-pair v1",
+    )
+
+    response = instances_app.client.post(
+        LIST,
+        json={
+            "day": {"date": "2025-03-10", "from": "0600", "to": "0815", "every": 60},
+            "levels": {"0700": 150, "0800": 50},
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["day"] == {"date": "2025-03-10", "from": "0600", "to": "0815", "every": 60}
+    assert body["slots"] == [
+        {
+            "slot": "0600",
+            "level": 100,
+            "is_last": False,
+            "travellers": {"per_pair_low": 10, "per_pair_high": 70, "total": 52},
+        },
+        {
+            "slot": "0700",
+            "level": 150,
+            "is_last": False,
+            "travellers": {"per_pair_low": 15, "per_pair_high": 105, "total": 18 + 60},
+        },
+        {
+            "slot": "0800",
+            "level": 50,
+            "is_last": True,
+            "travellers": {"per_pair_low": 5, "per_pair_high": 35, "total": 6 + 20},
+        },
+    ]
+    assert instances_app.client.get(DRAFT).json()["slots"] == body["slots"]
+    assert instances_app.client.get(LIST).json()["items"][0]["slots"] == body["slots"]
+
+
+def test_a_patch_with_a_day_and_levels_replaces_the_slots(
+    instances_app: CityInstancesApp,
+) -> None:
+    a_default_draft(instances_app)
+
+    response = instances_app.client.patch(
+        DRAFT,
+        json={
+            "day": {"date": "2025-03-10", "from": "0600", "to": "1800", "every": 30},
+            "levels": {"1730": 200},
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    slots = response.json()["slots"]
+    assert len(slots) == 25
+    assert (slots[0]["slot"], slots[-1]["slot"], slots[-1]["is_last"]) == ("0600", "1800", True)
+    assert [item["slot"] for item in slots if item["level"] != 100] == ["1730"]
+    assert instances_app.client.get(DRAFT).json()["slots"] == slots
+
+
+def test_a_patch_with_a_day_and_no_levels_keeps_the_levels_on_the_grid(
+    instances_app: CityInstancesApp,
+) -> None:
+    a_default_draft(instances_app)
+    instances_app.client.patch(DRAFT, json={"levels": {"0700": 150, "0800": 120}})
+
+    response = instances_app.client.patch(
+        DRAFT, json={"day": {"date": None, "from": "0700", "to": "0815", "every": 60}}
+    )
+
+    assert [(item["slot"], item["level"]) for item in response.json()["slots"]] == [
+        ("0700", 150),
+        ("0800", 120),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("body", "code", "value"),
+    [
+        (
+            {"day": {"date": None, "from": "0600", "to": "1810", "every": 60}},
+            "time_not_allowed",
+            "1810",
+        ),
+        (
+            {"day": {"date": None, "from": "0607", "to": "1800", "every": 60}},
+            "time_not_allowed",
+            "0607",
+        ),
+        (
+            {"day": {"date": None, "from": "0600", "to": "1800", "every": 45}},
+            "every_not_allowed",
+            "45",
+        ),
+        (
+            {"day": {"date": None, "from": "1800", "to": "0600", "every": 60}},
+            "to_not_after_from",
+            "0600",
+        ),
+        ({"levels": {"0615": 100}}, "slot_not_on_grid", "0615"),
+        ({"levels": {"0600": 155}}, "level_not_allowed", "155"),
+        ({"levels": {"0600": 305}}, "level_not_allowed", "305"),
+        (
+            {"day": {"date": "2024-12-01", "from": "0600", "to": "1800", "every": 60}},
+            "date_not_offered",
+            "2024-12-01",
+        ),
+    ],
+)
+def test_a_broken_day_answers_422_naming_its_value_and_stores_nothing(
+    instances_app: CityInstancesApp, body: dict[str, Any], code: str, value: str
+) -> None:
+    created = a_default_draft(instances_app)
+
+    for response in (
+        instances_app.client.patch(DRAFT, json=body),
+        instances_app.client.post(LIST, json=body),
+    ):
+        assert (response.status_code, response.json()["code"]) == (422, code)
+        assert value in response.json()["detail"]
+
+    stored = instances_app.client.get(DRAFT).json()
+    assert (stored["day"], stored["slots"]) == (created["day"], created["slots"])
+    assert [item["letter"] for item in instances_app.client.get(LIST).json()["items"]] == ["A"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"day": None},
+        {"levels": None},
+        {"day": {"date": None, "from": "0600", "to": "1800"}},
+        {"day": {"date": None, "from": "0600", "to": "1800", "every": 60, "nope": 1}},
+        {"levels": {"0600": "high"}},
+    ],
+)
+def test_a_day_of_the_wrong_shape_answers_validation_failed(
+    instances_app: CityInstancesApp, body: dict[str, Any]
+) -> None:
+    a_default_draft(instances_app)
+
+    response = instances_app.client.patch(DRAFT, json=body)
+
+    assert (response.status_code, response.json()["code"]) == (422, "validation_failed")
+
+
+def test_a_sealed_version_answers_version_sealed_before_a_bad_time(
+    instances_app: CityInstancesApp,
+) -> None:
+    a_default_draft(instances_app)
+    sealed_pricing_version(instances_app.rig, f"{VERSION}.A", RunState.SUCCEEDED)
+
+    response = instances_app.client.patch(
+        DRAFT, json={"day": {"date": None, "from": "0600", "to": "1810", "every": 60}}
+    )
+
+    assert (response.status_code, response.json()["code"]) == (409, "version_sealed")
+
+
+def test_an_unknown_version_answers_404_before_a_bad_time(
+    instances_app: CityInstancesApp,
+) -> None:
+    built(instances_app)
+    bad = {"day": {"date": None, "from": "0600", "to": "1810", "every": 60}}
+
+    patched = instances_app.client.patch(DRAFT, json=bad)
+    posted = instances_app.client.post("/api/v1/instance-versions/x.v1/pricing-versions", json=bad)
+
+    assert (patched.status_code, patched.json()["code"]) == (404, "pricing_version_not_found")
+    assert (posted.status_code, posted.json()["code"]) == (404, "instance_version_not_found")
+
+
+def test_the_first_refusal_answers_and_the_dates_are_read_only_after_every_value_passed(
+    instances_app: CityInstancesApp,
+) -> None:
+    a_default_draft(instances_app)
+    calls = counted_dates(instances_app)
+    not_offered = "2024-12-01"
+
+    bad_time = instances_app.client.patch(
+        DRAFT, json={"day": {"date": not_offered, "from": "0600", "to": "1810", "every": 60}}
+    )
+    assert (bad_time.status_code, bad_time.json()["code"]) == (422, "time_not_allowed")
+
+    instances_app.rig.status.value = unavailable(ComponentName.TRIP_PLANNER)
+    reversed_day = instances_app.client.patch(
+        DRAFT, json={"day": {"date": "2025-03-10", "from": "1800", "to": "0600", "every": 60}}
+    )
+    assert (reversed_day.status_code, reversed_day.json()["code"]) == (422, "to_not_after_from")
+    assert calls == []
+
+    bad_level = instances_app.client.patch(
+        DRAFT,
+        json={
+            "day": {"date": not_offered, "from": "0600", "to": "1800", "every": 60},
+            "levels": {"0600": 5},
+        },
+    )
+    assert (bad_level.status_code, bad_level.json()["code"]) == (422, "level_not_allowed")
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    ("manifest", "trip_planner_down", "code"),
+    [
+        (FAKE_GRAPH_MANIFEST, True, "trip_planner_unavailable"),
+        (None, False, "dates_unavailable"),
+        ({**FAKE_GRAPH_MANIFEST, "gtfs_sha256": OTHER_GTFS_SHA256}, False, "timetable_mismatch"),
+        ({**FAKE_GRAPH_MANIFEST, "router_config": LIVE_ROUTER_CONFIG}, False, "bike_feed_live"),
+    ],
+)
+def test_a_date_change_while_the_dates_cannot_be_offered_answers_their_409_storing_nothing(
+    instances_app: CityInstancesApp,
+    manifest: dict[str, object] | None,
+    trip_planner_down: bool,
+    code: str,
+) -> None:
+    created = a_default_draft(instances_app)
+    instances_app.rig.sources.manifest = manifest
+    if trip_planner_down:
+        instances_app.rig.status.value = unavailable(ComponentName.TRIP_PLANNER)
+
+    response = instances_app.client.patch(
+        DRAFT,
+        json={
+            "day": {"date": "2025-03-10", "from": "0700", "to": "0900", "every": 60},
+            "levels": {"0800": 150},
+            "pt_fare_chf": 9,
+        },
+    )
+    posted = instances_app.client.post(LIST, json={"day": ONE_SLOT_DAY})
+
+    assert (response.status_code, response.json()["code"]) == (409, code)
+    assert (posted.status_code, posted.json()["code"]) == (409, code)
+    stored = instances_app.client.get(DRAFT).json()
+    assert (stored["day"], stored["slots"]) == (created["day"], created["slots"])
+    assert stored["goals"]["pt_fare_chf"] == created["goals"]["pt_fare_chf"]
+    assert len(instances_app.client.get(LIST).json()["items"]) == 1
+
+
+def test_the_autosave_of_levels_times_and_goals_works_while_the_trip_planner_is_down(
+    instances_app: CityInstancesApp,
+) -> None:
+    built(instances_app)
+    instances_app.client.post(LIST, json={"day": ONE_SLOT_DAY})
+    instances_app.rig.status.value = unavailable(ComponentName.TRIP_PLANNER)
+    calls = counted_dates(instances_app)
+
+    levels = instances_app.client.patch(DRAFT, json={"levels": {"0830": 120}})
+    times = instances_app.client.patch(
+        DRAFT,
+        json={"day": {"date": "2025-03-10", "from": "0800", "to": "1000", "every": 60}},
+    )
+    cleared = instances_app.client.patch(
+        DRAFT, json={"day": {"date": None, "from": "0800", "to": "1000", "every": 60}}
+    )
+
+    assert [item.status_code for item in (levels, times, cleared)] == [200, 200, 200]
+    assert times.json()["day"]["date"] == "2025-03-10"
+    assert cleared.json()["day"]["date"] is None
+    assert calls == []
+
+
+def test_a_draft_created_without_a_day_cannot_run_yet(instances_app: CityInstancesApp) -> None:
+    a_default_draft(instances_app)
+
+    response = instances_app.client.post(runs_path(f"{VERSION}.A"))
+
+    assert (response.status_code, response.json()["code"]) == (409, "day_run_not_available")
+
+
+def test_an_instance_version_answers_no_last_slot_duration_yet(
+    instances_app: CityInstancesApp,
+) -> None:
+    instances_app.rig.add_draft()
+    path = f"/api/v1/instance-versions/{VERSION}"
+
+    patched = instances_app.client.patch(path, json={"seed": 7})
+    read = instances_app.client.get(path)
+
+    assert (patched.status_code, read.status_code) == (200, 200)
+    assert patched.json()["last_slot_duration_s"] is None
+    assert read.json()["last_slot_duration_s"] is None

@@ -56,7 +56,7 @@ from pricing_demo.domain.instance_rules import RuleResult, RuleValue
 from pricing_demo.domain.numbers import Number as DomainNumber
 from pricing_demo.domain.place_names import PlaceLine
 from pricing_demo.domain.pricing_rules import PricingRuleResult
-from pricing_demo.domain.pricing_versions import GOAL_NAMES
+from pricing_demo.domain.pricing_versions import GOAL_NAMES, VersionDay
 from pricing_demo.domain.read_model import (
     HubPairRow,
     HubRow,
@@ -844,6 +844,10 @@ class InstanceVersionResource(BaseModel):
         "radius, for a draft; null for a saved version or while the package is not known."
     )
     baseline: BaselineResource
+    last_slot_duration_s: float | None = Field(
+        description="Seconds the last slot of a day run took on this version; null until a day "
+        "run measures one."
+    )
 
     @classmethod
     def from_view(cls, view: InstanceVersionView) -> "InstanceVersionResource":
@@ -875,6 +879,7 @@ class InstanceVersionResource(BaseModel):
             if view.package_defaults is not None
             else None,
             baseline=BaselineResource.from_view(view.baseline),
+            last_slot_duration_s=view.last_slot_duration_s,
         )
 
 
@@ -1031,6 +1036,40 @@ class RouteFailureList(BaseModel):
     items: list[RouteFailureResource]
 
 
+class PricingDayRequest(BaseModel):
+    """The day of a pricing version as a request sets it. The server derives its slots; the
+    rules of the values are the domain's (422 `time_not_allowed`, `every_not_allowed`,
+    `to_not_after_from`, `date_not_offered`)."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    date: OptionalDate = Field(
+        description="The day's date, one of the dates offered by "
+        "`GET /api/v1/instance-versions/{id}/dates`; null leaves it unset. Checked only when it "
+        "differs from the stored date."
+    )
+    from_: str = Field(
+        alias="from", description="The first slot's time, `HHMM` on the 15-min grid (0000 to 2345)."
+    )
+    to: str = Field(
+        description="The last slot's time at the latest, `HHMM` on the 15-min grid, after `from`."
+    )
+    every: int = Field(description="Minutes between two slots: 15, 30, 60 or 120.")
+
+    def as_domain(self) -> VersionDay:
+        return VersionDay(self.date, self.from_, self.to, self.every)
+
+
+# The default of a field that may be absent but not null; untyped so that it fits any field.
+_ABSENT: Any = type(None)
+
+LEVELS_DESCRIPTION = (
+    "The demand level of each slot, by its `HHMM`, in percent of the baseline: 10 to 300 in steps "
+    "of 10. Complete: a slot of the day's grid absent from it is at 100. A time not on the grid "
+    "is 422 `slot_not_on_grid`."
+)
+
+
 class CreatePricingVersionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -1038,6 +1077,12 @@ class CreatePricingVersionRequest(BaseModel):
     based_on: str | None = Field(
         default=None, description="A pricing version of the same instance version to copy."
     )
+    day: PricingDayRequest | None = Field(
+        default=None,
+        description="The day; absent, the default day (no date, 0600 to 1800 every 60), or the "
+        "day of `based_on` when it was set up as a day.",
+    )
+    levels: dict[str, int] | None = Field(default=None, description=LEVELS_DESCRIPTION)
 
 
 class PricingVersionPatch(BaseModel):
@@ -1060,6 +1105,14 @@ class PricingVersionPatch(BaseModel):
     car_parking_fee_chf: ParameterNumber = _UNSET
     max_displayed_options: ParameterNumber = _UNSET
     flat_price_per_ride_chf: ParameterNumber = _UNSET
+    # Optional, yet not nullable: `null` is refused like a missing number; the default is
+    # never read (`day_change()` and `levels_change()` look at the fields the request set).
+    day: PricingDayRequest = Field(
+        default_factory=_ABSENT,
+        description="The new day; its slots are derived again. Without `levels`, each time "
+        "still on the grid keeps its stored level and a new time is at 100.",
+    )
+    levels: dict[str, int] = Field(default_factory=_ABSENT, description=LEVELS_DESCRIPTION)
 
     @field_validator("name")
     @classmethod
@@ -1074,8 +1127,14 @@ class PricingVersionPatch(BaseModel):
     def changes(self) -> dict[str, Number]:
         return {name: getattr(self, name) for name in self.model_fields_set if name in GOAL_NAMES}
 
+    def day_change(self) -> VersionDay | None:
+        return self.day.as_domain() if "day" in self.model_fields_set else None
 
-assert set(PricingVersionPatch.model_fields) - {"name"} == set(GOAL_NAMES)
+    def levels_change(self) -> dict[str, int] | None:
+        return self.levels if "levels" in self.model_fields_set else None
+
+
+assert set(PricingVersionPatch.model_fields) - {"name", "day", "levels"} == set(GOAL_NAMES)
 
 
 class PricingGoalsResource(BaseModel):
@@ -1099,10 +1158,29 @@ class PricingDayResource(BaseModel):
     every: int = Field(description="Minutes between two slots: 15, 30, 60 or 120.")
 
 
+class SlotTravellersResource(BaseModel):
+    """Rule `baseline-per-pair v1`: the slot's travellers, each figure `slot_travellers(baseline,
+    level)` = the baseline times the level, rounded half up, at least 1."""
+
+    per_pair_low: int = Field(
+        description="A hub pair's travellers at the slot's level from the lowest baseline of the "
+        "instance version (`baseline.lowest`)."
+    )
+    per_pair_high: int = Field(
+        description="A hub pair's travellers at the slot's level from the highest baseline of the "
+        "instance version (`baseline.highest`)."
+    )
+    total: int | None = Field(
+        description="The sum of `slot_travellers` over the instance version's stored hub pair "
+        "baselines; null until they are stored."
+    )
+
+
 class PricingSlotResource(BaseModel):
     slot: str = Field(description="The slot's time, `HHMM`.")
     level: int = Field(description="The slot's demand level, in percent of the baseline.")
     is_last: bool
+    travellers: SlotTravellersResource
 
 
 class PricingVersionRef(BaseModel):
@@ -1173,8 +1251,17 @@ class PricingVersionResource(BaseModel):
             ),
             origin=version.origin,
             slots=[
-                PricingSlotResource(slot=item.time, level=item.level, is_last=item.is_last)
-                for item in view.slots
+                PricingSlotResource(
+                    slot=item.time,
+                    level=item.level,
+                    is_last=item.is_last,
+                    travellers=SlotTravellersResource(
+                        per_pair_low=travellers.per_pair_low,
+                        per_pair_high=travellers.per_pair_high,
+                        total=travellers.total,
+                    ),
+                )
+                for item, travellers in zip(view.slots, view.travellers, strict=True)
             ],
             rules=[PricingRuleResultResource.from_domain(item) for item in view.rules],
         )

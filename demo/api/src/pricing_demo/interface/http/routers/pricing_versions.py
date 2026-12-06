@@ -41,6 +41,18 @@ def _problem(description: str) -> dict[str, Any]:
 
 
 UNEXPECTED: Responses = {500: _problem("Unexpected error")}
+# The refusals of a day, in the order the first answers (story h1-5 criterion 1).
+DAY_422 = (
+    "the day breaks a rule, the first in this order answering: `time_not_allowed` (`from`, then "
+    "`to`, off the 15-min grid of 0000 to 2345), `every_not_allowed` (not 15, 30, 60 or 120), "
+    "`to_not_after_from`, `slot_not_on_grid` (a level at a time off the grid), "
+    "`level_not_allowed` (not 10 to 300 in steps of 10); then, when the request sets a date "
+    "other than the stored one, the dates' 409 and `date_not_offered`"
+)
+DATES_409 = (
+    "the dates offered cannot be read: `trip_planner_unavailable`, `dates_unavailable`, "
+    "`timetable_mismatch` or `bike_feed_live`; nothing is stored"
+)
 NOT_FOUND: Responses = {404: _problem("No pricing version has this id")}
 NO_RESULT: Responses = {
     404: _problem(
@@ -90,15 +102,27 @@ def build_pricing_versions_router(
                 "headers": {"Location": {"description": "The draft", "schema": {"type": "string"}}},
             },
             404: _problem("No instance version has this id"),
-            409: _problem("The instance version is not built: `instance_not_built`"),
-            422: _problem("The request is not valid, or `based_on` is not a version of this one"),
+            409: _problem(
+                "The instance version is not built: `instance_not_built`; or the request sets a "
+                f"date and {DATES_409}"
+            ),
+            422: _problem(
+                "The request is not valid (`validation_failed`), `based_on` is not a version of "
+                f"this one (`unknown_based_on`), or {DAY_422}"
+            ),
             **UNEXPECTED,
         },
     )
     def create_route(
         version_id: str, request: CreatePricingVersionRequest, response: Response
     ) -> PricingVersionResource:
-        view = create.execute(version_id, request.name, request.based_on)
+        view = create.execute(
+            version_id,
+            request.name,
+            request.based_on,
+            None if request.day is None else request.day.as_domain(),
+            request.levels,
+        )
         response.headers["Location"] = f"/api/v1/pricing-versions/{view.version.id}"
         return PricingVersionResource.from_view(view)
 
@@ -129,21 +153,31 @@ def build_pricing_versions_router(
     @router.patch(
         "/pricing-versions/{pricing_version_id}",
         operation_id="updatePricingVersion",
-        summary="Change the goals or the name of a draft; the answer reports every rule",
+        summary="Change the goals, the name, the day or the slots' levels of a draft; the answer "
+        "reports every rule",
         response_model=PricingVersionResource,
         responses={
             **NOT_FOUND,
-            409: _problem("The version is saved: `version_sealed`"),
+            409: _problem(
+                "The version is saved: `version_sealed`; or the request changes the date and "
+                f"{DATES_409}"
+            ),
             422: _problem(
-                "A value is not a JSON number, a field is not a goal or the name, or the name "
-                "is blank"
+                "`validation_failed` (a value is not a JSON number, a field is not a goal, the "
+                f"name, the day or the levels, or the name is blank), or {DAY_422}"
             ),
             **UNEXPECTED,
         },
     )
     def patch_route(pricing_version_id: str, patch: PricingVersionPatch) -> PricingVersionResource:
         return PricingVersionResource.from_view(
-            update.execute(pricing_version_id, patch.changes(), patch.name)
+            update.execute(
+                pricing_version_id,
+                patch.changes(),
+                patch.name,
+                patch.day_change(),
+                patch.levels_change(),
+            )
         )
 
     @router.delete(

@@ -96,13 +96,7 @@ class FakePricingVersions:
             day=VersionDay(day.date, day.from_, day.to, day.every),
         )
         self._versions[version.id] = version
-        self._slots[version.id] = sorted(
-            (
-                Slot(f"{version.id}.{item.time}", item.time, item.level, item.is_last)
-                for item in day.slots
-            ),
-            key=lambda item: item.time,
-        )
+        self._slots[version.id] = self._slots_of_day(version.id, day)
         return version
 
     def get(self, version_id: str) -> PricingVersion | None:
@@ -165,7 +159,11 @@ class FakePricingVersions:
         return sealed[-1] if sealed else None
 
     def update_draft(
-        self, version_id: str, changes: Mapping[str, Number], name: str | None = None
+        self,
+        version_id: str,
+        changes: Mapping[str, Number],
+        name: str | None = None,
+        day: DraftDay | None = None,
     ) -> PricingVersion:
         version = self._versions.get(version_id)
         if version is None:
@@ -176,9 +174,22 @@ class FakePricingVersions:
             version,
             goals=version.goals.replacing(dict(changes)),
             name=version.name if name is None else name,
+            day=version.day if day is None else VersionDay(day.date, day.from_, day.to, day.every),
         )
         self._versions[version_id] = updated
+        if day is not None:
+            self._slots[version_id] = self._slots_of_day(version_id, day)
         return updated
+
+    @staticmethod
+    def _slots_of_day(version_id: str, day: DraftDay) -> list[Slot]:
+        return sorted(
+            (
+                Slot(f"{version_id}.{item.time}", item.time, item.level, item.is_last)
+                for item in day.slots
+            ),
+            key=lambda item: item.time,
+        )
 
     def last_pricing_model_duration_s(self, dataset_id: str, radius_m: float) -> float | None:
         instances = self._duration_instances

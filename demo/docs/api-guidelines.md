@@ -101,6 +101,11 @@ Every error body is a problem document (RFC 9457, `application/problem+json`):
   versions), `409 no_result` (a version has no result; the three result routes answer `404`
   instead) and `422 version_count_out_of_range` (fewer than two or more than four ids). None has
   an extension member.
+  A pricing version's day is refused, on `POST` and `PATCH`, with the first of `422
+  time_not_allowed`, `every_not_allowed`, `to_not_after_from`, `slot_not_on_grid`,
+  `level_not_allowed`, then (only when the request sets another date) the four 409 codes of the
+  dates route and `422 date_not_offered`; each `detail` names the value refused, and none has an
+  extension member.
 - A stack trace or an internal path never reaches a response.
 
 ## Lists

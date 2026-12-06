@@ -268,6 +268,9 @@ class CityInstancesApp:
         planning = self.rig.planning
         built = self.rig.built
         self.pair_constants = InMemoryPairConstants()
+        self.dates = ListServiceDates(
+            self.instances, self.datasets, self.rig.sources, self.rig.status
+        )
         lookup = ResultLookup(self.rig.pricing, self.rig.solves, self.rig.simulations)
         self.client = TestClient(
             create_app(
@@ -316,9 +319,7 @@ class CityInstancesApp:
                         ListHubs(self.instances, self.rig.artifacts, self.rig.read_model),
                         ListHubPairs(self.instances, self.rig.artifacts, self.rig.read_model),
                         ListRoutePairs(self.instances, self.rig.artifacts, self.rig.read_model),
-                        ListServiceDates(
-                            self.instances, self.datasets, self.rig.sources, self.rig.status
-                        ),
+                        self.dates,
                     ),
                     build_pricing_versions_router(
                         CreatePricingVersion(
@@ -327,10 +328,14 @@ class CityInstancesApp:
                             self.rig.pricing,
                             self.clock,
                             self.datasets,
+                            self.pair_constants,
+                            self.dates,
                         ),
-                        ListPricingVersions(self.instances, self.rig.pricing),
-                        GetPricingVersion(self.instances, self.rig.pricing),
-                        UpdatePricingVersion(self.instances, self.rig.pricing),
+                        ListPricingVersions(self.instances, self.rig.pricing, self.pair_constants),
+                        GetPricingVersion(self.instances, self.rig.pricing, self.pair_constants),
+                        UpdatePricingVersion(
+                            self.instances, self.rig.pricing, self.pair_constants, self.dates
+                        ),
                         DeletePricingVersion(self.rig.pricing),
                         self.rig.run_pricing,
                         GetRun(self.runs, self.clock),
@@ -385,17 +390,25 @@ class ResultsApp:
         )
         rig = self.results.rig
         clock = rig.clock
+        pair_constants = InMemoryPairConstants()
+        dates = ListServiceDates(rig.instances, rig.datasets, rig.sources, rig.status)
         self.client = TestClient(
             create_app(
                 api_version=API_VERSION,
                 routers=[
                     build_pricing_versions_router(
                         CreatePricingVersion(
-                            rig.instances, rig.builds, rig.pricing, clock, rig.datasets
+                            rig.instances,
+                            rig.builds,
+                            rig.pricing,
+                            clock,
+                            rig.datasets,
+                            pair_constants,
+                            dates,
                         ),
-                        ListPricingVersions(rig.instances, rig.pricing),
-                        GetPricingVersion(rig.instances, rig.pricing),
-                        UpdatePricingVersion(rig.instances, rig.pricing),
+                        ListPricingVersions(rig.instances, rig.pricing, pair_constants),
+                        GetPricingVersion(rig.instances, rig.pricing, pair_constants),
+                        UpdatePricingVersion(rig.instances, rig.pricing, pair_constants, dates),
                         DeletePricingVersion(rig.pricing),
                         rig.run_pricing,
                         GetRun(rig.runs, clock),

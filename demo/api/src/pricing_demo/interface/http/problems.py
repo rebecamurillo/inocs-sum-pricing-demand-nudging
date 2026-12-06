@@ -51,15 +51,18 @@ from pricing_demo.domain.city_instances import (
     VersionSealed,
 )
 from pricing_demo.domain.comparison import DifferentInstances, VersionCountOutOfRange
+from pricing_demo.domain.day_grid import EveryNotAllowed, ToNotAfterFrom
 from pricing_demo.domain.errors import DomainError
 from pricing_demo.domain.failure_codes import UnknownFailureCode
 from pricing_demo.domain.pricing_rules import PricingRuleBroken
 from pricing_demo.domain.pricing_versions import (
     AlreadyRun,
+    DateNotOffered,
     DayRunNotAvailable,
     HasPricingVersions,
     InstanceNotBuilt,
     IsShowcase,
+    LevelNotAllowed,
     NoResult,
     NoShowcase,
     NotOnePeriodShape,
@@ -67,6 +70,8 @@ from pricing_demo.domain.pricing_versions import (
     ResultNotFound,
     SealedWithoutRun,
     SimulationCurrent,
+    SlotNotOnGrid,
+    TimeNotAllowed,
     UnknownBasedOn,
 )
 from pricing_demo.domain.runs import (
@@ -198,6 +203,14 @@ DOMAIN_PROBLEMS: Mapping[type[DomainError], Problem] = {
         "not_one_period_shape",
         "The pricing version is not a sealed day of one slot at its data set's routing moment",
     ),
+    TimeNotAllowed: Problem(
+        422, "time_not_allowed", "The time is not on the 15-min grid of the day"
+    ),
+    EveryNotAllowed: Problem(422, "every_not_allowed", "The step between two slots is not allowed"),
+    ToNotAfterFrom: Problem(422, "to_not_after_from", "To is not after From"),
+    SlotNotOnGrid: Problem(422, "slot_not_on_grid", "The time is not a slot of the day's grid"),
+    LevelNotAllowed: Problem(422, "level_not_allowed", "The demand level is not allowed"),
+    DateNotOffered: Problem(422, "date_not_offered", "The date is not among the dates offered"),
     HubPairNotFound: Problem(404, "hub_pair_not_found", "The instance has no such hub pair"),
     IsShowcase: Problem(409, "is_showcase", "The pricing version is the showcase"),
     NoShowcase: Problem(404, "no_showcase", "No pricing version is the showcase"),
