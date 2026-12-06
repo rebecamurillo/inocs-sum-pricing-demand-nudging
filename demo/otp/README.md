@@ -19,6 +19,7 @@ Tests and the end-to-end suite never need it.
 | `gtfs.zip` | the data set's GTFS copy, with the bus shapes | written by `make otp-graph`; never copied by hand |
 | `build-config.json` | the service window, see below | written by `make otp-graph` |
 | `router-config.json` | the shared-bike feed, see below | written by `make otp-graph` |
+| `gbfs/` | the frozen shared-bike feed (`gbfs.json`, `system_information.json`, `station_information.json`, `station_status.json`), see below | written by `make otp-graph` |
 | `graph.obj` | the street and transit graph | built by `make otp-graph`; never copied |
 | `graph-manifest.json` | what the graph was built from | written by `make otp-graph` after a successful build |
 
@@ -53,14 +54,20 @@ first graph build on a real machine (M-2).
 ## Shared bikes
 
 OTP returns a trip with a shared bike only when it knows the bike stations, which are neither in
-the timetable nor in the street extract. `make otp-graph` writes `router-config.json` with one
-`vehicle-rental` updater on the GBFS feed the data set's stations came from; OTP reads the feed
-while it serves (it needs the internet) and refreshes it every minute. Routes therefore depend on
-the stations of the moment they were queried.
+the timetable nor in the street extract. `make otp-graph` writes a frozen GBFS 2.3 feed under
+`otp/data/gbfs/` from the data set's station snapshot (the one `make city-data` stored): every
+station is installed, renting and returning, with bikes and docks at its capacity, and every file
+carries the snapshot's fetch time. It writes `router-config.json` with one `vehicle-rental`
+updater on `file:///var/opentripplanner/gbfs/gbfs.json`, the folder as OTP's container mounts
+it. OTP needs no internet while it serves, and routes depend only on the timetable, the streets,
+the stations snapshot and the time. The same snapshot always gives the same files.
 
-The configuration is part of the manifest, so routes built with another feed, or with none, are
-not reused. Restart OTP after `make otp-graph` when it is already running
-(`docker compose --profile otp restart otp`). To check that it has the stations:
+The router configuration and the feed's hash (`gbfs_feed_sha256`) are part of the manifest, so
+routes built with another feed, or with none, are not reused. A graph built before the frozen
+feed read the provider's live feed: run `make otp-graph` once after this change, then restart OTP
+when it is already running (`docker compose --profile otp restart otp`). The worker's trip-planner
+report says which feed the served graph names: `bike_feed` is `frozen`, `live` (a manifest that
+does not name the frozen feed) or null (no manifest). To check that it has the stations:
 
 ```sh
 curl -s -X POST http://localhost:8080/otp/gtfs/v1 \
@@ -79,12 +86,14 @@ make up            # starts OTP too, because graph.obj exists
 ```
 
 `make otp-graph` copies the data set's GTFS copy to `otp/data/gtfs.zip`, writes
-`build-config.json` and `router-config.json`, runs `docker compose --profile otp run --rm otp-build` (reads `otp/data/`,
+`build-config.json`, the frozen feed under `gbfs/` and `router-config.json`, runs `docker compose --profile otp run --rm otp-build` (reads `otp/data/`,
 writes `graph.obj`) and prints the path of `graph-manifest.json`. A stale manifest is removed
 before the build, and a new one is written only when the build succeeded. Its fields:
 `otp_image`, `dataset_id`, `gtfs_sha256` (of `gtfs.zip`), `osm_file`, `osm_sha256`,
-`build_config` and `router_config`. The worker reads the manifest and hashes `graph.obj` and reports both under
-the trip planner's `details` (`graph_manifest`, `graph_sha256`; null without a manifest).
+`build_config`, `router_config` and `gbfs_feed_sha256` (one sha256 over the four feed files in
+name order). The worker reads the manifest and hashes `graph.obj` and reports both under
+the trip planner's `details` (`graph_manifest`, `graph_sha256`; null without a manifest), with
+`bike_feed` (`frozen`, `live` or null).
 `PRICING_DEMO_OTP_GRAPH_DIR` changes the folder the worker reads (default `otp/data/`);
 `make otp-graph` refuses any folder but `otp/data/`, the one the `otp-build` service mounts.
 

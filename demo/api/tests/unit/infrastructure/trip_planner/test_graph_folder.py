@@ -47,7 +47,7 @@ def test_the_build_config_the_router_config_and_the_manifest_are_written_as_sort
     folder = LocalGraphFolder(tmp_path)
     folder.write_build_config({"transitServiceStart": "2024-12-15", "transitServiceEnd": "x"})
     folder.write_router_config({"updaters": []})
-    manifest = GraphManifest("img", "d", "g", "o.osm.pbf", "o", {"a": "b"}, {"updaters": []})
+    manifest = GraphManifest("img", "d", "g", "o.osm.pbf", "o", {"a": "b"}, {"updaters": []}, "f")
 
     path = folder.write_manifest(manifest)
 
@@ -84,8 +84,26 @@ def test_another_gtfs_zip_is_found_whatever_the_case_of_its_name(tmp_path: Path)
 
 def test_a_rewritten_manifest_leaves_no_partial_file(tmp_path: Path) -> None:
     folder = LocalGraphFolder(tmp_path)
-    folder.write_manifest(GraphManifest("img", "d", "g", "o.osm.pbf", "o", {}, {}))
-    folder.write_manifest(GraphManifest("img", "e", "g", "o.osm.pbf", "o", {}, {}))
+    folder.write_manifest(GraphManifest("img", "d", "g", "o.osm.pbf", "o", {}, {}, "f"))
+    folder.write_manifest(GraphManifest("img", "e", "g", "o.osm.pbf", "o", {}, {}, "f"))
 
     assert sorted(path.name for path in tmp_path.iterdir()) == ["graph-manifest.json"]
     assert json.loads((tmp_path / "graph-manifest.json").read_text())["dataset_id"] == "e"
+
+
+def test_local_graph_folder_writes_the_gbfs_feed_under_gbfs(tmp_path: Path) -> None:
+    (tmp_path / "gbfs").mkdir()
+    (tmp_path / "gbfs" / "old.json").write_text("{}")
+    files = {
+        "gbfs.json": b'{"a": 1}\n',
+        "station_information.json": b"{}\n",
+        "station_status.json": b"[]\n",
+        "system_information.json": b'{"b": 2}\n',
+    }
+
+    LocalGraphFolder(tmp_path).write_gbfs_feed(files)
+
+    gbfs = tmp_path / "gbfs"
+    assert sorted(path.name for path in gbfs.iterdir()) == sorted(files)
+    for name, data in files.items():
+        assert (gbfs / name).read_bytes() == data

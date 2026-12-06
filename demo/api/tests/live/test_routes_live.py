@@ -14,7 +14,7 @@ from pricing_demo.application.ports.city_preparation import PreparationRequest
 from pricing_demo.domain.city_datasets import CityDataset
 from pricing_demo.domain.city_instances import first_period, parameters_from_defaults
 from pricing_demo.domain.runs import StepName
-from pricing_demo.domain.trip_planner_graph import timetable_matches
+from pricing_demo.domain.trip_planner_graph import bike_feed_is_frozen, timetable_matches
 from pricing_demo.infrastructure.config.settings import DEMO_DIR, Settings
 from pricing_demo.infrastructure.persistence.city_datasets import PostgresCityDatasets
 from pricing_demo.infrastructure.persistence.engine import create_db_engine
@@ -30,6 +30,13 @@ QUERY = """query trip($from: InputCoordinates!, $to: InputCoordinates!, $date: S
   $time: String!, $arriveBy: Boolean) {
   plan(from: $from, to: $to, date: $date, time: $time, arriveBy: $arriveBy) {
     itineraries { legs { mode } }
+  }
+}"""
+
+BIKE_QUERY = """query trip($from: InputCoordinates!, $to: InputCoordinates!, $date: String!,
+  $time: String!, $transportModes: [TransportMode]) {
+  plan(from: $from, to: $to, date: $date, time: $time, transportModes: $transportModes) {
+    itineraries { legs { mode rentedBike } }
   }
 }"""
 
@@ -64,6 +71,27 @@ def test_the_graph_was_built_from_the_latest_datasets_timetable() -> None:
 
     assert fingerprint.manifest is not None, "no graph manifest: run `make otp-graph`"
     assert timetable_matches(fingerprint.manifest, latest_dataset().gtfs)
+
+
+def test_the_trip_planner_answers_a_bike_leg_with_the_frozen_feed() -> None:
+    fingerprint = FileGraphFingerprints(Settings().otp_graph_dir).read()
+    assert fingerprint.manifest is not None, "no graph manifest: run `make otp-graph`"
+    assert bike_feed_is_frozen(fingerprint.manifest), "a live bike feed: run `make otp-graph`"
+    variables: dict[str, Any] = {
+        "from": {"lat": 46.2100, "lon": 6.1420},
+        "to": {"lat": 46.1980, "lon": 6.1550},
+        "date": MONDAY.isoformat(),
+        "time": "08:30:00",
+        "transportModes": [{"mode": "BICYCLE", "qualifier": "RENT"}, {"mode": "WALK"}],
+    }
+
+    response = requests.post(
+        Settings().otp_url, json={"query": BIKE_QUERY, "variables": variables}, timeout=60
+    )
+
+    response.raise_for_status()
+    legs = [leg for item in response.json()["data"]["plan"]["itineraries"] for leg in item["legs"]]
+    assert any(leg["rentedBike"] for leg in legs), legs
 
 
 def test_a_500_m_instance_builds_steps_1_to_4_on_the_real_adapters(tmp_path: Path) -> None:

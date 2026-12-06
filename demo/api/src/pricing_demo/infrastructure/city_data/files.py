@@ -1,4 +1,5 @@
 import hashlib
+import json
 import shutil
 from pathlib import Path
 
@@ -41,6 +42,10 @@ class LocalDatasetFiles:
             while chunk := stream.read(1024 * 1024):
                 digest.update(chunk)
         return digest.hexdigest()
+
+    def read_json(self, path: Path) -> object:
+        content: object = json.loads(path.read_text(encoding="utf-8"))
+        return content
 
     def remove(self, dataset_id: str) -> None:
         shutil.rmtree(self._folder(dataset_id), ignore_errors=True)

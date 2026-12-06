@@ -1,3 +1,4 @@
+import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,16 +15,24 @@ from pricing_demo.application.errors import (
 )
 from pricing_demo.application.use_cases.build_trip_planner_graph import BuildTripPlannerGraph
 from pricing_demo.application.use_cases.import_city_data import ImportCityData
+from pricing_demo.domain.trip_planner_graph import FROZEN_GBFS_URL
 from pricing_demo.infrastructure.city_data.files import LocalDatasetFiles
 from pricing_demo.infrastructure.city_data.gtfs import ZipTimetableReader, ZipTimetableShapes
 from pricing_demo.infrastructure.city_data.osm import PbfStreetExtract
-from pricing_demo.infrastructure.fakes.bike_station_feed import SOURCE_URL, FixtureBikeStationFeed
+from pricing_demo.infrastructure.fakes.bike_station_feed import FIXTURE, FixtureBikeStationFeed
 from pricing_demo.infrastructure.fakes.bus_shape_matcher import FakeBusShapeMatcher
 from pricing_demo.infrastructure.fakes.city_datasets import InMemoryCityDatasets
 from pricing_demo.infrastructure.fakes.clock import FixedClock
 from pricing_demo.infrastructure.fakes.graph_builder import FakeGraphBuilder
 from pricing_demo.infrastructure.trip_planner.graph_folder import LocalGraphFolder
 from tests.support.city_data import osm_folder, zip_gtfs
+
+FEED_NAMES = (
+    "gbfs.json",
+    "station_information.json",
+    "station_status.json",
+    "system_information.json",
+)
 
 
 class Rig:
@@ -89,11 +98,14 @@ def test_the_latest_data_set_is_built_and_the_manifest_says_what_went_in(rig: Ri
                 {
                     "type": "vehicle-rental",
                     "sourceType": "gbfs",
-                    "url": SOURCE_URL,
+                    "url": FROZEN_GBFS_URL,
                     "frequency": "1m",
                 }
             ]
         },
+        "gbfs_feed_sha256": hashlib.sha256(
+            b"".join((rig.graph / "gbfs" / name).read_bytes() for name in FEED_NAMES)
+        ).hexdigest(),
     }
     assert json.loads((rig.graph / "build-config.json").read_text()) == manifest["build_config"]
     assert json.loads((rig.graph / "router-config.json").read_text()) == manifest["router_config"]
@@ -146,6 +158,51 @@ def test_a_refusal_runs_no_builder_and_writes_no_manifest(rig: Rig, case: str) -
     assert not (rig.graph / "gtfs.zip").exists()
     assert not (rig.graph / "build-config.json").exists()
     assert not (rig.graph / "router-config.json").exists()
+    assert not (rig.graph / "gbfs").exists()
+
+
+def test_the_frozen_bike_feed_is_written_from_the_data_sets_station_snapshot(rig: Rig) -> None:
+    rig.import_dataset(26)
+    dataset = rig.datasets.latest()
+    assert dataset is not None
+
+    rig.use_case().execute(None)
+
+    gbfs = rig.graph / "gbfs"
+    assert sorted(path.name for path in gbfs.iterdir()) == list(FEED_NAMES)
+    fetched_at = int(dataset.gbfs.fetched_at.timestamp())
+    for name in FEED_NAMES:
+        assert json.loads((gbfs / name).read_text())["last_updated"] == fetched_at
+    fixture = json.loads(FIXTURE.read_text())["data"]["stations"]
+    published = json.loads((gbfs / "station_information.json").read_text())["data"]["stations"]
+    fields = ("station_id", "name", "lat", "lon", "capacity")
+    assert published == [{field: item[field] for field in fields} for item in fixture]
+    assert "gbfs" in rig.builder.calls[0]
+
+
+@pytest.mark.parametrize("snapshot", ["missing", "not-json", "no-stations"])
+def test_an_unreadable_station_snapshot_is_refused_before_anything_is_written(
+    rig: Rig, snapshot: str
+) -> None:
+    rig.import_dataset(26)
+    dataset = rig.datasets.latest()
+    assert dataset is not None
+    copy = rig.files.resolve(dataset.gbfs.file)
+    if snapshot == "missing":
+        copy.unlink()
+    elif snapshot == "not-json":
+        copy.write_text("not json")
+    else:
+        copy.write_text('{"data": {}}')
+    rig.manifest_path().write_text('{"earlier": true}')
+
+    with pytest.raises((OSError, ValueError)):
+        rig.use_case().execute(None)
+
+    assert rig.builder.calls == []
+    assert rig.manifest_path().read_text() == '{"earlier": true}'
+    assert not (rig.graph / "gtfs.zip").exists()
+    assert not (rig.graph / "gbfs").exists()
 
 
 def test_the_refusal_names_the_offending_files(rig: Rig) -> None:
