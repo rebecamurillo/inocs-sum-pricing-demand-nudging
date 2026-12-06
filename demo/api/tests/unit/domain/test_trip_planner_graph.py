@@ -12,12 +12,15 @@ from pricing_demo.domain.trip_planner_graph import (
     GraphManifest,
     ServiceWindow,
     bike_feed_is_frozen,
+    dates_in_window,
     frozen_gbfs_feed,
     gbfs_feed_sha256,
     gbfs_stations,
     router_config,
+    service_window,
     timetable_matches,
 )
+from pricing_demo.infrastructure.fakes.graph_fingerprints import FAKE_GRAPH_MANIFEST
 
 FEED_NAMES = [
     "gbfs.json",
@@ -253,3 +256,60 @@ def test_a_manifest_naming_a_live_feed_is_not_frozen(manifest: dict[str, object]
 
 def test_a_manifest_naming_the_frozen_feed_is_frozen() -> None:
     assert bike_feed_is_frozen({"router_config": router_config()}) is True
+
+
+def window_manifest(build_config: object) -> dict[str, object]:
+    return {"gtfs_sha256": "0" * 64, "build_config": build_config}
+
+
+def test_the_service_window_is_read_from_the_manifests_build_config() -> None:
+    manifest = window_manifest(
+        {"transitServiceStart": "2024-12-15", "transitServiceEnd": "2025-12-13"}
+    )
+
+    assert service_window(manifest) == ServiceWindow(date(2024, 12, 15), date(2025, 12, 13))
+
+
+def test_the_fake_manifest_has_the_geneva_feeds_window() -> None:
+    assert service_window(FAKE_GRAPH_MANIFEST) == ServiceWindow(
+        date(2024, 12, 15), date(2025, 12, 13)
+    )
+
+
+def test_a_window_whose_end_is_its_start_is_one_day() -> None:
+    manifest = window_manifest(
+        {"transitServiceStart": "2025-03-10", "transitServiceEnd": "2025-03-10"}
+    )
+
+    assert service_window(manifest) == ServiceWindow(date(2025, 3, 10), date(2025, 3, 10))
+
+
+@pytest.mark.parametrize(
+    "manifest",
+    [
+        {"gtfs_sha256": "0" * 64},
+        window_manifest(None),
+        window_manifest("2024-12-15/2025-12-13"),
+        window_manifest({"transitServiceStart": "2024-12-15"}),
+        window_manifest({"transitServiceEnd": "2025-12-13"}),
+        window_manifest({"transitServiceStart": "soon", "transitServiceEnd": "2025-12-13"}),
+        window_manifest({"transitServiceStart": "2024-12-15", "transitServiceEnd": 20251213}),
+        window_manifest({"transitServiceStart": "2025-12-13", "transitServiceEnd": "2024-12-15"}),
+    ],
+)
+def test_a_manifest_without_a_readable_window_has_none(manifest: dict[str, object]) -> None:
+    assert service_window(manifest) is None
+
+
+def test_the_dates_in_the_window_are_sorted_with_the_bounds_included() -> None:
+    window = ServiceWindow(date(2025, 3, 10), date(2025, 3, 12))
+    dates = [date(2025, 3, 12), date(2025, 3, 9), date(2025, 3, 10), date(2025, 3, 13)]
+
+    assert dates_in_window(dates, window) == (date(2025, 3, 10), date(2025, 3, 12))
+
+
+def test_no_date_in_the_window_gives_none() -> None:
+    window = ServiceWindow(date(2025, 3, 10), date(2025, 3, 12))
+
+    assert dates_in_window([date(2024, 12, 1)], window) == ()
+    assert dates_in_window([], window) == ()

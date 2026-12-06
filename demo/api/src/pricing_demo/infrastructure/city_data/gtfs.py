@@ -9,7 +9,7 @@ from pathlib import Path
 from pricing_demo.application.errors import InvalidTimetable
 from pricing_demo.application.ports.bus_shape_matcher import MatchedShapes
 from pricing_demo.application.ports.city_source_files import TimetableFacts
-from pricing_demo.domain.city_datasets import BoundingBox, is_bus_route_type
+from pricing_demo.domain.city_datasets import BoundingBox, is_bus_route_type, service_dates
 
 
 def _rows(archive: zipfile.ZipFile, name: str) -> list[dict[str, str]]:
@@ -19,6 +19,13 @@ def _rows(archive: zipfile.ZipFile, name: str) -> list[dict[str, str]]:
         raise InvalidTimetable(f"The timetable has no {name}.") from None
     text = raw.decode("utf-8-sig")
     return list(csv.DictReader(io.StringIO(text)))
+
+
+def _optional_rows(archive: zipfile.ZipFile, name: str) -> list[dict[str, str]]:
+    """The rows of a file the feed may leave out: none when it is absent."""
+    if name not in archive.namelist():
+        return []
+    return _rows(archive, name)
 
 
 def _day(value: str | None, field: str) -> date:
@@ -71,6 +78,19 @@ class ZipTimetableReader:
             stops_bbox=BoundingBox(min(lons), min(lats), max(lons), max(lats)),
             operator=", ".join(names) or None,
         )
+
+    def service_dates(self, gtfs_zip: Path) -> frozenset[date]:
+        try:
+            archive = zipfile.ZipFile(gtfs_zip)
+        except (OSError, zipfile.BadZipFile) as error:
+            raise InvalidTimetable(f"{gtfs_zip} is not a readable zip file: {error}") from error
+        with archive:
+            calendar = _optional_rows(archive, "calendar.txt")
+            calendar_dates = _optional_rows(archive, "calendar_dates.txt")
+        try:
+            return service_dates(calendar, calendar_dates)
+        except ValueError as error:
+            raise InvalidTimetable(str(error)) from error
 
 
 class ZipTimetableShapes:

@@ -30,6 +30,7 @@ from pricing_demo.application.use_cases.list_route_options import (
     RouteOptions,
     RouteOptionView,
 )
+from pricing_demo.application.use_cases.list_service_dates import ServiceDates
 from pricing_demo.application.use_cases.quote_trip import (
     QuotedHub,
     QuotedPoint,
@@ -241,6 +242,17 @@ class PricingModelSettings(BaseModel):
     _hold_is_a_holdable_step = field_validator("hold_at")(_a_holdable_step)
 
 
+class TripPlannerGraphSettings(BaseModel):
+    """What the fake trip planner's graph reports: the bike feed its router config reads and
+    whether its timetable is the data set's. The defaults are the frozen feed and the matching
+    timetable."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bike_feed: Literal["frozen", "live"] = "frozen"
+    timetable: Literal["matching", "other"] = "matching"
+
+
 class RunSubject(BaseModel):
     type: SubjectType
     id: str
@@ -423,6 +435,28 @@ class CreatedCityDataset(BaseModel):
     """What the e2e suite gets back from inserting a fake city data set."""
 
     id: str
+
+
+class ServiceWindowResponse(BaseModel):
+    """The first and last day the trip planner keeps services for."""
+
+    start: date
+    end: date
+
+
+class ServiceDatesResponse(BaseModel):
+    """The dates a day may be priced on: the data set's service dates within the trip
+    planner's service window, sorted."""
+
+    dates: list[date]
+    window: ServiceWindowResponse
+
+    @classmethod
+    def from_domain(cls, found: ServiceDates) -> "ServiceDatesResponse":
+        return cls(
+            dates=list(found.dates),
+            window=ServiceWindowResponse(start=found.window.start, end=found.window.end),
+        )
 
 
 class PackageDefaultsStart(BaseModel):

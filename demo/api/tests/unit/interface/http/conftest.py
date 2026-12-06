@@ -31,6 +31,7 @@ from pricing_demo.application.use_cases.list_pricing_versions import ListPricing
 from pricing_demo.application.use_cases.list_route_failures import ListRouteFailures
 from pricing_demo.application.use_cases.list_route_pairs import ListRoutePairs
 from pricing_demo.application.use_cases.list_runs import ListRuns
+from pricing_demo.application.use_cases.list_service_dates import ListServiceDates
 from pricing_demo.application.use_cases.list_stations import ListStations
 from pricing_demo.application.use_cases.mark_showcase import MarkShowcase
 from pricing_demo.application.use_cases.report_components import ReportComponents
@@ -136,6 +137,9 @@ class MemorySeam:
 
     def release_run(self, run_id: str) -> None:
         self.settings.release_run(run_id)
+
+    def set_trip_planner_graph(self, settings: Mapping[str, str]) -> None:
+        self.settings.set_trip_planner_graph(settings)
 
     def reset(self) -> None:
         self.settings.write_defaults()
@@ -312,6 +316,9 @@ class CityInstancesApp:
                         ListHubs(self.instances, self.rig.artifacts, self.rig.read_model),
                         ListHubPairs(self.instances, self.rig.artifacts, self.rig.read_model),
                         ListRoutePairs(self.instances, self.rig.artifacts, self.rig.read_model),
+                        ListServiceDates(
+                            self.instances, self.datasets, self.rig.sources, self.rig.status
+                        ),
                     ),
                     build_pricing_versions_router(
                         CreatePricingVersion(

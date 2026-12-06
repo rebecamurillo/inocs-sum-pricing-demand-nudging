@@ -126,7 +126,14 @@ e2e/
   `{origin: "one_period"}` gives a sealed version whose day is one slot at its data set's routing
   moment the origin the migration gives versions priced before days (204; 409
   `not_one_period_shape` for any other version, 404 for an unknown id): `setOnePeriodOrigin` and
-  `seedOnePeriodVersion` of `e2e/support/pricing.ts` call it. An
+  `seedOnePeriodVersion` of `e2e/support/pricing.ts` call it. `PUT
+  /api/test-control/trip-planner-graph` with `{bike_feed: "frozen" | "live", timetable:
+  "matching" | "other"}` (an omitted field takes the first value) sets what the worker's fake
+  graph fingerprints report at their next report: a router config that reads a live bike feed,
+  a timetable hash no data set has (`setTripPlannerGraph`); the reset restores `frozen` and
+  `matching` by leaving the key out. The fake data set (`POST /api/test-control/city-datasets`)
+  has every date from 2024-12-01 to 2025-12-31 as its service dates, and the fake manifest's
+  window is 2024-12-15 to 2025-12-13, so the dates route offers the window's dates only. An
   architecture test asserts it is not mounted with the real adapters. It is the only test
   seam: a scenario never stubs the network in the browser (it may hold an answer back with
   `page.route` and then `continue()` it, to look at a loading state).

@@ -119,3 +119,28 @@ def test_an_unknown_bus_shapes_status_is_refused(migrated_database: Engine) -> N
 
     with pytest.raises(IntegrityError, match="ck_city_datasets_bus_shapes"):
         PostgresCityDatasets(migrated_database).add(unknown)
+
+
+def test_the_service_dates_are_stored_and_read_back_as_dates(migrated_database: Engine) -> None:
+    from dataclasses import replace
+
+    store = PostgresCityDatasets(migrated_database)
+    filled = replace(
+        fake_city_dataset("a", T0), service_dates=(date(2025, 3, 10), date(2025, 3, 11))
+    )
+    empty = replace(fake_city_dataset("b", T0), service_dates=None)
+
+    store.add(filled)
+    store.add(empty)
+
+    assert store.get("a") == filled
+    assert store.get("b") == empty
+    assert [item.id for item in store.without_service_dates()] == ["b"]
+
+    store.set_service_dates("b", {date(2025, 12, 13), date(2024, 12, 15)})
+
+    found = store.get("b")
+    assert found is not None
+    assert found.service_dates == (date(2024, 12, 15), date(2025, 12, 13))
+    assert all(type(day) is date for day in found.service_dates)
+    assert store.without_service_dates() == []

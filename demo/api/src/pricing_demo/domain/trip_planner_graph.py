@@ -3,7 +3,7 @@
 import hashlib
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 
@@ -46,6 +46,34 @@ class ServiceWindow:
             "transitServiceStart": self.start.isoformat(),
             "transitServiceEnd": self.end.isoformat(),
         }
+
+
+def service_window(manifest: Mapping[str, object]) -> ServiceWindow | None:
+    """The window of the manifest's build config (`transitServiceStart`, `transitServiceEnd`);
+    None when it is absent, not a mapping, either day is missing or not an ISO date, or the
+    end is before the start. Never raises."""
+    config = manifest.get("build_config")
+    if not isinstance(config, Mapping):
+        return None
+    start = _iso_day(config.get("transitServiceStart"))
+    end = _iso_day(config.get("transitServiceEnd"))
+    if start is None or end is None or end < start:
+        return None
+    return ServiceWindow(start, end)
+
+
+def _iso_day(value: object) -> date | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def dates_in_window(service_dates: Iterable[date], window: ServiceWindow) -> tuple[date, ...]:
+    """The service dates d with start <= d <= end, sorted."""
+    return tuple(sorted(day for day in service_dates if window.start <= day <= window.end))
 
 
 def router_config() -> dict[str, object]:

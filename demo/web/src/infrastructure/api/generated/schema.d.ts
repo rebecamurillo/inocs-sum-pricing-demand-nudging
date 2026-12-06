@@ -126,6 +126,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/instance-versions/{version_id}/dates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The dates a day may be priced on, and the trip planner's service window
+         * @description The data set's service dates within the trip planner's service window, sorted; empty when none falls in it.
+         */
+        get: operations["listServiceDates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/instance-versions/{version_id}/hub-pairs": {
         parameters: {
             query?: never;
@@ -2213,6 +2233,32 @@ export interface components {
             /** Last Heartbeat At */
             last_heartbeat_at: string | null;
         };
+        /**
+         * ServiceDatesResponse
+         * @description The dates a day may be priced on: the data set's service dates within the trip
+         *     planner's service window, sorted.
+         */
+        ServiceDatesResponse: {
+            /** Dates */
+            dates: string[];
+            window: components["schemas"]["ServiceWindowResponse"];
+        };
+        /**
+         * ServiceWindowResponse
+         * @description The first and last day the trip planner keeps services for.
+         */
+        ServiceWindowResponse: {
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+        };
         /** ShowcaseHubPairResource */
         ShowcaseHubPairResource: {
             /** @description Σ k·q over the pair's offered options, computed from the model's flows. */
@@ -3094,6 +3140,64 @@ export interface operations {
             };
             /** @description `component_unavailable`: `reasons` names each component the build needs and lacks */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listServiceDates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceDatesResponse"];
+                };
+            };
+            /** @description No instance version has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The first failing check: `trip_planner_unavailable` (the trip planner is not ready), `dates_unavailable` (no graph manifest, no service window in it, or the data set's service dates not computed yet), `timetable_mismatch` (the graph is of another timetable) or `bike_feed_live` (the graph reads a live bike feed) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request is not valid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -47,6 +47,7 @@ from pricing_demo.application.use_cases.list_route_failures import ListRouteFail
 from pricing_demo.application.use_cases.list_route_options import ListRouteOptions
 from pricing_demo.application.use_cases.list_route_pairs import ListRoutePairs
 from pricing_demo.application.use_cases.list_runs import ListRuns
+from pricing_demo.application.use_cases.list_service_dates import ListServiceDates
 from pricing_demo.application.use_cases.list_stations import ListStations
 from pricing_demo.application.use_cases.mark_showcase import MarkShowcase
 from pricing_demo.application.use_cases.quote_trip import QuoteTrip
@@ -144,6 +145,9 @@ class _E2ESeam:
 
     def release_run(self, run_id: str) -> None:
         self._fake_settings.release_run(run_id)
+
+    def set_trip_planner_graph(self, settings: Mapping[str, str]) -> None:
+        self._fake_settings.set_trip_planner_graph(settings)
 
     def set_pricing_version_origin(self, version_id: str, origin: Origin) -> None:
         version = self._pricing.get(version_id)
@@ -260,6 +264,9 @@ def create_application(settings: Settings) -> FastAPI:
                 ListHubs(instances, artifacts, read_model),
                 ListHubPairs(instances, artifacts, read_model),
                 ListRoutePairs(instances, artifacts, read_model),
+                ListServiceDates(
+                    instances, datasets, PostgresBuildSources(engine), get_system_status.execute
+                ),
             ),
             build_pricing_versions_router(
                 CreatePricingVersion(instances, builds, pricing_versions, clock, datasets),

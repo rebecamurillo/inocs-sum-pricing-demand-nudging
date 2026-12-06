@@ -265,7 +265,12 @@ candidate pair's baseline travellers at 100 % and parking time, rule `baseline-p
 (model-notes entry 32). `RecordPairConstants` writes them once per built version: the worker
 calls it when a build run ends `succeeded` (`ProcessNextRun`'s `record_pair_constants`) and, at
 its start after the recovery, for every built version that has none (`RunWorker`'s
-`pair_constants`); a failure is logged and changes no run. The candidate pairs come from the
+`pair_constants`); a failure is logged and changes no run. Right after that backfill, before
+its first collection, the worker fills the service dates of every city data set imported
+before they were stored (`RunWorker`'s `service_dates`, `BackfillServiceDates`: the dates of
+the stored GTFS copy's `calendar.txt` and `calendar_dates.txt`, which the import stores for a
+new data set in `city_datasets.service_dates`); a data set whose copy cannot be read is logged
+and stays null. The candidate pairs come from the
 `CandidatePairs` port (`PackageCandidatePairs`, the package's `generate_od_pairs` in a stage
 child; `FakeCandidatePairs`, the fake city's 24 pairs). The instance version resource answers
 `baseline {lowest, highest, total}`: the bounds of a pair's baseline and the sum of the stored
@@ -603,7 +608,13 @@ artefact also keeps the run that produced it (`run_id`) and the counts that run'
 `GET /instance-versions/{id}` derives its five headline numbers and its routes summary from
 these, and both are null until every step of the version is linked to an ingested artefact.
 `GET /instance-versions/{id}/route-pairs` lists the pairs of the version's linked `routes` artefact
-(`[]` until step 3 is linked), written by the routes step's ingestion in its transaction. The
+(`[]` until step 3 is linked), written by the routes step's ingestion in its transaction.
+`GET /instance-versions/{id}/dates` (`ListServiceDates`) answers the dates a day may be priced
+on: the data set's stored service dates within the service window of the graph manifest the
+worker reports (`build_config`), with the window; the first failing check answers 409, in the
+order trip planner ready (`trip_planner_unavailable`), manifest present (`dates_unavailable`),
+manifest of the data set's timetable (`timetable_mismatch`), frozen bike feed
+(`bike_feed_live`), window readable and service dates stored (`dates_unavailable`). The
 resource carries `build_run_id`, the id of the version's latest build run (null for a draft or a
 version never built), so a reload or a direct link finds the run to follow. The resource also carries `created_at` (when the version was created, for the one-draft message), `sealed_at` (the instant the version was saved, null for a draft) and `package_defaults` (for a draft, the latest package fingerprint's defaults with the data set's preset centre and radius, derived by `build_view` through `parameters_from_defaults`; null for a saved version or while no fingerprint is recorded), so "Restore the package defaults" needs no other read.
 

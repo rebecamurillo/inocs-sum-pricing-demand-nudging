@@ -31,6 +31,9 @@ class PostgresFakeSettings:
             current["pricing_model"] = dict(value)
         self._write(current)
 
+    def set_trip_planner_graph(self, value: Mapping[str, str]) -> None:
+        self._write({**self.read(), "trip_planner_graph": dict(value)})
+
     def release_run(self, run_id: str) -> None:
         current: dict[str, Any] = dict(self.read())
         released = list(current.get("released_runs") or [])

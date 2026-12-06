@@ -10,6 +10,11 @@ import pytest
 from pricing_demo.domain.instance_rules import RULE_IDS
 from pricing_demo.domain.runs import RunState
 from pricing_demo.domain.system_status import ComponentName
+from pricing_demo.infrastructure.fakes.graph_fingerprints import (
+    FAKE_GRAPH_MANIFEST,
+    LIVE_ROUTER_CONFIG,
+    OTHER_GTFS_SHA256,
+)
 from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPRINT
 from tests.support.builds import build_fake_city, unavailable
 from tests.support.runs import make_run
@@ -672,3 +677,79 @@ def test_a_draft_answers_null_package_defaults_while_no_package_is_recorded() ->
     body = app.client.get(VERSION).json()
 
     assert body["package_defaults"] is None
+
+
+def dates_app(manifest: dict[str, object] | None = FAKE_GRAPH_MANIFEST) -> CityInstancesApp:
+    """The instances app with a draft of the fake data set and the trip planner reporting the
+    given manifest (`tests/support/builds.py`'s has no window and no router config)."""
+    app = CityInstancesApp()
+    create(app)
+    app.rig.sources.manifest = manifest
+    return app
+
+
+def dates_of(app: CityInstancesApp) -> Any:
+    return app.client.get("/api/v1/instance-versions/geneva-3km.v1/dates")
+
+
+def test_the_dates_route_answers_the_service_dates_in_the_window_as_iso_dates() -> None:
+    response = dates_of(dates_app())
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["window"] == {"start": "2024-12-15", "end": "2025-12-13"}
+    assert (body["dates"][0], body["dates"][-1]) == ("2024-12-15", "2025-12-13")
+    assert "2025-03-10" in body["dates"]
+    assert "2024-12-01" not in body["dates"]
+    assert len(body["dates"]) == 364
+
+
+def test_the_dates_route_answers_an_empty_list_when_no_date_is_in_the_window() -> None:
+    window = {"transitServiceStart": "2026-01-01", "transitServiceEnd": "2026-01-31"}
+    response = dates_of(dates_app({**FAKE_GRAPH_MANIFEST, "build_config": window}))
+
+    assert response.status_code == 200
+    assert response.json() == {"dates": [], "window": {"start": "2026-01-01", "end": "2026-01-31"}}
+
+
+def test_the_dates_of_an_unknown_version_answer_404(instances_app: CityInstancesApp) -> None:
+    response = instances_app.client.get("/api/v1/instance-versions/nope.v1/dates")
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "instance_version_not_found"
+
+
+@pytest.mark.parametrize(
+    ("manifest", "trip_planner_down", "code"),
+    [
+        (FAKE_GRAPH_MANIFEST, True, "trip_planner_unavailable"),
+        (None, False, "dates_unavailable"),
+        ({**FAKE_GRAPH_MANIFEST, "gtfs_sha256": OTHER_GTFS_SHA256}, False, "timetable_mismatch"),
+        ({**FAKE_GRAPH_MANIFEST, "router_config": LIVE_ROUTER_CONFIG}, False, "bike_feed_live"),
+        ({**FAKE_GRAPH_MANIFEST, "build_config": {}}, False, "dates_unavailable"),
+    ],
+)
+def test_the_dates_route_answers_409_with_the_first_failing_check(
+    manifest: dict[str, object] | None, trip_planner_down: bool, code: str
+) -> None:
+    app = dates_app(manifest)
+    if trip_planner_down:
+        app.rig.status.value = unavailable(ComponentName.TRIP_PLANNER)
+
+    response = dates_of(app)
+
+    assert response.status_code == 409
+    assert response.json()["code"] == code
+
+
+def test_the_dates_of_a_data_set_without_service_dates_answer_409() -> None:
+    app = dates_app()
+    dataset = app.datasets.get("geneva-2026-11-26")
+    assert dataset is not None
+    app.datasets.clear()
+    app.datasets.add(replace(dataset, service_dates=None))
+
+    response = dates_of(app)
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "dates_unavailable"

@@ -35,7 +35,13 @@ from pricing_demo.domain.builds import (
     RuleBroken,
     RunActive,
 )
-from pricing_demo.domain.city_datasets import DisjointAreas
+from pricing_demo.domain.city_datasets import (
+    BikeFeedLive,
+    DatesUnavailable,
+    DisjointAreas,
+    TimetableMismatch,
+    TripPlannerUnavailable,
+)
 from pricing_demo.domain.city_instances import (
     CityInstanceNameTaken,
     CityInstanceNotFound,
@@ -153,6 +159,14 @@ DOMAIN_PROBLEMS: Mapping[type[DomainError], Problem] = {
         404, "instance_version_not_found", "The instance version does not exist"
     ),
     VersionNotBuilt: Problem(409, "version_not_built", "The version has no stored build"),
+    TripPlannerUnavailable: Problem(
+        409, "trip_planner_unavailable", "The trip planner is not ready"
+    ),
+    DatesUnavailable: Problem(409, "dates_unavailable", "The service dates cannot be read"),
+    TimetableMismatch: Problem(
+        409, "timetable_mismatch", "The trip planner's graph is of another timetable"
+    ),
+    BikeFeedLive: Problem(409, "bike_feed_live", "The trip planner reads a live bike feed"),
     CityInstanceNotFound: Problem(
         404, "city_instance_not_found", "The city instance does not exist"
     ),

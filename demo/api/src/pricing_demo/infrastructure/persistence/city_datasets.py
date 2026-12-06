@@ -1,4 +1,5 @@
 from collections.abc import Collection, Sequence
+from datetime import date
 
 from sqlalchemy import Engine, func, select
 
@@ -56,6 +57,9 @@ class PostgresCityDatasets:
                     bus_shapes_reason=dataset.bus_shapes.reason,
                     shape_tool_image=dataset.bus_shapes.tool_image,
                     created_at=dataset.created_at,
+                    service_dates=None
+                    if dataset.service_dates is None
+                    else sorted(dataset.service_dates),
                 )
             )
 
@@ -93,6 +97,23 @@ class PostgresCityDatasets:
         with self._engine.connect() as connection:
             return connection.execute(select(func.count()).select_from(city_datasets)).scalar_one()
 
+    def without_service_dates(self) -> Sequence[CityDataset]:
+        query = (
+            select(city_datasets)
+            .where(city_datasets.c.service_dates.is_(None))
+            .order_by(city_datasets.c.created_at, city_datasets.c.id)
+        )
+        with self._engine.connect() as connection:
+            return [self._dataset(row) for row in connection.execute(query)]
+
+    def set_service_dates(self, dataset_id: str, dates: Collection[date]) -> None:
+        with self._engine.begin() as connection:
+            connection.execute(
+                city_datasets.update()
+                .where(city_datasets.c.id == dataset_id)
+                .values(service_dates=sorted(dates))
+            )
+
     @staticmethod
     def _dataset(row) -> CityDataset:  # type: ignore[no-untyped-def]
         return CityDataset(
@@ -127,4 +148,5 @@ class PostgresCityDatasets:
             ),
             bus_shapes=BusShapes(row.bus_shapes, row.bus_shapes_reason, row.shape_tool_image),
             created_at=row.created_at,
+            service_dates=None if row.service_dates is None else tuple(row.service_dates),
         )

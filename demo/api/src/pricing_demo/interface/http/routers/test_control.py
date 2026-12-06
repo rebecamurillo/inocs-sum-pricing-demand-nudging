@@ -10,6 +10,7 @@ from pricing_demo.interface.http.schemas import (
     CreatedCityDataset,
     PricingModelSettings,
     PricingVersionOriginRequest,
+    TripPlannerGraphSettings,
 )
 
 
@@ -39,6 +40,11 @@ class E2ETestSeam(Protocol):
 
     def release_run(self, run_id: str) -> None:
         """Let the held step of the run finish."""
+        ...
+
+    def set_trip_planner_graph(self, settings: Mapping[str, str]) -> None:
+        """Set what the fake graph fingerprints report: `bike_feed` (`frozen`, `live`) and
+        `timetable` (`matching`, `other`)."""
         ...
 
     def set_pricing_version_origin(self, version_id: str, origin: Origin) -> None:
@@ -79,6 +85,11 @@ def build_test_control_router(seam: E2ETestSeam) -> APIRouter:
         if values["simulation_rule"] is None:
             del values["simulation_rule"]
         seam.set_pricing_model(values)
+        return Response(status_code=204)
+
+    @router.put("/trip-planner-graph", status_code=204)
+    def set_trip_planner_graph(settings: TripPlannerGraphSettings) -> Response:
+        seam.set_trip_planner_graph(settings.model_dump(mode="json"))
         return Response(status_code=204)
 
     @router.post("/runs/{run_id}/release", status_code=204)

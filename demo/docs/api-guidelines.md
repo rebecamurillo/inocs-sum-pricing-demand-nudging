@@ -36,6 +36,10 @@ generated from the code by `make contract`.
 | The request conflicts with stored state (a rule between values, a version in use) | `409` |
 | A component the request needs is unavailable (trip planner, solver) | `503` |
 
+One exception: `GET /api/v1/instance-versions/{id}/dates` answers `409
+trip_planner_unavailable` (not `503`) when the trip planner is not ready, beside its other
+409 codes, because the dates offered depend on the trip planner's reported state.
+
 ## Long work
 
 Building a city instance or running the model takes minutes. Such a request returns `202`

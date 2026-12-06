@@ -35,6 +35,11 @@ class InMemoryFakeSettings:
             settings["pricing_model"] = dict(value)
         self._settings = settings
 
+    def set_trip_planner_graph(self, value: Mapping[str, str]) -> None:
+        """Set what the fake graph fingerprints report: `bike_feed` (`frozen`, `live`) and
+        `timetable` (`matching`, `other`)."""
+        self._settings = {**self._settings, "trip_planner_graph": dict(value)}
+
     def release_run(self, run_id: str) -> None:
         released = list(self._settings.get("released_runs") or [])  # type: ignore[call-overload]
         if run_id not in released:

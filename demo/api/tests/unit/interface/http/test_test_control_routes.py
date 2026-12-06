@@ -301,3 +301,49 @@ def test_another_origin_is_a_validation_problem(results_app: ResultsApp) -> None
     response = results_app.client.put(origin_path(version), json={"origin": "day"})
 
     assert response.status_code == 422
+
+
+def test_the_trip_planner_graph_settings_are_written_as_sent(faked: Faked) -> None:
+    response = faked.client.put(
+        "/api/test-control/trip-planner-graph", json={"bike_feed": "live", "timetable": "other"}
+    )
+
+    assert response.status_code == 204
+    assert faked.settings.read()["trip_planner_graph"] == {
+        "bike_feed": "live",
+        "timetable": "other",
+    }
+
+
+def test_an_empty_trip_planner_graph_body_sets_the_frozen_feed_and_the_matching_timetable(
+    faked: Faked,
+) -> None:
+    faked.client.put("/api/test-control/trip-planner-graph", json={"bike_feed": "live"})
+
+    response = faked.client.put("/api/test-control/trip-planner-graph", json={})
+
+    assert response.status_code == 204
+    assert faked.settings.read()["trip_planner_graph"] == {
+        "bike_feed": "frozen",
+        "timetable": "matching",
+    }
+
+
+@pytest.mark.parametrize(
+    "body", [{"bike_feed": "online"}, {"timetable": "older"}, {"graph": "other"}]
+)
+def test_an_unknown_trip_planner_graph_setting_is_refused(
+    faked: Faked, body: dict[str, str]
+) -> None:
+    response = faked.client.put("/api/test-control/trip-planner-graph", json=body)
+
+    assert response.status_code == 422
+    assert "trip_planner_graph" not in faked.settings.read()
+
+
+def test_the_reset_removes_the_trip_planner_graph_settings(faked: Faked) -> None:
+    faked.client.put("/api/test-control/trip-planner-graph", json={"timetable": "other"})
+
+    faked.client.post("/api/test-control/reset")
+
+    assert "trip_planner_graph" not in faked.settings.read()

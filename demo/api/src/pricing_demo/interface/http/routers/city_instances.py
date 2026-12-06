@@ -18,6 +18,7 @@ from pricing_demo.application.use_cases.list_city_instances import ListCityInsta
 from pricing_demo.application.use_cases.list_hub_pairs import ListHubPairs
 from pricing_demo.application.use_cases.list_hubs import ListHubs
 from pricing_demo.application.use_cases.list_route_pairs import ListRoutePairs
+from pricing_demo.application.use_cases.list_service_dates import ListServiceDates
 from pricing_demo.application.use_cases.list_stations import ListStations
 from pricing_demo.application.use_cases.update_instance_version import UpdateInstanceVersion
 from pricing_demo.interface.http.schemas import (
@@ -36,6 +37,7 @@ from pricing_demo.interface.http.schemas import (
     RoutePairList,
     RoutePairResource,
     RunResource,
+    ServiceDatesResponse,
     StationList,
     StationResource,
 )
@@ -83,6 +85,7 @@ def build_city_instances_router(
     list_hubs: ListHubs,
     list_hub_pairs: ListHubPairs,
     list_route_pairs: ListRoutePairs,
+    list_service_dates: ListServiceDates,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1", tags=["city-instances"])
 
@@ -220,6 +223,28 @@ def build_city_instances_router(
                 RoutePairResource.from_domain(row) for row in list_route_pairs.execute(version_id)
             ]
         )
+
+    @router.get(
+        "/instance-versions/{version_id}/dates",
+        operation_id="listServiceDates",
+        summary="The dates a day may be priced on, and the trip planner's service window",
+        description="The data set's service dates within the trip planner's service window, "
+        "sorted; empty when none falls in it.",
+        response_model=ServiceDatesResponse,
+        responses={
+            **VERSION_NOT_FOUND,
+            409: _problem(
+                "The first failing check: `trip_planner_unavailable` (the trip planner is not "
+                "ready), `dates_unavailable` (no graph manifest, no service window in it, or "
+                "the data set's service dates not computed yet), `timetable_mismatch` (the "
+                "graph is of another timetable) or `bike_feed_live` (the graph reads a live "
+                "bike feed)"
+            ),
+            **UNEXPECTED,
+        },
+    )
+    def read_service_dates(version_id: str) -> ServiceDatesResponse:
+        return ServiceDatesResponse.from_domain(list_service_dates.execute(version_id))
 
     @router.patch(
         "/instance-versions/{version_id}",

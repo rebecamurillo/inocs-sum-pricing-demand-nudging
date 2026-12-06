@@ -208,4 +208,55 @@ test.describe('City instances · API', () => {
     expect(total).toBeGreaterThanOrEqual(FAKE_HUB_PAIRS * lowest);
     expect(total).toBeLessThanOrEqual(FAKE_HUB_PAIRS * highest);
   });
+
+  test("City instances · the dates offered are the data set's service dates within the trip planner's window; otherwise 409 with the reason", async ({
+    request,
+    control,
+  }) => {
+    const datasetId = await control.insertCityDataset();
+    await awaitPackageDefaults(request, datasetId);
+    const created = await request.post('/api/v1/city-instances', {
+      data: {
+        name: 'Geneva dates',
+        dataset_id: datasetId,
+        start_from: { kind: 'package_defaults' },
+      },
+    });
+    expect(created.status()).toBe(201);
+    const draft = (await created.json()) as Version;
+    const url = `/api/v1/instance-versions/${draft.id}/dates`;
+    // The worker reports the trip planner's graph every second on the e2e stack.
+    // A 200 body has no code; a 409 problem names the failing check.
+    const codeOf = async (): Promise<string | undefined> =>
+      ((await (await request.get(url)).json()) as Partial<Problem>).code;
+    const statusOf = async (): Promise<number> => (await request.get(url)).status();
+
+    await expect.poll(statusOf, { message: 'the dates are offered' }).toBe(200);
+    const response = await request.get(url);
+    expect(response.status()).toBe(200);
+    const body = (await response.json()) as {
+      dates: string[];
+      window: { start: string; end: string };
+    };
+    expect(body.window).toEqual({ start: '2024-12-15', end: '2025-12-13' });
+    expect(body.dates[0]).toBe('2024-12-15');
+    expect(body.dates.at(-1)).toBe('2025-12-13');
+    expect(body.dates).toContain('2025-03-10');
+    expect(body.dates).not.toContain('2024-12-01');
+
+    await control.makeUnavailable('trip_planner', 'No answer from OpenTripPlanner.');
+    await expect.poll(codeOf).toBe('trip_planner_unavailable');
+    const refused = await request.get(url);
+    expect(refused.status()).toBe(409);
+    expect(refused.headers()['content-type']).toContain(problemType);
+    await control.setComponent('trip_planner', { state: 'available', reason: null });
+
+    await control.setTripPlannerGraph({ bike_feed: 'live' });
+    await expect.poll(codeOf, { message: 'the live feed is reported' }).toBe('bike_feed_live');
+
+    await control.setTripPlannerGraph({ timetable: 'other' });
+    await expect
+      .poll(codeOf, { message: 'the other timetable is reported' })
+      .toBe('timetable_mismatch');
+  });
 });

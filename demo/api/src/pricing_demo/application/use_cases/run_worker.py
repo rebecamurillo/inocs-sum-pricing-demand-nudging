@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from pricing_demo.application.ports.clock import Clock
 from pricing_demo.application.ports.waiter import Waiter
 from pricing_demo.application.ports.worker_registry import WorkerIdentity, WorkerRegistry
+from pricing_demo.application.use_cases.backfill_service_dates import BackfillServiceDates
 from pricing_demo.application.use_cases.collect_unreferenced import CollectUnreferenced
 from pricing_demo.application.use_cases.process_next_run import (
     HEARTBEAT_EVERY,
@@ -41,7 +42,9 @@ class RunWorker:
     traveller simulation rule it uses on its `workers` row, at its start and with each
     heartbeat; the rule is read again each time, so a rule that changes is recorded by the next
     heartbeat. Given `pair_constants`, the worker records at its start, once, after the
-    recovery, the per-pair constants of every built version that has none.
+    recovery, the per-pair constants of every built version that has none. Given
+    `service_dates`, it then fills, once, the service dates of every city data set that has
+    none, before its first collection.
     """
 
     def __init__(
@@ -59,6 +62,7 @@ class RunWorker:
         collect: CollectUnreferenced | None = None,
         simulation_rule: Callable[[], Mapping[str, object]] | None = None,
         pair_constants: RecordPairConstants | None = None,
+        service_dates: BackfillServiceDates | None = None,
     ) -> None:
         self._identity = identity
         self._workers = workers
@@ -74,6 +78,7 @@ class RunWorker:
         self._collect = collect
         self._simulation_rule = simulation_rule
         self._pair_constants = pair_constants
+        self._service_dates = service_dates
         self._last_collection: datetime | None = None
 
     def start(self) -> None:
@@ -89,6 +94,7 @@ class RunWorker:
         self._report_if_due()
         self._recover_now(None)
         self._backfill_pair_constants()
+        self._backfill_service_dates()
         self._collect_if_due()
 
     def _backfill_pair_constants(self) -> None:
@@ -99,6 +105,15 @@ class RunWorker:
         except Exception:
             # The backfill isolates each version; this is a failure to list them.
             logger.exception("The backfill of the pair constants failed; the next start retries")
+
+    def _backfill_service_dates(self) -> None:
+        if self._service_dates is None:
+            return
+        try:
+            self._service_dates.execute()
+        except Exception:
+            # The backfill isolates each data set; this is a failure to list them.
+            logger.exception("The backfill of the service dates failed; the next start retries")
 
     def _report_if_due(self) -> None:
         last = self._last_report

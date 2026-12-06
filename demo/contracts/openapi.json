@@ -4580,6 +4580,49 @@
         "title": "RunnerResource",
         "type": "object"
       },
+      "ServiceDatesResponse": {
+        "description": "The dates a day may be priced on: the data set's service dates within the trip\nplanner's service window, sorted.",
+        "properties": {
+          "dates": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Dates",
+            "type": "array"
+          },
+          "window": {
+            "$ref": "#/components/schemas/ServiceWindowResponse"
+          }
+        },
+        "required": [
+          "dates",
+          "window"
+        ],
+        "title": "ServiceDatesResponse",
+        "type": "object"
+      },
+      "ServiceWindowResponse": {
+        "description": "The first and last day the trip planner keeps services for.",
+        "properties": {
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "ServiceWindowResponse",
+        "type": "object"
+      },
       "ShowcaseHubPairResource": {
         "properties": {
           "bike_rides": {
@@ -6081,6 +6124,79 @@
           }
         },
         "summary": "Seal a draft and queue its build, or queue the build again after a failure",
+        "tags": [
+          "city-instances"
+        ]
+      }
+    },
+    "/api/v1/instance-versions/{version_id}/dates": {
+      "get": {
+        "description": "The data set's service dates within the trip planner's service window, sorted; empty when none falls in it.",
+        "operationId": "listServiceDates",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceDatesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "No instance version has this id"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "The first failing check: `trip_planner_unavailable` (the trip planner is not ready), `dates_unavailable` (no graph manifest, no service window in it, or the data set's service dates not computed yet), `timetable_mismatch` (the graph is of another timetable) or `bike_feed_live` (the graph reads a live bike feed)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "The request is not valid"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "The dates a day may be priced on, and the trip planner's service window",
         "tags": [
           "city-instances"
         ]

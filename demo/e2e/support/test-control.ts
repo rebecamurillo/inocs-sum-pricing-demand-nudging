@@ -49,6 +49,19 @@ export class TestControl {
     );
   }
 
+  /**
+   * Set what the worker's fake graph fingerprints report at their next report: a live bike
+   * feed and another timetable; an omitted field is `frozen` or `matching`, as after a reset.
+   */
+  async setTripPlannerGraph(settings: {
+    bike_feed?: 'frozen' | 'live';
+    timetable?: 'matching' | 'other';
+  }): Promise<void> {
+    await this.expectNoContent(
+      await this.request.put('/api/test-control/trip-planner-graph', { data: settings }),
+    );
+  }
+
   /** Let the step a run is held at finish (`hold_at`). */
   async releaseRun(runId: string): Promise<void> {
     await this.expectNoContent(

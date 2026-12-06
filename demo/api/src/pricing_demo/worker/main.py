@@ -49,6 +49,7 @@ from pricing_demo.application.ports.step_executor import StepExecutor
 from pricing_demo.application.ports.waiter import Waiter
 from pricing_demo.application.ports.worker_registry import WorkerIdentity
 from pricing_demo.application.step_registry import StepRegistry
+from pricing_demo.application.use_cases.backfill_service_dates import BackfillServiceDates
 from pricing_demo.application.use_cases.build_trip_planner_graph import BuildTripPlannerGraph
 from pricing_demo.application.use_cases.collect_unreferenced import CollectUnreferenced
 from pricing_demo.application.use_cases.import_city_data import ImportCityData
@@ -168,11 +169,14 @@ def build_fingerprint_reader(settings: Settings) -> PackageFingerprintReader:
     return PackageSourcesReader(DEMO_DIR.parent / "sum_nsm_dynamic_pricing")
 
 
-def build_graph_fingerprints(settings: Settings) -> FileGraphFingerprints:
+def build_graph_fingerprints(
+    settings: Settings, fake_settings: PostgresFakeSettings | None = None
+) -> FileGraphFingerprints:
     """The manifest and hash of the trip planner's graph; the fake set falls back to a fixed
-    manifest when no graph was built, so the e2e stack's routes key exists."""
+    manifest when no graph was built, so the e2e stack's routes key exists, and reads from the
+    fake settings whether its bike feed is live and its timetable another."""
     if settings.adapters == "fake":
-        return FakeGraphFingerprints(settings.otp_graph_dir)
+        return FakeGraphFingerprints(settings.otp_graph_dir, settings=fake_settings)
     return FileGraphFingerprints(settings.otp_graph_dir)
 
 
@@ -356,7 +360,7 @@ def build_worker(settings: Settings) -> BuiltWorker:
     fingerprint = RecordPackageFingerprint(
         build_fingerprint_reader(settings), PostgresPackageFingerprints(engine), clock
     )
-    graph = build_graph_fingerprints(settings)
+    graph = build_graph_fingerprints(settings, fake_settings)
     registry = StepRegistry()
     register_build_steps(
         settings, registry, engine, repository, clock, waiter, fingerprint, graph, fake_settings
@@ -411,6 +415,9 @@ def build_worker(settings: Settings) -> BuiltWorker:
         ),
         simulation_rule=lambda: SimulationRule.of(rule()).record(),
         pair_constants=pair_constants,
+        service_dates=BackfillServiceDates(
+            PostgresCityDatasets(engine), ZipTimetableReader(), LocalDatasetFiles(settings.data_dir)
+        ),
     )
     return BuiltWorker(worker, identity, engine)
 
