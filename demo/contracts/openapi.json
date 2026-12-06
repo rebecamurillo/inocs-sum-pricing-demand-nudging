@@ -32,6 +32,40 @@
         "title": "AdvancedResource",
         "type": "object"
       },
+      "BaselineResource": {
+        "description": "Rule `baseline-per-pair v1`: each hub pair's travellers at a demand level of 100 %.",
+        "properties": {
+          "highest": {
+            "description": "The highest baseline a hub pair can have: a whole number of travellers at 100 %, from `max_demand` rounded down and at least `lowest`.",
+            "title": "Highest",
+            "type": "integer"
+          },
+          "lowest": {
+            "description": "The lowest baseline a hub pair can have: a whole number of travellers at 100 %, from `min_demand` rounded up and at least 1.",
+            "title": "Lowest",
+            "type": "integer"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sum of the stored baselines over the version's hub pairs; null until the per-pair constants are stored, just after the version's build succeeds.",
+            "title": "Total"
+          }
+        },
+        "required": [
+          "lowest",
+          "highest",
+          "total"
+        ],
+        "title": "BaselineResource",
+        "type": "object"
+      },
       "BlockingReasonResponse": {
         "description": "The component that blocks an action, with that component's own reason.",
         "properties": {
@@ -1715,6 +1749,9 @@
             ],
             "title": "Based On Id"
           },
+          "baseline": {
+            "$ref": "#/components/schemas/BaselineResource"
+          },
           "build_plan": {
             "$ref": "#/components/schemas/BuildPlanResource"
           },
@@ -1850,7 +1887,8 @@
           "routes",
           "build_plan",
           "build_run_id",
-          "package_defaults"
+          "package_defaults",
+          "baseline"
         ],
         "title": "InstanceVersionResource",
         "type": "object"

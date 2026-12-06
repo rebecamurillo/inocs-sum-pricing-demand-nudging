@@ -12,10 +12,12 @@ from pricing_demo.application.ports.step_executor import StepOutcome
 from pricing_demo.application.ports.waiter import Waiter
 from pricing_demo.application.ports.worker_registry import WorkerIdentity, WorkerRegistry
 from pricing_demo.application.step_registry import StepRegistry
+from pricing_demo.application.use_cases.record_pair_constants import RecordPairConstants
 from pricing_demo.domain.run_recovery import STAGE_ERROR
 from pricing_demo.domain.runs import (
     Run,
     RunFailure,
+    RunKind,
     RunState,
     RunStep,
     StepState,
@@ -52,7 +54,9 @@ class ProcessNextRun:
 
     One run at a time: the call returns when the run has ended (or the worker was told to
     stop). Every write goes through `RunQueue.update`, a locked read-modify-write, so a
-    cancellation request that lands meanwhile is never overwritten.
+    cancellation request that lands meanwhile is never overwritten. Given
+    `record_pair_constants`, a build run written `succeeded` then has its version's per-pair
+    constants recorded; a failure there is logged and the run stays `succeeded`.
     """
 
     def __init__(
@@ -63,6 +67,8 @@ class ProcessNextRun:
         identity: WorkerIdentity,
         clock: Clock,
         waiter: Waiter,
+        *,
+        record_pair_constants: RecordPairConstants | None = None,
     ) -> None:
         self._queue = queue
         self._registry = registry
@@ -70,6 +76,7 @@ class ProcessNextRun:
         self._identity = identity
         self._clock = clock
         self._waiter = waiter
+        self._record_pair_constants = record_pair_constants
 
     def execute(
         self,
@@ -127,7 +134,22 @@ class ProcessNextRun:
                 return
             if run.state is not RunState.RUNNING:
                 return
-        self._queue.update(claimed.id, self._finish)
+        finished = self._queue.update(claimed.id, self._finish)
+        if finished.state is RunState.SUCCEEDED and finished.kind is RunKind.BUILD:
+            self._record_constants(finished)
+
+    def _record_constants(self, run: Run) -> None:
+        if self._record_pair_constants is None:
+            return
+        try:
+            self._record_pair_constants.execute(run.subject.id)
+        except Exception:
+            logger.exception(
+                "The pair constants of instance version %s could not be recorded after run %s; "
+                "the worker's next start records them",
+                run.subject.id,
+                run.id,
+            )
 
     def _is_kept(self, run_id: str, planned: RunStep) -> bool:
         """Ask the step's keeper, if it has one, whether the step needs no work. A keeper that

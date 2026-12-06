@@ -55,6 +55,7 @@ from pricing_demo.infrastructure.fakes.package_fingerprints import (
     FAKE_FINGERPRINT,
     InMemoryPackageFingerprints,
 )
+from pricing_demo.infrastructure.fakes.pair_constants import InMemoryPairConstants
 from pricing_demo.infrastructure.fakes.pricing_versions import FakePricingVersions
 from pricing_demo.infrastructure.fakes.route_failures import InMemoryRouteFailures
 from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
@@ -262,6 +263,7 @@ class CityInstancesApp:
             self.fingerprints.record(FAKE_FINGERPRINT, SERVER_TIME)
         planning = self.rig.planning
         built = self.rig.built
+        self.pair_constants = InMemoryPairConstants()
         lookup = ResultLookup(self.rig.pricing, self.rig.solves, self.rig.simulations)
         self.client = TestClient(
             create_app(
@@ -284,12 +286,23 @@ class CityInstancesApp:
                             planning,
                             built,
                             self.fingerprints,
+                            self.pair_constants,
                         ),
                         GetInstanceVersion(
-                            self.instances, self.datasets, planning, built, self.fingerprints
+                            self.instances,
+                            self.datasets,
+                            planning,
+                            built,
+                            self.fingerprints,
+                            self.pair_constants,
                         ),
                         UpdateInstanceVersion(
-                            self.instances, self.datasets, planning, built, self.fingerprints
+                            self.instances,
+                            self.datasets,
+                            planning,
+                            built,
+                            self.fingerprints,
+                            self.pair_constants,
                         ),
                         DeleteInstanceVersion(self.rig.builds, self.rig.showcase),
                         DeleteCityInstance(self.rig.builds, self.rig.showcase),

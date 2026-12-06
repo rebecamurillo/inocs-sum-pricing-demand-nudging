@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from pricing_demo.domain.build_plan import BUILD_STEPS, STEP_OUTPUTS
@@ -5,10 +7,12 @@ from pricing_demo.domain.build_verification import (
     BuildDescription,
     PairContent,
     compare_builds,
+    compare_pair_constants,
     instance_pair_contents,
     report_lines,
     route_pair_contents,
 )
+from pricing_demo.domain.pair_constants import PairConstant
 from pricing_demo.domain.runs import StepName
 
 VERSION = "geneva-3km.v1"
@@ -210,3 +214,58 @@ def test_a_malformed_routes_file_is_a_value_error(bad: object) -> None:
 def test_a_malformed_instance_is_a_value_error(bad: object) -> None:
     with pytest.raises(ValueError, match="Instance_1"):
         instance_pair_contents(bad)
+
+
+def constant(
+    origin: str, destination: str, baseline: int = 10, parking: float = 2.5
+) -> PairConstant:
+    return PairConstant(origin, destination, baseline, parking)
+
+
+def test_equal_pair_constants_match_and_add_one_line_before_the_verdict() -> None:
+    stored = [constant("A", "B"), constant("C", "D", 20)]
+
+    result = compare_pair_constants(stored, list(reversed(stored)))
+    comparison = replace(compare_builds(build(), build()), constants=result)
+
+    assert result.matches
+    assert result.compared == 2
+    assert comparison.matches
+    lines = report_lines(VERSION, comparison)
+    assert len(lines) == 6
+    assert lines[-2] == "pair constants: match (2 pairs compared)"
+    assert lines[-1] == f"verify-build {VERSION}: match"
+
+
+def test_a_pair_with_another_baseline_or_parking_time_differs() -> None:
+    stored = [constant("A", "B"), constant("C", "D"), constant("E", "F")]
+    rebuilt = [constant("A", "B", 11), constant("C", "D", parking=2.6), constant("E", "F")]
+
+    result = compare_pair_constants(stored, rebuilt)
+    comparison = replace(compare_builds(build(), build()), constants=result)
+
+    assert not result.matches
+    assert result.differing == (("A", "B"), ("C", "D"))
+    assert not comparison.matches
+    lines = report_lines(VERSION, comparison)
+    assert lines[-2] == "pair constants: differ (3 pairs compared); A>B differs; C>D differs"
+    assert lines[-1] == f"verify-build {VERSION}: differ"
+
+
+def test_a_pair_on_one_side_only_differs_and_names_its_side() -> None:
+    result = compare_pair_constants([constant("A", "B")], [constant("A", "B"), constant("C", "D")])
+
+    assert not result.matches
+    assert result.compared == 1
+    assert result.only_in == ((("C", "D"), "rebuilt"),)
+    comparison = replace(compare_builds(build(), build()), constants=result)
+    assert report_lines(VERSION, comparison)[-2] == (
+        "pair constants: differ (1 pair compared); C>D only in the rebuilt build"
+    )
+
+
+def test_a_comparison_without_constants_reports_as_before() -> None:
+    comparison = compare_builds(build(), build())
+
+    assert comparison.constants is None
+    assert len(report_lines(VERSION, comparison)) == 5

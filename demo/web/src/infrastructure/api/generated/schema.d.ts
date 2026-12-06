@@ -534,6 +534,27 @@ export interface components {
             solver_status_name: string;
         };
         /**
+         * BaselineResource
+         * @description Rule `baseline-per-pair v1`: each hub pair's travellers at a demand level of 100 %.
+         */
+        BaselineResource: {
+            /**
+             * Highest
+             * @description The highest baseline a hub pair can have: a whole number of travellers at 100 %, from `max_demand` rounded down and at least `lowest`.
+             */
+            highest: number;
+            /**
+             * Lowest
+             * @description The lowest baseline a hub pair can have: a whole number of travellers at 100 %, from `min_demand` rounded up and at least 1.
+             */
+            lowest: number;
+            /**
+             * Total
+             * @description The sum of the stored baselines over the version's hub pairs; null until the per-pair constants are stored, just after the version's build succeeds.
+             */
+            total: number | null;
+        };
+        /**
          * BlockingReasonResponse
          * @description The component that blocks an action, with that component's own reason.
          */
@@ -1157,6 +1178,7 @@ export interface components {
         InstanceVersionResource: {
             /** Based On Id */
             based_on_id: string | null;
+            baseline: components["schemas"]["BaselineResource"];
             build_plan: components["schemas"]["BuildPlanResource"];
             /**
              * Build Run Id

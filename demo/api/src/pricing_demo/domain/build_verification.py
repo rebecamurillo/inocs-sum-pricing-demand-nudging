@@ -4,14 +4,17 @@ A build is described by the sha256 of each output file of the four steps and, fo
 travellers steps, by the content of each hub pair. The file hashes decide a step unless a hub-pair
 query failed in either build: a failed query removes a pair from a build, so the two builds then
 agree only on the pairs both of them have. Option ids differ between builds
-(ARCHITECTURE.md § 9), so options are compared without their `arc_id`. Pure: no I/O.
+(ARCHITECTURE.md § 9), so options are compared without their `arc_id`. The per-pair constants
+(rule `baseline-per-pair v1`) drawn from the rebuilt hubs are compared with the stored rows.
+Pure: no I/O.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pricing_demo.domain.build_plan import BUILD_STEPS, canonical_json
+from pricing_demo.domain.pair_constants import PairConstant
 from pricing_demo.domain.read_model import INSTANCE_ARC_LISTS, ROUTE_ARC_LISTS, arc_geometries
 from pricing_demo.domain.runs import StepName
 
@@ -71,12 +74,51 @@ class StepComparison:
 
 
 @dataclass(frozen=True)
-class BuildComparison:
-    steps: tuple[StepComparison, ...]
+class PairConstantsComparison:
+    """The stored per-pair constants against those drawn from the rebuilt hubs."""
+
+    compared: int
+    only_in: tuple[tuple[Pair, Side], ...] = ()
+    differing: tuple[Pair, ...] = ()
 
     @property
     def matches(self) -> bool:
-        return all(step.matches for step in self.steps)
+        return not self.only_in and not self.differing
+
+
+@dataclass(frozen=True)
+class BuildComparison:
+    steps: tuple[StepComparison, ...]
+    # None when the constants were not compared: the lines are then the steps' and the verdict.
+    constants: PairConstantsComparison | None = None
+
+    @property
+    def matches(self) -> bool:
+        constants_match = self.constants is None or self.constants.matches
+        return constants_match and all(step.matches for step in self.steps)
+
+
+def compare_pair_constants(
+    stored: Iterable[PairConstant], rebuilt: Iterable[PairConstant]
+) -> PairConstantsComparison:
+    """A pair differs when its baseline or its parking time differs: both sides come from the
+    same draw, so the parking times are compared exactly."""
+    before = {(item.origin, item.destination): item for item in stored}
+    after = {(item.origin, item.destination): item for item in rebuilt}
+    both = set(before) & set(after)
+    only = tuple(
+        [(pair, "stored") for pair in sorted(set(before) - set(after))]
+        + [(pair, "rebuilt") for pair in sorted(set(after) - set(before))]
+    )
+    differing = tuple(
+        sorted(
+            pair
+            for pair in both
+            if (before[pair].baseline, before[pair].parking_time_min)
+            != (after[pair].baseline, after[pair].parking_time_min)
+        )
+    )
+    return PairConstantsComparison(len(both), only, differing)  # type: ignore[arg-type]
 
 
 def compare_builds(stored: BuildDescription, rebuilt: BuildDescription) -> BuildComparison:
@@ -126,10 +168,23 @@ def _step_line(item: StepComparison) -> str:
     return "; ".join(parts)
 
 
+def _constants_line(item: PairConstantsComparison) -> str:
+    verdict = "match" if item.matches else "differ"
+    count = f"{item.compared} pair{'' if item.compared == 1 else 's'} compared"
+    parts = [f"pair constants: {verdict} ({count})"]
+    for pair in item.differing:
+        parts.append(f"{_pair_name(pair)} differs")
+    for pair, side in item.only_in:
+        parts.append(f"{_pair_name(pair)} only in the {side} build")
+    return "; ".join(parts)
+
+
 def report_lines(version_id: str, comparison: BuildComparison) -> tuple[str, ...]:
     verdict = "match" if comparison.matches else "differ"
+    constants = () if comparison.constants is None else (_constants_line(comparison.constants),)
     return (
         *(_step_line(item) for item in comparison.steps),
+        *constants,
         f"verify-build {version_id}: {verdict}",
     )
 

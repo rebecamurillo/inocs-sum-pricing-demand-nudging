@@ -15,6 +15,7 @@ from pricing_demo.application.use_cases.process_next_run import (
 from pricing_demo.application.use_cases.record_package_fingerprint import (
     RecordPackageFingerprint,
 )
+from pricing_demo.application.use_cases.record_pair_constants import RecordPairConstants
 from pricing_demo.application.use_cases.recover_interrupted_runs import RecoverInterruptedRuns
 from pricing_demo.application.use_cases.report_components import ReportComponents
 
@@ -39,7 +40,8 @@ class RunWorker:
     and tried again at the next tick. The worker records the id, version and parameters of the
     traveller simulation rule it uses on its `workers` row, at its start and with each
     heartbeat; the rule is read again each time, so a rule that changes is recorded by the next
-    heartbeat.
+    heartbeat. Given `pair_constants`, the worker records at its start, once, after the
+    recovery, the per-pair constants of every built version that has none.
     """
 
     def __init__(
@@ -56,6 +58,7 @@ class RunWorker:
         *,
         collect: CollectUnreferenced | None = None,
         simulation_rule: Callable[[], Mapping[str, object]] | None = None,
+        pair_constants: RecordPairConstants | None = None,
     ) -> None:
         self._identity = identity
         self._workers = workers
@@ -70,6 +73,7 @@ class RunWorker:
         self._last_report: datetime | None = None
         self._collect = collect
         self._simulation_rule = simulation_rule
+        self._pair_constants = pair_constants
         self._last_collection: datetime | None = None
 
     def start(self) -> None:
@@ -84,7 +88,17 @@ class RunWorker:
         )
         self._report_if_due()
         self._recover_now(None)
+        self._backfill_pair_constants()
         self._collect_if_due()
+
+    def _backfill_pair_constants(self) -> None:
+        if self._pair_constants is None:
+            return
+        try:
+            self._pair_constants.backfill()
+        except Exception:
+            # The backfill isolates each version; this is a failure to list them.
+            logger.exception("The backfill of the pair constants failed; the next start retries")
 
     def _report_if_due(self) -> None:
         last = self._last_report

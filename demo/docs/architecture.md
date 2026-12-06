@@ -223,7 +223,10 @@ with reuse off through the same `CityPreparation` as a build, in a scratch folde
 `{data_dir}/verify/{uuid}/` behind the `ScratchBuilds` port (`LocalScratchBuilds`; removed on
 every path), and hands both descriptions to `domain/build_verification.py`, which compares file
 hashes, or the hub pairs both builds have when a query failed in either (options without their
-ids). It writes no artefact, link, read-model row, route failure or run. Exit status: 0 match,
+ids). It also draws the per-pair constants again from the rebuilt hubs' candidate pairs
+(`CandidatePairs.pairs_in`, `draw_pair_constants`) and compares them with the stored
+`pair_constants` rows; each pair that differs or exists on one side only is listed. It writes no
+artefact, link, read-model row, route failure, pair constant or run. Exit status: 0 match,
 1 differ, 2 the version is unknown or not built, or a step failed.
 
 A fifth worker command, `pricing-demo-worker verify {solve id}`, is the maintainer's proof that a
@@ -253,7 +256,16 @@ record the outcome and the tool; the refresh carries them over with the reused c
 
 A city instance is a named set of parameters on one data set, saved as numbered versions that
 never change once saved. Three tables hold it (`city_instances`, `instance_versions`,
-`package_fingerprints`), and `pair_constants` will hold the constants of its hub pairs. The
+`package_fingerprints`), and `pair_constants` holds the constants of its hub pairs: each
+candidate pair's baseline travellers at 100 % and parking time, rule `baseline-per-pair v1`
+(model-notes entry 32). `RecordPairConstants` writes them once per built version: the worker
+calls it when a build run ends `succeeded` (`ProcessNextRun`'s `record_pair_constants`) and, at
+its start after the recovery, for every built version that has none (`RunWorker`'s
+`pair_constants`); a failure is logged and changes no run. The candidate pairs come from the
+`CandidatePairs` port (`PackageCandidatePairs`, the package's `generate_od_pairs` in a stage
+child; `FakeCandidatePairs`, the fake city's 24 pairs). The instance version resource answers
+`baseline {lowest, highest, total}`: the bounds of a pair's baseline and the sum of the stored
+ones, null while there is none. The
 instance's id is the slug of its name, fixed at creation (`Geneva 3 km` becomes `geneva-3km`);
 a version is `{instance}.v{n}`. Its routing moment is its data set's: `first_period` derives the
 one period the instance resource still lists (`{version}.mon-08`), no table stores it.

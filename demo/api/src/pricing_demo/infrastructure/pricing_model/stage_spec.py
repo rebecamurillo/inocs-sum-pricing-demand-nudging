@@ -19,14 +19,21 @@ SOLVE_FACTS_FILE = "solve_facts.json"
 # The first record of the package's own summary of the solution (`optimizer.summarize`).
 PACKAGE_SUMMARY_FILE = "package_summary.json"
 
-StageStep = Literal["area", "hubs", "routes", "travellers_and_bikes", "pricing_model"]
+# `candidate_pairs` is no build step: it reads the hub pairs of a hubs file with the package
+# (`hubs_geojson` and `min_distance_m` in `instance`) for the per-pair constants.
+StageStep = Literal[
+    "area", "hubs", "routes", "travellers_and_bikes", "pricing_model", "candidate_pairs"
+]
 STAGE_STEPS: tuple[StageStep, ...] = (
     "area",
     "hubs",
     "routes",
     "travellers_and_bikes",
     "pricing_model",
+    "candidate_pairs",
 )
+# What the `candidate_pairs` child writes: `[[origin hub id, destination hub id], ...]`.
+CANDIDATE_PAIRS_FILE = "candidate_pairs.json"
 
 
 @dataclass(frozen=True)

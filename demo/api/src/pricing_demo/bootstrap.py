@@ -79,6 +79,7 @@ from pricing_demo.infrastructure.persistence.metadata import metadata
 from pricing_demo.infrastructure.persistence.package_fingerprints import (
     PostgresPackageFingerprints,
 )
+from pricing_demo.infrastructure.persistence.pair_constants import PostgresPairConstants
 from pricing_demo.infrastructure.persistence.pricing_versions import PostgresPricingVersions
 from pricing_demo.infrastructure.persistence.read_model import PostgresReadModel
 from pricing_demo.infrastructure.persistence.route_failures import PostgresRouteFailures
@@ -213,6 +214,7 @@ def create_application(settings: Settings) -> FastAPI:
     )
 
     fingerprints = PostgresPackageFingerprints(engine)
+    pair_constants = PostgresPairConstants(engine)
     solves = PostgresSolves(engine)
     lookup = ResultLookup(pricing_versions, solves, simulations)
     showcase = PostgresShowcase(engine)
@@ -241,9 +243,15 @@ def create_application(settings: Settings) -> FastAPI:
                     built,
                 ),
                 ListCityInstances(instances, builds, pricing_versions),
-                CreateInstanceVersion(instances, datasets, clock, planning, built, fingerprints),
-                GetInstanceVersion(instances, datasets, planning, built, fingerprints),
-                UpdateInstanceVersion(instances, datasets, planning, built, fingerprints),
+                CreateInstanceVersion(
+                    instances, datasets, clock, planning, built, fingerprints, pair_constants
+                ),
+                GetInstanceVersion(
+                    instances, datasets, planning, built, fingerprints, pair_constants
+                ),
+                UpdateInstanceVersion(
+                    instances, datasets, planning, built, fingerprints, pair_constants
+                ),
                 DeleteInstanceVersion(builds, showcase),
                 DeleteCityInstance(builds, showcase),
                 BuildInstanceVersion(instances, datasets, builds, planning, UuidV7Source(), clock),

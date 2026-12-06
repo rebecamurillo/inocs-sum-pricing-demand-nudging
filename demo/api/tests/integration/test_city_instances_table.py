@@ -30,6 +30,7 @@ from pricing_demo.infrastructure.persistence.city_instances import PostgresCityI
 from pricing_demo.infrastructure.persistence.package_fingerprints import (
     PostgresPackageFingerprints,
 )
+from pricing_demo.infrastructure.persistence.pair_constants import PostgresPairConstants
 from pricing_demo.infrastructure.persistence.tables import run_steps, runs
 from pricing_demo.infrastructure.persistence.worker_registry import PostgresWorkerRegistry
 from pricing_demo.worker.main import build_worker
@@ -274,6 +275,7 @@ def test_two_patches_of_different_parameters_sent_at_once_both_stay(
         postgres_planning(migrated_database, InMemoryBuildSources()),
         postgres_built(migrated_database),
         PostgresPackageFingerprints(migrated_database),
+        PostgresPairConstants(migrated_database),
     )
     errors: list[BaseException] = []
 

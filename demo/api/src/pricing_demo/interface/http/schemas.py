@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
-from pricing_demo.application.instance_version_view import InstanceVersionView
+from pricing_demo.application.instance_version_view import BaselineView, InstanceVersionView
 from pricing_demo.application.pricing_version_view import PricingVersionView
 from pricing_demo.application.run_view import RunView
 from pricing_demo.application.use_cases.compare_pricing_versions import (
@@ -760,6 +760,27 @@ class RoutesSummaryResource(BaseModel):
         )
 
 
+class BaselineResource(BaseModel):
+    """Rule `baseline-per-pair v1`: each hub pair's travellers at a demand level of 100 %."""
+
+    lowest: int = Field(
+        description="The lowest baseline a hub pair can have: a whole number of travellers at "
+        "100 %, from `min_demand` rounded up and at least 1."
+    )
+    highest: int = Field(
+        description="The highest baseline a hub pair can have: a whole number of travellers at "
+        "100 %, from `max_demand` rounded down and at least `lowest`."
+    )
+    total: int | None = Field(
+        description="The sum of the stored baselines over the version's hub pairs; null until "
+        "the per-pair constants are stored, just after the version's build succeeds."
+    )
+
+    @classmethod
+    def from_view(cls, view: BaselineView) -> "BaselineResource":
+        return cls(lowest=view.lowest, highest=view.highest, total=view.total)
+
+
 class InstanceVersionResource(BaseModel):
     id: str
     instance_id: str
@@ -788,6 +809,7 @@ class InstanceVersionResource(BaseModel):
         description="The model package's default values with the data set's preset centre and "
         "radius, for a draft; null for a saved version or while the package is not known."
     )
+    baseline: BaselineResource
 
     @classmethod
     def from_view(cls, view: InstanceVersionView) -> "InstanceVersionResource":
@@ -818,6 +840,7 @@ class InstanceVersionResource(BaseModel):
             package_defaults=InstanceParametersResource(**view.package_defaults.as_dict())
             if view.package_defaults is not None
             else None,
+            baseline=BaselineResource.from_view(view.baseline),
         )
 
 

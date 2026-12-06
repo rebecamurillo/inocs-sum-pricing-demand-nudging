@@ -6,6 +6,7 @@ from pricing_demo.application.built_counts import BuiltCounts
 from pricing_demo.application.ports.city_datasets import CityDatasets
 from pricing_demo.application.ports.city_instances import CityInstances
 from pricing_demo.application.ports.package_fingerprints import PackageFingerprints
+from pricing_demo.application.ports.pair_constants import PairConstantsStore
 from pricing_demo.domain.build_plan import BuildPlan
 from pricing_demo.domain.city_instances import (
     InstanceParameters,
@@ -19,8 +20,20 @@ from pricing_demo.domain.city_instances import (
 )
 from pricing_demo.domain.instance_rules import RuleResult, check_rules
 from pricing_demo.domain.numbers import Number
+from pricing_demo.domain.pair_constants import baseline_bounds
 from pricing_demo.domain.read_model import RoutesSummary
 from pricing_demo.domain.system_status import Verdict
+
+
+@dataclass(frozen=True)
+class BaselineView:
+    """The baseline travellers per hub pair at 100 %: the lowest and highest a pair can draw
+    (`baseline_bounds` of the version's demand bounds) and the sum over the stored pairs, None
+    while the version has no pair constants."""
+
+    lowest: int
+    highest: int
+    total: int | None
 
 
 @dataclass(frozen=True)
@@ -33,6 +46,7 @@ class InstanceVersionView:
     state: str
     plan: BuildPlan
     build_verdict: Verdict
+    baseline: BaselineView
     # The five headline numbers and the routes summary: None until the version is built.
     counts: Mapping[str, Number] | None = None
     routes: RoutesSummary | None = None
@@ -50,10 +64,12 @@ def build_view(
     planning: BuildPlanning,
     built: BuiltCounts,
     fingerprints: PackageFingerprints,
+    pair_constants: PairConstantsStore | None = None,
 ) -> InstanceVersionView:
     """The version with its period (its data set's routing moment, `first_period`), the rule
     results of its values, what differs from the version it is based on, its build plan and
-    the verdict on that plan."""
+    the verdict on that plan, and its baseline (no total without a store: a new draft has no
+    pair constants)."""
     instance = instances.get_instance(version.instance_id)
     dataset = datasets.get(instance.dataset_id) if instance else None
     # A version always has an instance and a data set (foreign keys, creation).
@@ -70,6 +86,8 @@ def build_view(
         parameters_from_defaults(fingerprint.defaults, dataset.preset) if fingerprint else None
     )
     state, build_run_id = planning.state_and_run(version)
+    lowest, highest = baseline_bounds(version.parameters.min_demand, version.parameters.max_demand)
+    total = pair_constants.total_baseline(version.id) if pair_constants is not None else None
     return InstanceVersionView(
         version,
         periods,
@@ -78,6 +96,7 @@ def build_view(
         state,
         plan,
         planning.verdict(plan),
+        BaselineView(lowest, highest, total),
         counts,
         routes,
         package_defaults,

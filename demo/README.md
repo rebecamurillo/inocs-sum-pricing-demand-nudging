@@ -93,7 +93,10 @@ uv --directory api run pricing-demo-worker verify-build geneva-3km.v1
 
 It runs steps 1 to 4 with reuse off in `var/data/verify/{uuid}/` (deleted at the end), writes
 nothing to the database, prints one line per step (`match` or `differ`, with the stored and the
-rebuilt sha256 of each file) and a last line `verify-build {version}: match` or `: differ`.
+rebuilt sha256 of each file), one line for the per-pair constants (each hub pair's baseline
+and parking time, drawn again from the rebuilt hubs and compared with the stored ones; a pair
+that differs or exists on one side only is listed) and a last line
+`verify-build {version}: match` or `: differ`.
 When a trip-planner query failed in either build, the routes and travellers steps compare the
 hub pairs both builds have and list the others. Exit status: 0 when everything compared
 matches, 1 when something differs, 2 when the version is unknown or not built, or a rebuild
@@ -141,7 +144,7 @@ Run from this folder; `make help` lists them.
 | `make basemap` | builds the map's background `web/public/basemap/{dataset}.pmtiles` (git-ignored) from the `.osm.pbf` in `otp/data/` with Planetiler in Docker, clipped to the latest data set's available area (`DATASET=<id>` for another); without it the map is the ground colour |
 | `make up` / `make down` | the whole stack in Docker / stops it and keeps the database volume |
 | `make live-smoke` | checks the real package, solver and trip planner: the licence is `available` and a 500 m instance solves end to end (the maintainer's, with a full licence) |
-| `uv --directory api run pricing-demo-worker verify-build {instance version}` | rebuilds steps 1-4 of a built version with reuse off in a scratch folder and compares the file hashes with the stored build; exit 0 only when they match |
+| `uv --directory api run pricing-demo-worker verify-build {instance version}` | rebuilds steps 1-4 of a built version with reuse off in a scratch folder and compares the file hashes and the per-pair constants with the stored build; exit 0 only when they match |
 | `uv --directory api run pricing-demo-worker verify {solve id}` | solves a stored solve again in a scratch folder, simulates its stored simulations again and compares the rows with the stored ones; exit 0 only when they match |
 
 `make dev` and `make up` use the same database container and the same host ports; run one at a

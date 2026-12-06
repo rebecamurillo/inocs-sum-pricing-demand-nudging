@@ -6,6 +6,7 @@ from pricing_demo.application.ports.city_datasets import CityDatasets
 from pricing_demo.application.ports.city_instances import CityInstances
 from pricing_demo.application.ports.clock import Clock
 from pricing_demo.application.ports.package_fingerprints import PackageFingerprints
+from pricing_demo.application.ports.pair_constants import PairConstantsStore
 from pricing_demo.domain.city_instances import CityInstanceNotFound, first_period
 
 
@@ -18,6 +19,7 @@ class CreateInstanceVersion:
         planning: BuildPlanning,
         built: BuiltCounts,
         fingerprints: PackageFingerprints,
+        pair_constants: PairConstantsStore,
     ) -> None:
         self._instances = instances
         self._datasets = datasets
@@ -25,6 +27,7 @@ class CreateInstanceVersion:
         self._planning = planning
         self._built = built
         self._fingerprints = fingerprints
+        self._pair_constants = pair_constants
 
     def execute(self, instance_id: str, based_on_id: str) -> InstanceVersionView:
         instance = self._instances.get_instance(instance_id)
@@ -43,5 +46,11 @@ class CreateInstanceVersion:
             lambda version: first_period(version, dataset),
         )
         return build_view(
-            draft, self._instances, self._datasets, self._planning, self._built, self._fingerprints
+            draft,
+            self._instances,
+            self._datasets,
+            self._planning,
+            self._built,
+            self._fingerprints,
+            self._pair_constants,
         )

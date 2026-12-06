@@ -6,6 +6,15 @@ import { awaitPackageDefaults, buildFakeInstance } from '../support/build';
 const problemType = 'application/problem+json';
 // Its own distance, so no other scenario's build finds this one's routes already computed.
 const API_DISTANCE_M = 930;
+// The fake city's hub pairs: 30 ordered pairs of six hubs minus the six it does not request
+// (`hub_pairs()` of the API's fake city preparation; its contract suite pins the same 24).
+const FAKE_HUB_PAIRS = 24;
+
+interface Baseline {
+  lowest: number;
+  highest: number;
+  total: number | null;
+}
 
 interface Problem {
   code: string;
@@ -20,6 +29,8 @@ interface Version {
   based_on_id: string | null;
   status: string;
   counts: unknown;
+  parameters: { min_demand: number; max_demand: number };
+  baseline: Baseline;
 }
 
 interface Menu {
@@ -173,5 +184,28 @@ test.describe('City instances · API', () => {
     }
     const menu = (await (await request.get('/api/v1/city-instances')).json()) as Menu;
     expect(menu.items).toEqual([]);
+  });
+
+  test('City instances · a built version answers its baseline: lowest and highest per hub pair and the sum over its hub pairs', async ({
+    request,
+    control,
+  }) => {
+    const { version } = await buildFakeInstance(request, control, API_DISTANCE_M + 5);
+    const url = `/api/v1/instance-versions/${version}`;
+
+    // The worker records the pair constants just after it writes the build run succeeded.
+    await expect
+      .poll(async () => ((await (await request.get(url)).json()) as Version).baseline.total, {
+        message: 'the pair constants are stored',
+      })
+      .not.toBeNull();
+    const built = (await (await request.get(url)).json()) as Version;
+
+    const { lowest, highest, total } = built.baseline;
+    expect(lowest).toBe(built.parameters.min_demand);
+    expect(highest).toBe(built.parameters.max_demand);
+    expect(Number.isInteger(total)).toBe(true);
+    expect(total).toBeGreaterThanOrEqual(FAKE_HUB_PAIRS * lowest);
+    expect(total).toBeLessThanOrEqual(FAKE_HUB_PAIRS * highest);
   });
 });

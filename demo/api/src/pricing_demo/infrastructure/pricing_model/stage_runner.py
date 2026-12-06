@@ -22,6 +22,7 @@ from typing import Any
 from pricing_demo.infrastructure.pricing_model.retry_policy import mounted_on_otp_clients
 from pricing_demo.infrastructure.pricing_model.routes_file import sorted_routes
 from pricing_demo.infrastructure.pricing_model.stage_spec import (
+    CANDIDATE_PAIRS_FILE,
     OUTCOME_FILE,
     PACKAGE_SUMMARY_FILE,
     PROGRESS_FILE,
@@ -128,6 +129,8 @@ def run(spec: StageSpec) -> dict[str, Any]:
     logger = logging.getLogger(PACKAGE_LOGGER)
     logger.setLevel(logging.INFO)
     logger.addHandler(ProgressHandler(folder / PROGRESS_FILE))
+    if spec.step == "candidate_pairs":
+        return run_candidate_pairs(spec, folder)
     fields = dict(spec.pipeline)
     for name in ("gtfs_path", "gbfs_path"):
         if fields.get(name) is not None:
@@ -149,6 +152,18 @@ def run(spec: StageSpec) -> dict[str, Any]:
         parsed = parse_json_instance(target)
         bike_legs = {str(arc_id): legs for (_, _, arc_id), legs in parsed["k_bike_legs"].items()}
         (folder / BIKE_LEGS_FILE).write_text(json.dumps(bike_legs, sort_keys=True), "utf-8")
+    return {"status": "done", "counts": {}}
+
+
+def run_candidate_pairs(spec: StageSpec, folder: Path) -> dict[str, Any]:
+    """The hub pairs of a hubs file, by the package's own permutation and distance filter
+    (`od_permutations.py:30-35`), in the package's order."""
+    from sum_nsm_dynamic_pricing.routing.od_permutations import extract_hubs, generate_od_pairs
+
+    hubs = extract_hubs(Path(spec.instance["hubs_geojson"]))
+    pairs = generate_od_pairs(hubs, float(spec.instance["min_distance_m"]))
+    found = [[str(origin["hub_id"]), str(destination["hub_id"])] for origin, destination in pairs]
+    (folder / CANDIDATE_PAIRS_FILE).write_text(json.dumps(found), encoding="utf-8")
     return {"status": "done", "counts": {}}
 
 

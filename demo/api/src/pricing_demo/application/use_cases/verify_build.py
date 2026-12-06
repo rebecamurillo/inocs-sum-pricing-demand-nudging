@@ -1,5 +1,5 @@
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -7,9 +7,11 @@ from pricing_demo.application.build_planning import _context
 from pricing_demo.application.errors import VersionNotBuilt
 from pricing_demo.application.ports.artifact_files import ArtifactFiles
 from pricing_demo.application.ports.artifacts import Artifacts
+from pricing_demo.application.ports.candidate_pairs import CandidatePairs
 from pricing_demo.application.ports.city_datasets import CityDatasets
 from pricing_demo.application.ports.city_instances import CityInstances
 from pricing_demo.application.ports.city_preparation import CityPreparation, PreparationRequest
+from pricing_demo.application.ports.pair_constants import PairConstantsStore
 from pricing_demo.application.ports.route_failures import RouteFailures
 from pricing_demo.application.ports.scratch_builds import ScratchBuilds
 from pricing_demo.application.ports.step_executor import StopSignal
@@ -24,10 +26,12 @@ from pricing_demo.domain.build_verification import (
     BuildDescription,
     Pair,
     compare_builds,
+    compare_pair_constants,
     instance_pair_contents,
     route_pair_contents,
 )
 from pricing_demo.domain.city_instances import InstanceVersionNotFound
+from pricing_demo.domain.pair_constants import draw_pair_constants
 from pricing_demo.domain.run_recovery import STAGE_ERROR
 from pricing_demo.domain.runs import StepName
 
@@ -45,8 +49,9 @@ class VerifyResult:
 
 class VerifyBuild:
     """Rebuilds the four steps of a built version in a scratch folder, with reuse off, and
-    compares the files and the hub pairs with the stored build. It writes no row: no artefact,
-    link, read-model row, route failure or run."""
+    compares the files and the hub pairs with the stored build, and the per-pair constants drawn
+    from the rebuilt hubs with the stored ones. It writes no row: no artefact, link, read-model
+    row, route failure, pair constant or run."""
 
     def __init__(
         self,
@@ -57,6 +62,8 @@ class VerifyBuild:
         route_failures: RouteFailures,
         preparation: CityPreparation,
         scratch: ScratchBuilds,
+        pairs: CandidatePairs,
+        constants: PairConstantsStore,
     ) -> None:
         self._instances = instances
         self._datasets = datasets
@@ -65,6 +72,8 @@ class VerifyBuild:
         self._route_failures = route_failures
         self._preparation = preparation
         self._scratch = scratch
+        self._pairs = pairs
+        self._constants = constants
 
     def execute(self, version_id: str, stop: StopSignal) -> VerifyResult:
         version = self._instances.get_version(version_id)
@@ -118,7 +127,25 @@ class VerifyBuild:
                 )
             except ValueError as error:
                 return VerifyResult(failure=(StepName.ROUTES, STAGE_ERROR, str(error)))
-            return VerifyResult(comparison=compare_builds(stored, rebuilt))
+            values = version.parameters
+            try:
+                candidate_pairs = self._pairs.pairs_in(
+                    folders[StepName.HUBS], values.min_od_distance_m
+                )
+            except Exception as error:
+                return VerifyResult(failure=(StepName.HUBS, STAGE_ERROR, str(error)))
+            rebuilt_constants = draw_pair_constants(
+                values.seed,
+                candidate_pairs,
+                (values.min_demand, values.max_demand),
+                (values.min_park_time_min, values.max_park_time_min),
+            )
+            constants = compare_pair_constants(
+                self._constants.of_version(version_id), rebuilt_constants
+            )
+            return VerifyResult(
+                comparison=replace(compare_builds(stored, rebuilt), constants=constants)
+            )
         finally:
             self._scratch.remove(root)
 

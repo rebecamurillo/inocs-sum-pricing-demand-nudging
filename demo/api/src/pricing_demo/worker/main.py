@@ -38,6 +38,7 @@ from pricing_demo.application.errors import (
 from pricing_demo.application.ingest_step import StepIngestion
 from pricing_demo.application.ports.bike_station_feed import BikeStationFeed
 from pricing_demo.application.ports.bus_shape_matcher import BusShapeMatcher
+from pricing_demo.application.ports.candidate_pairs import CandidatePairs
 from pricing_demo.application.ports.city_preparation import CityPreparation
 from pricing_demo.application.ports.clock import Clock
 from pricing_demo.application.ports.component_probe import ComponentProbe
@@ -55,6 +56,7 @@ from pricing_demo.application.use_cases.process_next_run import ProcessNextRun
 from pricing_demo.application.use_cases.record_package_fingerprint import (
     RecordPackageFingerprint,
 )
+from pricing_demo.application.use_cases.record_pair_constants import RecordPairConstants
 from pricing_demo.application.use_cases.recover_interrupted_runs import RecoverInterruptedRuns
 from pricing_demo.application.use_cases.refresh_bike_stations import RefreshBikeStations
 from pricing_demo.application.use_cases.report_components import ReportComponents
@@ -88,6 +90,7 @@ from pricing_demo.infrastructure.config.settings import (
 )
 from pricing_demo.infrastructure.fakes.bike_station_feed import FixtureBikeStationFeed
 from pricing_demo.infrastructure.fakes.bus_shape_matcher import FakeBusShapeMatcher
+from pricing_demo.infrastructure.fakes.candidate_pairs import FakeCandidatePairs
 from pricing_demo.infrastructure.fakes.city_preparation import FakeCityPreparation
 from pricing_demo.infrastructure.fakes.component_probe import FakeProbe, FakeSettingsSource
 from pricing_demo.infrastructure.fakes.feed_shapes import FakeFeedShapes
@@ -105,6 +108,7 @@ from pricing_demo.infrastructure.persistence.fake_settings import PostgresFakeSe
 from pricing_demo.infrastructure.persistence.package_fingerprints import (
     PostgresPackageFingerprints,
 )
+from pricing_demo.infrastructure.persistence.pair_constants import PostgresPairConstants
 from pricing_demo.infrastructure.persistence.pricing_versions import PostgresPricingVersions
 from pricing_demo.infrastructure.persistence.read_model import PostgresReadModel
 from pricing_demo.infrastructure.persistence.route_failures import PostgresRouteFailures
@@ -113,6 +117,7 @@ from pricing_demo.infrastructure.persistence.simulations import PostgresSimulati
 from pricing_demo.infrastructure.persistence.solves import PostgresSolves
 from pricing_demo.infrastructure.persistence.worker_registry import PostgresWorkerRegistry
 from pricing_demo.infrastructure.pricing_model.bike_station_feed import PackageBikeStationFeed
+from pricing_demo.infrastructure.pricing_model.candidate_pairs import PackageCandidatePairs
 from pricing_demo.infrastructure.pricing_model.city_preparation import PackageCityPreparation
 from pricing_demo.infrastructure.pricing_model.package_fingerprint import (
     PackageFingerprintReader as PackageSourcesReader,
@@ -185,6 +190,27 @@ def build_city_preparation(
         settings.otp_workers,
         settings.otp_retries,
         settings.otp_retry_wait_s,
+    )
+
+
+def build_candidate_pairs(
+    settings: Settings, engine: Engine, fake_settings: PostgresFakeSettings | None
+) -> CandidatePairs:
+    """The hub pairs of a build, by adapter set: the recording after a build and `verify-build`
+    choose it here, so they cannot drift."""
+    if fake_settings is not None:
+        return FakeCandidatePairs()
+    return PackageCandidatePairs(PostgresArtifacts(engine), settings.data_dir, StageChild())
+
+
+def build_record_pair_constants(
+    settings: Settings, engine: Engine, fake_settings: PostgresFakeSettings | None
+) -> RecordPairConstants:
+    return RecordPairConstants(
+        PostgresCityInstances(engine),
+        PostgresArtifacts(engine),
+        build_candidate_pairs(settings, engine, fake_settings),
+        PostgresPairConstants(engine),
     )
 
 
@@ -352,11 +378,20 @@ def build_worker(settings: Settings) -> BuiltWorker:
         rule,
     )
     logger.info("Adapter set: %s; data directory: %s", settings.adapters, settings.data_dir)
+    pair_constants = build_record_pair_constants(settings, engine, fake_settings)
     worker = RunWorker(
         identity,
         workers,
         RecoverInterruptedRuns(repository, clock),
-        ProcessNextRun(repository, registry, workers, identity, clock, waiter),
+        ProcessNextRun(
+            repository,
+            registry,
+            workers,
+            identity,
+            clock,
+            waiter,
+            record_pair_constants=pair_constants,
+        ),
         ReportComponents(
             probes,
             PostgresComponentReports(engine),
@@ -375,6 +410,7 @@ def build_worker(settings: Settings) -> BuiltWorker:
             PostgresSimulations(engine),
         ),
         simulation_rule=lambda: SimulationRule.of(rule()).record(),
+        pair_constants=pair_constants,
     )
     return BuiltWorker(worker, identity, engine)
 
@@ -462,7 +498,8 @@ def build_build_trip_planner_graph(settings: Settings, engine: Engine) -> BuildT
 
 
 def build_verify_build(settings: Settings, engine: Engine) -> VerifyBuild:
-    """Reads the stored build; the rebuild goes through the same preparation as a build."""
+    """Reads the stored build; the rebuild goes through the same preparation as a build, and
+    its candidate pairs through the same adapter as the recording after a build."""
     fake_settings = PostgresFakeSettings(engine) if settings.adapters == "fake" else None
     return VerifyBuild(
         PostgresCityInstances(engine),
@@ -472,6 +509,8 @@ def build_verify_build(settings: Settings, engine: Engine) -> VerifyBuild:
         PostgresRouteFailures(engine),
         build_city_preparation(settings, fake_settings, SystemWaiter()),
         LocalScratchBuilds(settings.data_dir),
+        build_candidate_pairs(settings, engine, fake_settings),
+        PostgresPairConstants(engine),
     )
 
 
@@ -533,8 +572,9 @@ def parser() -> argparse.ArgumentParser:
 
 
 def run_verify_build(args: argparse.Namespace, settings: Settings, engine: Engine) -> int:
-    """Print one line per step and the verdict: exit 0 when the builds match, 1 when they
-    differ, 2 when the version cannot be verified or a rebuild step fails (reason on stderr)."""
+    """Print one line per step, one for the per-pair constants and the verdict: exit 0 when the
+    builds match, 1 when they differ, 2 when the version cannot be verified or a rebuild step
+    fails (reason on stderr)."""
     stop = threading.Event()
     # SIGINT and SIGTERM stop the rebuild: a stopped rebuild is a failure and leaves no folder.
     signal.signal(signal.SIGTERM, lambda signum, frame: stop.set())

@@ -1,28 +1,37 @@
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 
 import pytest
 
+from pricing_demo.application.ports.artifacts import Artifact
 from pricing_demo.application.ports.worker_registry import WorkerIdentity
 from pricing_demo.application.step_registry import StepRegistry
 from pricing_demo.application.use_cases.cancel_run import CancelRun
 from pricing_demo.application.use_cases.collect_unreferenced import CollectUnreferenced
 from pricing_demo.application.use_cases.process_next_run import ProcessNextRun
+from pricing_demo.application.use_cases.record_pair_constants import RecordPairConstants
 from pricing_demo.application.use_cases.recover_interrupted_runs import RecoverInterruptedRuns
 from pricing_demo.application.use_cases.run_worker import RunWorker
+from pricing_demo.domain.city_instances import InstancePeriod
+from pricing_demo.domain.pair_constants import PairConstant
 from pricing_demo.domain.runs import Run, RunKind, RunState, StepName, StepState
 from pricing_demo.domain.system_status import ComponentStatus
+from pricing_demo.infrastructure.fakes.candidate_pairs import FakeCandidatePairs
+from pricing_demo.infrastructure.fakes.city_preparation import hub_pairs
 from pricing_demo.infrastructure.fakes.clock import FixedClock
 from pricing_demo.infrastructure.fakes.component_reports import InMemoryComponentReports
+from pricing_demo.infrastructure.fakes.pair_constants import InMemoryPairConstants
 from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
 from pricing_demo.infrastructure.fakes.waiter import FakeWaiter
 from pricing_demo.infrastructure.fakes.worker_registry import InMemoryWorkerRegistry
+from tests.support.builds import SLUG, MemoryBuilds
 from tests.support.reporting import REPORT_EVERY, quiet_fingerprint, quiet_report
 from tests.support.runs import (
     T0,
     BlockingExecutor,
+    FailingExecutor,
     GatedExecutor,
     RecordingExecutor,
     later,
@@ -665,3 +674,192 @@ def test_a_heartbeat_after_the_rule_changed_records_the_new_rule() -> None:
     rig.worker.run(rig.until)
 
     assert rig.workers.rows["w-1"].simulation_rule == staged
+
+
+# -- the per-pair constants: recorded after a build, backfilled at the start ---------------
+
+
+class ObservedConstants(InMemoryPairConstants):
+    """Records, at each write, the state of the run `stale` and the collections made so far."""
+
+    def __init__(self, rig: "ConstantsRig", fail_for: tuple[str, ...]) -> None:
+        super().__init__(fail_for)
+        self.rig = rig
+        self.seen: list[tuple[str, RunState | None, int]] = []
+
+    def add(self, version_id: str, constants: Sequence[PairConstant], rule_id: str) -> None:
+        stale = self.rig.runs.get("stale")
+        self.seen.append(
+            (version_id, None if stale is None else stale.state, len(self.rig.collect.calls))
+        )
+        super().add(version_id, constants, rule_id)
+
+
+class ConstantsRig(Rig):
+    """The same worker given `record_pair_constants` and `pair_constants`, on two saved versions
+    whose hubs are linked and which have no constants yet."""
+
+    def __init__(self, fail_for: tuple[str, ...] = ()) -> None:
+        super().__init__()
+        self.builds = MemoryBuilds(now=T0)
+        self.builds.add_draft()
+        self.instances = self.builds.instances
+        self.artifacts = self.builds.artifacts
+        self.artifacts.add(
+            Artifact("hubs-1", StepName.HUBS, {}, (), "artifacts/hubs/hubs-1", "f" * 64, T0)
+        )
+        first = self.instances.get_version(V1)
+        assert first is not None
+        self.instances.seal(V1, T0)
+        self.instances.create_draft(SLUG, V1, first.parameters, T0, no_period)
+        self.instances.seal(V2, T0)
+        for version_id in (V1, V2):
+            self.artifacts.link(version_id, StepName.HUBS, "hubs-1")
+        self.constants = ObservedConstants(self, fail_for)
+        self.collect = CountingCollect()
+        self.collect.clock = self.clock
+        self.recorder = RecordPairConstants(
+            self.instances, self.artifacts, FakeCandidatePairs(), self.constants
+        )
+        self.process = ProcessNextRun(
+            self.runs,
+            self.registry,
+            self.workers,
+            self.identity,
+            self.clock,
+            self.waiter,
+            record_pair_constants=self.recorder,
+        )
+        self.worker = RunWorker(
+            self.identity,
+            self.workers,
+            RecoverInterruptedRuns(self.runs, self.clock),
+            self.process,
+            quiet_report(self.clock),
+            REPORT_EVERY,
+            self.clock,
+            self.waiter,
+            quiet_fingerprint(self.clock),
+            collect=self.collect,  # type: ignore[arg-type]
+            pair_constants=self.recorder,
+        )
+
+    def build_steps(self, executor: object) -> None:
+        for name in BUILD_STEP_NAMES:
+            self.registry.register(name, executor)  # type: ignore[arg-type]
+
+
+def no_period(version_id: str) -> InstancePeriod:
+    raise AssertionError("the period is no longer stored")
+
+
+V1, V2 = f"{SLUG}.v1", f"{SLUG}.v2"
+BUILD_STEP_NAMES = (StepName.AREA, StepName.HUBS, StepName.ROUTES, StepName.TRAVELLERS_AND_BIKES)
+
+
+def test_a_build_run_that_succeeds_records_its_versions_pair_constants() -> None:
+    rig = ConstantsRig()
+    rig.build_steps(RecordingExecutor([]))
+    rig.runs.add(make_run("r1", subject_id=V1))
+
+    assert rig.process.execute() is True
+
+    assert rig.stored().state is RunState.SUCCEEDED
+    assert len(rig.constants.of_version(V1)) == len(hub_pairs())
+    assert not rig.constants.has(V2)
+
+
+def test_a_build_run_that_fails_records_nothing() -> None:
+    rig = ConstantsRig()
+    rig.build_steps(RecordingExecutor([]))
+    rig.registry.register(StepName.ROUTES, FailingExecutor())
+    rig.runs.add(make_run("r1", subject_id=V1))
+
+    rig.process.execute()
+
+    assert rig.stored().state is RunState.FAILED
+    assert rig.constants.seen == []
+
+
+def test_a_pricing_or_simulation_run_records_nothing() -> None:
+    rig = ConstantsRig()
+    rig.registry.register(StepName.PRICING_MODEL, RecordingExecutor([]))
+    rig.registry.register(StepName.TRAVELLER_SIMULATION, RecordingExecutor([]))
+    rig.runs.add(make_run("r1", kind=RunKind.PRICING, subject_id=f"{V1}.A"))
+    rig.runs.add(make_run("r2", kind=RunKind.SIMULATION, subject_id=f"{V1}.A", queued_at=later(1)))
+
+    rig.process.execute()
+    rig.process.execute()
+
+    assert rig.stored("r1").state is RunState.SUCCEEDED
+    assert rig.stored("r2").state is RunState.SUCCEEDED
+    assert rig.constants.seen == []
+
+
+def test_a_recording_that_raises_is_logged_and_the_run_stays_succeeded(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    rig = ConstantsRig(fail_for=(V1,))
+    rig.build_steps(RecordingExecutor([]))
+    rig.runs.add(make_run("r1", subject_id=V1))
+
+    rig.process.execute()
+
+    assert rig.stored().state is RunState.SUCCEEDED
+    assert not rig.constants.has(V1)
+    assert "r1" in caplog.text
+    assert V1 in caplog.text
+
+
+def test_the_worker_backfills_once_at_its_start_after_the_recovery_and_before_the_collection() -> (
+    None
+):
+    rig = ConstantsRig()
+    rig.clock.set(later(1000))
+    rig.runs.add(stale_run("stale", heartbeat_age=120))
+
+    rig.worker.start()
+    rig.stop_at(1003)
+    rig.worker.run(rig.until)
+
+    assert rig.constants.seen == [(V1, RunState.QUEUED, 0), (V2, RunState.QUEUED, 0)]
+    assert rig.collect.calls == [later(1000)]
+    assert rig.constants.has(V1)
+    assert rig.constants.has(V2)
+
+
+def test_a_version_whose_backfill_raises_is_logged_and_the_worker_goes_on(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    rig = ConstantsRig(fail_for=(V1,))
+    log: list[str] = []
+    rig.registry.register(StepName.AREA, RecordingExecutor(log))
+    rig.runs.add(make_run("r1", subject_id="other.v1", steps=(step(1, StepName.AREA),)))
+
+    rig.worker.start()
+    rig.stop_at(3)
+    rig.worker.run(rig.until)
+
+    assert not rig.constants.has(V1)
+    assert rig.constants.has(V2)
+    assert V1 in caplog.text
+    assert log == ["r1:area"]
+    assert rig.stored().state is RunState.SUCCEEDED
+
+
+def test_an_enumeration_that_fails_at_the_start_does_not_stop_the_worker(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    rig = ConstantsRig()
+
+    def broken_menu() -> list[object]:
+        raise ConnectionError("the database is restarting")
+
+    rig.instances.menu = broken_menu  # type: ignore[method-assign, assignment]
+    rig.worker.start()
+    rig.stop_at(2)
+    rig.worker.run(rig.until)
+
+    assert "pair constants" in caplog.text
+    assert rig.collect.calls == [T0]
+    assert rig.waiter.calls == 2
