@@ -64,6 +64,8 @@ const versionWire = {
     run_id: 'run-1',
   },
   build_plan: { steps: [], build_verdict: { allowed: true, reasons: [] } },
+  baseline: { lowest: 10, highest: 70, total: 72240 },
+  last_slot_duration_s: 4020,
 };
 
 const draftWire = {
@@ -79,6 +81,8 @@ const draftWire = {
   routes: null,
   created_at: '2026-11-24T10:00:00Z',
   package_defaults: { ...versionWire.parameters, max_inventory_pct: 1 },
+  baseline: { lowest: 10, highest: 70, total: null },
+  last_slot_duration_s: null,
   rules: [
     {
       rule: 'min_trip_distance_above_grouping',
@@ -214,8 +218,52 @@ describe('HttpCityInstanceGateway', () => {
         retries: 3,
         runId: 'run-1',
       },
+      baseline: { lowest: 10, highest: 70, total: 72240 },
+      lastSlotDurationS: 4020,
     });
     expect(version?.sealedAt?.toISOString()).toBe('2026-11-12T10:00:00.000Z');
+  });
+
+  it('maps a version whose baselines are not stored yet and that has no measured slot', async () => {
+    const { gateway } = gatewayAnswering(Response.json(draftWire));
+
+    expect(await gateway.version('geneva-3km.v2')).toMatchObject({
+      baseline: { lowest: 10, highest: 70, total: null },
+      lastSlotDurationS: null,
+    });
+  });
+
+  it('reads the dates offered and the trip planner window', async () => {
+    const { gateway, fetchFake } = gatewayAnswering(
+      Response.json({
+        dates: ['2025-03-10', '2025-03-11'],
+        window: { start: '2024-12-15', end: '2025-12-13' },
+      }),
+    );
+
+    expect(await gateway.dates('geneva-3km.v1')).toEqual({
+      dates: ['2025-03-10', '2025-03-11'],
+      window: { start: '2024-12-15', end: '2025-12-13' },
+    });
+    expect(fetchFake.mock.calls[0]?.[0]).toBe('/api/v1/instance-versions/geneva-3km.v1/dates');
+  });
+
+  it('rejects the dates read with the code of a 409', async () => {
+    const failure = await failureOf(
+      gatewayAnswering(
+        Response.json(
+          {
+            type: 'about:blank',
+            title: 'Conflict',
+            status: 409,
+            code: 'timetable_mismatch',
+            detail: 'The trip planner runs another timetable.',
+          },
+          { status: 409 },
+        ),
+      ).gateway.dates('geneva-3km.v1'),
+    );
+    expect(failure.code).toBe('timetable_mismatch');
   });
 
   it('maps a draft: no save instant, no counts, no routes', async () => {

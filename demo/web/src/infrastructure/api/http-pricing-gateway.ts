@@ -68,6 +68,11 @@ function toVersion(wire: Schemas['PricingVersionResource']): PricingVersion {
       slot: item.slot,
       level: item.level,
       isLast: item.is_last,
+      travellers: {
+        perPairLow: item.travellers.per_pair_low,
+        perPairHigh: item.travellers.per_pair_high,
+        total: item.travellers.total,
+      },
     })),
     keptFrom:
       wire.kept_from === null ? null : { id: wire.kept_from.id, letter: wire.kept_from.letter },

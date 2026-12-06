@@ -13,7 +13,16 @@ export const PRICING_GOAL_NAMES = [
 
 export type PricingGoalName = (typeof PRICING_GOAL_NAMES)[number];
 export type PricingGoals = Readonly<Record<PricingGoalName, number>>;
-export type PricingChanges = Partial<Record<PricingGoalName, number>> & { name?: string };
+/**
+ * What one `PATCH` sends: goals and the name, or the day, or the levels. The day writes of S-1
+ * send `day` or `levels` alone; the goals' autosave never sends either.
+ */
+export type PricingChanges = Partial<Record<PricingGoalName, number>> & {
+  name?: string;
+  day?: PricingDay;
+  /** The level of every slot of the day's grid, by its `HHMM`: complete, as the API reads it. */
+  levels?: Readonly<Record<string, number>>;
+};
 
 export type PricingVersionState =
   'draft' | 'queued' | 'running' | 'failed' | 'cancelled' | 'result';
@@ -26,11 +35,23 @@ export interface PricingRule {
   readonly message: string;
 }
 
+/**
+ * A slot's travellers at its level (rule `baseline-per-pair v1`): a hub pair's travellers from the
+ * lowest and from the highest baseline, and their sum over the hub pairs (null until the instance
+ * version's baselines are stored).
+ */
+export interface SlotTravellers {
+  readonly perPairLow: number;
+  readonly perPairHigh: number;
+  readonly total: number | null;
+}
+
 /** One slot of a version's day: its time `HHMM`, its demand level in percent, whether it is the last. */
 export interface PricingSlot {
   readonly slot: string;
   readonly level: number;
   readonly isLast: boolean;
+  readonly travellers: SlotTravellers;
 }
 
 /** The day a version prices: its date (null until set), first and last slot `HHMM`, minutes between slots. */

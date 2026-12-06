@@ -22,9 +22,12 @@ import {
   PRICING_GOAL_NAMES,
   pricingVersionId,
   type PricingChanges,
+  type PricingDay,
   type PricingGoals,
   type PricingRule,
+  type PricingSlot,
   type PricingVersion,
+  type SlotTravellers,
 } from '../../domain/pricing-version';
 import type { Showcase } from '../../domain/showcase';
 import type { PricingGateway } from './pricing-gateway';
@@ -136,6 +139,49 @@ export function pricingRulesOf(goals: PricingGoals): PricingRule[] {
   ];
 }
 
+/** The sample instance version's travellers at 100 %: its baseline, 10 to 70 per hub pair, 72 240 in all. */
+export const SAMPLE_TRAVELLERS: SlotTravellers = { perPairLow: 10, perPairHigh: 70, total: 72240 };
+
+const scaled = (value: number, level: number): number => Math.floor((value * level + 50) / 100);
+
+/** The sample's travellers at a level, as the API computes them: rounded half up, at least 1 per hub pair. */
+export function sampleSlotTravellers(level: number): SlotTravellers {
+  return {
+    perPairLow: Math.max(1, scaled(SAMPLE_TRAVELLERS.perPairLow, level)),
+    perPairHigh: Math.max(1, scaled(SAMPLE_TRAVELLERS.perPairHigh, level)),
+    total: SAMPLE_TRAVELLERS.total === null ? null : scaled(SAMPLE_TRAVELLERS.total, level),
+  };
+}
+
+const minutesOf = (time: string): number =>
+  Number(time.slice(0, 2)) * 60 + Number(time.slice(2, 4));
+const timeOf = (minutes: number): string =>
+  `${String(Math.floor(minutes / 60)).padStart(2, '0')}${String(minutes % 60).padStart(2, '0')}`;
+
+/**
+ * The slots of a day as the API derives them: from `from` by `every` minutes up to the last time
+ * not after `to` (one slot when `to` is not after `from`: the fake never refuses), each at
+ * `levelAt(time)` with the sample's travellers at that level.
+ */
+export function sampleDaySlots(
+  day: Pick<PricingDay, 'from' | 'to' | 'every'>,
+  levelAt: (time: string) => number = () => 100,
+): PricingSlot[] {
+  const start = minutesOf(day.from);
+  const end = Math.max(minutesOf(day.to), start);
+  const times: string[] = [];
+  for (let at = start; at <= end; at += day.every) times.push(timeOf(at));
+  return times.map((slot, index) => {
+    const level = levelAt(slot);
+    return {
+      slot,
+      level,
+      isLast: index === times.length - 1,
+      travellers: sampleSlotTravellers(level),
+    };
+  });
+}
+
 /** A draft of the sample instance version, its goals the defaults (or `goals` on top of them). */
 export function samplePricingDraft(
   overrides: Partial<Omit<PricingVersion, 'goals'>> & { goals?: Partial<PricingGoals> } = {},
@@ -156,7 +202,7 @@ export function samplePricingDraft(
     // A version priced as the one period: the traveller view offers it.
     day: { date: '2025-03-10', from: '0830', to: '0830', every: 60 },
     origin: 'one_period',
-    slots: [{ slot: '0830', level: 100, isLast: true }],
+    slots: [{ slot: '0830', level: 100, isLast: true, travellers: SAMPLE_TRAVELLERS }],
     rules: pricingRulesOf(goals),
     lastDurationS: null,
     ...rest,
@@ -892,10 +938,23 @@ export function fakePricing(
         const value = changes[name];
         if (value !== undefined) goals[name] = value;
       }
+      // The day and the levels as the API stores them: a new grid keeps the level of each time
+      // still on it; given levels are complete, a slot absent from them is at 100.
+      const day = changes.day ?? found.day;
+      const storedLevels = new Map(found.slots.map((item) => [item.slot, item.level]));
+      const { levels } = changes;
+      const slots =
+        changes.day === undefined && levels === undefined
+          ? found.slots
+          : sampleDaySlots(day, (time) =>
+              levels === undefined ? (storedLevels.get(time) ?? 100) : (levels[time] ?? 100),
+            );
       const next = {
         ...found,
         name: changes.name?.trim() ?? found.name,
         goals: goals as unknown as PricingGoals,
+        day,
+        slots,
       };
       return Promise.resolve(replace({ ...next, rules: pricingRulesOf(next.goals) }));
     },

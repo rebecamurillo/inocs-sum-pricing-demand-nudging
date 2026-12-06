@@ -123,44 +123,6 @@
   background: var(--tint-2);
 }
 
-.hours {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-}
-
-.hour {
-  min-width: 2rem;
-  padding: 0.125rem 0.25rem;
-  font: inherit;
-  color: var(--ink);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-
-.hour[aria-pressed='true'] {
-  color: #ffffff;
-  background: var(--blue);
-  border-color: var(--blue);
-}
-
-.hour:disabled {
-  color: var(--ink-2);
-  background: var(--tint-2);
-  cursor: not-allowed;
-}
-
-.tag {
-  display: inline-block;
-  padding: 0 0.375rem;
-  font-size: 0.7em;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  background: #f5e27a;
-  border-radius: 4px;
-}
-
 .field {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -303,6 +265,16 @@
   gap: 0.25rem 1.5rem;
   margin: 1rem 0 0;
   color: var(--ink-2);
+}
+
+.runLine > span:first-child {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* Step 1 spans the width of the form: its slot cells keep one row. */
+.dayStep {
+  margin: 0 0 0.5rem;
 }
 
 .banners {

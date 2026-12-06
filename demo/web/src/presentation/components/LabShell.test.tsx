@@ -1435,9 +1435,8 @@ describe('LabShell · pricing versions', () => {
         /Pricing runs are off: this machine has Gurobi's size-limited licence/,
       ),
     ).toHaveLength(2);
-    expect(
-      screen.getByRole('button', { name: 'Run the pricing model · 08:00–09:00' }),
-    ).toBeDisabled();
+    // The sample draft's day has one slot; the button stays disabled until the day run (H2.1).
+    expect(screen.getByRole('button', { name: 'Run the pricing model · 1 slot' })).toBeDisabled();
   });
 });
 

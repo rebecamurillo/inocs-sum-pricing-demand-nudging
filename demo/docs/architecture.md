@@ -792,9 +792,19 @@ instance version's routing moment ("Mon 10 Mar 2025 · 08:30"), and gives
   without changing the stored choice; the `result` route (L-3, below) is recognised for every
   version state. Every sentence and figure (cost message, weight bars, ranking line, example ride,
   number line, rules lines, banners, menu states) is a pure function of
-  `domain/pricing-goals-text.ts`. The form saves through the generic `useAutosave` (one `PATCH` 500 ms
-  after the last change; the Name rides in the same map) and "Run the pricing model" awaits the
-  flushed save before the `POST`. `PricingDetailsPanel` is the 400 px "How the model reads these
+  `domain/pricing-goals-text.ts`. The goals and the Name save through the generic `useAutosave` (one
+  `PATCH` 500 ms after the last change; the Name rides in the same map). Step 1, "Day to price"
+  (S-1, `DayToPrice`), sets the day: the date field lists `GET /instance-versions/{id}/dates`
+  (`CityInstanceGateway.dates`, `useServiceDates`; a 409 disables it with the trip planner's
+  reason), From, To and Every, and the slot cells with their demand levels; every sentence and
+  figure of it is a pure function of `domain/day-text.ts`, and the slot line, the travellers and
+  the grid are read from the version's answer, never computed again in the web. The day and the
+  levels are saved by their own writer, `presentation/hooks/useDayWrites.ts`: a `PATCH` `{day}`
+  or `{levels}` alone (500 ms after a From, To, Every or level change, at once for a date),
+  never mixed with each other or with a goal, chained through the autosave's `after` so that no
+  two `PATCH`es of the form overlap; a failed write shows the stored day again. "Run the pricing
+  model · {n} slots" is shown disabled until the day run exists (story H2.1); its flush awaits
+  the autosave, then the day writes, before the `POST`. `PricingDetailsPanel` is the 400 px "How the model reads these
   values" panel. A pricing version also carries `kept_from` (the sealed version its kept values came
   from; column `pricing_versions.kept_from_id`) and `last_duration_s` (the last done `pricing_model`
   step on the same data set and radius).

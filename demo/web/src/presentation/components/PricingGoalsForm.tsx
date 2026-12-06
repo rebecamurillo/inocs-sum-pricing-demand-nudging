@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { ApiProblemError } from '../../application/errors';
+import type { InstanceVersion } from '../../domain/city-instance';
+import { AC14_SENTENCE, DATES_REFUSAL_CODES, datesRefusal, runLabel } from '../../domain/day-text';
 import { draftSaved } from '../../domain/draft-text';
 import { versionTag } from '../../domain/l1-text';
 import {
@@ -9,10 +12,6 @@ import {
   LOWEST_FIELD,
   NAME_LABEL,
   NAME_PLACEHOLDER,
-  NEXT_VERSION,
-  NEXT_VERSION_TAG,
-  PERIOD_HOURS,
-  PERIOD_SENTENCE,
   PRICING_BRIEF,
   PRICING_HEADING,
   PRICING_SENTENCE,
@@ -21,9 +20,7 @@ import {
   PROFIT_SENTENCE,
   RIDERSHIP_FIELD,
   RULES_BEFORE_RUNNING,
-  RUN_LABEL,
   SEALED_NOTE,
-  SELECTED_HOUR,
   STEP_1,
   STEP_2,
   STEP_3,
@@ -33,7 +30,6 @@ import {
   failedFields,
   goalBars,
   goalText,
-  hourLabel,
   parseGoalInput,
   pricingBannerSentences,
   pricingPrimaryState,
@@ -48,16 +44,19 @@ import {
   isDefaultName,
   pricingVersionId,
   type PricingChanges,
+  type PricingDay,
   type PricingGoalName,
   type PricingGoals,
   type PricingVersion,
 } from '../../domain/pricing-version';
-import type { LabRoute } from '../../domain/route';
+import { serialiseRoute, type LabRoute } from '../../domain/route';
 import { missingPricingVersionLabel, nothingAtThisLink } from '../../domain/unknown-link';
-import { useInstanceView } from '../hooks/useCityInstances';
+import { useInstanceView, useServiceDates } from '../hooks/useCityInstances';
 import { useAutosave } from '../hooks/useAutosave';
+import { useDayWrites, type DayChange, type DayWriteOutcome } from '../hooks/useDayWrites';
 import { useSystemStatus } from '../hooks/useSystemStatus';
 import { usePricingActions, usePricingVersion } from '../hooks/usePricingVersions';
+import { DayToPrice, type DatesState, type DayTimes } from './DayToPrice';
 import { LoadingCard } from './LoadingCard';
 import { PricingDetailsPanel } from './PricingDetailsPanel';
 import styles from './PricingGoalsForm.module.css';
@@ -74,8 +73,22 @@ interface PricingGoalsFormProps {
 interface EditorProps extends Omit<PricingGoalsFormProps, 'letter'> {
   readonly version: PricingVersion;
   readonly instanceLabel: string;
-  readonly hubPairs: number | null;
+  readonly instance: InstanceVersion;
 }
+
+/** A failure text and when it was set: the line under the form shows the one set last. */
+interface Stamped {
+  readonly text: string;
+  readonly at: number;
+}
+
+const errorText = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+const levelsOf = (version: PricingVersion): Readonly<Record<string, number>> =>
+  Object.fromEntries(version.slots.map((item) => [item.slot, item.level]));
+
+const timesOf = (day: PricingDay): DayTimes => ({ from: day.from, to: day.to, every: day.every });
 
 function StepHead({
   step,
@@ -112,7 +125,7 @@ function Editor({
   instanceId,
   number,
   instanceLabel,
-  hubPairs,
+  instance,
   advancedView,
   onNavigate,
 }: EditorProps) {
@@ -128,28 +141,155 @@ function Editor({
   const [panel, setPanel] = useState<ExplainTopic | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [runNote, setRunNote] = useState<string | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
-  const [openedFrom, setOpenedFrom] = useState<ExplainTopic>('period');
+  const [openedFrom, setOpenedFrom] = useState<ExplainTopic>('day');
 
+  // Two failure lines, one shown: the goals' autosave, the run and the discard set `failure`;
+  // the day writes set `dayFailure`. The one set last shows.
+  const stamp = useRef(0);
+  const [failure, setFailureState] = useState<Stamped | null>(null);
+  const [dayFailure, setDayFailureState] = useState<Stamped | null>(null);
+  const failureRef = useRef<Stamped | null>(null);
+  const setFailure = (text: string | null) => {
+    stamp.current += 1;
+    failureRef.current = text === null ? null : { text, at: stamp.current };
+    setFailureState(failureRef.current);
+  };
+  const setDayFailure = (text: string | null) => {
+    stamp.current += 1;
+    setDayFailureState(text === null ? null : { text, at: stamp.current });
+  };
   const reportFailure = (error: unknown) => {
-    setFailure(error instanceof Error ? error.message : String(error));
+    setFailure(errorText(error));
+  };
+
+  // The day of S-1. The last answer of any `PATCH` of the form is what is stored; the pickers,
+  // the date field and the levels show what was chosen, the slot line and the figures read the
+  // answer.
+  const lastAnswer = useRef<PricingVersion>(version);
+  const [times, setTimesState] = useState<DayTimes>(() => timesOf(version.day));
+  const timesRef = useRef(times);
+  const setTimes = (next: DayTimes) => {
+    timesRef.current = next;
+    setTimesState(next);
+  };
+  const [date, setDate] = useState<string | null>(version.day.date);
+  const [levels, setLevels] = useState<Readonly<Record<string, number>>>(() => levelsOf(version));
+  // The levels of the last levels change scheduled, until its write settles: while one is
+  // unsettled an answer's slots do not replace the levels shown.
+  const levelsUnsettled = useRef<Readonly<Record<string, number>> | null>(null);
+  const [toMessage, setToMessage] = useState(false);
+  // A date's `PATCH` refused with a 409: the field keeps that state until S-1 is reloaded.
+  const [dateRefusal, setDateRefusal] = useState<string | null>(null);
+  const lastDayError = useRef<unknown>(null);
+  const datesQuery = useServiceDates(version.instanceVersionId);
+
+  /** Every answer of a `PATCH` of the form: the stored day, and the levels when none is unsettled. */
+  const received = (answer: PricingVersion) => {
+    lastAnswer.current = answer;
+    if (levelsUnsettled.current === null) setLevels(levelsOf(answer));
+  };
+
+  /** Shows what the last answer stored: the pickers, the date and the levels. */
+  const showStored = () => {
+    const stored = lastAnswer.current;
+    setTimes(timesOf(stored.day));
+    setDate(stored.day.date);
+    levelsUnsettled.current = null;
+    setLevels(levelsOf(stored));
+    setToMessage(false);
+  };
+
+  const writeDay = async (change: DayChange): Promise<DayWriteOutcome> => {
+    const stored = lastAnswer.current.day;
+    const changes: PricingChanges =
+      change.kind === 'levels'
+        ? { levels: change.levels }
+        : change.kind === 'times'
+          ? { day: { date: stored.date, from: change.from, to: change.to, every: change.every } }
+          : { day: { ...stored, date: change.date } };
+    let answer: PricingVersion;
+    try {
+      answer = await actions.patch(version.id, changes);
+    } catch (error) {
+      if (!(error instanceof ApiProblemError)) throw error;
+      if (change.kind === 'times' && error.code === 'to_not_after_from') {
+        setToMessage(true);
+        setDayFailure(null);
+        return 'refused';
+      }
+      if (change.kind === 'date' && DATES_REFUSAL_CODES.has(error.code)) {
+        setDate(lastAnswer.current.day.date);
+        setDateRefusal(error.code);
+        setDayFailure(null);
+        return 'refused';
+      }
+      if (change.kind === 'date' && error.code === 'date_not_offered') {
+        // The trip planner's window moved since the dates were read.
+        setDate(lastAnswer.current.day.date);
+        void datesQuery.refetch();
+        setDayFailure(null);
+        return 'refused';
+      }
+      throw error;
+    }
+    if (change.kind === 'levels' && levelsUnsettled.current === change.levels) {
+      levelsUnsettled.current = null;
+    }
+    received(answer);
+    const shown = timesRef.current;
+    if (change.kind === 'times' && change.from === shown.from && change.to === shown.to) {
+      setToMessage(false);
+    }
+    setDayFailure(null);
+    // A goal still unsent is not saved.
+    if (failureRef.current === null) setSavedAt(new Date());
+    return 'stored';
   };
 
   const autosave = useAutosave<PricingChanges>(async (changes) => {
+    let answer: PricingVersion;
     try {
-      await actions.patch(version.id, changes);
+      answer = await actions.patch(version.id, changes);
     } catch (error) {
       // Kept pending by the autosave; the next change or the run sends it again.
       reportFailure(error);
       throw error;
     }
+    received(answer);
     setFailure(null);
     setSavedAt(new Date());
+  });
+
+  const dayWrites = useDayWrites({
+    write: writeDay,
+    after: autosave.after,
+    onFailed: (error) => {
+      lastDayError.current = error;
+      setDayFailure(errorText(error));
+      showStored();
+    },
   });
 
   // Once the run or the discard is sent, a change would reach a sealed or deleted draft.
   const closing = actions.run.isPending || actions.discard.isPending;
   const readOnly = sealed || closing;
+
+  const onTimes = (next: DayTimes) => {
+    if (readOnly) return;
+    setTimes(next);
+    dayWrites.schedule({ kind: 'times', ...next });
+  };
+  const onDate = (next: string) => {
+    if (readOnly || dayWrites.dateBusy) return;
+    setDate(next);
+    dayWrites.schedule({ kind: 'date', date: next });
+  };
+  const onLevels = (next: Readonly<Record<string, number>>) => {
+    if (readOnly || dayWrites.dayBusy) return;
+    setLevels(next);
+    levelsUnsettled.current = next;
+    dayWrites.schedule({ kind: 'levels', levels: next });
+  };
 
   const onType = (name: PricingGoalName, text: string) => {
     if (readOnly) return;
@@ -185,20 +325,59 @@ function Editor({
     document.querySelector<HTMLElement>(`[data-explain="${openedFrom}"]`)?.focus();
   };
 
+  const instanceRoute: LabRoute = {
+    kind: 'instance',
+    instance: { instanceId, version: number },
+    period: null,
+  };
   const openInstance = () => {
-    onNavigate({ kind: 'instance', instance: { instanceId, version: number }, period: null });
+    onNavigate(instanceRoute);
   };
   const discard = () => {
     autosave.cancel();
+    dayWrites.cancel();
     // After the send in flight, so that no PATCH reaches the draft once it is deleted.
-    autosave.after(() => actions.discard.mutateAsync(version)).then(openInstance, reportFailure);
+    autosave
+      .after(() => actions.discard.mutateAsync(version))
+      .then(openInstance, (error: unknown) => {
+        // The screen never keeps a change the day writes dropped.
+        showStored();
+        reportFailure(error);
+      });
   };
   const run = () => {
     setRunNote(null);
-    actions.run.mutateAsync({ id: version.id, flush: autosave.flush }).then((result) => {
-      if (result.kind === 'refused') setRunNote(result.detail);
-    }, reportFailure);
+    const since = dayWrites.mark();
+    const flush = async () => {
+      await autosave.flush();
+      await dayWrites.flush(since);
+    };
+    actions.run.mutateAsync({ id: version.id, flush }).then(
+      (result) => {
+        if (result.kind === 'refused') setRunNote(result.detail);
+      },
+      (error: unknown) => {
+        // A day write's failure is shown once, by its own line.
+        if (error !== lastDayError.current) reportFailure(error);
+      },
+    );
   };
+
+  const dates = ((): DatesState => {
+    if (dateRefusal !== null) return { kind: 'refused', text: datesRefusal(dateRefusal) ?? '' };
+    if (datesQuery.data !== undefined) return { kind: 'ready', dates: datesQuery.data };
+    if (datesQuery.error !== null) {
+      const code = datesQuery.error instanceof ApiProblemError ? datesQuery.error.code : '';
+      return { kind: 'refused', text: datesRefusal(code) ?? datesQuery.error.message };
+    }
+    return { kind: 'reading' };
+  })();
+  const shownFailure =
+    failure === null
+      ? dayFailure
+      : dayFailure === null || failure.at > dayFailure.at
+        ? failure
+        : dayFailure;
 
   const failed = failedFields(version.rules);
   const primary = pricingPrimaryState(version.rules, status);
@@ -312,44 +491,36 @@ function Editor({
         </div>
         {sealed && <p className={styles.sentence}>{SEALED_NOTE}</p>}
 
+        <section className={styles.dayStep} aria-label={STEP_1.title}>
+          <StepHead
+            step={STEP_1}
+            heading={STEP_1.title}
+            explain={{ topic: 'day', open: openPanel('day') }}
+          />
+          <DayToPrice
+            instanceLabel={instanceLabel}
+            baseline={instance.baseline}
+            fixedCapacity={instance.parameters.fixedCapacity}
+            day={version.day}
+            slots={version.slots}
+            levels={levels}
+            times={times}
+            date={date}
+            dates={dates}
+            toMessage={toMessage}
+            readOnly={readOnly}
+            dayBusy={dayWrites.dayBusy}
+            dateBusy={dayWrites.dateBusy}
+            editInstanceHref={serialiseRoute(instanceRoute)}
+            onEditInstance={openInstance}
+            onTimes={onTimes}
+            onDate={onDate}
+            onLevels={onLevels}
+          />
+        </section>
+
         <div className={styles.steps}>
           <div className={styles.column}>
-            <section aria-label={STEP_1.title}>
-              <StepHead
-                step={STEP_1}
-                heading={STEP_1.title}
-                explain={{ topic: 'period', open: openPanel('period') }}
-              />
-              <div className={styles.hours} role="group" aria-label="Periods to price, Monday">
-                {PERIOD_HOURS.map((hour) =>
-                  hour === SELECTED_HOUR ? (
-                    <button
-                      key={hour}
-                      type="button"
-                      className={styles.hour}
-                      aria-pressed="true"
-                      aria-label={hourLabel(hour)}
-                    >
-                      {hour}
-                    </button>
-                  ) : (
-                    <button
-                      key={hour}
-                      type="button"
-                      className={styles.hour}
-                      disabled
-                      title={NEXT_VERSION}
-                      aria-label={hourLabel(hour)}
-                    >
-                      {hour}
-                    </button>
-                  ),
-                )}
-              </div>
-              <p className={styles.sentence}>
-                {PERIOD_SENTENCE} <span className={styles.tag}>{NEXT_VERSION_TAG}</span>
-              </p>
-            </section>
             <section aria-label={STEP_2.title}>
               <StepHead
                 step={STEP_2}
@@ -404,7 +575,7 @@ function Editor({
         </div>
 
         <p className={styles.runLine}>
-          {thisRunLine(instanceLabel, hubPairs, version.lastDurationS).map((part) => (
+          {thisRunLine(version.slots.length, instance.lastSlotDurationS).map((part) => (
             <span key={part}>{part}</span>
           ))}
         </p>
@@ -424,10 +595,11 @@ function Editor({
               <button
                 type="button"
                 className={styles.primary}
-                disabled={primary.disabled || actions.run.isPending}
+                // Disabled until the day run exists (story H2.1).
+                disabled
                 onClick={run}
               >
-                {RUN_LABEL}
+                {runLabel(version.slots.length)}
               </button>
               {confirming ? (
                 <span className={styles.confirm}>
@@ -471,7 +643,12 @@ function Editor({
             </div>
           </>
         )}
-        {failure !== null && <p className={styles.error}>{failure}</p>}
+        {!sealed && <p className={styles.note}>{AC14_SENTENCE}</p>}
+        {shownFailure !== null && (
+          <p className={styles.error} role="alert">
+            {shownFailure.text}
+          </p>
+        )}
       </div>
       {panel !== null && (
         <PricingDetailsPanel topic={panel} goals={goals} onTopic={setPanel} onClose={closePanel} />
@@ -492,7 +669,7 @@ export function PricingGoalsForm(props: PricingGoalsFormProps) {
   }
   const instanceName = view.data?.instanceName ?? props.instanceId;
   const label = `${instanceName} ${versionTag(props.number)}`;
-  if (query.data === null) {
+  if (query.data === null || view.data === null) {
     return <p>{nothingAtThisLink(label, missingPricingVersionLabel(props.letter))}</p>;
   }
   return (
@@ -501,7 +678,7 @@ export function PricingGoalsForm(props: PricingGoalsFormProps) {
       {...props}
       version={query.data}
       instanceLabel={label}
-      hubPairs={view.data?.version.counts?.hubPairsWithRoutes ?? null}
+      instance={view.data.version}
     />
   );
 }

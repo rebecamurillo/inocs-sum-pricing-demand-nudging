@@ -28,7 +28,14 @@ const wire = {
   },
   day: { date: null, from: '0600', to: '1800', every: 60 },
   origin: 'day',
-  slots: [{ slot: '0600', level: 100, is_last: false }],
+  slots: [
+    {
+      slot: '0600',
+      level: 150,
+      is_last: false,
+      travellers: { per_pair_low: 15, per_pair_high: 105, total: 108360 },
+    },
+  ],
   rules: [
     {
       rule: 'options_shown_at_least_1',
@@ -71,6 +78,37 @@ describe('HttpPricingGateway', () => {
         message: 'ok',
       },
     ]);
+  });
+
+  it("maps the day and each slot's level and travellers", async () => {
+    const version = await new HttpPricingGateway(answering(200, wire)).get('geneva-3km.v1.B');
+
+    expect(version?.day).toEqual({ date: null, from: '0600', to: '1800', every: 60 });
+    expect(version?.slots).toEqual([
+      {
+        slot: '0600',
+        level: 150,
+        isLast: false,
+        travellers: { perPairLow: 15, perPairHigh: 105, total: 108360 },
+      },
+    ]);
+  });
+
+  it('patches the day alone, or the levels alone, as sent', async () => {
+    const fetchImpl = answering(200, wire);
+    const gateway = new HttpPricingGateway(fetchImpl);
+
+    await gateway.patch('geneva-3km.v1.B', {
+      day: { date: '2025-03-11', from: '0600', to: '1800', every: 30 },
+    });
+    await gateway.patch('geneva-3km.v1.B', { levels: { '0600': 150 } });
+
+    expect(JSON.parse(fetchImpl.mock.calls[0]?.[1]?.body as string)).toEqual({
+      day: { date: '2025-03-11', from: '0600', to: '1800', every: 30 },
+    });
+    expect(JSON.parse(fetchImpl.mock.calls[1]?.[1]?.body as string)).toEqual({
+      levels: { '0600': 150 },
+    });
   });
 
   it('answers null for a 404', async () => {

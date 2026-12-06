@@ -176,7 +176,14 @@ describe('the instance sentence and the time slots', () => {
 
   it('lists the 17 hours from 06:00 to 23:00 with the priced ones selectable', () => {
     // Slot 0830 prices the cell of hour 08, which keeps its key mon-08.
-    const slots = timeSlots([{ slot: '0830', level: 100, isLast: true }]);
+    const slots = timeSlots([
+      {
+        slot: '0830',
+        level: 100,
+        isLast: true,
+        travellers: { perPairLow: 10, perPairHigh: 70, total: 72240 },
+      },
+    ]);
     expect(slots).toHaveLength(17);
     expect(slots[0]).toEqual({
       key: 'mon-06',

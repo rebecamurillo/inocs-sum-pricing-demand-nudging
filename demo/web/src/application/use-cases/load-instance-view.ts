@@ -3,6 +3,7 @@ import type {
   InstanceVersion,
   RouteFailure,
   RoutesSummary,
+  ServiceDates,
 } from '../../domain/city-instance';
 import type { InstanceMenuEntry } from '../../domain/city-instance';
 import type { MapHubPair, MapStation } from '../../domain/map';
@@ -53,6 +54,14 @@ export async function loadRouteFailures(
   const runId = routes?.runId ?? null;
   if (runId === null || routes?.queriesFailed === 0) return [];
   return gateways.cityInstances.routeFailures(runId);
+}
+
+/** The dates a day of the version may be priced on; rejects with the 409 code when none can be offered. */
+export function loadServiceDates(
+  gateways: { cityInstances: CityInstanceGateway },
+  versionId: string,
+): Promise<ServiceDates> {
+  return gateways.cityInstances.dates(versionId);
 }
 
 /** The instances with their versions, for the menu. */

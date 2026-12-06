@@ -674,6 +674,105 @@ test.describe('Lab', () => {
     await holdsAtEverySize(page, page.getByRole('main'));
   });
 
+  test('Lab · S-1 Day to price holds at 1440 px, 1024 px and 1024 px with Aa (+30 %), 13 slots on one line, 25 scrolling sideways', async ({
+    page,
+    request,
+    control,
+  }) => {
+    const { version } = await buildFakeInstance(request, control);
+    const draft = await createPricingVersion(request, version);
+    const patchDraft = async (data: Record<string, unknown>) => {
+      const answer = await request.patch(`/api/v1/pricing-versions/${draft.id}`, { data });
+      expect(answer.status()).toBe(200);
+    };
+    const step = page.getByRole('region', { name: 'Day to price' });
+    const cells = step.getByRole('group', { name: 'Time slots' });
+    const aa = page.getByRole('button', { name: 'Larger text for a projector' });
+
+    /** No page scroll; the cells on one line; `scrolls`: whether they scroll sideways. */
+    const holds = async (count: number, scrolls: boolean) => {
+      const size = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        scrollHeight: document.documentElement.scrollHeight,
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+      }));
+      expect(size.scrollWidth).toBeLessThanOrEqual(size.innerWidth);
+      expect(size.scrollHeight).toBeLessThanOrEqual(size.innerHeight);
+      await expect(cells.getByRole('button')).toHaveCount(count);
+      const tops = await cells
+        .getByRole('button')
+        .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
+      expect(new Set(tops).size).toBe(1);
+      const overflow = await cells.evaluate((group) => group.scrollWidth - group.clientWidth);
+      expect(overflow > 0).toBe(scrolls);
+      // The selected slot is inside the visible part of the row.
+      await expect
+        .poll(() =>
+          cells.evaluate((group) => {
+            const selected = group.querySelector('[aria-pressed="true"]');
+            const outer = group.getBoundingClientRect();
+            const inner = selected?.getBoundingClientRect();
+            if (inner === undefined) return false;
+            return inner.left >= outer.left - 1 && inner.right <= outer.right + 1;
+          }),
+        )
+        .toBe(true);
+    };
+
+    // 1 h, demand set: 13 slots, a range at 150 %.
+    await patchDraft({ levels: { '0700': 150, '0800': 150, '0900': 150, '1700': 120 } });
+    await page.goto(`/#/lab/${version}/pricing/${draft.letter}`);
+    await page.reload();
+    await expect(step.getByText(/^13 time slots · /)).toBeVisible();
+    await expect(step.getByText(/^Results do not scale with the demand level\./)).toBeVisible();
+    await expect(page.getByText(/^13 slots · first run on this instance/)).toBeVisible();
+    for (const viewport of [
+      { width: 1440, height: 900 },
+      { width: 1024, height: 768 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await holds(13, false);
+    }
+    await aa.click();
+    await expect(aa).toHaveAttribute('aria-pressed', 'true');
+    await holds(13, false);
+    await aa.click();
+    await expect(aa).toHaveAttribute('aria-pressed', 'false');
+
+    // To off the grid (18:15).
+    await patchDraft({ day: { date: null, from: '0600', to: '1815', every: 60 } });
+    await page.reload();
+    await expect(step.getByText(/18:15 is not on the 1 h grid/)).toBeVisible();
+    await holds(13, false);
+
+    // 30 min: 25 slots scroll sideways at 1024 px, the selected slot kept in view.
+    await patchDraft({ day: { date: null, from: '0600', to: '1800', every: 30 } });
+    await page.reload();
+    await expect(step.getByText(/^25 time slots · /)).toBeVisible();
+    await cells.getByRole('button', { name: /^18:00 · / }).click();
+    await holds(25, true);
+    await aa.click();
+    await expect(aa).toHaveAttribute('aria-pressed', 'true');
+    await holds(25, true);
+    await aa.click();
+
+    // The date field disabled: the trip planner is not answering.
+    await control.makeUnavailable('trip_planner', 'No answer from OpenTripPlanner.');
+    await expect(async () => {
+      await page.reload();
+      await expect(
+        page.getByText(
+          'The trip planner is not answering: dates cannot be offered. Start it, then reload.',
+        ),
+      ).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+    await expect(page.getByRole('combobox', { name: /^Date/ })).toBeDisabled();
+    await holds(25, true);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await holds(25, false);
+  });
+
   test('Lab · under reduced motion the shell has no transition or animation time', async ({
     browser,
     baseURL,
@@ -704,6 +803,13 @@ test.describe('Lab', () => {
     await createPricingVersion(request, version);
     await page.goto(`/#/lab/${version}/pricing/A`);
     await page.reload();
+    // S-1: the draft's Day to price, a slot selected and a level set, without a transition.
+    const day = page.getByRole('region', { name: 'Day to price' });
+    await expect(day.getByText(/^13 time slots · /)).toBeVisible();
+    await day.getByRole('button', { name: /^07:00 · / }).click();
+    await day.getByRole('button', { name: 'Raise by 10%' }).click();
+    await expect(day.getByRole('button', { name: '07:00 · 110%' })).toBeVisible();
+    await noTime();
     await page.getByRole('button', { name: 'ⓘ Explain step 3' }).click();
     await expect(
       page.getByRole('complementary', { name: 'How the model reads these values' }),

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   ALL_FIELDS,
+  EXPLAIN_TABS,
+  PRICING_SENTENCE,
+  STEP_1,
   COST_FIELD,
   KEPT_FIELDS,
   RIDERSHIP_FIELD,
@@ -235,17 +238,25 @@ describe('step 4 and the discard question', () => {
 });
 
 describe('this run', () => {
-  it('names the instance, the pairs, the period and the last duration when there is one', () => {
-    expect(thisRunLine('Geneva 3 km v1', 1806, 404)).toEqual([
-      'This run: Geneva 3 km v1',
-      '1 806 hub pairs with routes',
-      '1 period · Monday 08:00–09:00',
-      'Last run on this instance: 6 min 44 s',
+  it('counts the slots and the duration measured on this instance, or says none is measured', () => {
+    expect(thisRunLine(13, 67 * 60)).toEqual([
+      'This run',
+      '13 slots · about 14 h 30 min · last time on this instance: 67 min per slot',
     ]);
-    expect(thisRunLine('Geneva 3 km v1', null, null)).toEqual([
-      'This run: Geneva 3 km v1',
-      '1 period · Monday 08:00–09:00',
+    expect(thisRunLine(13, null)).toEqual([
+      'This run',
+      '13 slots · first run on this instance: no duration measured yet',
     ]);
+  });
+});
+
+describe('step 1 and the brief', () => {
+  it('names the day to price, with no unit and no next-version tag, and its tab', () => {
+    expect(STEP_1).toEqual({ number: 1, title: 'Day to price', unit: null });
+    expect(PRICING_SENTENCE).toBe(
+      'The model sets a bike price for each bike option it offers on each hub pair, at every time slot of the day. These values say what it should look for.',
+    );
+    expect(EXPLAIN_TABS[0]).toEqual({ topic: 'day', label: '1 Day to price' });
   });
 });
 

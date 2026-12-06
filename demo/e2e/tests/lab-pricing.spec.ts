@@ -1,3 +1,4 @@
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '../support/fixtures';
 import { buildFakeInstance, queueFakeInstance } from '../support/build';
 import {
@@ -62,8 +63,9 @@ test.describe('Pricing · run', () => {
     await expect(page.getByText(`${sentence} Stored results stay available.`)).toBeVisible();
     // The same reason is the note of the disabled primary.
     await expect(page.getByText(sentence, { exact: true })).toBeVisible();
+    // A new draft prices the default day, 06:00 to 18:00 every hour.
     await expect(
-      page.getByRole('button', { name: 'Run the pricing model · 08:00–09:00' }),
+      page.getByRole('button', { name: 'Run the pricing model · 13 slots' }),
     ).toBeDisabled();
 
     // A build needs no solver: an edit of the built instance still starts its build.
@@ -133,19 +135,24 @@ test.describe('Pricing · run', () => {
     await panel.getByRole('button', { name: 'Close the details' }).click();
     await expect(panel).toHaveCount(0);
 
-    // A broken rule names its value and disables the primary; restoring the value enables it.
+    // A broken rule names its value and disables the primary; restoring the value removes the
+    // rule's red line, and the primary stays disabled until the day run exists (story H2.1).
     const options = page.getByRole('textbox', { name: 'Options shown per hub pair' });
-    const run = page.getByRole('button', { name: 'Run the pricing model · 08:00–09:00' });
+    const run = page.getByRole('button', { name: 'Run the pricing model · 1 slot' });
     await options.fill('0');
     await expect(
       page.getByText('Options shown per hub pair must be at least 1: now 0'),
     ).toBeVisible();
     await expect(run).toBeDisabled();
+    await expect(page.getByText('One rule is not met.')).toBeVisible();
     await options.fill('10');
-    await expect(run).toBeEnabled();
+    await expect(page.getByText('Options shown per hub pair: at least 1')).toBeVisible();
+    await expect(page.getByText('One rule is not met.')).toHaveCount(0);
+    await expect(run).toBeDisabled();
 
-    // The run waits for the pending save, seals the version and queues the pricing run.
-    await run.click();
+    // Until H2.1 the run is started through the API: it seals the version and queues the run.
+    expect((await runPricingVersion(request, `${built.version}.A`)).status()).toBe(202);
+    await page.reload();
     await expect(
       menu.getByRole('button', { name: /^Version A (◷ queued|● running|✓ result)/ }),
     ).toBeVisible();
@@ -277,7 +284,12 @@ test.describe('Pricing · run', () => {
 
     await page.goto(`/#/lab/${built.version}/pricing/${first.letter}`);
     await page.reload();
-    await page.getByRole('button', { name: 'Run the pricing model · 08:00–09:00' }).click();
+    await expect(
+      page.getByRole('button', { name: 'Run the pricing model · 1 slot' }),
+    ).toBeDisabled();
+    // Until H2.1 the run is started through the API (the interim run of story h1-1).
+    expect((await runPricingVersion(request, first.id)).status()).toBe(202);
+    await page.reload();
 
     // Step 5 runs (held by the fake), with its clock; 5b waits.
     await expect(
@@ -390,5 +402,164 @@ test.describe('Pricing · run', () => {
     await expect(page.getByRole('button', { name: 'Run again from Pricing model' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Duplicate' })).toBeVisible();
     expect(await page.content()).not.toMatch(/time limit/i);
+  });
+});
+
+/** Reloads S-1 until `shown` is visible: the worker reports the trip planner every second. */
+async function reloadUntilVisible(page: Page, shown: Locator): Promise<void> {
+  await expect(async () => {
+    await page.reload();
+    await expect(shown).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+}
+
+test.describe('S-1 · Day to price', () => {
+  test('S-1 · Day to price shows the slots, their demand and the cost of the day from the draft; shift-click sets a range; Run is shown disabled', async ({
+    page,
+    request,
+    control,
+  }) => {
+    const built = await buildFakeInstance(request, control, 950);
+    const draft = await createPricingVersion(request, built.version);
+    const instance = (await (
+      await request.get(`/api/v1/instance-versions/${built.version}`)
+    ).json()) as { baseline: { lowest: number; highest: number } };
+    const storedLevels = async () =>
+      Object.fromEntries(
+        (
+          (await (await request.get(`/api/v1/pricing-versions/${draft.id}`)).json()) as {
+            slots: { slot: string; level: number }[];
+          }
+        ).slots.map((item) => [item.slot, item.level]),
+      );
+
+    await page.goto(`/#/lab/${built.version}/pricing/${draft.letter}`);
+    await page.reload();
+    const step = page.getByRole('region', { name: 'Day to price' });
+    await expect(step).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Periods to price, Monday' })).toHaveCount(0);
+
+    // The slot line, the baseline and the cost of the day, read from the draft's default day.
+    await expect(
+      step.getByText(
+        '13 time slots · 06:00, 07:00 … 18:00 · each slot is a departure time; its prices hold until the next slot, and the 18:00 slot covers departures at 18:00 only.',
+      ),
+    ).toBeVisible();
+    await expect(
+      step.getByText(
+        new RegExp(
+          `^100% = the baseline of city instance Geneva 3 km v1: ${String(instance.baseline.lowest)} to ${String(instance.baseline.highest)} travellers per hub pair, drawn once for this city instance version`,
+        ),
+      ),
+    ).toBeVisible();
+    await expect(step.getByRole('link', { name: 'Edit the city instance →' })).toBeVisible();
+    await expect(
+      page.getByText('13 slots · first run on this instance: no duration measured yet'),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Run the pricing model · 13 slots' }),
+    ).toBeDisabled();
+    await expect(
+      page.getByText(
+        'Each time slot is priced alone: its bikes are drawn at random, not carried from the slot before.',
+      ),
+    ).toBeVisible();
+
+    // Shift-click selects a range; the stepper raises every slot of it and the API stores it.
+    const cells = step.getByRole('group', { name: 'Time slots' });
+    await expect(cells.getByRole('button')).toHaveCount(13);
+    await cells.getByRole('button', { name: '07:00 · 100%' }).click();
+    await cells.getByRole('button', { name: '09:00 · 100%' }).click({ modifiers: ['Shift'] });
+    await expect(step.getByText('07:00 to 09:00', { exact: true })).toBeVisible();
+    await step.getByRole('button', { name: 'Raise by 10%' }).click();
+    for (const time of ['07:00', '08:00', '09:00']) {
+      await expect(cells.getByRole('button', { name: `${time} · 110%` })).toBeVisible();
+    }
+    await expect(step.getByText(/^Results do not scale with the demand level\./)).toBeVisible();
+    await expect(step.getByText(/^each hub pair's baseline × 1\.1: /)).toBeVisible();
+    await expect
+      .poll(storedLevels)
+      .toMatchObject({ '0600': 100, '0700': 110, '0800': 110, '0900': 110, '1000': 100 });
+
+    // A change of Every sends the day alone: the levels stay where their times do.
+    await step
+      .getByRole('group', { name: 'Every' })
+      .getByRole('button', { name: '30 min' })
+      .click();
+    await expect(step.getByText(/^25 time slots · 06:00, 06:30 … 18:00 · /)).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Run the pricing model · 25 slots' }),
+    ).toBeDisabled();
+    await expect.poll(storedLevels).toMatchObject({ '0700': 110, '0730': 100, '0900': 110 });
+    // The range is held by its time span on the new grid.
+    await expect(step.getByText('07:00 to 09:00', { exact: true })).toBeVisible();
+
+    // The stored day opens again after a reload.
+    await page.reload();
+    await expect(cells.getByRole('button', { name: '08:00 · 110%' })).toBeVisible();
+    await expect(cells.getByRole('button')).toHaveCount(25);
+  });
+
+  test('S-1 · the date list holds the dates with service; when they cannot be offered the date field is disabled with the trip planner’s reason', async ({
+    page,
+    request,
+    control,
+  }) => {
+    const built = await buildFakeInstance(request, control, 955);
+    const draft = await createPricingVersion(request, built.version);
+    const date = page.getByRole('combobox', { name: /^Date/ });
+
+    await page.goto(`/#/lab/${built.version}/pricing/${draft.letter}`);
+    await reloadUntilVisible(
+      page,
+      page.getByText('Dates with service: 15 Dec 2024 to 13 Dec 2025'),
+    );
+    await expect(date).toBeEnabled();
+    // The fake window's 364 dates, and the empty choice of a draft with no date yet.
+    await expect(date.getByRole('option')).toHaveCount(365);
+    await expect(date.getByRole('option', { name: 'Sun 15 Dec 2024' })).toHaveCount(1);
+    await expect(date.getByRole('option', { name: 'Sat 13 Dec 2025' })).toHaveCount(1);
+    await expect(date.getByRole('option', { name: 'Sun 1 Dec 2024' })).toHaveCount(0);
+
+    // A date chosen is stored at once.
+    await date.selectOption('2025-03-11');
+    await expect
+      .poll(
+        async () =>
+          (
+            (await (await request.get(`/api/v1/pricing-versions/${draft.id}`)).json()) as {
+              day: { date: string | null };
+            }
+          ).day.date,
+      )
+      .toBe('2025-03-11');
+
+    await control.makeUnavailable('trip_planner', 'No answer from OpenTripPlanner.');
+    await reloadUntilVisible(
+      page,
+      page.getByText(
+        'The trip planner is not answering: dates cannot be offered. Start it, then reload.',
+      ),
+    );
+    await expect(date).toBeDisabled();
+    await control.setComponent('trip_planner', { state: 'available', reason: null });
+
+    await control.setTripPlannerGraph({ bike_feed: 'live' });
+    await reloadUntilVisible(
+      page,
+      page.getByText(
+        'The trip planner reads the live bike feed: dates cannot be offered. Rebuild its graph (make otp-graph), then reload.',
+      ),
+    );
+    await expect(date).toBeDisabled();
+
+    await control.setTripPlannerGraph({ timetable: 'other' });
+    await reloadUntilVisible(
+      page,
+      page.getByText(
+        'The trip planner runs another timetable than this city data: dates cannot be offered. Rebuild its graph (make otp-graph), then reload.',
+      ),
+    );
+    await expect(date).toBeDisabled();
   });
 });

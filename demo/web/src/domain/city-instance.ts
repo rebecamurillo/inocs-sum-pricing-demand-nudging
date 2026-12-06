@@ -148,6 +148,20 @@ export interface BuildPlan {
   };
 }
 
+/** Each hub pair's travellers at a demand level of 100 % (rule `baseline-per-pair v1`). */
+export interface InstanceBaseline {
+  readonly lowest: number;
+  readonly highest: number;
+  /** The sum over the version's hub pairs; null until they are stored. */
+  readonly total: number | null;
+}
+
+/** The dates a day may be priced on (`YYYY-MM-DD`, sorted) and the trip planner's service window. */
+export interface ServiceDates {
+  readonly dates: readonly string[];
+  readonly window: { readonly start: string; readonly end: string };
+}
+
 export interface InstanceVersion {
   readonly id: string;
   readonly instanceId: string;
@@ -172,6 +186,9 @@ export interface InstanceVersion {
   readonly counts: InstanceCounts | null;
   /** Null until the version is built. */
   readonly routes: RoutesSummary | null;
+  readonly baseline: InstanceBaseline;
+  /** Seconds the last slot of a day run took on this instance; null until one is measured. */
+  readonly lastSlotDurationS: number | null;
 }
 
 /** The city data set an instance version is built on, as L-1 names it. */

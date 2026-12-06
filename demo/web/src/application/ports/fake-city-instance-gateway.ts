@@ -6,6 +6,7 @@ import {
   type InstanceVersion,
   type ParameterName,
   type RoutesSummary,
+  type ServiceDates,
 } from '../../domain/city-instance';
 import type { CityInstanceGateway } from './city-instance-gateway';
 
@@ -61,6 +62,8 @@ export const sampleVersion: InstanceVersion = {
     retries: 3,
     runId: 'run-1',
   },
+  baseline: { lowest: 10, highest: 70, total: 72240 },
+  lastSlotDurationS: null,
 };
 
 /** The four steps of a plan, `kept` or `rebuilt` each; the sample has no measured duration. */
@@ -156,6 +159,12 @@ export const sampleDataset: DatasetInfo = {
   bikeStationsFetchedAt: '2026-11-10T09:30:00Z',
 };
 
+/** The dates the sample's trip planner offers: a few days of its window, the sample draft's among them. */
+export const sampleServiceDates: ServiceDates = {
+  dates: ['2025-03-10', '2025-03-11', '2025-03-12', '2025-03-15'],
+  window: { start: '2024-12-15', end: '2025-12-13' },
+};
+
 export const sampleMenu: InstanceMenuEntry[] = [
   {
     id: 'geneva-3km',
@@ -202,6 +211,7 @@ export function fakeCityInstances(
         id === sampleVersion.id ? sampleVersion : id === sampleDraft.id ? sampleDraft : null,
       ),
     dataset: () => Promise.resolve(sampleDataset),
+    dates: () => Promise.resolve(sampleServiceDates),
     stations: () =>
       Promise.resolve([
         { id: 'p1', kind: 'pt', lat: 46.21, lon: 6.14 },

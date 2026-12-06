@@ -16,6 +16,7 @@ import type {
   InstanceVersion,
   ParameterName,
   RouteFailure,
+  ServiceDates,
 } from '../../domain/city-instance';
 import type { ComponentName } from '../../domain/system-status';
 import type { MapHubPair, MapStation } from '../../domain/map';
@@ -146,6 +147,12 @@ function toVersion(wire: Schemas['InstanceVersionResource']): InstanceVersion {
             retries: routes.retries,
             runId: routes.run_id,
           },
+    baseline: {
+      lowest: wire.baseline.lowest,
+      highest: wire.baseline.highest,
+      total: wire.baseline.total,
+    },
+    lastSlotDurationS: wire.last_slot_duration_s,
   };
 }
 
@@ -208,6 +215,15 @@ export class HttpCityInstanceGateway implements CityInstanceGateway {
       true,
     );
     return body === null ? null : toVersion(body);
+  }
+
+  async dates(versionId: string): Promise<ServiceDates> {
+    const path = `${apiRoot}/instance-versions/${encodeURIComponent(versionId)}/dates`;
+    const answer = await this.send('GET', path, undefined);
+    // A 409 keeps its code: the screen words each reason the dates cannot be offered.
+    if (answer.status !== 200) throw unexpected(answer, path);
+    const body = answer.body as Schemas['ServiceDatesResponse'];
+    return { dates: body.dates, window: { start: body.window.start, end: body.window.end } };
   }
 
   async dataset(id: string): Promise<DatasetInfo | null> {

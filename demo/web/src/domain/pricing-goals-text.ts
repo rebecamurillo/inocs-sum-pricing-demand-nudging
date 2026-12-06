@@ -1,8 +1,7 @@
 /** The wording of L-2 (pricing goals) and its details panel, and the figures it computes from the
  * goals. Wording belongs here, not in JSX. */
 import { STORED_STAY } from './draft-text';
-import { formatDuration } from './run-text';
-import { groupThousands } from './l1-text';
+import { THIS_RUN_LABEL, thisRunText } from './day-text';
 import { SIMULATING } from './older-rule-text';
 import { ordinal } from './ordinal';
 import {
@@ -17,33 +16,16 @@ import type { SystemStatus } from './system-status';
 
 export const PRICING_BRIEF = 'Pricing version · pipeline step 5';
 export const PRICING_SENTENCE =
-  'The model sets a bike price for each bike option it offers on each hub pair, for the period. These values say what it should look for.';
+  'The model sets a bike price for each bike option it offers on each hub pair, at every time slot of the day. These values say what it should look for.';
 export const PRICING_HEADING = 'Pricing goals';
 export const NAME_LABEL = 'Name';
 export const NAME_PLACEHOLDER = 'New version';
 export const NEW_PRICING_VERSION = '+ New pricing version';
-export const RUN_LABEL = 'Run the pricing model · 08:00–09:00';
 export const RULES_BEFORE_RUNNING = 'Rules checked before running';
 export const RULE_NOT_MET = 'One rule is not met.';
 export const EXPLAIN_LABEL = 'ⓘ Explain';
-export const NEXT_VERSION = 'Next version';
-export const NEXT_VERSION_TAG = 'NEXT VERSION';
 export const DETAILS_HEADING = 'How the model reads these values';
 export const SEALED_NOTE = 'This version was run. Its goals cannot change.';
-
-// ---- step 1: the period ---------------------------------------------------------------------
-
-export const PERIOD_HOURS: readonly string[] = Array.from({ length: 17 }, (_, at) =>
-  String(at + 6).padStart(2, '0'),
-);
-export const SELECTED_HOUR = '08';
-export const PERIOD_SENTENCE =
-  '08:00–09:00 · 1 period, 1 run. The prices the model sets hold for the whole period. The other hours open in the next version, one run per period.';
-
-export function hourLabel(hour: string): string {
-  const next = String(Number(hour) + 1).padStart(2, '0');
-  return `${hour}:00 to ${next}:00`;
-}
 
 // ---- steps and fields -----------------------------------------------------------------------
 
@@ -53,7 +35,7 @@ export interface Step {
   readonly unit: string | null;
 }
 
-export const STEP_1: Step = { number: 1, title: 'Period to price', unit: 'Monday, by hour' };
+export const STEP_1: Step = { number: 1, title: 'Day to price', unit: null };
 export const STEP_2: Step = {
   number: 2,
   title: 'Cost and lowest price',
@@ -351,22 +333,13 @@ export function numberLine(cost: number, lowest: number): NumberLine {
 
 // ---- the details panel ----------------------------------------------------------------------
 
-export type ExplainTopic = 'period' | 'price' | 'weights';
+export type ExplainTopic = 'day' | 'price' | 'weights';
 
 export const EXPLAIN_TABS: readonly { topic: ExplainTopic; label: string }[] = [
-  { topic: 'period', label: '1 Period' },
+  { topic: 'day', label: '1 Day to price' },
   { topic: 'price', label: '2 Cost and price' },
   { topic: 'weights', label: '3 Weights' },
 ];
-
-export const PERIOD_TEXTS = {
-  heading: 'One period in this version',
-  prices:
-    'The model sets a price for each bike option it offers, and those prices hold for the whole period: Monday 08:00–09:00.',
-  instance:
-    "The city instance holds what the period needs: the routes of that hour's timetable, its travellers and the bikes at each station at 08:00.",
-  next: 'Several periods: one run per period, each starting with the bikes the period before left at the stations. The hours shown in grey open then.',
-};
 
 export const PRICE_TEXTS = {
   lineHeading: 'Lowest price against cost',
@@ -394,19 +367,9 @@ export const SOURCE_LINE =
 
 // ---- this run, discard ---------------------------------------------------------------------
 
-export function thisRunLine(
-  instanceLabel: string,
-  hubPairs: number | null,
-  lastDurationS: number | null,
-): readonly string[] {
-  return [
-    `This run: ${instanceLabel}`,
-    ...(hubPairs === null ? [] : [`${groupThousands(hubPairs)} hub pairs with routes`]),
-    '1 period · Monday 08:00–09:00',
-    ...(lastDurationS === null
-      ? []
-      : [`Last run on this instance: ${formatDuration(lastDurationS)}`]),
-  ];
+/** The "This run" line: the label, then the slots and the duration measured on this instance. */
+export function thisRunLine(slots: number, lastSlotDurationS: number | null): readonly string[] {
+  return [THIS_RUN_LABEL, thisRunText(slots, lastSlotDurationS)];
 }
 
 export function discardQuestion(keptFrom: PricingVersion['keptFrom']): string {
