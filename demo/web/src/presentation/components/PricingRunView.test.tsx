@@ -3,7 +3,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fakeCityInstances, sampleMenu } from '../../application/ports/fake-city-instance-gateway';
+import {
+  fakeCityInstances,
+  sampleMenu,
+  sampleVersion,
+} from '../../application/ports/fake-city-instance-gateway';
 import { fakePricing, sampleSealedPricing } from '../../application/ports/fake-pricing-gateway';
 import {
   fakeRunGateway,
@@ -11,6 +15,7 @@ import {
   type FakeRunGateway,
 } from '../../application/ports/fake-run-gateway';
 import type { Gateways } from '../../application/ports/gateways';
+import type { InstanceVersion } from '../../domain/city-instance';
 import type { PricingVersion } from '../../domain/pricing-version';
 import type { LabRoute } from '../../domain/route';
 import type { Run } from '../../domain/run';
@@ -72,7 +77,9 @@ function mount(options: {
   runs?: Run[];
   advancedView?: boolean;
   onNavigate?: (route: LabRoute) => void;
+  instance?: InstanceVersion;
 }) {
+  const { instance } = options;
   const pricing = fakePricing([finishedA, options.version ?? versionC()]);
   const runs: FakeRunGateway = fakeRunGateway(options.runs ?? [pricingRun()]);
   const onNavigate = options.onNavigate ?? vi.fn();
@@ -81,7 +88,10 @@ function mount(options: {
     layoutPreferences: { load: vi.fn(), save: vi.fn() },
     cityDatasets: { list: () => Promise.resolve([]) },
     basemap: { exists: () => Promise.resolve(false), url: () => '' },
-    cityInstances: fakeCityInstances({ menu: () => Promise.resolve(sampleMenu) }),
+    cityInstances: fakeCityInstances({
+      menu: () => Promise.resolve(sampleMenu),
+      ...(instance === undefined ? {} : { version: () => Promise.resolve(instance) }),
+    }),
     runs,
     pricing: pricing.gateway,
     trips: emptyTrips,
@@ -109,6 +119,25 @@ afterEach(() => {
 });
 
 describe('PricingRunView running', () => {
+  it('writes the instance line without the count for a version built with steps 1–2 only', async () => {
+    mount({
+      instance: {
+        ...sampleVersion,
+        counts: {
+          stops: 1412,
+          bikeStations: 118,
+          hubs: 64,
+          hubPairsWithRoutes: null,
+          travellers: null,
+        },
+        routes: null,
+      },
+    });
+
+    expect(await screen.findByText(/^✓ City instance · Geneva 3 km v1$/)).toBeVisible();
+    expect(screen.queryByText(/hub pairs with routes/)).not.toBeInTheDocument();
+  });
+
   it('shows the brief, the steps with their clock, the table and the bar', async () => {
     mount({});
 

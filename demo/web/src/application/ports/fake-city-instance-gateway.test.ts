@@ -28,14 +28,16 @@ describe('the fake city instance gateway', () => {
     expect(await gateway.deleteInstance('geneva-3km', false)).toEqual({ kind: 'run_active' });
   });
 
-  it('builds a plan from the actions of its four steps', () => {
-    const plan = samplePlan(['kept', 'rebuilt', 'rebuilt', 'rebuilt']);
+  it('builds a plan from the actions of its two steps', () => {
+    const plan = samplePlan(['kept', 'rebuilt']);
 
     expect(plan.steps.map((step) => [step.number, step.action])).toEqual([
       [1, 'kept'],
       [2, 'rebuilt'],
-      [3, 'rebuilt'],
-      [4, 'rebuilt'],
+    ]);
+    expect(samplePlan().steps.map((step) => [step.step, step.action])).toEqual([
+      ['area', 'kept'],
+      ['hubs', 'rebuilt'],
     ]);
   });
 });

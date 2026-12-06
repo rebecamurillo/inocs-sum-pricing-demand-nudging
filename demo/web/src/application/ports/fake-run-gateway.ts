@@ -17,15 +17,13 @@ export function sampleStep(
   };
 }
 
-/** The four steps of a build, `done` up to the one at `running` (1 to 4), `pending` after it. */
+/**
+ * The two steps of a build, `area` and `hubs`: `done` up to the one at `running` (1 to 2),
+ * `pending` after it; a number past 2 gives every step `done`.
+ */
 export function sampleBuildSteps(running: number): RunStep[] {
-  const names = ['area', 'hubs', 'routes', 'travellers_and_bikes'] as const;
-  const counts = [
-    { stops: 30, bike_stations: 12 },
-    { hubs: 6 },
-    { hub_pairs_with_routes: 24, queries: 48, queries_failed: 0 },
-    { travellers: 1000 },
-  ];
+  const names = ['area', 'hubs'] as const;
+  const counts = [{ stops: 30, bike_stations: 12 }, { hubs: 6 }];
   return names.map((step, at) => {
     const number = at + 1;
     if (number < running) {
@@ -37,15 +35,13 @@ export function sampleBuildSteps(running: number): RunStep[] {
         number,
         state: 'running',
         startedAt: new Date(AT.getTime() + 60_000),
-        progress: step === 'routes' ? { done: 12, total: 48 } : null,
-        counts: step === 'routes' ? { queries_failed: 2 } : {},
       });
     }
     return sampleStep({ step, number });
   });
 }
 
-/** A build of `geneva-3km.v2` running its routes step, 4 min 12 s after it started. */
+/** A build of `geneva-3km.v2` running its hubs step, 4 min 12 s after it started. */
 export const sampleRunningBuild: Run = {
   id: 'run-2',
   kind: 'build',
@@ -58,7 +54,7 @@ export const sampleRunningBuild: Run = {
   serverTime: new Date(AT.getTime() + 252_000),
   queuePosition: null,
   runner: { alive: true, lastHeartbeatAt: new Date(AT.getTime() + 250_000) },
-  steps: sampleBuildSteps(3),
+  steps: sampleBuildSteps(2),
   failure: null,
 };
 

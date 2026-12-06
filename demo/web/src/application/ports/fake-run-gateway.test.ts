@@ -40,11 +40,17 @@ describe('the fake run gateway', () => {
   });
 
   it('builds the steps of a build up to the running one', () => {
-    expect(sampleBuildSteps(3).map((step) => step.state)).toEqual([
-      'done',
-      'done',
-      'running',
-      'pending',
+    expect(sampleBuildSteps(2).map((step) => step.state)).toEqual(['done', 'running']);
+    expect(sampleBuildSteps(1).map((step) => step.state)).toEqual(['running', 'pending']);
+    expect(sampleBuildSteps(3).map((step) => step.state)).toEqual(['done', 'done']);
+  });
+
+  it('builds the two steps of a build, area and hubs, the running build at its hubs step', () => {
+    expect(sampleBuildSteps(3).map((step) => step.step)).toEqual(['area', 'hubs']);
+    expect(sampleRunningBuild.steps.map((step) => [step.step, step.state])).toEqual([
+      ['area', 'done'],
+      ['hubs', 'running'],
     ]);
+    expect(sampleRunningBuild.steps.every((step) => step.progress === null)).toBe(true);
   });
 });

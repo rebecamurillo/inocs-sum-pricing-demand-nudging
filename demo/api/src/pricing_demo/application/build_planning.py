@@ -18,10 +18,8 @@ from pricing_demo.domain.build_plan import (
 )
 from pricing_demo.domain.city_datasets import CityDataset
 from pricing_demo.domain.city_instances import (
-    InstancePeriod,
     InstanceVersion,
     InstanceVersionNotFound,
-    first_period,
     version_state,
 )
 from pricing_demo.domain.runs import StepName
@@ -36,17 +34,18 @@ def plan_for(
     sources: BuildSources,
     builds: Builds | None = None,
 ) -> BuildPlan:
-    """The four steps of `version`: their keys, whether each is kept, and why a step differs
+    """The build steps of `version`: their keys, whether each is kept, and why a step differs
     from the version it is based on (the inputs stored with that version's artefacts)."""
-    context = _context(version, instances, datasets)
-    instance_dataset, period = context
-    fingerprint, manifest = sources.package_fingerprint(), sources.graph_manifest()
-    inputs = step_inputs(version.parameters, instance_dataset, period, fingerprint, manifest)
+    instance_dataset = _dataset(version, instances, datasets)
+    fingerprint = sources.package_fingerprint()
+    inputs = step_inputs(version.parameters, instance_dataset, fingerprint)
     stored = artifacts.stored_keys([input_key(item) for item in inputs.values() if item])
     based_on_inputs: dict[StepName, Any] | None = None
     if version.based_on_id is not None:
         based_on_inputs = {}
         for step, key in artifacts.links_of(version.based_on_id).items():
+            if step not in BUILD_STEPS:
+                continue
             artifact = artifacts.get(key)
             if artifact is not None:
                 based_on_inputs[step] = artifact.inputs
@@ -58,25 +57,22 @@ def plan_for(
     return plan_build(
         version.parameters,
         instance_dataset,
-        period,
         fingerprint,
-        manifest,
         stored,
         based_on_inputs,
         durations,
     )
 
 
-def _context(
+def _dataset(
     version: InstanceVersion, instances: CityInstances, datasets: CityDatasets
-) -> tuple[CityDataset, InstancePeriod]:
+) -> CityDataset:
     instance = instances.get_instance(version.instance_id)
     dataset = datasets.get(instance.dataset_id) if instance else None
-    # A version always has an instance and a data set (foreign keys, creation); its period is
-    # the data set's routing moment.
+    # A version always has an instance and a data set (foreign keys, creation).
     if dataset is None:
         raise InstanceVersionNotFound(version.id)
-    return dataset, first_period(version.id, dataset)
+    return dataset
 
 
 class BuildPlanning:

@@ -41,8 +41,10 @@ export interface InstanceCounts {
   readonly stops: number;
   readonly bikeStations: number;
   readonly hubs: number;
-  readonly hubPairsWithRoutes: number;
-  readonly travellers: number;
+  /** Null for a version built with steps 1–2 only (every build since the day run): no routes. */
+  readonly hubPairsWithRoutes: number | null;
+  /** Null for a version built with steps 1–2 only: its travellers' baseline is `baseline`. */
+  readonly travellers: number | null;
 }
 
 export interface RoutesSummary {

@@ -110,9 +110,12 @@ e2e/
   Tests do not depend on each other's order.
 - **The test-control API** (`/api/test-control/…`) exists only when the API runs with the
   fake adapters. It resets stored data and sets what the fakes answer (a component
-  unavailable or, for the solver, limited; a run that fails at a named step, a build step or
-  `pricing_model` (`fail_at`; `hold_at` holds a build step, `pricing_model` or
-  `traveller_simulation`, until `POST /api/test-control/runs/{id}/release` or a cancellation;
+  unavailable or, for the solver, limited; a run that fails at a named step, a build step, a
+  slot's routes or travellers step or `pricing_model` (`fail_at {step, code, slot}`; `hold_at`
+  holds one of those steps or `traveller_simulation`, until
+  `POST /api/test-control/runs/{id}/release` or a cancellation; `fail_at.slot` and `hold_slot`
+  name the `HHMM` of the one slot whose step fails or is held, null acting on every slot and
+  being left out of the stored settings;
   the traveller simulation is never failed, and its hold is wired in the fake worker only,
   around the executor, so it also holds step 5b of a pricing run: a scenario sets it after the
   first run succeeded); the licence kind the fake
@@ -126,10 +129,13 @@ e2e/
   `{origin: "one_period"}` gives a sealed version whose day is one slot at its data set's routing
   moment the origin the migration gives versions priced before days (204; 409
   `not_one_period_shape` for any other version, 404 for an unknown id): `setOnePeriodOrigin` and
-  `seedOnePeriodVersion` of `e2e/support/pricing.ts` call it. Until the day run exists (H2.1)
-  a draft on the default day cannot run, so `runPricingVersion` first gives a draft the one-slot
-  day `ONE_SLOT_DAY` (2025-03-10, `0830` to `0845` every 60) and `seedOnePeriodVersion` creates
-  its draft with it. `PUT
+  `seedOnePeriodVersion` of `e2e/support/pricing.ts` call it. A draft on the default day has no
+  date and cannot run (`date_not_set`), so `runPricingVersion` first gives a draft the one-slot
+  day `ONE_SLOT_DAY` (2025-03-10, `0830` to `0845` every 60), which runs as a one-slot day run,
+  and `seedOnePeriodVersion` creates its draft with it. `GET
+  /api/test-control/trip-planner-queries` lists, in the order recorded, the query each fake
+  routes step of a day run would send the trip planner (`{slot, date, time, arrive_by}`;
+  emptied by the reset). `PUT
   /api/test-control/trip-planner-graph` with `{bike_feed: "frozen" | "live", timetable:
   "matching" | "other"}` (an omitted field takes the first value) sets what the worker's fake
   graph fingerprints report at their next report: a router config that reads a live bike feed,

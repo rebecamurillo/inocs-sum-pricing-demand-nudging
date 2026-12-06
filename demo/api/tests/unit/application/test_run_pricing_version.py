@@ -1,31 +1,39 @@
+from dataclasses import replace
 from datetime import date, datetime
 
 import pytest
 
-from pricing_demo.application.ports.artifacts import Artifact
 from pricing_demo.application.use_cases.run_pricing_version import RunPricingVersion
 from pricing_demo.domain.builds import ComponentUnavailable, DraftChanged, RunActive
+from pricing_demo.domain.day_runs import DAY_SLOT_STEPS
 from pricing_demo.domain.pricing_rules import PricingRuleBroken
 from pricing_demo.domain.pricing_versions import (
     AlreadyRun,
-    DayRunNotAvailable,
+    DateNotSet,
     DraftDay,
     DraftSlot,
     PricingVersionNotFound,
     new_draft_goals,
 )
-from pricing_demo.domain.runs import Run, RunKind, RunState, StepName, SubjectType
+from pricing_demo.domain.runs import (
+    Run,
+    RunKind,
+    RunScope,
+    RunState,
+    StepName,
+    StepState,
+    SubjectType,
+)
 from pricing_demo.domain.system_status import ComponentName
 from tests.support.builds import MemoryBuilds, unavailable
 from tests.support.pricing_versions import ONE_SLOT_DAY, sealed_pricing_version
-from tests.support.runs import T0
+from tests.support.runs import T0, make_run
 
 VERSION = "geneva-3km.v1"
 
 
 def rig_with_draft(day: DraftDay = ONE_SLOT_DAY, **changes: float) -> tuple[MemoryBuilds, str]:
-    """A draft on the rig's instance version, whose data set's routing moment is 2025-03-10 at
-    08:30: `ONE_SLOT_DAY` is the one day the interim run prices."""
+    """A draft on the rig's instance version, by default the one-slot day `ONE_SLOT_DAY`."""
     rig = MemoryBuilds()
     rig.add_draft()
     goals = new_draft_goals(None).replacing(changes)
@@ -58,19 +66,36 @@ def test_a_version_deleted_after_it_was_read_is_refused_as_unknown(
     assert rig.runs.list_by_states(list(RunState)) == []
 
 
-def test_a_valid_draft_is_sealed_and_a_pricing_run_with_two_steps_is_queued() -> None:
-    rig, version = rig_with_draft()
+THREE_SLOTS = DraftDay(
+    date(2025, 3, 11),
+    "0800",
+    "1000",
+    60,
+    (DraftSlot("0800", 100, False), DraftSlot("0900", 150, False), DraftSlot("1000", 80, True)),
+)
+
+
+def test_a_valid_draft_is_sealed_and_a_day_run_of_four_steps_per_slot_is_queued() -> None:
+    rig, version = rig_with_draft(THREE_SLOTS)
 
     run = rig.run_pricing.execute(version)
 
     found = stored(rig, run.id)
     assert (found.kind, found.state, found.queued_at) == (RunKind.PRICING, RunState.QUEUED, T0)
     assert (found.subject.type, found.subject.id) == (SubjectType.PRICING_VERSION, version)
-    slot = f"{version}.0830"
+    assert (found.scope, found.slot) == (RunScope.DAY, None)
     assert [(item.position, item.step, item.slot) for item in found.steps] == [
-        (1, StepName.PRICING_MODEL, slot),
-        (2, StepName.TRAVELLER_SIMULATION, slot),
+        (4 * index + offset, step, f"{version}.{time}")
+        for index, time in enumerate(("0800", "0900", "1000"))
+        for offset, step in enumerate(DAY_SLOT_STEPS, start=1)
     ]
+    assert [item.step for item in found.steps[:4]] == [
+        StepName.ROUTES,
+        StepName.TRAVELLERS_AND_BIKES,
+        StepName.PRICING_MODEL,
+        StepName.TRAVELLER_SIMULATION,
+    ]
+    assert all(item.state is StepState.PENDING and item.input_key is None for item in found.steps)
     sealed = rig.pricing.get(version)
     assert sealed is not None
     assert (sealed.status, sealed.sealed_at) == ("sealed", T0)
@@ -109,16 +134,42 @@ def test_a_version_whose_last_run_succeeded_is_refused_as_already_run() -> None:
         rig.run_pricing.execute(version)
 
 
+NO_DATE = DraftDay(None, "0830", "0830", 60, (DraftSlot("0830", 100, True),))
+
+
 def test_the_refusals_come_in_their_order() -> None:
-    rig, version = rig_with_draft(pt_fare_chf=-1)
+    rig, version = rig_with_draft(NO_DATE, pt_fare_chf=-1)
     rig.status.value = unavailable(ComponentName.SOLVER)
 
+    with pytest.raises(PricingVersionNotFound):
+        rig.run_pricing.execute(f"{version}X")
     with pytest.raises(PricingRuleBroken):
         rig.run_pricing.execute(version)
     rig.pricing.update_draft(version, {"pt_fare_chf": 2})
-    sealed_pricing_version(rig, version, RunState.RUNNING)
+    with pytest.raises(DateNotSet):
+        rig.run_pricing.execute(version)
+    rig.pricing.update_draft(version, {}, day=ONE_SLOT_DAY)
+    rig.runs.add(
+        make_run("active", kind=RunKind.PRICING, subject_id=version, state=RunState.RUNNING)
+    )
     with pytest.raises(RunActive):
         rig.run_pricing.execute(version)
+    rig.runs.save(replace(stored(rig, "active"), state=RunState.SUCCEEDED))
+    with pytest.raises(AlreadyRun):
+        rig.run_pricing.execute(version)
+    rig.runs.save(replace(stored(rig, "active"), state=RunState.FAILED))
+    with pytest.raises(ComponentUnavailable):
+        rig.run_pricing.execute(version)
+
+
+def test_a_draft_whose_date_is_not_set_is_refused_and_nothing_is_sealed_or_queued() -> None:
+    rig, version = rig_with_draft(NO_DATE)
+
+    with pytest.raises(DateNotSet):
+        rig.run_pricing.execute(version)
+
+    assert rig.pricing.get(version).status == "draft"  # type: ignore[union-attr]
+    assert rig.runs.list_by_states(list(RunState)) == []
 
 
 def test_a_component_the_run_needs_blocks_it_and_nothing_is_sealed_or_queued() -> None:
@@ -143,6 +194,22 @@ def test_the_trip_planner_is_not_a_component_a_pricing_run_needs() -> None:
     run = rig.run_pricing.execute(version)
 
     assert stored(rig, run.id).state is RunState.QUEUED
+
+
+def test_a_version_whose_day_run_failed_queues_a_new_day_run() -> None:
+    rig, version = rig_with_draft(THREE_SLOTS)
+    first = rig.run_pricing.execute(version)
+    rig.runs.save(replace(stored(rig, first.id), state=RunState.FAILED))
+
+    run = rig.run_pricing.execute(version)
+
+    again = stored(rig, run.id)
+    assert run.id != first.id
+    assert (again.state, again.scope) == (RunState.QUEUED, RunScope.DAY)
+    assert [(item.step, item.slot) for item in again.steps] == [
+        (item.step, item.slot) for item in stored(rig, first.id).steps
+    ]
+    assert len(again.steps) == 12
 
 
 @pytest.mark.parametrize("state", [RunState.FAILED, RunState.CANCELLED])
@@ -185,9 +252,6 @@ def test_a_draft_edited_between_the_check_and_the_seal_is_checked_again() -> Non
         rig.status,
         rig.ids,
         rig.clock,
-        rig.instances,
-        rig.datasets,
-        rig.artifacts,
     )
 
     run = use_case.execute(version)
@@ -204,9 +268,6 @@ def test_a_draft_that_keeps_changing_is_left_to_the_next_request() -> None:
         rig.status,
         rig.ids,
         rig.clock,
-        rig.instances,
-        rig.datasets,
-        rig.artifacts,
     )
 
     with pytest.raises(DraftChanged):
@@ -216,28 +277,10 @@ def test_a_draft_that_keeps_changing_is_left_to_the_next_request() -> None:
     assert rig.pricing.get(version).status == "draft"  # type: ignore[union-attr]
 
 
-def stored_artifact(rig: MemoryBuilds, key: str, step: StepName) -> None:
-    rig.artifacts.add(Artifact(key, step, {}, (), f"artifacts/{key}", "f", T0))
-    rig.artifacts.link(VERSION, step, key)
-
-
-def test_the_interim_run_writes_the_slot_steps_of_its_one_slot_from_the_build() -> None:
-    rig, version = rig_with_draft()
-    stored_artifact(rig, "key-routes", StepName.ROUTES)
-    stored_artifact(rig, "key-travellers", StepName.TRAVELLERS_AND_BIKES)
-
-    rig.run_pricing.execute(version)
-
-    assert rig.artifacts.links_of_slot(f"{version}.0830") == {
-        StepName.ROUTES: "key-routes",
-        StepName.TRAVELLERS_AND_BIKES: "key-travellers",
-    }
-
-
 @pytest.mark.parametrize(
     "day",
     [
-        # Another date, another time, and more than one slot.
+        # Another date, another time, and more than one slot: every day with a date runs.
         DraftDay(date(2025, 3, 11), "0830", "0830", 60, (DraftSlot("0830", 100, True),)),
         DraftDay(date(2025, 3, 10), "0900", "0900", 60, (DraftSlot("0900", 100, True),)),
         DraftDay(
@@ -247,14 +290,25 @@ def test_the_interim_run_writes_the_slot_steps_of_its_one_slot_from_the_build() 
             60,
             (DraftSlot("0830", 100, False), DraftSlot("0930", 100, True)),
         ),
-        DraftDay(None, "0830", "0830", 60, (DraftSlot("0830", 100, True),)),
     ],
 )
-def test_another_day_than_one_slot_at_the_routing_moment_is_refused(day: DraftDay) -> None:
+def test_any_day_with_a_date_queues_a_day_run_of_its_slots(day: DraftDay) -> None:
     rig, version = rig_with_draft(day)
 
-    with pytest.raises(DayRunNotAvailable):
-        rig.run_pricing.execute(version)
+    run = rig.run_pricing.execute(version)
 
-    assert rig.pricing.get(version).status == "draft"  # type: ignore[union-attr]
-    assert rig.runs.list_by_states(list(RunState)) == []
+    found = stored(rig, run.id)
+    assert len(found.steps) == 4 * len(day.slots)
+    assert sorted({item.slot or "" for item in found.steps}) == [
+        f"{version}.{item.time}" for item in day.slots
+    ]
+    assert rig.pricing.get(version).status == "sealed"  # type: ignore[union-attr]
+
+
+def test_queuing_a_day_run_links_no_slot_and_writes_no_key() -> None:
+    rig, version = rig_with_draft()
+
+    run = rig.run_pricing.execute(version)
+
+    assert rig.artifacts.links_of_slot(f"{version}.0830") == {}
+    assert all(item.input_key is None for item in stored(rig, run.id).steps)

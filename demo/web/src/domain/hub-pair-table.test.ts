@@ -119,6 +119,18 @@ describe('hubPairCounts and the link', () => {
     expect(hubPairCounts(results, 3)).toEqual({ pairs: 3, withBikeOption: 2 });
   });
 
+  it("counts the open slot's hub pairs with routes, not the instance's", () => {
+    const results = [pair('H1', 'H2', 1, [1, 1]), pair('H2', 'H1', null, [1, 2])];
+    // The result's own count for the slot (24), never the instance's (1 806 before the day run).
+    const slotHubPairsWithRoutes = 24;
+    expect(hubPairCounts(results, slotHubPairsWithRoutes)).toEqual({
+      pairs: 24,
+      withBikeOption: 2,
+    });
+    // A slot with no routes artefact counted: the rows the table lists.
+    expect(hubPairCounts(results, null)).toEqual({ pairs: 2, withBikeOption: 2 });
+  });
+
   it('writes the link with grouped numbers', () => {
     expect(HUB_PAIRS_LINK({ pairs: 1412, withBikeOption: 1003 })).toBe(
       'Price and flow per hub pair (1 412 hub pairs, 1 003 with a bike option offered)',

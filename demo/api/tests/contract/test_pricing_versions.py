@@ -19,6 +19,7 @@ from pricing_demo.domain.city_instances import (
     first_period,
     parameters_from_defaults,
 )
+from pricing_demo.domain.day_runs import plan_day_run
 from pricing_demo.domain.pricing_versions import (
     DraftDay,
     DraftSlot,
@@ -32,8 +33,8 @@ from pricing_demo.domain.pricing_versions import (
 from pricing_demo.domain.runs import (
     Run,
     RunKind,
+    RunScope,
     RunState,
-    RunStep,
     StepName,
     StepState,
     Subject,
@@ -299,16 +300,20 @@ def test_the_letters_of_each_instance_version(env: Env) -> None:
 
 
 def pricing_run(version_id: str, run_id: str = "r-new", at: int = 3) -> Run:
+    """The day run of the version's one slot, as `RunPricingVersion` queues it, its pricing
+    model step given a key."""
+    steps = plan_day_run([Slot(slot_of(version_id), "0830", 100, True)])
     return Run(
         id=run_id,
         kind=RunKind.PRICING,
         subject=Subject(SubjectType.PRICING_VERSION, version_id),
         state=RunState.QUEUED,
         queued_at=later(at),
-        steps=(
-            RunStep(1, StepName.PRICING_MODEL, slot=slot_of(version_id), input_key="k1"),
-            RunStep(2, StepName.TRAVELLER_SIMULATION, slot=slot_of(version_id)),
+        steps=tuple(
+            replace(item, input_key="k1") if item.step is StepName.PRICING_MODEL else item
+            for item in steps
         ),
+        scope=RunScope.DAY,
     )
 
 
@@ -328,9 +333,12 @@ def test_the_latest_run_is_the_last_queued_with_its_steps(env: Env) -> None:
     assert latest is not None
     assert (latest.id, latest.state) == ("r-new", RunState.SUCCEEDED)
     assert [(item.step, item.slot, item.state) for item in latest.steps] == [
+        (StepName.ROUTES, slot_of(version), StepState.PENDING),
+        (StepName.TRAVELLERS_AND_BIKES, slot_of(version), StepState.PENDING),
         (StepName.PRICING_MODEL, slot_of(version), StepState.PENDING),
         (StepName.TRAVELLER_SIMULATION, slot_of(version), StepState.PENDING),
     ]
+    assert latest.scope is RunScope.DAY
     assert env.pricing.latest_run("geneva-3km.v1.Q") is None
 
 
@@ -345,7 +353,7 @@ def test_queueing_a_run_seals_the_draft_whose_goals_are_the_ones_checked(env: En
     run = env.runs.get("r-new")
     assert run is not None
     assert run.state is RunState.QUEUED
-    assert [item.input_key for item in run.steps] == ["k1", None]
+    assert [item.input_key for item in run.steps] == [None, None, "k1", None]
 
 
 def test_a_draft_changed_since_the_check_is_not_sealed_and_no_run_is_stored(env: Env) -> None:

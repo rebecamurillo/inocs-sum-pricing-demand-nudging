@@ -1,11 +1,12 @@
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Protocol
 
 from pricing_demo.application.ports.step_executor import StepOutcome, StopSignal
 from pricing_demo.domain.city_datasets import CityDataset
-from pricing_demo.domain.city_instances import InstanceParameters, InstancePeriod
+from pricing_demo.domain.city_instances import InstanceParameters
 from pricing_demo.domain.read_model import RouteFailure
 from pricing_demo.domain.runs import StepName
 
@@ -20,17 +21,30 @@ def ignore_route_failure(failure: RouteFailure) -> None:
 
 
 @dataclass(frozen=True)
+class SlotMoment:
+    """The slot a routes or travellers step works on: its id, the version's date, its time
+    (`HHMM`, a departure time) and its demand level in percent."""
+
+    slot_id: str
+    date: date
+    time: str
+    level: int
+
+
+@dataclass(frozen=True)
 class PreparationRequest:
     run_id: str
     step: StepName
     working_dir: Path
     parameters: InstanceParameters
     dataset: CityDataset
-    period: InstancePeriod
+    # None for the build steps, area and hubs, which read no moment.
+    slot: SlotMoment | None
 
 
 class CityPreparation(Protocol):
-    """The four steps that prepare a city instance. The model sits behind it."""
+    """The steps that prepare a city instance (area, hubs) and a slot of a day run (routes,
+    travellers and bikes). The model sits behind it."""
 
     def prepare(
         self,

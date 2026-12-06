@@ -170,6 +170,24 @@ describe('HttpCityInstanceGateway', () => {
     });
   });
 
+  it('maps the counts of a version built with steps 1–2 only: no hub pairs with routes, no travellers, no routes', async () => {
+    const { stops, bike_stations, hubs } = versionWire.counts;
+    const { gateway } = gatewayAnswering(
+      Response.json({ ...versionWire, counts: { stops, bike_stations, hubs }, routes: null }),
+    );
+
+    const version = await gateway.version('geneva-3km.v1');
+
+    expect(version?.counts).toEqual({
+      stops: 30,
+      bikeStations: 12,
+      hubs: 6,
+      hubPairsWithRoutes: null,
+      travellers: null,
+    });
+    expect(version?.routes).toBeNull();
+  });
+
   it('maps a built version: parameters, counts, routes and the save instant, and no periods', async () => {
     const { gateway, fetchFake } = gatewayAnswering(Response.json(versionWire));
 

@@ -31,6 +31,8 @@ RESULT_SUMMARIES = "e6c1b4a8f209"
 # Story h1-1: the slots of a pricing version's day replace the periods.
 DAY_TABLES = ("pricing_version_slots", "slot_steps", "pair_constants")
 BEFORE_DAY_SLOTS = "d7a3f5b2c961"
+# The revision before the day runs' (story h1-5's sealed day).
+BEFORE_DAY_RUNS = "a7e4c2d9f513"
 
 
 def test_storage_is_unavailable_before_the_migrations_are_applied(empty_database: Engine) -> None:
@@ -295,6 +297,128 @@ def test_the_day_slots_revision_cancels_every_queued_or_running_run(
         ("b-done", 1): ("done", False, None),
         ("b-done", 2): ("done", False, None),
     }
+
+
+FOUR_STEPS = ("area", "hubs", "routes", "travellers_and_bikes")
+
+
+def test_the_day_run_revision_cancels_four_step_builds_queued_or_running(
+    empty_database: Engine,
+) -> None:
+    config = Config(str(ALEMBIC_INI))
+    command.upgrade(config, BEFORE_DAY_SLOTS)
+    engine = empty_database
+    ensure_before_day_slots(engine)
+    command.upgrade(config, BEFORE_DAY_RUNS)
+    runs = (
+        ("b-queued", "build", "queued", ("pending",) * 4, "geneva-3km.v1"),
+        (
+            "b-running",
+            "build",
+            "running",
+            ("done", "running", "pending", "pending"),
+            "geneva-3km.v2",
+        ),
+        ("p-queued", "pricing", "queued", ("pending", "pending"), "geneva-3km.v1.A"),
+        ("b-done", "build", "succeeded", ("done",) * 4, "geneva-3km.v1"),
+    )
+    with engine.begin() as connection:
+        for run_id, kind, state, steps, value in runs:
+            subject = "pricing_version_id" if kind == "pricing" else "instance_version_id"
+            connection.execute(
+                text(
+                    f"INSERT INTO runs (id, kind, {subject}, state, queued_at) "
+                    f"VALUES ('{run_id}', '{kind}', '{value}', '{state}', now())"
+                )
+            )
+            names = ("pricing_model", "traveller_simulation") if kind == "pricing" else FOUR_STEPS
+            for position, (name, step_state) in enumerate(zip(names, steps, strict=True), 1):
+                connection.execute(
+                    text(
+                        "INSERT INTO run_steps (run_id, position, step, state) "
+                        f"VALUES ('{run_id}', {position}, '{name}', '{step_state}')"
+                    )
+                )
+
+    migrate_to_head()
+
+    with engine.connect() as connection:
+        found = {
+            row.id: row
+            for row in connection.execute(
+                text(
+                    "SELECT id, state, finished_at, failed_step, failure_code, failure_reason, "
+                    "failure_pct, cancel_requested_at, scope, slot_id FROM runs"
+                )
+            )
+        }
+        stored_steps = {
+            (row.run_id, row.position): (row.state, row.finished_at is not None, row.reason)
+            for row in connection.execute(
+                text("SELECT run_id, position, state, finished_at, reason FROM run_steps")
+            )
+        }
+    for run_id in ("b-queued", "b-running", "p-queued"):
+        row = found[run_id]
+        assert row.state == "cancelled"
+        assert row.finished_at is not None
+        assert (
+            row.failed_step,
+            row.failure_code,
+            row.failure_reason,
+            row.failure_pct,
+            row.cancel_requested_at,
+        ) == (None, None, None, None, None)
+    assert (found["p-queued"].scope, found["p-queued"].slot_id) == ("day", None)
+    assert (found["b-queued"].scope, found["b-running"].scope) == (None, None)
+    assert found["b-done"].state == "succeeded"
+    assert found["b-done"].finished_at is None
+    assert found["b-done"].scope is None
+    assert stored_steps == {
+        ("b-queued", 1): ("cancelled", False, None),
+        ("b-queued", 2): ("cancelled", False, None),
+        ("b-queued", 3): ("cancelled", False, None),
+        ("b-queued", 4): ("cancelled", False, None),
+        ("b-running", 1): ("done", False, None),
+        ("b-running", 2): ("cancelled", True, None),
+        ("b-running", 3): ("cancelled", False, None),
+        ("b-running", 4): ("cancelled", False, None),
+        ("p-queued", 1): ("cancelled", False, None),
+        ("p-queued", 2): ("cancelled", False, None),
+        ("b-done", 1): ("done", False, None),
+        ("b-done", 2): ("done", False, None),
+        ("b-done", 3): ("done", False, None),
+        ("b-done", 4): ("done", False, None),
+    }
+
+
+def test_the_day_run_revision_gives_every_pricing_and_simulation_run_the_day_scope(
+    empty_database: Engine,
+) -> None:
+    config = Config(str(ALEMBIC_INI))
+    command.upgrade(config, BEFORE_DAY_SLOTS)
+    ensure_before_day_slots(empty_database)
+    command.upgrade(config, BEFORE_DAY_RUNS)
+    with empty_database.begin() as connection:
+        for run_id, kind, state in (("p", "pricing", "succeeded"), ("s", "simulation", "failed")):
+            connection.execute(
+                text(
+                    "INSERT INTO runs (id, kind, pricing_version_id, state, queued_at) "
+                    f"VALUES ('{run_id}', '{kind}', 'geneva-3km.v1.A', '{state}', now())"
+                )
+            )
+
+    migrate_to_head()
+
+    with empty_database.connect() as connection:
+        rows = connection.execute(text("SELECT id, state, scope FROM runs ORDER BY id")).all()
+    assert [tuple(row) for row in rows] == [("p", "succeeded", "day"), ("s", "failed", "day")]
+    command.downgrade(config, BEFORE_DAY_RUNS)
+    columns = {item["name"] for item in inspect(empty_database).get_columns("runs")}
+    assert "scope" not in columns
+    assert "slot_id" not in columns
+    constraints = {item["name"] for item in inspect(empty_database).get_check_constraints("runs")}
+    assert "ck_runs_scope" not in constraints
 
 
 def ensure_before_day_slots(engine: Engine) -> None:

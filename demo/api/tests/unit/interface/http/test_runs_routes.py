@@ -1,8 +1,10 @@
+from dataclasses import replace
 from typing import Any
 
 import pytest
 
-from pricing_demo.domain.pricing_versions import new_draft_goals
+from pricing_demo.domain.day_runs import plan_day_run
+from pricing_demo.domain.pricing_versions import Slot, new_draft_goals
 from pricing_demo.domain.runs import (
     RunFailure,
     RunKind,
@@ -63,6 +65,7 @@ def test_a_queued_build_run_has_the_documented_shape(runs_app: RunsApp) -> None:
                 "step": "area",
                 "number": 1,
                 "period": None,
+                "slot": None,
                 "state": "kept",
                 "started_at": None,
                 "finished_at": None,
@@ -75,6 +78,7 @@ def test_a_queued_build_run_has_the_documented_shape(runs_app: RunsApp) -> None:
                 "step": "hubs",
                 "number": 2,
                 "period": None,
+                "slot": None,
                 "state": "running",
                 "started_at": iso(20),
                 "finished_at": None,
@@ -87,6 +91,7 @@ def test_a_queued_build_run_has_the_documented_shape(runs_app: RunsApp) -> None:
                 "step": "routes",
                 "number": 3,
                 "period": "geneva-3km.v1.A.0830",
+                "slot": "0830",
                 "state": "pending",
                 "started_at": None,
                 "finished_at": None,
@@ -98,6 +103,10 @@ def test_a_queued_build_run_has_the_documented_shape(runs_app: RunsApp) -> None:
         ],
         "failure": None,
         "failure_pct": None,
+        # A build covers no slot.
+        "scope": None,
+        "slot": None,
+        "slots": [],
     }
 
 
@@ -131,6 +140,116 @@ def test_a_failed_pricing_run_carries_its_failure_and_a_dead_runner(runs_app: Ru
     assert body["attempt"] == 2
     # failure_pct is reported on a build only; it is null on every other kind.
     assert body["failure_pct"] is None
+
+
+SLOTS = [
+    Slot("geneva-3km.v1.A.0800", "0800", 100, False),
+    Slot("geneva-3km.v1.A.0900", "0900", 100, False),
+    Slot("geneva-3km.v1.A.1000", "1000", 100, True),
+]
+
+
+def test_a_day_run_answers_its_scope_and_each_slot_with_its_state(runs_app: RunsApp) -> None:
+    planned = plan_day_run(SLOTS)
+    states = (
+        [StepState.KEPT, StepState.DONE, StepState.DONE, StepState.DONE]
+        + [StepState.DONE, StepState.RUNNING, StepState.PENDING, StepState.PENDING]
+        + [StepState.PENDING] * 4
+    )
+    steps = tuple(
+        replace(
+            item,
+            state=state,
+            started_at=later(item.position) if state is not StepState.PENDING else None,
+            finished_at=later(item.position + 1)
+            if state in (StepState.DONE, StepState.KEPT)
+            else None,
+        )
+        for item, state in zip(planned, states, strict=True)
+    )
+    runs_app.repository.add(
+        make_run(
+            "d1",
+            kind=RunKind.PRICING,
+            subject_id="geneva-3km.v1.A",
+            state=RunState.RUNNING,
+            steps=steps,
+        )
+    )
+
+    body: dict[str, Any] = runs_app.client.get("/api/v1/runs/d1").json()
+
+    assert (body["scope"], body["slot"]) == ("day", None)
+    assert [item["slot"] for item in body["steps"]] == ["0800"] * 4 + ["0900"] * 4 + ["1000"] * 4
+    assert body["slots"] == [
+        {
+            "slot": "0800",
+            "state": "done",
+            "current_step": None,
+            "started_at": iso(1),
+            "finished_at": iso(5),
+            "failure": None,
+        },
+        {
+            "slot": "0900",
+            "state": "running",
+            "current_step": "travellers_and_bikes",
+            "started_at": iso(5),
+            "finished_at": None,
+            "failure": None,
+        },
+        {
+            "slot": "1000",
+            "state": "waiting",
+            "current_step": None,
+            "started_at": None,
+            "finished_at": None,
+            "failure": None,
+        },
+    ]
+
+
+def test_a_migrated_run_answers_its_one_slot_done(runs_app: RunsApp) -> None:
+    # As the revision of story h1-1 leaves a run of one period: two steps naming its slot.
+    slot = "geneva-3km.v1.A.0830"
+    runs_app.repository.add(
+        make_run(
+            "m1",
+            kind=RunKind.PRICING,
+            state=RunState.SUCCEEDED,
+            steps=(
+                step(1, StepName.PRICING_MODEL, StepState.DONE, slot=slot),
+                step(2, StepName.TRAVELLER_SIMULATION, StepState.DONE, slot=slot),
+            ),
+        )
+    )
+
+    body: dict[str, Any] = runs_app.client.get("/api/v1/runs/m1").json()
+
+    assert body["scope"] == "day"
+    assert [(item["slot"], item["state"]) for item in body["slots"]] == [("0830", "done")]
+
+
+def test_a_migrated_run_that_gave_up_between_its_two_steps_answers_its_slot_failed(
+    runs_app: RunsApp,
+) -> None:
+    slot = "geneva-3km.v1.A.0830"
+    runs_app.repository.add(
+        make_run(
+            "m2",
+            kind=RunKind.PRICING,
+            state=RunState.FAILED,
+            failure=RunFailure(None, "interrupted", "The runner stopped."),
+            steps=(
+                step(1, StepName.PRICING_MODEL, StepState.DONE, slot=slot),
+                step(2, StepName.TRAVELLER_SIMULATION, StepState.PENDING, slot=slot),
+            ),
+        )
+    )
+
+    body: dict[str, Any] = runs_app.client.get("/api/v1/runs/m2").json()
+
+    assert [(item["slot"], item["state"]) for item in body["slots"]] == [("0830", "failed")]
 
 
 def test_a_build_reports_its_failure_percentage(runs_app: RunsApp) -> None:

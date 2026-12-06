@@ -8,8 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from pricing_demo.application.ports.city_preparation import PreparationRequest
+from pricing_demo.application.ports.city_preparation import PreparationRequest, SlotMoment
 from pricing_demo.application.ports.pricing_solver import SolveRequest
+from pricing_demo.domain.build_plan import SLOT_STEPS
 from pricing_demo.domain.city_instances import first_period, parameters_from_defaults
 from pricing_demo.domain.pricing_keys import FIXED_SOLVER_INPUTS, SOLVER_GOALS
 from pricing_demo.domain.pricing_versions import new_draft_goals
@@ -42,13 +43,18 @@ def test_a_500_m_instance_solves_end_to_end_under_a_full_licence(tmp_path: Path)
         parameters_from_defaults(fingerprint.defaults, dataset.preset), radius_m=500
     )
     period = first_period("live.v1", dataset)
+    # A slot of a day run at the data set's routing moment: the routes and travellers read it.
+    slot = SlotMoment(
+        "live.v1.A.0830", period.routing_date, period.routing_time.strftime("%H%M"), 100
+    )
     for step in (
         StepName.AREA,
         StepName.HUBS,
         StepName.ROUTES,
         StepName.TRAVELLERS_AND_BIKES,
     ):
-        request = PreparationRequest("live", step, tmp_path, parameters, dataset, period)
+        moment = slot if step in SLOT_STEPS else None
+        request = PreparationRequest("live", step, tmp_path, parameters, dataset, moment)
         built = port.prepare(request, lambda done, total: None, threading.Event())
         assert built.failure_code is None, (step, built.failure_reason)
     goals = {name: new_draft_goals(None).as_dict()[name] for name in SOLVER_GOALS}

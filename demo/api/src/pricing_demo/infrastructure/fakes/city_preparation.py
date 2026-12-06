@@ -4,7 +4,9 @@ About 30 stops, 12 bike stations, 6 hubs and 24 hub pairs, every mode present, t
 than the default minimum trip distance, one pair without a bike option, stations that run out
 of bikes or docks; all within 1 km of the Geneva preset centre (ARCHITECTURE.md § 11.1).
 What it does besides is read from the `pricing_model` entry of the fake settings: fail a step
-with a code, hold a step until its run is released, pace the routes step pair by pair.
+with a code, hold a step until its run is released, pace the routes step pair by pair; a
+failure or a hold that names a slot (`fail_at.slot`, `hold_slot`, an `HHMM`) acts on that
+slot's step only. Each routes step records the query it would send the trip planner.
 """
 
 import json
@@ -29,7 +31,7 @@ from pricing_demo.domain.city_datasets import GENEVA_PRESET
 from pricing_demo.domain.failure_codes import failure_reason
 from pricing_demo.domain.read_model import RouteFailure
 from pricing_demo.domain.runs import StepName
-from pricing_demo.infrastructure.fakes.hold import hold_until_released
+from pricing_demo.infrastructure.fakes.hold import acts_on_slot, hold_until_released
 
 METRES_PER_DEGREE_LATITUDE = 111_320.0
 
@@ -70,6 +72,10 @@ FAKE_SOLVER_STATUS = "INFEASIBLE"
 
 class FakeSettingsSource(Protocol):
     def read(self) -> Mapping[str, object]: ...
+
+
+class FakeCitySettings(FakeSettingsSource, Protocol):
+    def record_trip_planner_query(self, query: Mapping[str, object]) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -431,7 +437,7 @@ def _write(folder: Path, name: str, content: Mapping[str, Any]) -> None:
 class FakeCityPreparation:
     """Passes the same contract suite as the real adapter (story 2-7 adds that one)."""
 
-    def __init__(self, settings: FakeSettingsSource, waiter: Waiter) -> None:
+    def __init__(self, settings: FakeCitySettings, waiter: Waiter) -> None:
         self._settings = settings
         self._waiter = waiter
 
@@ -443,14 +449,30 @@ class FakeCityPreparation:
         route_failed: RouteFailed = ignore_route_failure,
     ) -> StepOutcome:
         step = request.step
+        slot = request.slot.time if request.slot is not None else None
         if stop.is_set():
             return StepOutcome.stopped_on_signal()
-        if self._config().get("hold_at") == step.value and not hold_until_released(
-            self._settings, self._waiter, request.run_id, stop
-        ):
+        config = self._config()
+        held = config.get("hold_at") == step.value and acts_on_slot(config.get("hold_slot"), slot)
+        if held and not hold_until_released(self._settings, self._waiter, request.run_id, stop):
             return StepOutcome.stopped_on_signal()
+        if step is StepName.ROUTES and request.slot is not None:
+            moment = request.slot
+            self._settings.record_trip_planner_query(
+                {
+                    "slot": moment.time,
+                    "date": moment.date.isoformat(),
+                    "time": f"{moment.time[:2]}:{moment.time[2:]}",
+                    # A slot's time is a departure time (I-2).
+                    "arrive_by": False,
+                }
+            )
         failure = self._config().get("fail_at")
-        if isinstance(failure, dict) and failure.get("step") == step.value:
+        if (
+            isinstance(failure, dict)
+            and failure.get("step") == step.value
+            and acts_on_slot(failure.get("slot"), slot)
+        ):
             code = str(failure["code"])
             return StepOutcome.failed(code, failure_reason(code, **self._values(request)))
         if step is StepName.AREA:
@@ -535,7 +557,7 @@ class FakeCityPreparation:
     def _values(request: PreparationRequest) -> dict[str, object]:
         return {
             "url": FAKE_TRIP_PLANNER_URL,
-            "d": request.period.routing_date.isoformat(),
+            "d": request.slot.date.isoformat() if request.slot is not None else "",
             "name": FAKE_SOLVER_STATUS,
             "check": "the travellers of a pair do not add up",
             "n": 9,

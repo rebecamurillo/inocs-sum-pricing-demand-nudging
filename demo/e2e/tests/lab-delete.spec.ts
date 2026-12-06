@@ -13,7 +13,7 @@ test.describe('Lab · deleting a version', () => {
     request,
     control,
   }) => {
-    await control.setPricingModel({ hold_at: 'routes' });
+    await control.setPricingModel({ hold_at: 'hubs' });
     const { version, runId } = await queueFakeInstance(request, control, {
       minOdDistanceM: DELETE_DISTANCE_M,
     });

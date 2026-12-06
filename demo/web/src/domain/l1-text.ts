@@ -1,6 +1,7 @@
 /** The sentences of the instance view L-1, built from values. Wording belongs here, not in JSX. */
 import type {
   DatasetInfo,
+  InstanceCounts,
   InstanceMenuEntry,
   InstanceParameters,
   RouteFailure,
@@ -330,7 +331,7 @@ export function l1Groups(
   ];
 }
 
-/** The four counts a build produces, read from the version's built counts. */
+/** The counts a build produces, read from the version's built counts; the fourth only for a build with a routes step. */
 export const COUNT_LABELS = [
   ['stops', 'Stops and platforms'],
   ['bikeStations', 'Bike stations'],
@@ -339,6 +340,23 @@ export const COUNT_LABELS = [
 ] as const;
 
 export type CountKey = (typeof COUNT_LABELS)[number][0];
+
+export interface CountRow {
+  readonly key: CountKey;
+  readonly label: string;
+  readonly value: string;
+}
+
+/**
+ * The built counts the version holds, in the order of `COUNT_LABELS`: "Hub pairs with routes"
+ * only for a version built with a routes step (before the day run).
+ */
+export function countRows(counts: InstanceCounts): CountRow[] {
+  return COUNT_LABELS.flatMap(([key, label]) => {
+    const value = counts[key];
+    return value === null ? [] : [{ key, label, value: groupThousands(value) }];
+  });
+}
 
 /** The fifth count: not a built number but the version's demand bounds (`baselineRangeText`). */
 export const BASELINE_COUNT_LABEL = 'Travellers per hub pair (baseline)';

@@ -1,26 +1,22 @@
 """The TripReads port: one suite, run against the fake and the PostgreSQL adapter, each over a
-built fake city whose routes step had two failed queries."""
+built fake city and a one-slot day run whose routes step had two failed queries."""
 
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
-from pricing_demo.application.ports.artifacts import Artifacts
-from pricing_demo.application.ports.pricing_versions import PricingVersions
 from pricing_demo.application.ports.trip_reads import TripReads
-from pricing_demo.domain.pricing_versions import new_draft_goals
-from pricing_demo.domain.runs import StepName
 from pricing_demo.infrastructure.fakes.trip_reads import InMemoryTripReads
-from tests.integration.test_builds import Rig, rig  # noqa: F401
-from tests.support.builds import SLUG, MemoryBuilds, build_fake_city
-from tests.support.pricing_versions import ONE_SLOT_DAY
-from tests.support.runs import T0
+from tests.integration.test_pricing_runs import Rig, rig  # noqa: F401
+from tests.support.builds import SLUG
+from tests.support.pricing_runs import PricingRig
 
 VERSION = f"{SLUG}.v1"
-# The one slot of a pricing version of the built version, linked to its steps 3-4.
+# The one slot of pricing version A of the built version, whose day run linked its routes and
+# travellers through `slot_steps`.
 SLOT = f"{VERSION}.A.0830"
-# A slot of a pricing version whose slot has no `slot_steps` rows.
+# The slot of pricing version B, which never ran: no `slot_steps` rows.
 UNLINKED = f"{VERSION}.B.0830"
 FAILURES = [
     {
@@ -45,15 +41,8 @@ class Built:
     reads: TripReads
     # The id of a version that was never created.
     unbuilt: str
-
-
-def link_slot(pricing: PricingVersions, artifacts: Artifacts) -> None:
-    """Pricing versions A and B of the built version; A's slot links its steps 3-4."""
-    for _ in "AB":
-        pricing.create_draft(VERSION, None, new_draft_goals(None), ONE_SLOT_DAY, None, T0)
-    links = artifacts.links_of(VERSION)
-    for step in (StepName.ROUTES, StepName.TRAVELLERS_AND_BIKES):
-        artifacts.link_slot(SLOT, step, links[step])
+    # The slot of the day run that ran.
+    slot: str
 
 
 @pytest.fixture(
@@ -64,31 +53,29 @@ def link_slot(pricing: PricingVersions, artifacts: Artifacts) -> None:
 )
 def built(request: pytest.FixtureRequest, tmp_path: Path) -> Built:
     if request.param == "fake":
-        rig = MemoryBuilds()
-        rig.add_draft()
-        build_fake_city(rig, tmp_path, FAILURES)
-        link_slot(rig.pricing, rig.artifacts)
+        fake = PricingRig(tmp_path, route_failures=FAILURES)
+        fake.run(fake.version())
+        fake.version()
+        base = fake.rig
         return Built(
             InMemoryTripReads(
-                rig.instances,
-                rig.datasets,
-                rig.artifacts,
-                rig.read_model,
-                rig.route_failures,
-                rig.runs,
+                base.instances,
+                base.datasets,
+                base.artifacts,
+                base.read_model,
+                base.route_failures,
+                base.runs,
             ),
             f"{SLUG}.v9",
+            SLOT,
         )
-    from pricing_demo.infrastructure.persistence.pricing_versions import PostgresPricingVersions
     from pricing_demo.infrastructure.persistence.trip_reads import PostgresTripReads
 
     rig_postgres: Rig = request.getfixturevalue("rig")
     rig_postgres.settings.set_pricing_model({"route_failures": FAILURES})
-    version = rig_postgres.draft()
-    rig_postgres.build.execute(version)
-    rig_postgres.process.execute()
-    link_slot(PostgresPricingVersions(rig_postgres.engine), rig_postgres.artifacts)
-    return Built(PostgresTripReads(rig_postgres.engine), f"{SLUG}.v9")
+    rig_postgres.run(rig_postgres.version())
+    rig_postgres.version()
+    return Built(PostgresTripReads(rig_postgres.engine), f"{SLUG}.v9", SLOT)
 
 
 def test_an_unknown_or_unbuilt_instance_version_has_no_area(built: Built) -> None:

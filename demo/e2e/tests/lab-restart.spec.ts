@@ -63,9 +63,10 @@ test.describe('Lab restart', () => {
     expect(built.counts).not.toBeNull();
     expect(built.counts?.stops?.value).toBe(30);
     expect(built.counts?.bike_stations?.value).toBe(12);
-    expect([stations.items.length, hubs.items.length, pairs.items.length]).toEqual([42, 6, 24]);
+    // A build links area and hubs only: no hub pair and no routed pair belong to the instance.
+    expect([stations.items.length, hubs.items.length, pairs.items.length]).toEqual([42, 6, 0]);
     expect(built.counts?.hubs?.value).toBe(6);
-    expect(built.counts?.hub_pairs_with_routes?.value).toBe(24);
+    expect(built.counts?.hub_pairs_with_routes).toBeUndefined();
 
     const grouped = (value: number | undefined) =>
       String(value ?? Number.NaN).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
@@ -73,7 +74,6 @@ test.describe('Lab restart', () => {
       ['Stops and platforms', grouped(built.counts?.stops?.value)],
       ['Bike stations', grouped(built.counts?.bike_stations?.value)],
       ['Hubs', grouped(built.counts?.hubs?.value)],
-      ['Hub pairs with routes', grouped(built.counts?.hub_pairs_with_routes?.value)],
       [
         'Travellers per hub pair (baseline)',
         `${String(built.parameters.min_demand)} to ${String(built.parameters.max_demand)}`,
@@ -97,6 +97,9 @@ test.describe('Lab restart', () => {
           (await page.getByRole('definition').nth(at).textContent()) ?? '',
         ]);
       }
+      await expect(
+        page.getByRole('term').filter({ hasText: /^Hub pairs with routes$/ }),
+      ).toHaveCount(0);
       return shown;
     };
     const countsBefore = await lab();

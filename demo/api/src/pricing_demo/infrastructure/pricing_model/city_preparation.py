@@ -7,6 +7,7 @@ queries done, the pairs found and each failed query.
 
 import os
 from dataclasses import replace
+from datetime import time
 from pathlib import Path
 from typing import Any
 
@@ -128,7 +129,10 @@ class PackageCityPreparation:
             }
         routes: dict[str, Any] = {}
         if stage == "routes":
-            moment = request.period
+            moment = request.slot
+            if moment is None:
+                raise ValueError("a routes step needs the slot it routes")
+            slot_time = time(int(moment.time[:2]), int(moment.time[2:]))
             pipeline = {
                 "center_lat": values.center_lat,
                 "center_lon": values.center_lon,
@@ -137,12 +141,12 @@ class PackageCityPreparation:
                 "min_od_distance_m": values.min_od_distance_m,
                 "otp_url": self._otp_url,
                 "otp_workers": self._otp_workers,
-                "otp_timestamp": otp_timestamp(moment.routing_date, moment.routing_time),
+                "otp_timestamp": otp_timestamp(moment.date, slot_time),
             }
             routes = {
                 "retries": self._retries,
                 "retry_wait_s": self._retry_wait_s,
-                "routing_date": moment.routing_date.isoformat(),
+                "routing_date": moment.date.isoformat(),
             }
         return StageSpec(
             stage, str(request.working_dir.absolute()), os.getpid(), pipeline, instance, routes

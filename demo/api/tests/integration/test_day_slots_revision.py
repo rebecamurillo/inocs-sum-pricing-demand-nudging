@@ -630,6 +630,8 @@ def test_the_downgrade_restores_a_day_draft_to_the_period(before: Engine) -> Non
 
 def test_collect_unreferenced_keeps_artefacts_of_slot_steps(before: Engine, tmp_path: Path) -> None:
     upgrade()
+    # The migrated data read by today's code, whose run repository needs the head's columns.
+    command.upgrade(config(), "head")
     # A re-run of the build that removes its steps 3-4 links leaves the slot's rows alone.
     with before.begin() as connection:
         connection.execute(
@@ -651,6 +653,8 @@ def test_a_migrated_version_re_simulated_finds_its_stored_simulations(
     before: Engine, tmp_path: Path
 ) -> None:
     upgrade()
+    # The migrated data read by today's code, whose run repository needs the head's columns.
+    command.upgrade(config(), "head")
     engine = before
     clock = FixedClock(later(60))
     runs = PostgresRunRepository(engine)

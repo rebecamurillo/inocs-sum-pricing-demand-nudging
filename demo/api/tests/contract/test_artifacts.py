@@ -116,6 +116,28 @@ def test_a_new_link_replaces_the_artefact_of_the_step(
     assert store.links_of("a.v1") == {StepName.AREA: "k2", StepName.ROUTES: "k4"}
 
 
+def test_unlinking_removes_the_versions_links_of_those_steps_only(store: Artifacts) -> None:
+    for key, step in (
+        ("k1", StepName.AREA),
+        ("k2", StepName.HUBS),
+        ("k3", StepName.ROUTES),
+        ("k4", StepName.TRAVELLERS_AND_BIKES),
+    ):
+        store.add(artifact(key, step))
+        store.link("a.v1", step, key)
+        store.link("a.v2", step, key)
+
+    store.unlink("a.v1", [StepName.ROUTES, StepName.TRAVELLERS_AND_BIKES])
+    # A second call finds nothing to remove.
+    store.unlink("a.v1", [StepName.ROUTES, StepName.TRAVELLERS_AND_BIKES])
+    store.unlink("a.v1", [])
+
+    assert store.links_of("a.v1") == {StepName.AREA: "k1", StepName.HUBS: "k2"}
+    assert len(store.links_of("a.v2")) == 4
+    # The artefacts stay stored.
+    assert store.stored_keys(["k1", "k2", "k3", "k4"]) == {"k1", "k2", "k3", "k4"}
+
+
 def test_two_versions_link_the_same_artefact(store: Artifacts) -> None:
     store.add(artifact("k1"))
 

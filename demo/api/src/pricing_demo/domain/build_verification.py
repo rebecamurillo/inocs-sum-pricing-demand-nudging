@@ -1,19 +1,19 @@
 """The comparison of a stored build with its rebuild (`pricing-demo-worker verify-build`).
 
-A build is described by the sha256 of each output file of the four steps and, for the routes and
-travellers steps, by the content of each hub pair. The file hashes decide a step unless a hub-pair
-query failed in either build: a failed query removes a pair from a build, so the two builds then
-agree only on the pairs both of them have. Option ids differ between builds
-(ARCHITECTURE.md § 9), so options are compared without their `arc_id`. The per-pair constants
-(rule `baseline-per-pair v1`) drawn from the rebuilt hubs are compared with the stored rows.
-Pure: no I/O.
+A build is described by the sha256 of each output file of the steps compared and, for the routes
+and travellers steps (when a caller compares them), by the content of each hub pair. The file
+hashes decide a step unless a hub-pair query failed in either build: a failed query removes a
+pair from a build, so the two builds then agree only on the pairs both of them have. Option ids
+differ between builds (ARCHITECTURE.md § 9), so options are compared without their `arc_id`.
+The per-pair constants (rule `baseline-per-pair v1`) drawn from the rebuilt hubs are compared
+with the stored rows. Pure: no I/O.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from pricing_demo.domain.build_plan import BUILD_STEPS, canonical_json
+from pricing_demo.domain.build_plan import canonical_json
 from pricing_demo.domain.pair_constants import PairConstant
 from pricing_demo.domain.read_model import INSTANCE_ARC_LISTS, ROUTE_ARC_LISTS, arc_geometries
 from pricing_demo.domain.runs import StepName
@@ -121,11 +121,12 @@ def compare_pair_constants(
     return PairConstantsComparison(len(both), only, differing)  # type: ignore[arg-type]
 
 
-def compare_builds(stored: BuildDescription, rebuilt: BuildDescription) -> BuildComparison:
+def compare_builds(
+    stored: BuildDescription, rebuilt: BuildDescription, steps: Sequence[StepName]
+) -> BuildComparison:
+    """Compare the given steps of the two builds, in that order."""
     by_pairs = bool(stored.failed_pairs or rebuilt.failed_pairs)
-    return BuildComparison(
-        tuple(_compare_step(step, stored, rebuilt, by_pairs) for step in BUILD_STEPS)
-    )
+    return BuildComparison(tuple(_compare_step(step, stored, rebuilt, by_pairs) for step in steps))
 
 
 def _compare_step(

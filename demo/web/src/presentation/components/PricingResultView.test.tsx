@@ -468,6 +468,20 @@ describe('PricingResultView', () => {
       }
     });
 
+    it("the hub-pair link and the Advanced row read the result's hub_pairs_with_routes", async () => {
+      // The instance version counts 1 806 hub pairs with routes; the open slot's routes step 24.
+      mount({ advancedView: true, result: samplePricingResult({ hubPairsWithRoutes: 24 }) });
+
+      const link = await screen.findByRole('button', { name: /^Price and flow per hub pair \(/ });
+      expect(link).toHaveTextContent(
+        /Price and flow per hub pair \(24 hub pairs, 2 with a bike option offered\)$/,
+      );
+      const solver = screen.getByRole('heading', { name: 'Solver' }).closest('section');
+      if (solver === null) throw new Error('No Solver group.');
+      expect(await within(solver).findByText('24 · 4')).toBeVisible();
+      expect(screen.queryByText(/1 806/)).toBeNull();
+    });
+
     it('counts the hub pairs and the offered bike options once the table is read', async () => {
       mount({ advancedView: true });
 

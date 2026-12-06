@@ -15,10 +15,10 @@ export interface PricingDay {
 }
 
 /**
- * The day of one slot at the fake data set's routing moment (2025-03-10 08:30): the only day the
- * interim pricing run accepts until the day run exists (story H2.1). A draft created without a day
- * has the default day (06:00 to 18:00 every hour), which that run refuses with 409
- * `day_run_not_available`.
+ * The day of one slot at the fake data set's routing moment (2025-03-10 08:30, a date the fake
+ * trip planner's window serves), run as a one-slot day run. A draft created without a day has the
+ * default day (06:00 to 18:00 every hour) and no date, whose run is refused with 409
+ * `date_not_set`.
  */
 export const ONE_SLOT_DAY: PricingDay = { date: '2025-03-10', from: '0830', to: '0845', every: 60 };
 
@@ -39,9 +39,9 @@ export async function createPricingVersion(
 }
 
 /**
- * Asks for the run of a pricing version (the same request seals a draft and runs a failed one
- * again). A draft is first given the one-slot day `ONE_SLOT_DAY`, the only day the interim run
- * accepts until H2.1; a sealed version is run as it is (its `PATCH` answers 409 `version_sealed`).
+ * Asks for the day run of a pricing version (the same request seals a draft and runs a failed one
+ * again). A draft is first given the one-slot day `ONE_SLOT_DAY`, a day with a date; a sealed
+ * version is run as it is (its `PATCH` answers 409 `version_sealed`).
  */
 export async function runPricingVersion(request: APIRequestContext, id: string) {
   const read = await request.get(`/api/v1/pricing-versions/${id}`);
@@ -58,6 +58,23 @@ export interface RunStepAnswer {
   step: string;
   state: string;
   reason: string | null;
+  /** The step's slot id (`{pricing version}.{HHMM}`) and its `HHMM`; null for a build step. */
+  period: string | null;
+  slot: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  counts: Record<string, number>;
+  progress: { done: number; total: number } | null;
+}
+
+/** One slot of a pricing run, as `GET /runs/{id}` answers it. */
+export interface RunSlotAnswer {
+  slot: string;
+  state: 'waiting' | 'running' | 'done' | 'failed' | 'not_run';
+  current_step: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  failure: { step: string | null; code: string; reason: string } | null;
 }
 
 export interface PricingRunAnswer {
@@ -67,6 +84,11 @@ export interface PricingRunAnswer {
   subject: { type: string; id: string };
   steps: RunStepAnswer[];
   failure: { step: string | null; code: string; reason: string } | null;
+  failure_pct: number | null;
+  /** `day` for a day run, null for a build; `slot` is the `HHMM` of a run of one slot. */
+  scope: 'day' | 'slot' | null;
+  slot: string | null;
+  slots: RunSlotAnswer[];
 }
 
 const RUN_TIMEOUT_MS = 60_000;
@@ -166,6 +188,8 @@ export interface PricingResultAnswer {
   slot_defaulted: boolean;
   slot_not_priced: string | null;
   slot_resolved_from_legacy: boolean;
+  /** The open slot's hub pairs with routes, counted from its routes artefact. */
+  hub_pairs_with_routes: ResultNumberAnswer | null;
   goals: {
     name: string;
     model: ResultNumberAnswer | null;

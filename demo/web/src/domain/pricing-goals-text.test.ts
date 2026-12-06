@@ -18,7 +18,9 @@ import {
   pricingBannerSentences,
   pricingBreadcrumb,
   pricingMenuState,
+  dateToChoose,
   pricingPrimaryState,
+  runRefusalAction,
   pricingRowLetter,
   pricingVersionName,
   rankingLine,
@@ -333,12 +335,62 @@ describe('banners and the primary', () => {
     expect(pricingPrimaryState(broken, off)).toEqual({
       disabled: true,
       note: 'One rule is not met.',
+      dateNote: null,
     });
     expect(pricingPrimaryState([], off)).toEqual({
       disabled: true,
       note: 'Pricing runs are off: the runner is not running. Queued runs wait.',
+      dateNote: null,
     });
-    expect(pricingPrimaryState([], status([]))).toEqual({ disabled: false, note: null });
+    expect(pricingPrimaryState([], status([]))).toEqual({
+      disabled: false,
+      note: null,
+      dateNote: null,
+    });
+  });
+
+  it('disables the primary with "Choose a date to run the day." after a broken rule and a banner', () => {
+    const broken = [rule('options_shown_at_least_1', 'max_displayed_options', false, 'm')];
+    const off = status([{ component: 'runner', reason: 'x' }]);
+    const choose = 'Choose a date to run the day.';
+    expect(pricingPrimaryState([], status([]), true)).toEqual({
+      disabled: true,
+      note: null,
+      dateNote: choose,
+    });
+    expect(pricingPrimaryState(broken, status([]), true)).toEqual({
+      disabled: true,
+      note: 'One rule is not met.',
+      dateNote: choose,
+    });
+    expect(pricingPrimaryState([], off, true)).toEqual({
+      disabled: true,
+      note: 'Pricing runs are off: the runner is not running. Queued runs wait.',
+      dateNote: choose,
+    });
+    expect(pricingPrimaryState([], status([]), false)).toEqual({
+      disabled: false,
+      note: null,
+      dateNote: null,
+    });
+  });
+
+  it('handles a refused run by its code', () => {
+    expect(runRefusalAction('bike_feed_live')).toBe('dateField');
+    for (const code of ['date_not_set', 'rule_broken', 'run_active']) {
+      expect(runRefusalAction(code)).toBe('readAgain');
+    }
+    expect(runRefusalAction('component_unavailable')).toBe('note');
+  });
+
+  it('asks for a date only when the dates were read and the draft has none of them', () => {
+    const offered = ['2025-03-10', '2025-03-11'];
+    expect(dateToChoose(null, offered)).toBe(true);
+    expect(dateToChoose('2026-01-05', offered)).toBe(true);
+    expect(dateToChoose('2025-03-11', offered)).toBe(false);
+    // The date field gives the reason instead: the dates could not be read, or none has service.
+    expect(dateToChoose(null, null)).toBe(false);
+    expect(dateToChoose(null, [])).toBe(false);
   });
 });
 

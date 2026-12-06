@@ -26,7 +26,7 @@ from pricing_demo.domain.solves import (
     SolveRow,
 )
 from pricing_demo.infrastructure.fakes.component_probe import FakeSettingsSource
-from pricing_demo.infrastructure.fakes.hold import hold_until_released
+from pricing_demo.infrastructure.fakes.hold import acts_on_slot, hold_until_released
 from pricing_demo.infrastructure.pricing_model.solve_reading import package_parameters
 
 SOLUTION_FILE = "solution.json"
@@ -104,13 +104,20 @@ class FakePricingSolver:
     def solve(self, request: SolveRequest, stop: StopSignal) -> SolveOutcome:
         if stop.is_set():
             return SolveOutcome(stopped=True)
-        held = self._config().get("hold_at") == StepName.PRICING_MODEL.value
+        config = self._config()
+        held = config.get("hold_at") == StepName.PRICING_MODEL.value and acts_on_slot(
+            config.get("hold_slot"), request.slot
+        )
         if held and not hold_until_released(self._settings, self._waiter, request.run_id, stop):
             return SolveOutcome(stopped=True)
         # Read after the hold: a scenario sets the failure while the step is held.
         config = self._config()
         failure = config.get("fail_at")
-        if isinstance(failure, dict) and failure.get("step") == StepName.PRICING_MODEL.value:
+        if (
+            isinstance(failure, dict)
+            and failure.get("step") == StepName.PRICING_MODEL.value
+            and acts_on_slot(failure.get("slot"), request.slot)
+        ):
             code = str(failure["code"])
             return SolveOutcome(
                 failure_code=code, failure_reason=failure_reason(code, **FAKE_REASON_VALUES)

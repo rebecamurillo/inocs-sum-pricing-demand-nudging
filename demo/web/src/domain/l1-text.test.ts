@@ -8,6 +8,7 @@ import {
   breadcrumb,
   centreText,
   collapsedCount,
+  countRows,
   failureRowTexts,
   formatDate,
   formatInstantDay,
@@ -145,6 +146,22 @@ describe('the city instance without periods (S-7)', () => {
     expect(BASELINE_COUNT_LABEL).toBe('Travellers per hub pair (baseline)');
     expect(baselineRangeText(parameters)).toBe('10 to 70');
     expect(baselineRangeText({ ...parameters, minDemand: 5, maxDemand: 120 })).toBe('5 to 120');
+  });
+
+  it('writes "Hub pairs with routes" only when the counts hold it', () => {
+    const built = { stops: 1412, bikeStations: 118, hubs: 64 };
+    expect(countRows({ ...built, hubPairsWithRoutes: 1806, travellers: 72240 })).toEqual([
+      { key: 'stops', label: 'Stops and platforms', value: '1 412' },
+      { key: 'bikeStations', label: 'Bike stations', value: '118' },
+      { key: 'hubs', label: 'Hubs', value: '64' },
+      { key: 'hubPairsWithRoutes', label: 'Hub pairs with routes', value: '1 806' },
+    ]);
+    // A version built with steps 1–2 only: no routes belong to the instance.
+    expect(countRows({ ...built, hubPairsWithRoutes: null, travellers: null })).toEqual([
+      { key: 'stops', label: 'Stops and platforms', value: '1 412' },
+      { key: 'bikeStations', label: 'Bike stations', value: '118' },
+      { key: 'hubs', label: 'Hubs', value: '64' },
+    ]);
   });
 });
 

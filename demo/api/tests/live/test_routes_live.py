@@ -10,7 +10,8 @@ from typing import Any
 import pytest
 import requests
 
-from pricing_demo.application.ports.city_preparation import PreparationRequest
+from pricing_demo.application.ports.city_preparation import PreparationRequest, SlotMoment
+from pricing_demo.domain.build_plan import SLOT_STEPS
 from pricing_demo.domain.city_datasets import CityDataset
 from pricing_demo.domain.city_instances import first_period, parameters_from_defaults
 from pricing_demo.domain.runs import StepName
@@ -110,12 +111,17 @@ def test_a_500_m_instance_builds_steps_1_to_4_on_the_real_adapters(tmp_path: Pat
     parameters = parameters_from_defaults(defaults, dataset.preset)
     parameters = replace(parameters, radius_m=500)
     period = first_period("live.v1", dataset)
+    # A slot of a day run at the data set's routing moment: the routes and travellers read it.
+    slot = SlotMoment(
+        "live.v1.A.0830", period.routing_date, period.routing_time.strftime("%H%M"), 100
+    )
     for step in (
         StepName.AREA,
         StepName.HUBS,
         StepName.ROUTES,
         StepName.TRAVELLERS_AND_BIKES,
     ):
-        request = PreparationRequest("live", step, tmp_path, parameters, dataset, period)
+        moment = slot if step in SLOT_STEPS else None
+        request = PreparationRequest("live", step, tmp_path, parameters, dataset, moment)
         outcome = port.prepare(request, lambda done, total: None, threading.Event())
         assert outcome.failure_code is None, (step, outcome.failure_reason)

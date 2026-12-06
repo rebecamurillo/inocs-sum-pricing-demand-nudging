@@ -1,0 +1,277 @@
+import type { APIRequestContext } from '@playwright/test';
+import { expect, test } from '../support/fixtures';
+import { buildFakeInstance } from '../support/build';
+import {
+  ONE_SLOT_DAY,
+  createPricingVersion,
+  finishVersion,
+  must,
+  runPricingVersion,
+  waitForRun,
+  type PricingDay,
+  type PricingRunAnswer,
+} from '../support/pricing';
+
+// The day run of a pricing version (story h2-1) through the API, on the stack: each slot runs
+// its own routes, travellers and bikes, pricing model and simulation; a build runs area and hubs.
+// Its own distances, so no other scenario's run finds these routes already computed.
+const DAY_DISTANCE_M = 960;
+const PACED_DISTANCE_M = 961;
+// The distance of the L-1 scenario this one replaced (lab-instance.spec.ts), so no stored routes
+// artefact is kept.
+const FAILING_DISTANCE_M = 950;
+const RUN_TIMEOUT_MS = 60_000;
+
+/** Three slots, 08:00, 09:00 and 10:00, on a date the fake trip planner serves. */
+const THREE_SLOT_DAY: PricingDay = { date: '2025-03-10', from: '0800', to: '1000', every: 60 };
+const SLOT_STEPS = ['routes', 'travellers_and_bikes', 'pricing_model', 'traveller_simulation'];
+
+interface VersionAnswer {
+  counts: Record<string, { value: number }> | null;
+  routes: unknown;
+}
+
+const runOf = async (request: APIRequestContext, id: string): Promise<PricingRunAnswer> =>
+  (await (await request.get(`/api/v1/runs/${id}`)).json()) as PricingRunAnswer;
+
+test.describe('Day run · API', () => {
+  test('Day run · a day of three slots queues four steps per slot and runs them slot by slot; a build runs area and hubs only', async ({
+    request,
+    control,
+  }) => {
+    // The build: area and hubs, no slot, no query sent to the trip planner.
+    const built = await buildFakeInstance(request, control, DAY_DISTANCE_M);
+    const build = await runOf(request, built.runId);
+    expect(build.steps.map((step) => [step.step, step.state])).toEqual([
+      ['area', 'done'],
+      ['hubs', 'done'],
+    ]);
+    expect(build.scope).toBeNull();
+    expect(build.slots).toEqual([]);
+    const instance = (await (
+      await request.get(`/api/v1/instance-versions/${built.version}`)
+    ).json()) as VersionAnswer;
+    expect(Object.keys(instance.counts ?? {}).sort()).toEqual(['bike_stations', 'hubs', 'stops']);
+    expect(instance.routes).toBeNull();
+    for (const list of ['route-pairs', 'hub-pairs']) {
+      const answer = await request.get(`/api/v1/instance-versions/${built.version}/${list}`);
+      expect(answer.status(), list).toBe(200);
+      expect(await answer.json(), list).toEqual({ items: [] });
+    }
+    expect(await control.tripPlannerQueries()).toEqual([]);
+
+    // The day run queues four steps per slot, in slot order, each with its slot.
+    const first = await createPricingVersion(request, built.version, { day: THREE_SLOT_DAY });
+    // The second slot's pricing model is held, so the run is seen between two slots.
+    await control.setPricingModel({ hold_at: 'pricing_model', hold_slot: '0900' });
+    const queued = await request.post(`/api/v1/pricing-versions/${first.id}/runs`);
+    expect(queued.status()).toBe(202);
+    const run = (await queued.json()) as PricingRunAnswer;
+    expect(queued.headers().location).toBe(`/api/v1/runs/${run.id}`);
+    expect(run).toMatchObject({ kind: 'pricing', scope: 'day', slot: null });
+    const slots = ['0800', '0900', '1000'];
+    const planned = slots.flatMap((slot) =>
+      SLOT_STEPS.map((step) => [step, slot, `${first.id}.${slot}`]),
+    );
+    expect(run.steps.map((step) => [step.step, step.slot, step.period])).toEqual(planned);
+
+    // Slot by slot: the first slot done, the second held at its pricing model, the third waiting.
+    let held: PricingRunAnswer | undefined;
+    await expect
+      .poll(
+        async () => {
+          held = await runOf(request, run.id);
+          return held.slots.map((slot) => [slot.slot, slot.state, slot.current_step]);
+        },
+        { timeout: RUN_TIMEOUT_MS, message: 'the second slot is held at its pricing model' },
+      )
+      .toEqual([
+        ['0800', 'done', null],
+        ['0900', 'running', 'pricing_model'],
+        ['1000', 'waiting', null],
+      ]);
+    expect(
+      must(held, 'the held run')
+        .steps.filter((step) => step.slot === '1000')
+        .map((step) => step.state),
+    ).toEqual(['pending', 'pending', 'pending', 'pending']);
+    await control.releaseRun(run.id);
+
+    const done = await waitForRun(request, run.id, 'succeeded');
+    expect(done.steps.map((step) => [step.step, step.slot, step.period])).toEqual(planned);
+    expect(done.steps.every((step) => step.state === 'done')).toBe(true);
+    expect(done.slots.map((slot) => [slot.slot, slot.state, slot.current_step])).toEqual([
+      ['0800', 'done', null],
+      ['0900', 'done', null],
+      ['1000', 'done', null],
+    ]);
+    // A slot starts once the slot before it has ended.
+    const ends = done.slots.map((slot) => Date.parse(slot.finished_at ?? ''));
+    for (const [at, slot] of done.slots.slice(1).entries()) {
+      expect(Date.parse(slot.started_at ?? ''), `${slot.slot} starts`).toBeGreaterThanOrEqual(
+        ends[at] ?? Number.NaN,
+      );
+    }
+    // A day of many slots has no one failure rate: each slot's is its routes step's count.
+    expect(done.failure_pct).toBeNull();
+
+    // One query per slot, at the slot's departure time on the day's date.
+    const queries = slots.map((slot) => ({
+      slot,
+      date: '2025-03-10',
+      time: `${slot.slice(0, 2)}:${slot.slice(2)}`,
+      arrive_by: false,
+    }));
+    expect(await control.tripPlannerQueries()).toEqual(queries);
+
+    // A second version on the same date and slots reuses each slot's routes: no query is sent.
+    await control.setPricingModel({});
+    const second = await createPricingVersion(request, built.version, { day: THREE_SLOT_DAY });
+    const again = await request.post(`/api/v1/pricing-versions/${second.id}/runs`);
+    expect(again.status()).toBe(202);
+    const reused = await waitForRun(
+      request,
+      ((await again.json()) as PricingRunAnswer).id,
+      'succeeded',
+    );
+    expect(
+      reused.steps.filter((step) => step.step === 'routes').map((step) => [step.slot, step.state]),
+    ).toEqual([
+      ['0800', 'kept'],
+      ['0900', 'kept'],
+      ['1000', 'kept'],
+    ]);
+    expect(await control.tripPlannerQueries()).toEqual(queries);
+  });
+
+  test("Day run · a slot's routes step reports hub pairs done out of the total while it runs", async ({
+    request,
+    control,
+  }) => {
+    const built = await buildFakeInstance(request, control, PACED_DISTANCE_M);
+    await control.setPricingModel({ routes_pace_ms: 500 });
+    const version = await createPricingVersion(request, built.version, { day: ONE_SLOT_DAY });
+    const queued = await runPricingVersion(request, version.id);
+    expect(queued.status()).toBe(202);
+    const runId = ((await queued.json()) as PricingRunAnswer).id;
+
+    // The running slot's routes step, as `GET /runs/{id}` answers it.
+    const routes = async () => {
+      const run = await runOf(request, runId);
+      const step = run.steps.find((item) => item.step === 'routes');
+      const slot = run.slots[0];
+      return { step, slot };
+    };
+    let first = -1;
+    await expect
+      .poll(
+        async () => {
+          const { step, slot } = await routes();
+          if (step?.state !== 'running' || step.progress === null) return null;
+          first = step.progress.done;
+          return [slot?.state, slot?.current_step, step.progress.total];
+        },
+        { timeout: RUN_TIMEOUT_MS, message: "the slot's routes step reports its progress" },
+      )
+      .toEqual(['running', 'routes', 24]);
+    await expect
+      .poll(async () => (await routes()).step?.progress?.done ?? -1, {
+        timeout: 30_000,
+        message: 'pairs done grow',
+      })
+      .toBeGreaterThan(first);
+    expect((await routes()).step?.progress?.total).toBe(24);
+
+    await waitForRun(request, runId, 'succeeded');
+  });
+
+  test("Day run · a slot's routes step records its route failures; the pairs without a public transport route are not priced", async ({
+    request,
+    control,
+  }) => {
+    // Both queries and both kinds, on pairs the fake city requests.
+    await control.setPricingModel({
+      route_failures: [
+        {
+          origin_hub: 'H1',
+          destination_hub: 'H6',
+          query: 'pt_bike',
+          kind: 'technical',
+          message: 'trip planner timeout',
+        },
+        {
+          origin_hub: 'H2',
+          destination_hub: 'H6',
+          query: 'pt_bike',
+          kind: 'no_route',
+          message: 'no public transport route',
+        },
+        {
+          origin_hub: 'H1',
+          destination_hub: 'H2',
+          query: 'car',
+          kind: 'no_route',
+          message: 'no car route',
+        },
+        {
+          origin_hub: 'H6',
+          destination_hub: 'H1',
+          query: 'car',
+          kind: 'technical',
+          message: 'trip planner timeout',
+        },
+      ],
+    });
+    const built = await buildFakeInstance(request, control, FAILING_DISTANCE_M);
+    const version = await finishVersion(request, built.version, 'Failures');
+    const { run_id: runId } = (await (
+      await request.get(`/api/v1/pricing-versions/${version.id}`)
+    ).json()) as { run_id: string };
+    const slot = ONE_SLOT_DAY.from;
+
+    const answer = await request.get(`/api/v1/runs/${runId}/route-failures`);
+    expect(answer.status()).toBe(200);
+    const failures = (
+      (await answer.json()) as {
+        items: {
+          origin_hub: string;
+          destination_hub: string;
+          query: string;
+          kind: string;
+          message: string;
+          slot: string | null;
+        }[];
+      }
+    ).items.map((item) => [
+      `${item.origin_hub}→${item.destination_hub}`,
+      item.query,
+      item.kind,
+      item.message,
+      item.slot,
+    ]);
+    expect(failures).toEqual([
+      ['H1→H2', 'car', 'no_route', 'no car route', slot],
+      ['H1→H6', 'pt_bike', 'technical', 'trip planner timeout', slot],
+      ['H2→H6', 'pt_bike', 'no_route', 'no public transport route', slot],
+      ['H6→H1', 'car', 'technical', 'trip planner timeout', slot],
+    ]);
+    const run = await runOf(request, runId);
+    expect(run.slots.map((item) => [item.slot, item.state])).toEqual([[slot, 'done']]);
+
+    // No public transport route: not in the slot's hub pairs, not priced. A failed car query
+    // leaves the pair priced, with no car option.
+    const priced = await request.get(
+      `/api/v1/pricing-versions/${version.id}/hub-pair-results?period=${slot}`,
+    );
+    expect(priced.status()).toBe(200);
+    const pairs = new Set(
+      (
+        (await priced.json()) as { items: { origin_hub: string; destination_hub: string }[] }
+      ).items.map((pair) => `${pair.origin_hub}→${pair.destination_hub}`),
+    );
+    expect(pairs.has('H1→H6')).toBe(false);
+    expect(pairs.has('H2→H6')).toBe(false);
+    expect(pairs.has('H1→H2')).toBe(true);
+    expect(pairs.has('H6→H1')).toBe(true);
+  });
+});

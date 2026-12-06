@@ -6,6 +6,7 @@ from pricing_demo.application.ports.artifacts import Artifacts
 from pricing_demo.application.ports.city_datasets import CityDatasets
 from pricing_demo.application.ports.city_instances import CityInstances
 from pricing_demo.application.ports.package_fingerprints import PackageFingerprints
+from pricing_demo.application.ports.read_model import ReadModel
 from pricing_demo.application.ports.simulations import (
     LinkedSimulation,
     SimulationLink,
@@ -28,6 +29,7 @@ from pricing_demo.domain.package_fingerprint import CHOICE_COEFFICIENT_NAMES
 from pricing_demo.domain.package_metrics import PackageMetric, package_metrics
 from pricing_demo.domain.pricing_keys import PACKAGE_GOAL_NAMES
 from pricing_demo.domain.pricing_versions import PricingVersion
+from pricing_demo.domain.runs import StepName
 from pricing_demo.domain.slots import ResolvedSlot
 from pricing_demo.domain.system_status import SystemStatus
 from pricing_demo.domain.traveller_simulation import SimulationRule
@@ -120,6 +122,9 @@ class PricingResult:
     coefficients: dict[str, Number | None] | None
     package_metrics: tuple[PackageMetric, ...]
     provenance: Provenance
+    # The hub pairs the slot's routes step routed (its `slot_steps` routes row); None when the
+    # slot has no such row or its artefact is not ingested.
+    hub_pairs_with_routes: Number | None = None
 
 
 def headline_numbers(numbers: ResultNumbers) -> dict[str, Number]:
@@ -138,7 +143,9 @@ class GetPricingResult:
         artifacts: Artifacts,
         fingerprints: PackageFingerprints,
         system_status: Callable[[], SystemStatus],
+        read_model: ReadModel,
     ) -> None:
+        self._read_model = read_model
         self._lookup = lookup
         self._simulations = simulations
         self._instances = instances
@@ -171,7 +178,16 @@ class GetPricingResult:
             self._coefficients(found.solve.provenance.package_fingerprint),
             package_metrics(found.summary.package_summary),
             self._provenance(found, simulations),
+            self._hub_pairs_with_routes(found.slot_id),
         )
+
+    def _hub_pairs_with_routes(self, slot_id: str) -> Number | None:
+        key = self._artifacts.links_of_slot(slot_id).get(StepName.ROUTES)
+        counts = self._read_model.counts_of([key]).get(key) if key is not None else None
+        value = counts.get("hub_pairs_with_routes") if counts is not None else None
+        if not isinstance(value, int | float):
+            return None
+        return Number(value, "hub_pairs", "input", "headline")
 
     def _simulation_results(self, found: FoundResult) -> list[SimulationResult]:
         rule = self._system_status().simulation_rule

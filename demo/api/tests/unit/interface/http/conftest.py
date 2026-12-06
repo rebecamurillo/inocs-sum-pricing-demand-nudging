@@ -138,6 +138,9 @@ class MemorySeam:
     def release_run(self, run_id: str) -> None:
         self.settings.release_run(run_id)
 
+    def trip_planner_queries(self) -> list[Mapping[str, object]]:
+        return self.settings.trip_planner_queries()
+
     def set_trip_planner_graph(self, settings: Mapping[str, str]) -> None:
         self.settings.set_trip_planner_graph(settings)
 
@@ -349,6 +352,7 @@ class CityInstancesApp:
                             self.rig.artifacts,
                             self.fingerprints,
                             self.rig.status,
+                            self.rig.read_model,
                         ),
                         ListHubPairResults(
                             lookup, self.rig.solves, self.rig.artifacts, self.rig.read_model

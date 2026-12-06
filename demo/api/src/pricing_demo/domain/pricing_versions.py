@@ -123,16 +123,12 @@ class SimulationCurrent(DomainError):
         )
 
 
-class DayRunNotAvailable(DomainError):
-    """Until the day run exists, a pricing run prices only a day of one slot at the routing
-    moment of the data set."""
+class DateNotSet(DomainError):
+    """A day run needs the date of its day: the routes of each slot are asked on it."""
 
     def __init__(self, version_id: str) -> None:
         self.version_id = version_id
-        super().__init__(
-            f"The pricing version {version_id} has a day other than one slot at the routing "
-            "moment of its data set: a run of such a day is not available yet."
-        )
+        super().__init__(f"The pricing version {version_id} has no date: a day run needs one.")
 
 
 class NotOnePeriodShape(DomainError):

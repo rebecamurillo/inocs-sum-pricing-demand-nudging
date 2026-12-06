@@ -300,6 +300,22 @@ export function usePricingActions() {
     run,
     simulate,
     remove,
+    /**
+     * Reads the version, its version list and the active runs again (a refused run's answer may
+     * be older than what they hold); resolves with the version as read.
+     */
+    readAgain: async (version: PricingVersion): Promise<PricingVersion | null> => {
+      const [fresh] = await Promise.all([
+        client.query({
+          queryKey: pricingVersionKey(version.id),
+          queryFn: () => pricing.get(version.id),
+          staleTime: 0,
+        }),
+        refetchList(version.instanceVersionId),
+        client.invalidateQueries({ queryKey: ACTIVE_RUNS_KEY }),
+      ]);
+      return fresh;
+    },
     /** One `PATCH`; the answer replaces the cached version. */
     patch: async (id: string, changes: PricingChanges) => {
       const answer = await savePricingDraft(gateways, id, changes);

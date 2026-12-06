@@ -56,6 +56,11 @@ class InMemoryArtifacts:
                 step: key for (version, step), key in self._links.items() if version == version_id
             }
 
+    def unlink(self, version_id: str, steps: Collection[StepName]) -> None:
+        with self._lock:
+            for step in steps:
+                self._links.pop((version_id, step), None)
+
     def link_slot(self, slot_id: str, step: StepName, key: str) -> None:
         with self._lock:
             if key not in self._artifacts:

@@ -1091,16 +1091,17 @@ export interface components {
             rides_ending: components["schemas"]["NumberResource"];
             rides_starting: components["schemas"]["NumberResource"];
         };
+        InstanceCounts: components["schemas"]["InstanceCountsJson"];
         /**
-         * InstanceCounts
-         * @description The five headline counts of a built version.
+         * InstanceCountsJson
+         * @description The JSON of `InstanceCounts`: a count the version does not have is left out.
          */
-        InstanceCounts: {
+        InstanceCountsJson: {
             bike_stations: components["schemas"]["NumberResource"];
-            hub_pairs_with_routes: components["schemas"]["NumberResource"];
+            hub_pairs_with_routes?: components["schemas"]["NumberResource"];
             hubs: components["schemas"]["NumberResource"];
             stops: components["schemas"]["NumberResource"];
-            travellers: components["schemas"]["NumberResource"];
+            travellers?: components["schemas"]["NumberResource"];
         };
         /** InstanceParametersResource */
         InstanceParametersResource: {
@@ -1534,6 +1535,8 @@ export interface components {
                 [key: string]: components["schemas"]["NumberResource"];
             };
             hub_pairs_with_bike_option: components["schemas"]["NumberResource"];
+            /** @description The hub pairs the open slot's routes step routed, counted from its routes artefact; null when the slot has none. */
+            hub_pairs_with_routes: components["schemas"]["NumberResource"] | null;
             /** Model Split */
             model_split: {
                 [key: string]: components["schemas"]["NumberResource"];
@@ -2194,17 +2197,59 @@ export interface components {
              */
             queued_at: string;
             runner: components["schemas"]["RunnerResource"];
+            /** @description `day` or `slot` for a pricing or simulation run; null for a build. */
+            scope: components["schemas"]["RunScope"] | null;
             /**
              * Server Time
              * Format: date-time
              */
             server_time: string;
+            /**
+             * Slot
+             * @description The `HHMM` of the slot of a run whose scope is `slot`.
+             */
+            slot: string | null;
+            /**
+             * Slots
+             * @description One entry per slot of the run, in slot order; empty for a build.
+             */
+            slots: components["schemas"]["RunSlotResource"][];
             /** Started At */
             started_at: string | null;
             state: components["schemas"]["RunState"];
             /** Steps */
             steps: components["schemas"]["RunStepResource"][];
             subject: components["schemas"]["RunSubject"];
+        };
+        /**
+         * RunScope
+         * @description What a pricing or simulation run covers: the version's whole day, or one slot of it.
+         *     A build has none.
+         * @enum {string}
+         */
+        RunScope: "day" | "slot";
+        /**
+         * RunSlotResource
+         * @description One slot of a pricing or simulation run, read from the steps the run planned for it.
+         */
+        RunSlotResource: {
+            /** @description The step the slot is in while it is running; null in every other state. */
+            current_step: components["schemas"]["StepName"] | null;
+            failure: components["schemas"]["RunFailureResource"] | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Slot
+             * @description The slot's `HHMM`.
+             */
+            slot: string;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "waiting" | "running" | "done" | "failed" | "not_run";
         };
         /**
          * RunState
@@ -2223,11 +2268,19 @@ export interface components {
             last_duration_s: number | null;
             /** Number */
             number: number;
-            /** Period */
+            /**
+             * Period
+             * @description The id of the step's slot; null for a build step.
+             */
             period: string | null;
             progress: components["schemas"]["StepProgress"] | null;
             /** Reason */
             reason: string | null;
+            /**
+             * Slot
+             * @description The `HHMM` of the step's slot; null for a build step.
+             */
+            slot: string | null;
             /** Started At */
             started_at: string | null;
             state: components["schemas"]["StepState"];
@@ -3960,7 +4013,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description `rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its goal and value), `run_active` (`run_id` is the run), `already_run`, or `day_run_not_available` (the version's day is not one slot at its data set's routing moment: only such a day can run until the day run exists) */
+            /** @description `rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its goal and value), `date_not_set` (the version's day has no date), `run_active` (`run_id` is the run) or `already_run` */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -20,7 +20,7 @@ def _solver(tmp_path: Path) -> tuple[FakePricingSolver, InMemoryFakeSettings, Fa
     return FakePricingSolver(settings, waiter), settings, waiter, tmp_path
 
 
-def _request(folder: Path) -> SolveRequest:
+def _request(folder: Path, slot: str | None = None) -> SolveRequest:
     goals = new_draft_goals(None).as_dict()
     return SolveRequest(
         "run-1",
@@ -28,6 +28,7 @@ def _request(folder: Path) -> SolveRequest:
         {key: goals[key] for key in SOLVER_GOALS},
         dict(FIXED_SOLVER_INPUTS),
         "fingerprint",
+        slot,
     )
 
 
@@ -82,3 +83,45 @@ def test_a_failure_set_while_the_step_is_held_applies_when_it_is_released(tmp_pa
     outcome = solver.solve(_request(folder), threading.Event())
 
     assert outcome.failure_code == "solver_no_solution"
+
+
+def test_a_failure_naming_a_slot_fails_that_slots_solve_only(tmp_path: Path) -> None:
+    solver, settings, _, folder = _solver(tmp_path)
+    settings.set_pricing_model(
+        {"fail_at": {"step": "pricing_model", "code": "solver_no_solution", "slot": "0900"}}
+    )
+
+    assert solver.solve(_request(folder, "0900"), threading.Event()).failure_code == (
+        "solver_no_solution"
+    )
+    assert solver.solve(_request(folder, "0800"), threading.Event()).solve is not None
+    # A solve of no slot (`VerifySolve`) is never failed by a setting naming one.
+    assert solver.solve(_request(folder, None), threading.Event()).solve is not None
+
+
+def test_a_failure_naming_no_slot_fails_every_solve(tmp_path: Path) -> None:
+    solver, settings, _, folder = _solver(tmp_path)
+    settings.set_pricing_model({"fail_at": {"step": "pricing_model", "code": "solver_no_solution"}})
+
+    for slot in ("0800", "0900", None):
+        assert solver.solve(_request(folder, slot), threading.Event()).failure_code == (
+            "solver_no_solution"
+        )
+
+
+def test_a_hold_naming_a_slot_holds_that_slots_solve_only(tmp_path: Path) -> None:
+    solver, settings, waiter, folder = _solver(tmp_path)
+    settings.set_pricing_model({"hold_at": "pricing_model", "hold_slot": "0900"})
+
+    for slot in ("0800", None):
+        assert solver.solve(_request(folder, slot), threading.Event()).solve is not None
+    assert waiter.calls == 0
+
+    def release(_: object) -> None:
+        settings.release_run("run-1")
+
+    waiter.on_wait = release
+    held = solver.solve(_request(folder, "0900"), threading.Event())
+
+    assert waiter.calls == 1
+    assert held.solve is not None

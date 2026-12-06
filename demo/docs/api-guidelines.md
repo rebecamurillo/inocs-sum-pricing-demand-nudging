@@ -47,9 +47,11 @@ at once; the work continues on the server and is a resource of its own with a st
 running step, the finished steps and, on failure, the step and the reason. The client reads
 it again to follow progress. Leaving the page changes nothing.
 
-A request that queues a run (`POST /api/v1/instance-versions/{id}/builds`) answers `202` with
-the run as its body. Asking again after a failure is the same `POST`: the steps already done
-come back as `kept`.
+A request that queues a run (`POST /api/v1/instance-versions/{id}/builds`, whose run has the
+build's two steps `area` and `hubs`; `POST /api/v1/pricing-versions/{id}/runs`, whose day run
+has four steps per slot) answers `202` with the run as its body. Asking again after a failure is
+the same `POST`: the steps already done come back as `kept`. A pricing or simulation run names
+its `scope` (`day` or `slot`) and lists its `slots`, each with the state its steps give it.
 
 The pattern: the `202` carries a `Location` header naming the run, `GET /api/v1/runs/{id}`
 reads it, and `PUT /api/v1/runs/{id}/cancellation` asks it to stop. A separate worker

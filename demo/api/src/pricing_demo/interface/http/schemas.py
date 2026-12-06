@@ -1,8 +1,15 @@
 from collections.abc import Mapping
 from datetime import date, datetime, time
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    field_validator,
+    model_serializer,
+)
 
 from pricing_demo.application.instance_version_view import BaselineView, InstanceVersionView
 from pricing_demo.application.pricing_version_view import PricingVersionView
@@ -36,7 +43,7 @@ from pricing_demo.application.use_cases.quote_trip import (
     QuotedPoint,
     TripQuote,
 )
-from pricing_demo.domain.build_plan import BUILD_STEPS, BuildPlan, Cause, PlannedStep
+from pricing_demo.domain.build_plan import BUILD_STEPS, SLOT_STEPS, BuildPlan, Cause, PlannedStep
 from pricing_demo.domain.city_datasets import CityDataset
 from pricing_demo.domain.city_instances import (
     PARAMETER_NAMES,
@@ -50,6 +57,7 @@ from pricing_demo.domain.comparison import (
     HubDifference,
     PairDifference,
 )
+from pricing_demo.domain.day_runs import SlotStateName, slot_state
 from pricing_demo.domain.failure_codes import FAILURE_CODES
 from pricing_demo.domain.instance_rules import RuleResult, RuleValue
 from pricing_demo.domain.numbers import Number as DomainNumber
@@ -67,8 +75,10 @@ from pricing_demo.domain.read_model import (
 from pricing_demo.domain.runner_liveness import Runner
 from pricing_demo.domain.runs import (
     STEP_NUMBERS,
+    Run,
     RunFailure,
     RunKind,
+    RunScope,
     RunState,
     RunStep,
     StepName,
@@ -166,14 +176,14 @@ class ComponentAnswerRequest(BaseModel):
     reason: str | None = None
 
 
-PLAYED_STEPS = (*BUILD_STEPS, StepName.PRICING_MODEL)
+PLAYED_STEPS = (*BUILD_STEPS, *SLOT_STEPS, StepName.PRICING_MODEL)
 
 
 def _a_failable_step[T: StepName | None](value: T) -> T:
-    """The fake pricing model fails the four build steps and the pricing model step; it does
-    not fail the traveller simulation, which runs in the worker's own domain code: another
-    step would be accepted and never acted on, so a test naming it would silently run the
-    happy path."""
+    """The fake pricing model fails the build steps, the slot steps and the pricing model
+    step; it does not fail the traveller simulation, which runs in the worker's own domain
+    code: another step would be accepted and never acted on, so a test naming it would
+    silently run the happy path."""
     if value is not None and value not in PLAYED_STEPS:
         raise ValueError(f"must be one of {', '.join(item.value for item in PLAYED_STEPS)}")
     return value
@@ -190,9 +200,14 @@ def _a_holdable_step[T: StepName | None](value: T) -> T:
     return value
 
 
+SLOT_TIME_PATTERN = r"^([01][0-9]|2[0-3])[0-5][0-9]$"
+
+
 class FailAt(BaseModel):
     step: StepName
     code: str
+    # The `HHMM` of the one slot whose step fails; null fails the step of every slot.
+    slot: str | None = Field(default=None, pattern=SLOT_TIME_PATTERN)
 
     _step_is_one_the_fake_fails = field_validator("step")(_a_failable_step)
 
@@ -226,13 +241,16 @@ class StagedSimulationRule(BaseModel):
 
 class PricingModelSettings(BaseModel):
     """What the fake pricing model does: fail a step with a code, hold a step until it is
-    released, pace the routes step, fail trip-planner queries at named pairs, and record a
-    licence kind on its solves; and the rule the worker simulates travellers with. The
+    released (in every slot, or in the one slot `fail_at.slot` or `hold_slot` names), pace
+    the routes step, fail trip-planner queries at named pairs, and record a licence kind on
+    its solves; and the rule the worker simulates travellers with. The
     defaults are no failure, no hold, no pace, no failed query, a full licence and
     `balanced-score` version 1 with equal weights."""
 
     fail_at: FailAt | None = None
     hold_at: StepName | None = None
+    # The `HHMM` of the one slot whose `hold_at` step is held; null holds it in every slot.
+    hold_slot: str | None = Field(default=None, pattern=SLOT_TIME_PATTERN)
     routes_pace_ms: int = Field(default=0, ge=0)
     route_failures: list[FakeRouteFailure] = Field(default_factory=list)
     licence_kind: Literal["full", "limited"] | None = None
@@ -276,7 +294,8 @@ class StepProgress(BaseModel):
 class RunStepResource(BaseModel):
     step: StepName
     number: int
-    period: str | None
+    period: str | None = Field(description="The id of the step's slot; null for a build step.")
+    slot: str | None = Field(description="The `HHMM` of the step's slot; null for a build step.")
     state: StepState
     started_at: datetime | None
     finished_at: datetime | None
@@ -291,8 +310,8 @@ class RunStepResource(BaseModel):
         return cls(
             step=step.step,
             number=STEP_NUMBERS[step.step],
-            # The step's slot id, until the run resource names its slot by `HHMM`.
             period=step.slot,
+            slot=slot_time(step.slot) if step.slot is not None else None,
             state=step.state,
             started_at=step.started_at,
             finished_at=step.finished_at,
@@ -315,6 +334,42 @@ class RunFailureResource(BaseModel):
         return cls(step=failure.step, code=failure.code, reason=failure.reason)
 
 
+class RunSlotResource(BaseModel):
+    """One slot of a pricing or simulation run, read from the steps the run planned for it."""
+
+    slot: str = Field(description="The slot's `HHMM`.")
+    state: SlotStateName
+    current_step: StepName | None = Field(
+        description="The step the slot is in while it is running; null in every other state."
+    )
+    started_at: datetime | None
+    finished_at: datetime | None
+    failure: RunFailureResource | None
+
+
+def _slots_of(run: Run) -> list[RunSlotResource]:
+    """The run's slots in slot order, each with the state `slot_state` reads from its steps."""
+    grouped: dict[str, list[RunStep]] = {}
+    for item in sorted(run.steps, key=lambda step: step.position):
+        if item.slot is not None:
+            grouped.setdefault(item.slot, []).append(item)
+    found = []
+    for slot, steps in sorted(grouped.items(), key=lambda entry: slot_time(entry[0])):
+        state = slot_state(steps, run.state)
+        found.append(
+            RunSlotResource(
+                slot=slot_time(slot),
+                state=state.state,
+                current_step=state.current_step,
+                started_at=next((s.started_at for s in steps if s.started_at), None),
+                finished_at=steps[-1].finished_at,
+                # Story h2-3 reads the slot's failure from the run's.
+                failure=None,
+            )
+        )
+    return found
+
+
 class RunResource(BaseModel):
     id: str
     kind: RunKind
@@ -331,6 +386,13 @@ class RunResource(BaseModel):
     failure: RunFailureResource | None
     failure_pct: float | None = Field(
         description="Share of failed trip-planner queries; null on every run that is not a build."
+    )
+    scope: RunScope | None = Field(
+        description="`day` or `slot` for a pricing or simulation run; null for a build."
+    )
+    slot: str | None = Field(description="The `HHMM` of the slot of a run whose scope is `slot`.")
+    slots: list[RunSlotResource] = Field(
+        description="One entry per slot of the run, in slot order; empty for a build."
     )
 
     @classmethod
@@ -354,6 +416,9 @@ class RunResource(BaseModel):
             ],
             failure=RunFailureResource.from_domain(run.failure) if run.failure else None,
             failure_pct=run.failure_pct if run.kind is RunKind.BUILD else None,
+            scope=run.scope,
+            slot=slot_time(run.slot) if run.slot is not None else None,
+            slots=[] if run.kind is RunKind.BUILD else _slots_of(run),
         )
 
 
@@ -728,14 +793,37 @@ class NumberResource(BaseModel):
         return cls(value=number.value, unit=number.unit, source=number.source, group=number.group)
 
 
+class InstanceCountsJson(TypedDict):
+    """The JSON of `InstanceCounts`: a count the version does not have is left out."""
+
+    stops: "NumberResource"
+    bike_stations: "NumberResource"
+    hubs: "NumberResource"
+    hub_pairs_with_routes: NotRequired["NumberResource"]
+    travellers: NotRequired["NumberResource"]
+
+
 class InstanceCounts(BaseModel):
-    """The five headline counts of a built version."""
+    """The headline counts of a built version. `hub_pairs_with_routes` and `travellers` are
+    present only for a version built before the day runs, whose build had a routes and a
+    travellers step; a version's routes and travellers now belong to each slot."""
 
     stops: NumberResource
     bike_stations: NumberResource
     hubs: NumberResource
-    hub_pairs_with_routes: NumberResource
-    travellers: NumberResource
+    hub_pairs_with_routes: NumberResource | None = None
+    travellers: NumberResource | None = None
+
+    @model_serializer(mode="plain")
+    def _leave_out_absent_counts(self) -> InstanceCountsJson:
+        return cast(
+            InstanceCountsJson,
+            {
+                name: value
+                for name in type(self).model_fields
+                if (value := getattr(self, name)) is not None
+            },
+        )
 
 
 class RoutesSummaryResource(BaseModel):
@@ -1485,6 +1573,10 @@ class PricingResultResponse(SlotSelection):
         "not found; null as a whole when the package fingerprint is not stored."
     )
     hub_pairs_with_bike_option: NumberResource
+    hub_pairs_with_routes: NumberResource | None = Field(
+        description="The hub pairs the open slot's routes step routed, counted from its "
+        "routes artefact; null when the slot has none."
+    )
     provenance: ProvenanceResource
 
     @classmethod
@@ -1513,6 +1605,9 @@ class PricingResultResponse(SlotSelection):
             hub_pairs_with_bike_option=NumberResource.from_domain(
                 result.numbers.numbers["hub_pairs_with_bike_option"]
             ),
+            hub_pairs_with_routes=NumberResource.from_domain(result.hub_pairs_with_routes)
+            if result.hub_pairs_with_routes is not None
+            else None,
             provenance=ProvenanceResource.from_domain(result.provenance),
         )
 

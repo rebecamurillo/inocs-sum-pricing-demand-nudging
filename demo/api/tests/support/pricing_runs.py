@@ -1,6 +1,8 @@
-"""A pricing rig: a built fake city in memory, and the worker's two pricing steps on the
-in-memory adapters, run through the real `ProcessNextRun`."""
+"""A pricing rig: a built fake city in memory, and the worker's four steps of a day run's slot
+(routes, travellers and bikes, the pricing model, the traveller simulation) on the in-memory
+adapters, run through the real `ProcessNextRun`."""
 
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -11,11 +13,13 @@ from pricing_demo.application.step_registry import StepRegistry
 from pricing_demo.application.use_cases.process_next_run import ProcessNextRun
 from pricing_demo.application.use_cases.run_pricing_step import PricingModelStepExecutor
 from pricing_demo.application.use_cases.run_simulation_step import TravellerSimulationStepExecutor
+from pricing_demo.domain.build_plan import SLOT_STEPS
 from pricing_demo.domain.pricing_versions import PricingGoals, new_draft_goals
-from pricing_demo.domain.runs import Run, RunState, StepName
+from pricing_demo.domain.runs import Run, RunState, RunStep, StepName
 from pricing_demo.domain.system_status import ComponentName
 from pricing_demo.domain.traveller_simulation import BalancedScore
 from pricing_demo.infrastructure.artifact_store.local import LocalArtifactStore
+from pricing_demo.infrastructure.fakes.city_preparation import FakeCityPreparation
 from pricing_demo.infrastructure.fakes.clock import FixedClock
 from pricing_demo.infrastructure.fakes.component_probe import FakeProbe
 from pricing_demo.infrastructure.fakes.component_reports import InMemoryComponentReports
@@ -28,7 +32,7 @@ from tests.support.pricing_versions import ONE_SLOT_DAY
 from tests.support.runs import T0
 
 INSTANCE_VERSION = f"{SLUG}.v1"
-# The one slot of a version priced by the interim run: the data set's routing time.
+# The one slot of the rig's versions (`ONE_SLOT_DAY`).
 SLOT = "0830"
 # The id of the period that slot was before days, which `simulation_inputs` still reads.
 LEGACY_PERIOD = f"{INSTANCE_VERSION}.mon-08"
@@ -37,6 +41,16 @@ LEGACY_PERIOD = f"{INSTANCE_VERSION}.mon-08"
 def slot_id_of(version_id: str) -> str:
     """The id of the version's one slot."""
     return f"{version_id}.{SLOT}"
+
+
+def model_step(run: Run) -> RunStep:
+    """The slot's pricing model step: the third of a one-slot day run's four."""
+    return next(item for item in run.steps if item.step is StepName.PRICING_MODEL)
+
+
+def simulation_step(run: Run) -> RunStep:
+    """The slot's traveller simulation step: the last of a one-slot day run's four."""
+    return next(item for item in run.steps if item.step is StepName.TRAVELLER_SIMULATION)
 
 
 class PricingRig:
@@ -51,12 +65,21 @@ class PricingRig:
     ) -> None:
         self.rig = MemoryBuilds()
         self.rig.add_draft(*instance_changes)
-        build = build_fake_city(self.rig, folder, route_failures)
+        build = build_fake_city(self.rig, folder)
         self.rig.runs.update(build, lambda run: replace(run, state=RunState.SUCCEEDED))
         self.files = LocalArtifactStore(folder)
         self.settings = InMemoryFakeSettings()
+        # Read while a day run's routes step runs: a build has no routes step.
+        if route_failures:
+            self.settings.set_pricing_model({"route_failures": list(route_failures)})
         self.reports = InMemoryComponentReports()
         self.registry = StepRegistry()
+        self.preparation = FakeCityPreparation(self.settings, FakeWaiter(FixedClock(T0)))
+        self.slot_steps = self.rig.executor(
+            self.preparation, self.files, self.rig.ingestion(self.files)
+        )
+        for step in SLOT_STEPS:
+            self.registry.register(step, self.slot_steps, self.slot_steps)
         self.model = PricingModelStepExecutor(
             FakePricingSolver(self.settings, FakeWaiter(FixedClock(T0))),
             FakeProbe(ComponentName.SOLVER, self.settings),
@@ -111,10 +134,25 @@ class PricingRig:
         ).id
 
     def run(self, version_id: str) -> Run:
-        """Queue the version's pricing run, have the worker process it, and return it as stored."""
+        """Queue the version's day run, have the worker process it to its end, and return it as
+        stored."""
         queued = self.rig.run_pricing.execute(version_id)
         assert self.process.execute() is True
         return self.stored(queued.id)
+
+    def prepare_slot(self, run_id: str) -> None:
+        """Keep or run the routes and travellers steps of the queued run's one slot by hand,
+        as the worker does before the slot's pricing model step."""
+        for name in SLOT_STEPS:
+            current = self.stored(run_id)
+            item = self.step(current, name)
+            if not self.slot_steps.keep(current, item):
+                outcome = self.slot_steps.execute(current, item, threading.Event())
+                assert outcome.failure_code is None, outcome.failure_reason
+
+    def step(self, run: Run, name: StepName) -> RunStep:
+        """The run's step of that name: a one-slot day run has one."""
+        return next(item for item in run.steps if item.step is name)
 
     def stored(self, run_id: str) -> Run:
         run = self.rig.runs.get(run_id)

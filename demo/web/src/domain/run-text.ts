@@ -217,6 +217,16 @@ export function runAgainFromLabel(stepName: string): string {
 }
 
 export const RUN_AGAIN = 'Run again';
+
+/**
+ * The failed build's button, from its failed step (or the failure's step): "Run again from Hubs".
+ * A step a build no longer has (`routes`, `travellers_and_bikes`, failed in a build made before
+ * the day run) gives "Run again", since its re-run builds steps 1–2 only; no step gives Area.
+ */
+export function failedBuildLabel(step: string | null): string {
+  if (step === 'routes' || step === 'travellers_and_bikes') return RUN_AGAIN;
+  return runAgainFromLabel(step === null ? STEP_NAMES.area : stepNameOf(step));
+}
 export const OPEN_LOG = "Open the run's log";
 
 // ---- cancelling -----------------------------------------------------------------------------

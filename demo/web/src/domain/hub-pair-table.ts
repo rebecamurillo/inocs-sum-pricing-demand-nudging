@@ -40,13 +40,16 @@ export function HUB_PAIRS_LINK(counts: HubPairCounts): string {
   return `Price and flow per hub pair (${groupThousands(counts.pairs)} hub pairs, ${groupThousands(counts.withBikeOption)} with a bike option offered)`;
 }
 
-/** {n}: the hub pairs with routes (as L-1 counts them); {m}: the rows with an offered bike option. */
+/**
+ * {n}: the open slot's hub pairs with routes (the result's own count; the rows listed when the slot
+ * has none); {m}: the rows with an offered bike option.
+ */
 export function hubPairCounts(
   results: readonly HubPairResult[],
-  hubPairsWithRoutes: number,
+  hubPairsWithRoutes: number | null,
 ): HubPairCounts {
   return {
-    pairs: hubPairsWithRoutes,
+    pairs: hubPairsWithRoutes ?? results.length,
     withBikeOption: results.filter((item) => item.minBikePrice !== null).length,
   };
 }

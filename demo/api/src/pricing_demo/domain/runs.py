@@ -41,6 +41,14 @@ class StepState(StrEnum):
     CANCELLED = "cancelled"
 
 
+class RunScope(StrEnum):
+    """What a pricing or simulation run covers: the version's whole day, or one slot of it.
+    A build has none."""
+
+    DAY = "day"
+    SLOT = "slot"
+
+
 class SubjectType(StrEnum):
     INSTANCE_VERSION = "instance_version"
     PRICING_VERSION = "pricing_version"
@@ -123,6 +131,10 @@ class Run:
     failure: RunFailure | None = None
     failure_pct: float | None = None
     steps: tuple[RunStep, ...] = ()
+    # `day` or `slot` for a pricing or simulation run, None for a build; the slot's id when
+    # the scope is `slot`.
+    scope: RunScope | None = None
+    slot: str | None = None
 
 
 ALLOWED_RUN_TRANSITIONS = frozenset(

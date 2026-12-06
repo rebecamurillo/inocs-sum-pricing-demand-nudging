@@ -185,9 +185,9 @@ class TravellerSimulationStepExecutor:
         if version is None:
             raise PricingVersionNotFound(run.subject.id)
         slot_id = step.slot or self._pricing_versions.slot_ids(version.id)[0]
-        instance_key = self._artifacts.links_of(version.instance_version_id).get(
-            StepName.TRAVELLERS_AND_BIKES
-        )
+        # The slot's instance, through its `slot_steps` row: two versions of one instance on
+        # different dates both have a slot at the same time (X-2).
+        instance_key = self._artifacts.links_of_slot(slot_id).get(StepName.TRAVELLERS_AND_BIKES)
         if instance_key is None:
             return NO_INSTANCE_REASON
         solve_key = self._solves.solve_key_of(version.id, slot_id)

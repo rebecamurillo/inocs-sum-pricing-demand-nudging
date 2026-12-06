@@ -1,11 +1,17 @@
+import json
 from collections.abc import Mapping
 from typing import Any
 
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, case, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 
-from pricing_demo.infrastructure.fakes.fake_settings import default_settings
+from pricing_demo.infrastructure.fakes.fake_settings import (
+    default_settings,
+    trip_planner_queries_of,
+)
 from pricing_demo.infrastructure.persistence.tables import fake_settings
+
+QUERIES_KEY = "trip_planner_queries"
 
 
 class PostgresFakeSettings:
@@ -41,13 +47,38 @@ class PostgresFakeSettings:
             released.append(run_id)
         self._write({**current, "released_runs": released})
 
-    def write_defaults(self) -> None:
-        self._write(default_settings())
+    def record_trip_planner_query(self, query: Mapping[str, object]) -> None:
+        """Append a query the fake trip planner was asked, in one statement: the API may write
+        the row (a release, a setting) meanwhile."""
+        statement = text(
+            "UPDATE fake_settings SET settings = jsonb_set(settings, '{trip_planner_queries}', "
+            "coalesce(settings->'trip_planner_queries', '[]'::jsonb) || CAST(:entry AS jsonb))"
+        )
+        with self._engine.begin() as connection:
+            connection.execute(statement, {"entry": json.dumps([dict(query)])})
 
-    def _write(self, settings: Mapping[str, object]) -> None:
+    def trip_planner_queries(self) -> list[Mapping[str, object]]:
+        return trip_planner_queries_of(self.read())
+
+    def write_defaults(self) -> None:
+        self._write(default_settings(), keep_queries=False)
+
+    def _write(self, settings: Mapping[str, object], *, keep_queries: bool = True) -> None:
         statement = insert(fake_settings).values(id=1, settings=dict(settings))
+        written: Any = statement.excluded.settings
+        if keep_queries:
+            # The worker appends its queries in its own statement while the API reads the row
+            # and writes it back: the queries are the row's at the write, not the ones read.
+            stored = fake_settings.c.settings[QUERIES_KEY]
+            written = case(
+                (
+                    stored.is_not(None),
+                    written.op("||")(func.jsonb_build_object(QUERIES_KEY, stored)),
+                ),
+                else_=written.op("-")(QUERIES_KEY),
+            )
         statement = statement.on_conflict_do_update(
-            index_elements=["id"], set_={"settings": statement.excluded.settings}
+            index_elements=["id"], set_={"settings": written}
         )
         with self._engine.begin() as connection:
             connection.execute(statement)

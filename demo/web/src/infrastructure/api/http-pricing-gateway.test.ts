@@ -181,6 +181,7 @@ describe('HttpPricingGateway', () => {
     });
     expect(await new HttpPricingGateway(refused).run('x.v1.B')).toEqual({
       kind: 'refused',
+      code: 'component_unavailable',
       detail: 'The solver is size-limited.',
     });
     const broken = answering(409, {
@@ -188,7 +189,28 @@ describe('HttpPricingGateway', () => {
       title: 'A rule is broken',
       detail: 'Options shown per hub pair must be at least 1: now 0',
     });
-    expect((await new HttpPricingGateway(broken).run('x.v1.B')).kind).toBe('refused');
+    expect(await new HttpPricingGateway(broken).run('x.v1.B')).toEqual({
+      kind: 'refused',
+      code: 'rule_broken',
+      detail: 'Options shown per hub pair must be at least 1: now 0',
+    });
+  });
+
+  it("carries each 409 refusal of the run with the problem's code beside its detail", async () => {
+    for (const code of [
+      'rule_broken',
+      'date_not_set',
+      'run_active',
+      'already_run',
+      'bike_feed_live',
+    ] as const) {
+      const refused = answering(409, { code, title: 'Conflict', detail: `Because ${code}.` });
+      expect(await new HttpPricingGateway(refused).run('x.v1.B')).toEqual({
+        kind: 'refused',
+        code,
+        detail: `Because ${code}.`,
+      });
+    }
   });
 
   it('posts a simulation run, or reports a refusal with its reason', async () => {
@@ -282,6 +304,7 @@ describe('HttpPricingGateway', () => {
       slot_not_priced: null,
       slot_resolved_from_legacy: false,
       headline: { profit: num(4175, 'derived', 'chf') },
+      hub_pairs_with_routes: num(24, 'derived', 'hub_pairs'),
       goals: [
         {
           name: 'ridership',
@@ -361,6 +384,16 @@ describe('HttpPricingGateway', () => {
       expect(result?.goals.cost.flat).toBeNull();
       expect(result?.headline.profit?.value).toBe(4175);
       expect(result?.headline).not.toHaveProperty('revenue');
+    });
+
+    it("maps the open slot's hub pairs with routes, or null when the slot has none", async () => {
+      expect(
+        (await new HttpPricingGateway(answering(200, body)).result('x.v1.B'))?.hubPairsWithRoutes,
+      ).toBe(24);
+      const none = { ...body, hub_pairs_with_routes: null };
+      expect(
+        (await new HttpPricingGateway(answering(200, none)).result('x.v1.B'))?.hubPairsWithRoutes,
+      ).toBeNull();
     });
 
     it('maps the solver numbers, the coefficients and the provenance', async () => {

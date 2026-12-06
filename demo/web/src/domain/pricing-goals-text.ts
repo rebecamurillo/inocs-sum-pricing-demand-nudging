@@ -453,20 +453,52 @@ export function bannerWithStoredResults(sentence: string): string {
   return `${sentence} ${STORED_STAY}`;
 }
 
+export const CHOOSE_A_DATE = 'Choose a date to run the day.';
+
 export interface PrimaryState {
   readonly disabled: boolean;
+  /** A broken rule's or a banner's note. */
   readonly note: string | null;
+  /** "Choose a date to run the day.", on its own line under `note`. */
+  readonly dateNote: string | null;
 }
 
-/** Why "Run the pricing model" is disabled, or that it is not: a broken rule first, then a banner. */
+/**
+ * The draft's date is to be chosen before the day can run: the dates were read with at least one
+ * (`offered`; null while they are not, or cannot be, offered) and the date is not among them.
+ * When the dates cannot be offered the date field gives the reason instead.
+ */
+export function dateToChoose(date: string | null, offered: readonly string[] | null): boolean {
+  return offered !== null && offered.length > 0 && (date === null || !offered.includes(date));
+}
+
+/**
+ * Why "Run the pricing model" is disabled, or that it is not: a broken rule first, then a banner;
+ * a date to choose adds its own line under either.
+ */
 export function pricingPrimaryState(
   rules: readonly PricingRule[],
   status: SystemStatus | undefined,
+  chooseDate = false,
 ): PrimaryState {
-  if (rules.some((rule) => !rule.passed)) return { disabled: true, note: RULE_NOT_MET };
+  const dateNote = chooseDate ? CHOOSE_A_DATE : null;
+  if (rules.some((rule) => !rule.passed)) return { disabled: true, note: RULE_NOT_MET, dateNote };
   const [first] = pricingBannerSentences(status);
-  if (first !== undefined) return { disabled: true, note: first };
-  return { disabled: false, note: null };
+  if (first !== undefined) return { disabled: true, note: first, dateNote };
+  return { disabled: chooseDate, note: null, dateNote };
+}
+
+/**
+ * What the form does with a refused run: `bike_feed_live` puts the date field in that state,
+ * `date_not_set`, `rule_broken` and `run_active` read the draft and the runs again and show what
+ * they answer, any other code (`component_unavailable`) shows the problem's detail as written.
+ */
+export function runRefusalAction(code: string): 'dateField' | 'readAgain' | 'note' {
+  if (code === 'bike_feed_live') return 'dateField';
+  if (code === 'date_not_set' || code === 'rule_broken' || code === 'run_active') {
+    return 'readAgain';
+  }
+  return 'note';
 }
 
 // ---- the menu -------------------------------------------------------------------------------

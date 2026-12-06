@@ -1,9 +1,8 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
 
-from pricing_demo.application.build_planning import _context
+from pricing_demo.application.build_planning import _dataset
 from pricing_demo.application.errors import VersionNotBuilt
 from pricing_demo.application.ports.artifact_files import ArtifactFiles
 from pricing_demo.application.ports.artifacts import Artifacts
@@ -24,11 +23,8 @@ from pricing_demo.domain.build_plan import (
 from pricing_demo.domain.build_verification import (
     BuildComparison,
     BuildDescription,
-    Pair,
     compare_builds,
     compare_pair_constants,
-    instance_pair_contents,
-    route_pair_contents,
 )
 from pricing_demo.domain.city_instances import InstanceVersionNotFound
 from pricing_demo.domain.pair_constants import draw_pair_constants
@@ -48,9 +44,9 @@ class VerifyResult:
 
 
 class VerifyBuild:
-    """Rebuilds the four steps of a built version in a scratch folder, with reuse off, and
-    compares the files and the hub pairs with the stored build, and the per-pair constants drawn
-    from the rebuilt hubs with the stored ones. It writes no row: no artefact, link, read-model
+    """Rebuilds the build steps of a built version (area, hubs) in a scratch folder, with reuse
+    off, and compares their files with the stored build, and the per-pair constants drawn from
+    the rebuilt hubs with the stored ones. It writes no row: no artefact, link, read-model
     row, route failure, pair constant or run."""
 
     def __init__(
@@ -79,13 +75,12 @@ class VerifyBuild:
         version = self._instances.get_version(version_id)
         if version is None:
             raise InstanceVersionNotFound(version_id)
-        dataset, period = _context(version, self._instances, self._datasets)
+        dataset = _dataset(version, self._instances, self._datasets)
         links = self._artifacts.links_of(version_id)
         if any(step not in links for step in BUILD_STEPS):
             raise VersionNotBuilt(version_id)
         stored = self._stored(links)
         root = self._scratch.create()
-        failed: set[Pair] = set()
         folders: dict[StepName, Path] = {}
         hashes: dict[StepName, dict[str, str]] = {}
         try:
@@ -98,14 +93,9 @@ class VerifyBuild:
                     names = [name for name in STEP_OUTPUTS[upstream] if name in wanted]
                     self._scratch.copy(folders[upstream], names, folder)
                 request = PreparationRequest(
-                    f"verify-{root.name}", step, folder, version.parameters, dataset, period
+                    f"verify-{root.name}", step, folder, version.parameters, dataset, None
                 )
-                outcome = self._preparation.prepare(
-                    request,
-                    lambda done, total: None,
-                    stop,
-                    lambda failure: failed.add((failure.origin_hub, failure.destination_hub)),
-                )
+                outcome = self._preparation.prepare(request, lambda done, total: None, stop)
                 if outcome.stopped:
                     return VerifyResult(failure=(step, STOPPED, STOPPED_REASON))
                 if outcome.failure_code is not None:
@@ -115,18 +105,8 @@ class VerifyBuild:
                     hashes[step] = self._scratch.hashes(folder, STEP_OUTPUTS[step])
                 except FileNotFoundError as error:
                     return VerifyResult(failure=(step, STAGE_ERROR, str(error)))
-            try:
-                rebuilt = self._describe(
-                    hashes,
-                    frozenset(failed),
-                    self._scratch.read_json(folders[StepName.ROUTES], "od_routes.json"),
-                    self._scratch.read_json(folders[StepName.ROUTES], "od_geometry.json"),
-                    self._scratch.read_json(
-                        folders[StepName.TRAVELLERS_AND_BIKES], "Instance_1.json"
-                    ),
-                )
-            except ValueError as error:
-                return VerifyResult(failure=(StepName.ROUTES, STAGE_ERROR, str(error)))
+            # A build has no routes or instance file: its steps are compared by their files.
+            rebuilt = BuildDescription(hashes)
             values = version.parameters
             try:
                 candidate_pairs = self._pairs.pairs_in(
@@ -144,7 +124,9 @@ class VerifyBuild:
                 self._constants.of_version(version_id), rebuilt_constants
             )
             return VerifyResult(
-                comparison=replace(compare_builds(stored, rebuilt), constants=constants)
+                comparison=replace(
+                    compare_builds(stored, rebuilt, BUILD_STEPS), constants=constants
+                )
             )
         finally:
             self._scratch.remove(root)
@@ -153,33 +135,10 @@ class VerifyBuild:
         found = {step: self._artifacts.get(links[step]) for step in BUILD_STEPS}
         if any(artifact is None for artifact in found.values()):
             raise VersionNotBuilt("the version")  # pragma: no cover - a link has its artefact
-        artifacts = {step: artifact for step, artifact in found.items() if artifact is not None}
-        routes = artifacts[StepName.ROUTES]
-        failures = self._route_failures.of_run(routes.run_id) if routes.run_id else []
-        read = self._files.read_json
-        travellers = artifacts[StepName.TRAVELLERS_AND_BIKES]
-        return self._describe(
+        return BuildDescription(
             {
                 step: {item.name: item.sha256 for item in artifact.files}
-                for step, artifact in artifacts.items()
-            },
-            frozenset((item.origin_hub, item.destination_hub) for item, _ in failures),
-            read(routes.path, "od_routes.json"),
-            read(routes.path, "od_geometry.json"),
-            read(travellers.path, "Instance_1.json"),
-        )
-
-    @staticmethod
-    def _describe(
-        hashes: Mapping[StepName, Mapping[str, str]],
-        failed: frozenset[Pair],
-        od_routes: Any,
-        od_geometry: Any,
-        instance: Any,
-    ) -> BuildDescription:
-        return BuildDescription(
-            hashes,
-            failed,
-            route_pair_contents(od_routes, od_geometry),
-            instance_pair_contents(instance),
+                for step, artifact in found.items()
+                if artifact is not None
+            }
         )

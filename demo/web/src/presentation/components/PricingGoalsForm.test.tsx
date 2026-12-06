@@ -17,7 +17,7 @@ import {
   sampleSealedPricing,
 } from '../../application/ports/fake-pricing-gateway';
 import type { Gateways } from '../../application/ports/gateways';
-import type { PricingGateway } from '../../application/ports/pricing-gateway';
+import type { PricingGateway, PricingRunQueued } from '../../application/ports/pricing-gateway';
 import { fakeRunGateway } from '../../application/ports/fake-run-gateway';
 import type { PricingChanges, PricingDay, PricingVersion } from '../../domain/pricing-version';
 import type { LabRoute } from '../../domain/route';
@@ -47,6 +47,8 @@ interface Options {
   patchWith?: (patch: Patch) => Patch;
   /** Merged over `fakeCityInstances()`: the dates read's answer, the instance version. */
   cityInstances?: Partial<CityInstanceGateway>;
+  /** The fake store's details: the refusal every run answers. */
+  details?: Parameters<typeof fakePricing>[2];
 }
 
 function mount({
@@ -57,8 +59,9 @@ function mount({
   letter = 'D',
   patchWith,
   cityInstances,
+  details,
 }: Options = {}) {
-  const store = fakePricing(versions ?? [samplePricingDraft()]);
+  const store = fakePricing(versions ?? [samplePricingDraft()], {}, details);
   const base: PricingGateway = { ...store.gateway, ...pricing };
   const own: Patch = (id, changes) => base.patch(id, changes);
   const wrapped = patchWith === undefined ? own : patchWith(own);
@@ -104,6 +107,14 @@ function mount({
 
 const field = (name: string) => screen.getByRole('textbox', { name });
 const ready = () => screen.findByRole('heading', { name: 'Pricing goals' });
+const RUN = /^Run the pricing model · /;
+const runButton = (name: string | RegExp = RUN) => screen.getByRole('button', { name });
+/** The run is enabled once the dates are read and the draft's date is among them. */
+const runEnabled = (name: string | RegExp = RUN) =>
+  waitFor(() => {
+    expect(runButton(name)).toBeEnabled();
+  });
+const CHOOSE = 'Choose a date to run the day.';
 
 async function type(name: string, text: string) {
   const box = field(name);
@@ -144,9 +155,9 @@ const refusingToBeforeFrom =
         )
       : patch(id, changes);
 
-/** Refuses a `day` whose date differs from the stored one with `code`. */
+/** Refuses a `day` whose date differs from the stored one (null: none) with `code`. */
 const refusingDateChange =
-  (code: string, storedDate: string) =>
+  (code: string, storedDate: string | null) =>
   (patch: Patch): Patch =>
   (id, changes) =>
     changes.day !== undefined && changes.day.date !== storedDate
@@ -264,8 +275,8 @@ describe('PricingGoalsForm · reading the goals', () => {
     expect(field('Ridership weight')).toHaveValue('8.0');
     expect(field('Options shown per hub pair')).toHaveValue('10');
     expect(field('Flat price for the comparison, CHF per ride')).toHaveValue('1.00');
-    // Shown disabled until the day run exists (story H2.1); the sample draft's day has one slot.
-    expect(screen.getByRole('button', { name: 'Run the pricing model · 1 slot' })).toBeDisabled();
+    // The sample draft's day has one slot, on a date the dates read offers.
+    await runEnabled('Run the pricing model · 1 slot');
     expect(
       screen.getByText(
         'Each time slot is priced alone: its bikes are drawn at random, not carried from the slot before.',
@@ -291,7 +302,7 @@ describe('PricingGoalsForm · reading the goals', () => {
       screen.queryByRole('group', { name: 'Periods to price, Monday' }),
     ).not.toBeInTheDocument();
     expect(screen.queryByText('NEXT VERSION')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Run the pricing model · 13 slots' })).toBeDisabled();
+    await runEnabled('Run the pricing model · 13 slots');
   });
 
   it('shows no letter for a draft, and "Default values" when nothing was kept', async () => {
@@ -485,8 +496,8 @@ describe('PricingGoalsForm · autosave', () => {
     ).toBeInTheDocument();
     expect(field('Options shown per hub pair')).toHaveAttribute('aria-invalid', 'false');
     expect(screen.queryByText('One rule is not met.')).not.toBeInTheDocument();
-    // The rule no longer disables it; the button stays disabled until the day run (H2.1).
-    expect(screen.getByRole('button', { name: 'Run the pricing model · 1 slot' })).toBeDisabled();
+    // The rule no longer disables it.
+    await runEnabled('Run the pricing model · 1 slot');
   });
 
   it('lists the two rules, each passing', async () => {
@@ -500,9 +511,7 @@ describe('PricingGoalsForm · autosave', () => {
 });
 
 describe('PricingGoalsForm · running', () => {
-  // The run button is shown disabled until the day run exists (story H2.1, criterion 7 brings the
-  // click cases back); the flush before the POST stays pinned by edit-pricing-draft.test.ts.
-  it('shows the run disabled: a click posts nothing and the pending PATCH is still sent', async () => {
+  it('waits for the pending PATCH, then posts the run', async () => {
     const log: string[] = [];
     const base = fakePricing([samplePricingDraft()]).gateway;
     const patch = vi.fn((id: string, changes: object) => {
@@ -515,45 +524,45 @@ describe('PricingGoalsForm · running', () => {
     });
     mount({ pricing: { patch, run } });
     await ready();
+    await runEnabled();
 
     await type('Cost of one ride for the operator', '0.5');
-    const primary = screen.getByRole('button', { name: 'Run the pricing model · 1 slot' });
-    expect(primary).toBeDisabled();
-    await userEvent.click(primary);
+    await userEvent.click(runButton('Run the pricing model · 1 slot'));
 
-    await screen.findByText(/^Draft saved/, undefined, SAVED);
-    expect(log).toEqual(['patch']);
-    expect(run).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(run).toHaveBeenCalledWith('geneva-3km.v1.D');
+    });
+    expect(log).toEqual(['patch', 'run']);
   });
 
-  it('keeps the draft editable: the disabled run sends nothing to refuse', async () => {
+  it('keeps the draft editable and shows the detail under the button when the API answers 503', async () => {
+    const detail = 'The solver is size-limited.';
     const run = vi.fn<PricingGateway['run']>(() =>
-      Promise.resolve({ kind: 'refused' as const, detail: 'The solver is size-limited.' }),
+      Promise.resolve({ kind: 'refused' as const, code: 'component_unavailable', detail }),
     );
     mount({ pricing: { run } });
     await ready();
+    await runEnabled();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Run the pricing model · 1 slot' }));
+    await userEvent.click(runButton());
 
-    expect(run).not.toHaveBeenCalled();
-    expect(screen.queryByText('The solver is size-limited.')).not.toBeInTheDocument();
+    expect(await screen.findByText(detail)).toBeInTheDocument();
     expect(field('Lowest price of a ride')).not.toHaveAttribute('readonly');
-    expect(screen.getByRole('button', { name: 'Run the pricing model · 1 slot' })).toBeDisabled();
+    expect(runButton()).toBeEnabled();
   });
 
-  it('stays editable with its action bar, since the disabled run queues nothing', async () => {
-    const run = vi.fn<PricingGateway['run']>();
-    mount({ pricing: { run } });
+  it('becomes read-only once the run is queued', async () => {
+    mount();
     await ready();
+    await runEnabled();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Run the pricing model · 1 slot' }));
+    await userEvent.click(runButton());
 
-    expect(run).not.toHaveBeenCalled();
-    expect(field('Lowest price of a ride')).not.toHaveAttribute('readonly');
-    expect(
-      screen.getByRole('button', { name: 'Run the pricing model · 1 slot' }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Discard draft' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(field('Lowest price of a ride')).toHaveAttribute('readonly');
+    });
+    expect(screen.queryByRole('button', { name: RUN })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Discard draft' })).not.toBeInTheDocument();
   });
 
   it('shows a sealed version read-only, with no action bar', async () => {
@@ -645,9 +654,9 @@ describe('PricingGoalsForm · the banner', () => {
     await ready();
 
     expect(screen.queryByText(/Pricing runs are off/)).not.toBeInTheDocument();
-    // No note: the trip planner is no reason; the button is disabled until the day run (H2.1).
+    // No note: the trip planner is no reason to disable the run.
     expect(screen.queryByText('One rule is not met.')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Run the pricing model · 1 slot' })).toBeDisabled();
+    await runEnabled('Run the pricing model · 1 slot');
   });
 });
 
@@ -1338,5 +1347,483 @@ describe('PricingGoalsForm · S-1 and the discard', () => {
     expect(lower()).toBeDisabled();
     expect(setAll()).toBeDisabled();
     expect(cell('07:00')).toBeEnabled();
+  });
+});
+
+describe('PricingGoalsForm · S-1 the run button', () => {
+  const NO_DATE: PricingDay = { ...DAY, date: null };
+  const DATES_409 =
+    'The trip planner is not answering: dates cannot be offered. Start it, then reload.';
+  const NO_DATES =
+    "No date with service in the trip planner's window (15 Dec 2024 to 13 Dec 2025).";
+  const queuedRun = () =>
+    vi.fn<PricingGateway['run']>(() =>
+      Promise.resolve({ kind: 'queued' as const, runId: 'run-1' }),
+    );
+
+  it('is enabled for a served date and passing rules and sends the POST', async () => {
+    const run = queuedRun();
+    mount({ versions: [dayDraft()], pricing: { run } });
+    await readyDay();
+
+    await runEnabled('Run the pricing model · 13 slots');
+    expect(screen.queryByText(CHOOSE)).not.toBeInTheDocument();
+    await userEvent.click(runButton());
+
+    await waitFor(() => {
+      expect(run).toHaveBeenCalledWith('geneva-3km.v1.D');
+    });
+  });
+
+  it('is disabled with "Choose a date to run the day." for a draft with no date', async () => {
+    mount({ versions: [dayDraft(undefined, NO_DATE)] });
+    await readyDay();
+
+    expect(await screen.findByText(CHOOSE)).toBeInTheDocument();
+    expect(runButton()).toBeDisabled();
+  });
+
+  it('is disabled with the date field line only when the dates route answers 409 or no date, on a draft with no date', async () => {
+    for (const [dates, line] of [
+      [() => Promise.reject(problem('trip_planner_unavailable')), DATES_409],
+      [() => Promise.resolve({ ...sampleServiceDates, dates: [] }), NO_DATES],
+    ] as const) {
+      const { unmount } = mount({
+        versions: [dayDraft(undefined, NO_DATE)],
+        cityInstances: { dates },
+      });
+      await ready();
+
+      expect(await screen.findByText(line)).toBeInTheDocument();
+      expect(runButton()).toBeDisabled();
+      expect(screen.queryByText(CHOOSE)).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it('(a) is disabled while To is before From, with no "Choose a date…" line, and enabled once To is after From', async () => {
+    mount({ versions: [dayDraft()], patchWith: refusingToBeforeFrom });
+    await readyDay();
+    await runEnabled();
+
+    await userEvent.selectOptions(toField(), '0500');
+    expect(await screen.findByText(TO_MESSAGE, undefined, SAVED)).toBeInTheDocument();
+    expect(runButton()).toBeDisabled();
+    expect(screen.queryByText(CHOOSE)).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(toField(), '1200');
+    await waitFor(() => {
+      expect(screen.queryByText(TO_MESSAGE)).not.toBeInTheDocument();
+    }, SAVED);
+    await runEnabled();
+  });
+
+  it('(b) stays disabled with the To message when a level is stored meanwhile', async () => {
+    const { bodies, store } = mount({ versions: [dayDraft()], patchWith: refusingToBeforeFrom });
+    await readyDay();
+    await userEvent.selectOptions(toField(), '0500');
+    await screen.findByText(TO_MESSAGE, undefined, SAVED);
+
+    await userEvent.click(raise());
+    await waitFor(() => {
+      expect(storedOf(store).slots[0]?.level).toBe(110);
+    }, SAVED);
+
+    expect(Object.keys(bodies[1] ?? {})).toEqual(['levels']);
+    expect(screen.getByText(TO_MESSAGE)).toBeInTheDocument();
+    expect(runButton()).toBeDisabled();
+  });
+
+  it('(c) shows "Choose a date…" under the button and the To message under To, for no date or a date not offered', async () => {
+    for (const date of [null, '2026-01-05']) {
+      const { unmount } = mount({
+        versions: [dayDraft(undefined, { ...DAY, date })],
+        patchWith: refusingToBeforeFrom,
+      });
+      await readyDay();
+
+      await userEvent.selectOptions(toField(), '0500');
+      expect(await screen.findByText(TO_MESSAGE, undefined, SAVED)).toBeInTheDocument();
+      expect(runButton()).toBeDisabled();
+      expect(screen.getByText(CHOOSE)).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it('(d) gives the date field line and the To message, no "Choose a date…", when the dates route answers 409 or no date', async () => {
+    for (const [dates, line] of [
+      [() => Promise.reject(problem('trip_planner_unavailable')), DATES_409],
+      [() => Promise.resolve({ ...sampleServiceDates, dates: [] }), NO_DATES],
+    ] as const) {
+      const { unmount } = mount({
+        versions: [dayDraft()],
+        patchWith: refusingToBeforeFrom,
+        cityInstances: { dates },
+      });
+      await ready();
+      await screen.findByText(line);
+
+      await userEvent.selectOptions(toField(), '0500');
+      expect(await screen.findByText(TO_MESSAGE, undefined, SAVED)).toBeInTheDocument();
+      expect(runButton()).toBeDisabled();
+      expect(screen.getByText(line)).toBeInTheDocument();
+      expect(screen.queryByText(CHOOSE)).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it("(e) a date change answered 409 leaves the date field's line as the only reason", async () => {
+    for (const day of [DAY, NO_DATE]) {
+      const { unmount } = mount({
+        versions: [dayDraft(undefined, day)],
+        patchWith: refusingDateChange('trip_planner_unavailable', day.date),
+      });
+      await readyDay();
+
+      await userEvent.selectOptions(dateField(), '2025-03-12');
+
+      expect(await screen.findByText(DATES_409)).toBeInTheDocument();
+      expect(runButton()).toBeDisabled();
+      expect(screen.queryByText(CHOOSE)).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it('(f) shows the rule\'s note, then "Choose a date…" under it', async () => {
+    mount({
+      versions: [
+        samplePricingDraft({
+          origin: 'day',
+          day: NO_DATE,
+          slots: sampleDaySlots(NO_DATE),
+          goals: { max_displayed_options: 0 },
+        }),
+      ],
+    });
+    await readyDay();
+
+    const choose = await screen.findByText(CHOOSE);
+    const rule = screen.getByText('One rule is not met.');
+    expect(runButton()).toBeDisabled();
+    expect(rule.compareDocumentPosition(choose) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('(g) is disabled while a To change is not answered, enabled once a 200 answers', async () => {
+    const held = holding();
+    mount({ versions: [dayDraft()], patchWith: held.wrap });
+    await readyDay();
+    await runEnabled();
+
+    await userEvent.selectOptions(toField(), '1700');
+    expect(runButton()).toBeDisabled();
+    await waitFor(() => {
+      expect(held.waiting()).toBe(1);
+    });
+    expect(runButton()).toBeDisabled();
+
+    held.release();
+    await runEnabled();
+  });
+
+  it('(h) after a failed To shows the stored day and is enabled; a To then refused disables it, and nothing is posted', async () => {
+    const held = holding();
+    const run = queuedRun();
+    mount({
+      versions: [dayDraft()],
+      pricing: { run },
+      patchWith: (p) =>
+        held.wrap(
+          failingOnce(
+            unavailable(),
+            (changes) => changes.day !== undefined,
+          )(refusingToBeforeFrom(p)),
+        ),
+    });
+    await readyDay();
+
+    await userEvent.selectOptions(toField(), '0500');
+    await waitFor(() => {
+      expect(held.waiting()).toBe(1);
+    });
+    expect(runButton()).toBeDisabled();
+    held.release();
+    expect(await screen.findByRole('alert')).toHaveTextContent(UNAVAILABLE_TEXT);
+    expect(toField()).toHaveValue('1800');
+    await runEnabled();
+
+    await userEvent.selectOptions(toField(), '0500');
+    await waitFor(() => {
+      expect(held.waiting()).toBe(1);
+    }, SAVED);
+    held.release();
+    expect(await screen.findByText(TO_MESSAGE)).toBeInTheDocument();
+    expect(runButton()).toBeDisabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('(i) stays disabled after a held To is answered until the From change behind it is answered', async () => {
+    const held = holding();
+    mount({ versions: [dayDraft()], patchWith: held.wrap });
+    await readyDay();
+
+    await userEvent.selectOptions(toField(), '1700');
+    await waitFor(() => {
+      expect(held.waiting()).toBe(1);
+    });
+    await userEvent.selectOptions(fromField(), '0700');
+    await later();
+    held.release();
+    await waitFor(() => {
+      expect(held.waiting()).toBe(1);
+    });
+    expect(runButton()).toBeDisabled();
+
+    held.release();
+    await runEnabled();
+  });
+
+  it('(i) with the From change past To, its 422 leaves the run disabled with the To message, and nothing is posted', async () => {
+    const held = holding();
+    const run = queuedRun();
+    mount({
+      versions: [dayDraft()],
+      pricing: { run },
+      patchWith: (p) => held.wrap(refusingToBeforeFrom(p)),
+    });
+    await readyDay();
+
+    await userEvent.selectOptions(toField(), '1700');
+    await waitFor(() => {
+      expect(held.waiting()).toBe(1);
+    });
+    await userEvent.selectOptions(fromField(), '1800');
+    await later();
+    held.release();
+    await waitFor(() => {
+      expect(held.waiting()).toBe(1);
+    });
+    expect(runButton()).toBeDisabled();
+    held.release();
+
+    expect(await screen.findByText(TO_MESSAGE)).toBeInTheDocument();
+    expect(runButton()).toBeDisabled();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('(j) a level failing after Run posts nothing, shows the stored levels and the error; a level stored later removes it', async () => {
+    const run = queuedRun();
+    mount({
+      versions: [dayDraft()],
+      pricing: { run },
+      patchWith: failingOnce(unavailable(), (changes) => changes.levels !== undefined),
+    });
+    await readyDay();
+    await runEnabled();
+
+    await userEvent.click(raise());
+    await userEvent.click(runButton());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(UNAVAILABLE_TEXT);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(cell('06:00')).toHaveAccessibleName('06:00 · 100%');
+    expect(run).not.toHaveBeenCalled();
+
+    await userEvent.click(raise());
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    }, SAVED);
+    expect(screen.getByText(/^Draft saved/)).toBeInTheDocument();
+  });
+
+  it('(k) a discard rejected after a To still pending shows the stored To with the run enabled', async () => {
+    mount({
+      versions: [dayDraft()],
+      pricing: { discard: () => Promise.reject(new Error('The draft could not be removed.')) },
+    });
+    await readyDay();
+
+    await userEvent.selectOptions(toField(), '1700');
+    await userEvent.click(screen.getByRole('button', { name: 'Discard draft' }));
+    const question = screen.getByText(/Discard this draft\?/).parentElement;
+    if (question === null) throw new Error('no confirmation');
+    await userEvent.click(within(question).getByRole('button', { name: 'Discard draft' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The draft could not be removed.');
+    expect(toField()).toHaveValue('1800');
+    await runEnabled();
+  });
+
+  it('(l) a held level failing after Run posts nothing and shows the error once; the day controls are disabled meanwhile', async () => {
+    const held = holding();
+    const run = queuedRun();
+    mount({
+      versions: [dayDraft()],
+      pricing: { run },
+      patchWith: (p) =>
+        held.wrap(failingOnce(unavailable(), (changes) => changes.levels !== undefined)(p)),
+    });
+    await readyDay();
+    await runEnabled();
+
+    await userEvent.click(raise());
+    await waitFor(() => {
+      expect(held.waiting()).toBe(1);
+    }, SAVED);
+    expect(runButton()).toBeEnabled();
+    await userEvent.click(runButton());
+
+    await waitFor(() => {
+      expect(fromField()).toBeDisabled();
+    });
+    expect(toField()).toBeDisabled();
+    expect(everyButton('2 h')).toBeDisabled();
+    expect(dateField()).toBeDisabled();
+    expect(raise()).toBeDisabled();
+    expect(lower()).toBeDisabled();
+    expect(setAll()).toBeDisabled();
+
+    held.release();
+    expect(await screen.findByRole('alert')).toHaveTextContent(UNAVAILABLE_TEXT);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(cell('06:00')).toHaveAccessibleName('06:00 · 100%');
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('(m) disables the day controls while the POST is pending', async () => {
+    let answer: (queued: PricingRunQueued) => void = () => undefined;
+    const run = vi.fn<PricingGateway['run']>(
+      () =>
+        new Promise<PricingRunQueued>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    mount({ versions: [dayDraft()], pricing: { run } });
+    await readyDay();
+    await runEnabled();
+
+    await userEvent.click(runButton());
+
+    await waitFor(() => {
+      expect(run).toHaveBeenCalled();
+    });
+    expect(fromField()).toBeDisabled();
+    expect(toField()).toBeDisabled();
+    expect(everyButton('2 h')).toBeDisabled();
+    expect(dateField()).toBeDisabled();
+    expect(raise()).toBeDisabled();
+    expect(lower()).toBeDisabled();
+    expect(setAll()).toBeDisabled();
+    expect(runButton()).toBeDisabled();
+
+    answer({ kind: 'refused', code: 'component_unavailable', detail: 'The runner is down.' });
+    expect(await screen.findByText('The runner is down.')).toBeInTheDocument();
+    expect(fromField()).toBeEnabled();
+  });
+});
+
+describe('PricingGoalsForm · S-1 a refused run', () => {
+  it('409 bike_feed_live puts the date field in its state and disables the run', async () => {
+    mount({
+      versions: [dayDraft()],
+      details: { runRefusal: { code: 'bike_feed_live', detail: 'The bike feed is live.' } },
+    });
+    await readyDay();
+    await runEnabled();
+
+    await userEvent.click(runButton());
+
+    expect(
+      await screen.findByText(
+        'The trip planner reads the live bike feed: dates cannot be offered. Rebuild its graph (make otp-graph), then reload.',
+      ),
+    ).toBeInTheDocument();
+    expect(dateField()).toBeDisabled();
+    expect(runButton()).toBeDisabled();
+    expect(screen.queryByText('The bike feed is live.')).not.toBeInTheDocument();
+  });
+
+  /** The store's own `patch`, set once mounted: a run changes the draft as another tab would. */
+  let storePatch: Patch = () => Promise.reject(new Error('not mounted'));
+
+  it('409 date_not_set reads the draft again and shows its day', async () => {
+    // Another tab removed the date meanwhile; the API refuses the run.
+    const run = vi.fn<PricingGateway['run']>(async (id) => {
+      await storePatch(id, { day: { ...DAY, date: null } });
+      return { kind: 'refused', code: 'date_not_set', detail: 'The day has no date.' };
+    });
+    const { store } = mount({ versions: [dayDraft()], pricing: { run } });
+    storePatch = (id, changes) => store.gateway.patch(id, changes);
+    await readyDay();
+    await runEnabled();
+
+    await userEvent.click(runButton());
+
+    expect(await screen.findByText(CHOOSE)).toBeInTheDocument();
+    expect(dateField()).toHaveValue('');
+    expect(runButton()).toBeDisabled();
+    expect(screen.queryByText('The day has no date.')).not.toBeInTheDocument();
+  });
+
+  it('409 rule_broken reads the draft again and shows its rules', async () => {
+    // Another tab broke a rule meanwhile.
+    const run = vi.fn<PricingGateway['run']>(async (id) => {
+      await storePatch(id, { max_displayed_options: 0 });
+      return { kind: 'refused', code: 'rule_broken', detail: 'A rule is broken.' };
+    });
+    const { store } = mount({ versions: [dayDraft()], pricing: { run } });
+    storePatch = (id, changes) => store.gateway.patch(id, changes);
+    await readyDay();
+    await runEnabled();
+
+    await userEvent.click(runButton());
+
+    expect(await screen.findByText('One rule is not met.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Options shown per hub pair must be at least 1: now 0'),
+    ).toBeInTheDocument();
+    expect(runButton()).toBeDisabled();
+    expect(screen.queryByText('A rule is broken.')).not.toBeInTheDocument();
+  });
+
+  it('409 run_active reads the draft and the runs again and shows what they answer', async () => {
+    // The draft was run from another tab: the API holds it sealed with its run queued.
+    const other = fakePricing([dayDraft()]).gateway;
+    let ranElsewhere = false;
+    const run = vi.fn<PricingGateway['run']>(async (id) => {
+      await other.run(id);
+      ranElsewhere = true;
+      return { kind: 'refused', code: 'run_active', detail: 'A run is active.' };
+    });
+    const own = fakePricing([dayDraft()]).gateway;
+    const get = vi.fn<PricingGateway['get']>((id) => (ranElsewhere ? other : own).get(id));
+    mount({ versions: [dayDraft()], pricing: { run, get } });
+    await readyDay();
+    await runEnabled();
+    const reads = get.mock.calls.length;
+
+    await userEvent.click(runButton());
+
+    expect(
+      await screen.findByText('This version was run. Its goals cannot change.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: RUN })).not.toBeInTheDocument();
+    expect(screen.queryByText('A run is active.')).not.toBeInTheDocument();
+    expect(get.mock.calls.length).toBeGreaterThan(reads);
+  });
+
+  it('503 component_unavailable keeps the run enabled and shows the detail as written', async () => {
+    const detail = 'The solver is not available: no licence.';
+    mount({
+      versions: [dayDraft()],
+      details: { runRefusal: { code: 'component_unavailable', detail } },
+    });
+    await readyDay();
+    await runEnabled();
+
+    await userEvent.click(runButton());
+
+    expect(await screen.findByText(detail)).toBeInTheDocument();
+    expect(runButton()).toBeEnabled();
   });
 });

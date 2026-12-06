@@ -8,8 +8,16 @@ import type { Showcase } from '../../domain/showcase';
 import type { Comparison } from '../../domain/comparison';
 import type { PricingChanges, PricingVersion } from '../../domain/pricing-version';
 
-/** `refused`: the API did not queue the run (a rule is broken, a component is missing, a run is active). */
+/**
+ * `refused`: the API did not queue the run (a rule is broken, the day has no date, a component is
+ * missing, a run is active); `code` is the problem's code, `detail` its sentence as written.
+ */
 export type PricingRunQueued =
+  | { readonly kind: 'queued'; readonly runId: string }
+  | { readonly kind: 'refused'; readonly code: string; readonly detail: string };
+
+/** What a simulation run's `POST` answered: queued, or refused with the API's reason. */
+export type PricingSimulationQueued =
   | { readonly kind: 'queued'; readonly runId: string }
   | { readonly kind: 'refused'; readonly detail: string };
 
@@ -48,7 +56,7 @@ export interface PricingGateway {
   /** Seals the draft and queues its pricing run. */
   run(id: string): Promise<PricingRunQueued>;
   /** Queues a simulation run (no solve) of the version's stored result with the current rule. */
-  simulate(id: string): Promise<PricingRunQueued>;
+  simulate(id: string): Promise<PricingSimulationQueued>;
   /** Deletes a version with its goals and result; `refused` kinds leave it in place. */
   remove(id: string): Promise<PricingDeleted>;
 }

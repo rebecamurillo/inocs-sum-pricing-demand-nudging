@@ -121,6 +121,12 @@ export interface PricingResult {
   readonly modelSplit: ModeCounts | null;
   readonly goals: Readonly<Record<GoalName, GoalComparison>>;
   readonly headline: Readonly<Partial<Record<HeadlineName, ResultNumber>>>;
+  /**
+   * The hub pairs the open slot's routes step routed (counted from its routes artefact); null when
+   * the slot has none. The hub-pair link and the Advanced view read it, never the instance's count.
+   * Optional so that a result built without it (a test's literal) reads as none.
+   */
+  readonly hubPairsWithRoutes?: number | null;
   /** The solver's name for its status and its numbers (the Advanced view). */
   readonly advanced: {
     readonly solverStatusName: string;

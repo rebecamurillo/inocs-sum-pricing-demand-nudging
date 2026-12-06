@@ -55,11 +55,11 @@ export const sampleVersion: InstanceVersion = {
   lastSlotDurationS: null,
 };
 
-/** The four steps of a plan, `kept` or `rebuilt` each; the sample has no measured duration. */
+/** The two steps of a plan, `area` and `hubs`, `kept` or `rebuilt` each; no measured duration. */
 export function samplePlan(
-  actions: readonly ('kept' | 'rebuilt')[] = ['kept', 'rebuilt', 'rebuilt', 'rebuilt'],
+  actions: readonly ('kept' | 'rebuilt')[] = ['kept', 'rebuilt'],
 ): BuildPlan {
-  const names = ['area', 'hubs', 'routes', 'travellers_and_bikes'] as const;
+  const names = ['area', 'hubs'] as const;
   return {
     steps: actions.map((action, at) => ({
       step: names[at] ?? 'area',

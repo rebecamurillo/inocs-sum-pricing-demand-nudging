@@ -3,6 +3,7 @@ import type {
   PricingDeleted,
   PricingGateway,
   PricingRunQueued,
+  PricingSimulationQueued,
 } from '../../application/ports/pricing-gateway';
 import type {
   ComparedVersion,
@@ -347,6 +348,7 @@ function toResult(wire: Schemas['PricingResultResponse']): PricingResult {
     modelSplit: modes(wire.model_split, (mode) => `travellers_${mode}`),
     goals,
     headline,
+    hubPairsWithRoutes: wire.hub_pairs_with_routes?.value ?? null,
     advanced: {
       solverStatusName: wire.advanced.solver_status_name,
       numbers: Object.fromEntries(
@@ -544,9 +546,10 @@ export class HttpPricingGateway implements PricingGateway {
     return this.queued(await this.call('POST', path, undefined), path);
   }
 
-  async simulate(id: string): Promise<PricingRunQueued> {
+  async simulate(id: string): Promise<PricingSimulationQueued> {
     const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/simulations`;
-    return this.queued(await this.call('POST', path, undefined), path);
+    const answer = this.queued(await this.call('POST', path, undefined), path);
+    return answer.kind === 'queued' ? answer : { kind: 'refused', detail: answer.detail };
   }
 
   async remove(id: string): Promise<PricingDeleted> {
@@ -564,7 +567,7 @@ export class HttpPricingGateway implements PricingGateway {
     }
     const problem = problemOf(answer.body);
     if ((answer.status === 409 || answer.status === 503) && problem !== null) {
-      return { kind: 'refused', detail: problem.detail };
+      return { kind: 'refused', code: problem.code, detail: problem.detail };
     }
     throw unexpected(answer.status, answer.body, path);
   }

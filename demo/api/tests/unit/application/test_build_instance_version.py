@@ -43,7 +43,7 @@ def test_a_draft_that_breaks_a_rule_is_refused_with_the_rules_and_stays_a_draft(
     assert rig.runs.list_by_states(list(RunState)) == []
 
 
-def test_a_valid_draft_is_sealed_and_a_build_run_with_four_steps_is_queued() -> None:
+def test_a_valid_draft_is_sealed_and_a_build_run_with_two_steps_is_queued() -> None:
     rig = MemoryBuilds()
     rig.add_draft()
 
@@ -58,8 +58,9 @@ def test_a_valid_draft_is_sealed_and_a_build_run_with_four_steps_is_queued() -> 
     assert [(item.position, item.step) for item in stored.steps] == list(
         enumerate(BUILD_STEPS, start=1)
     )
+    assert BUILD_STEPS == (StepName.AREA, StepName.HUBS)
     # A build step works on no slot.
-    assert [item.slot for item in stored.steps] == [None, None, None, None]
+    assert [item.slot for item in stored.steps] == [None, None]
     assert all(item.state is StepState.PENDING for item in stored.steps)
     version = rig.instances.get_version("geneva-3km.v1")
     assert version is not None
@@ -155,9 +156,9 @@ def test_a_missing_component_refuses_the_build_with_its_reason_and_seals_nothing
     with pytest.raises(ComponentUnavailable) as refusal:
         rig.build.execute("geneva-3km.v1")
 
+    # A build never needs the trip planner: the runner is the one reason.
     assert [(item.component, item.reason) for item in refusal.value.reasons] == [
         (ComponentName.RUNNER, "runner is down."),
-        (ComponentName.TRIP_PLANNER, "trip_planner is down."),
     ]
     assert rig.instances.get_version("geneva-3km.v1").status == "draft"  # type: ignore[union-attr]
     assert rig.runs.list_by_states(list(RunState)) == []
@@ -173,11 +174,11 @@ def test_a_package_that_has_not_been_reported_refuses_the_build() -> None:
     assert [item.component for item in refusal.value.reasons] == [ComponentName.PACKAGE]
 
 
-def test_a_plan_that_keeps_the_routes_needs_no_trip_planner() -> None:
+def test_a_build_with_its_steps_stored_needs_no_trip_planner() -> None:
     rig = MemoryBuilds()
     draft = rig.add_draft()
     plan = rig.planning.plan(draft)
-    for item in plan.steps[:3]:
+    for item in plan.steps:
         assert item.input_key is not None
         assert item.inputs is not None
         rig.artifacts.add(Artifact(item.input_key, item.step, item.inputs, (), "a", "f" * 64, T0))
@@ -187,7 +188,20 @@ def test_a_plan_that_keeps_the_routes_needs_no_trip_planner() -> None:
 
     assert stored_run(rig, run.id).state is RunState.QUEUED
     # The steps are queued pending: the worker decides `kept` from the stored artefacts.
-    assert [item.state for item in run.steps] == [StepState.PENDING] * 4
+    assert [item.state for item in run.steps] == [StepState.PENDING] * 2
+
+
+def test_a_build_is_queued_while_the_trip_planner_is_down() -> None:
+    rig = MemoryBuilds()
+    rig.add_draft()
+    rig.status.value = unavailable(ComponentName.TRIP_PLANNER)
+
+    run = rig.build.execute("geneva-3km.v1")
+
+    stored = stored_run(rig, run.id)
+    assert stored.state is RunState.QUEUED
+    assert [item.step for item in stored.steps] == [StepName.AREA, StepName.HUBS]
+    assert rig.instances.get_version("geneva-3km.v1").status == "sealed"  # type: ignore[union-attr]
 
 
 def test_a_broken_rule_is_reported_before_a_missing_component() -> None:
@@ -242,12 +256,7 @@ def test_the_steps_of_the_plan_name_their_periods_by_the_version() -> None:
 
     run = rig.build.execute("geneva-3km.v1")
 
-    assert [item.step for item in run.steps] == [
-        StepName.AREA,
-        StepName.HUBS,
-        StepName.ROUTES,
-        StepName.TRAVELLERS_AND_BIKES,
-    ]
+    assert [item.step for item in run.steps] == [StepName.AREA, StepName.HUBS]
 
 
 def edit_before_the_seal(rig: MemoryBuilds, changes: dict[str, float], times: int = 1) -> None:

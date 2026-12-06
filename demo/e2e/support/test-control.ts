@@ -7,6 +7,16 @@ interface StatusAnswer {
   components: { name: string; state: string }[];
 }
 
+/** One query a fake routes step would have sent the trip planner: a slot's departure time. */
+export interface TripPlannerQuery {
+  /** The slot, `HHMM`. */
+  slot: string;
+  /** `YYYY-MM-DD` and `HH:MM`. */
+  date: string;
+  time: string;
+  arrive_by: boolean;
+}
+
 // The worker reports every second on the e2e stack and beats every 5 s: a change written to
 // `fake_settings`, or a reset that truncated `workers` and `component_reports`, reaches the
 // status within that time.
@@ -42,7 +52,12 @@ export class TestControl {
     return id;
   }
 
-  /** Set what the fake pricing model does (`fail_at`, `hold_at`, `routes_pace_ms`, `route_failures`, `licence_kind`). */
+  /**
+   * Set what the fake pricing model does: `fail_at` (`{step, code, slot?}`), `hold_at`,
+   * `hold_slot`, `routes_pace_ms`, `route_failures`, `licence_kind`, `simulation_rule`. A
+   * `fail_at.slot` or a `hold_slot` (an `HHMM`) fails or holds that step in that slot of a day
+   * run only; left out or null, the step of every slot.
+   */
   async setPricingModel(settings: Record<string, unknown>): Promise<void> {
     await this.expectNoContent(
       await this.request.put('/api/test-control/pricing-model', { data: settings }),
@@ -60,6 +75,20 @@ export class TestControl {
     await this.expectNoContent(
       await this.request.put('/api/test-control/trip-planner-graph', { data: settings }),
     );
+  }
+
+  /**
+   * The queries the fake routes steps would have sent the trip planner since the last reset, in
+   * the order they were recorded: one per routes step that ran (a kept routes step sends none).
+   */
+  async tripPlannerQueries(): Promise<TripPlannerQuery[]> {
+    const response = await this.request.get('/api/test-control/trip-planner-queries');
+    if (response.status() !== 200) {
+      throw new Error(
+        `Test control answered HTTP ${String(response.status())} for ${response.url()}: ${await response.text()}`,
+      );
+    }
+    return (await response.json()) as TripPlannerQuery[];
   }
 
   /** Let the step a run is held at finish (`hold_at`). */

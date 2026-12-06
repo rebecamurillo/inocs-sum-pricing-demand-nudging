@@ -18,6 +18,9 @@ class SolveRequest:
     goals: Mapping[str, Number]  # the seven solver goals (`SOLVER_GOALS`)
     fixed_inputs: Mapping[str, object]  # `FIXED_SOLVER_INPUTS`
     package_fingerprint: str
+    # The `HHMM` of the slot a day run's step solves; None for a solve that belongs to no slot
+    # (`VerifySolve`). The real solver ignores it; the fake one acts on it.
+    slot: str | None = None
 
 
 @dataclass(frozen=True)

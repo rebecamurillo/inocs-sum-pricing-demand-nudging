@@ -28,6 +28,7 @@ from pricing_demo.domain.pricing_keys import (
 from pricing_demo.domain.pricing_versions import PricingVersion, PricingVersionNotFound
 from pricing_demo.domain.run_recovery import STAGE_ERROR
 from pricing_demo.domain.runs import Run, RunStep, StepName
+from pricing_demo.domain.slots import slot_time
 from pricing_demo.domain.solves import PT_BIKE, SolveRow
 from pricing_demo.domain.system_status import ComponentState
 
@@ -96,7 +97,7 @@ class PricingModelStepExecutor:
 
     def keep(self, run: Run, step: RunStep) -> bool:
         version, slot_id = self._subject(run, step)
-        found = self._key(version, run, step)
+        found = self._key(version, slot_id, run, step)
         if isinstance(found, str) or not self._solves.is_stored(found.key):
             return False
         key = found.key
@@ -128,7 +129,7 @@ class PricingModelStepExecutor:
 
     def execute(self, run: Run, step: RunStep, stop: StopSignal) -> StepOutcome:
         version, slot_id = self._subject(run, step)
-        found = self._key(version, run, step)
+        found = self._key(version, slot_id, run, step)
         if isinstance(found, str):
             return StepOutcome.failed(STAGE_ERROR, found)
         key, inputs, instance_key, fingerprint = (
@@ -152,6 +153,7 @@ class PricingModelStepExecutor:
                 {name: values[name] for name in SOLVER_GOALS},
                 dict(FIXED_SOLVER_INPUTS),
                 fingerprint,
+                slot_time(slot_id),
             ),
             stop,
         )
@@ -235,14 +237,16 @@ class PricingModelStepExecutor:
         slot_id = step.slot or self._pricing_versions.slot_ids(version.id)[0]
         return version, slot_id
 
-    def _instance_key(self, version: PricingVersion) -> str | None:
-        return self._artifacts.links_of(version.instance_version_id).get(
-            StepName.TRAVELLERS_AND_BIKES
-        )
+    def _instance_key(self, slot_id: str) -> str | None:
+        """The slot's instance, through its `slot_steps` row: never the instance version's or a
+        lookup by the slot's time (X-2)."""
+        return self._artifacts.links_of_slot(slot_id).get(StepName.TRAVELLERS_AND_BIKES)
 
-    def _key(self, version: PricingVersion, run: Run, step: RunStep) -> _StepInputs | str:
+    def _key(
+        self, version: PricingVersion, slot_id: str, run: Run, step: RunStep
+    ) -> _StepInputs | str:
         """The step's key and inputs, written to the run step; or the reason it has none."""
-        instance_key = self._instance_key(version)
+        instance_key = self._instance_key(slot_id)
         if instance_key is None:
             return NO_INSTANCE_REASON
         fingerprint = self._sources.package_fingerprint()

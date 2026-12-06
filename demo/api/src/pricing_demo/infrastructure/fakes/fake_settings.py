@@ -11,6 +11,11 @@ def default_settings() -> dict[str, object]:
     }
 
 
+def trip_planner_queries_of(settings: Mapping[str, object]) -> list[Mapping[str, object]]:
+    found = settings.get("trip_planner_queries")
+    return [item for item in found if isinstance(item, dict)] if isinstance(found, list) else []
+
+
 class InMemoryFakeSettings:
     """The `fake_settings` row in a dict; passes the same contract suite as the PostgreSQL one."""
 
@@ -45,6 +50,15 @@ class InMemoryFakeSettings:
         if run_id not in released:
             released.append(run_id)
         self._settings = {**self._settings, "released_runs": released}
+
+    def record_trip_planner_query(self, query: Mapping[str, object]) -> None:
+        """Append a query the fake trip planner was asked (`slot`, `date`, `time`,
+        `arrive_by`); the list is emptied with the rest by `write_defaults`."""
+        queries = list(self._settings.get("trip_planner_queries") or [])  # type: ignore[call-overload]
+        self._settings = {**self._settings, "trip_planner_queries": [*queries, dict(query)]}
+
+    def trip_planner_queries(self) -> list[Mapping[str, object]]:
+        return trip_planner_queries_of(self._settings)
 
     def write_defaults(self) -> None:
         self._settings = default_settings()

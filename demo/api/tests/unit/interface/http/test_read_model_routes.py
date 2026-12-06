@@ -1,9 +1,15 @@
+import threading
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from pricing_demo.domain.pricing_versions import new_draft_goals
 from pricing_demo.domain.read_model import RouteFailure
 from pricing_demo.domain.runs import StepName
+from pricing_demo.infrastructure.artifact_store.local import LocalArtifactStore
+from pricing_demo.infrastructure.fakes.city_preparation import FakeCityPreparation
+from pricing_demo.infrastructure.fakes.fake_settings import InMemoryFakeSettings
 from tests.support.builds import build_fake_city
+from tests.support.pricing_versions import ONE_SLOT_DAY
 from tests.support.runs import T0, make_run, step
 from tests.unit.interface.http.conftest import CityInstancesApp, RunsApp
 from tests.unit.interface.http.test_city_instances_routes import create
@@ -69,13 +75,38 @@ def test_the_hubs_are_listed_with_their_outline_and_stations(
     assert len(items[0]["pt_station_ids"]) == 5
 
 
+def seeded_as_a_four_step_build(app: CityInstancesApp, folder: Path) -> None:
+    """The version as a build made before the day runs left it: its routes and travellers
+    linked beside area and hubs (taken here from a slot's steps run on the fake city)."""
+    rig = app.rig
+    version = rig.pricing.create_draft(
+        "geneva-3km.v1", None, new_draft_goals(None), ONE_SLOT_DAY, None, T0
+    )
+    run = rig.run_pricing.execute(version.id)
+    files = LocalArtifactStore(folder)
+    executor = rig.executor(
+        FakeCityPreparation(InMemoryFakeSettings(), rig.waiter), files, rig.ingestion(files)
+    )
+    for name in (StepName.ROUTES, StepName.TRAVELLERS_AND_BIKES):
+        stored = rig.runs.get(run.id)
+        assert stored is not None
+        item = next(candidate for candidate in stored.steps if candidate.step is name)
+        assert executor.execute(stored, item, threading.Event()).failure_code is None
+    for name, key in rig.artifacts.links_of_slot(f"{version.id}.0830").items():
+        rig.artifacts.link("geneva-3km.v1", name, key)
+
+
 def test_the_hub_pairs_list_the_versions_pairs(
     instances_app: CityInstancesApp, tmp_path: Path
 ) -> None:
     built(instances_app, tmp_path)
 
-    default = instances_app.client.get(f"{VERSION}/hub-pairs")
+    two_steps = instances_app.client.get(f"{VERSION}/hub-pairs")
 
+    # A build of two steps has no travellers: its hub pairs belong to each slot.
+    assert (two_steps.status_code, two_steps.json()) == (200, {"items": []})
+    seeded_as_a_four_step_build(instances_app, tmp_path)
+    default = instances_app.client.get(f"{VERSION}/hub-pairs")
     assert default.status_code == 200
     items = default.json()["items"]
     assert len(items) == 24
@@ -87,8 +118,11 @@ def test_the_route_pairs_list_the_pairs_the_routes_step_routed(
 ) -> None:
     built(instances_app, tmp_path)
 
-    response = instances_app.client.get(f"{VERSION}/route-pairs")
+    two_steps = instances_app.client.get(f"{VERSION}/route-pairs")
 
+    assert (two_steps.status_code, two_steps.json()) == (200, {"items": []})
+    seeded_as_a_four_step_build(instances_app, tmp_path)
+    response = instances_app.client.get(f"{VERSION}/route-pairs")
     assert response.status_code == 200
     items = response.json()["items"]
     assert len(items) == 24

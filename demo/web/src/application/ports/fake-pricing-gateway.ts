@@ -326,6 +326,7 @@ export function samplePricingResult(overrides: Partial<PricingResult> = {}): Pri
     },
     modelSplit: { car: 31000, ptOnly: 29000, ptBike: 12240 },
     goals,
+    hubPairsWithRoutes: 1650,
     headline: {
       profit: n(4175, 'derived', 'chf'),
       revenue: n(11544, 'derived', 'chf'),
@@ -822,6 +823,11 @@ export function fakePricing(
     readonly simulations?: Readonly<Record<string, StoredSimulation[] | null>>;
     /** Versions whose deletion the API refuses, with the code it answers. */
     readonly removeRefusals?: Readonly<Record<string, 'run_active' | 'is_showcase'>>;
+    /**
+     * The refusal the API answers to every pricing run (409 `bike_feed_live`, `date_not_set`,
+     * `rule_broken`, `run_active`, 503 `component_unavailable`); none: the fake's own rules.
+     */
+    readonly runRefusal?: { readonly code: string; readonly detail: string };
     /** The reason the API gives for refusing every simulation run; none: they are queued. */
     readonly simulateRefusal?: string;
     /** What the fake comparison varies per version id. */
@@ -965,8 +971,22 @@ export function fakePricing(
     run: (id) => {
       const found = stored.find((version) => version.id === id);
       if (found === undefined) return Promise.reject(new Error(`No pricing version ${id}.`));
+      if (details.runRefusal !== undefined) {
+        return Promise.resolve({ kind: 'refused', ...details.runRefusal });
+      }
       if (found.rules.some((rule) => !rule.passed)) {
-        return Promise.resolve({ kind: 'refused', detail: 'The draft breaks a rule.' });
+        return Promise.resolve({
+          kind: 'refused',
+          code: 'rule_broken',
+          detail: 'The draft breaks a rule.',
+        });
+      }
+      if (found.day.date === null) {
+        return Promise.resolve({
+          kind: 'refused',
+          code: 'date_not_set',
+          detail: 'The day to price has no date.',
+        });
       }
       const runId = `run-pricing-${found.letter}`;
       replace({ ...found, status: 'sealed', state: 'queued', runId });

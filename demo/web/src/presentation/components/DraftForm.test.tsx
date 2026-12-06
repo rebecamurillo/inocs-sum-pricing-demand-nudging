@@ -252,7 +252,7 @@ describe('DraftForm · the edit form', () => {
       ...sampleDraft,
       parameters: { ...sampleDraft.parameters, clusteringThresholdM: 400 },
       changes: [{ parameter: 'clustering_threshold_m' as const, before: 500, after: 400 }],
-      buildPlan: samplePlan(['kept', 'rebuilt', 'rebuilt', 'rebuilt']),
+      buildPlan: samplePlan(['kept', 'rebuilt']),
     };
     mount(changed);
     await ready();
@@ -261,7 +261,7 @@ describe('DraftForm · the edit form', () => {
     expect(within(grouping).getByText('500 m').tagName).toBe('S');
     expect(
       screen.getByText(
-        'Saving creates Geneva 3 km v2. v1 and its 3 pricing versions stay as they are. Will rebuild: 2 Hubs, 3 Routes, 4 Travellers and bikes; step 1 is kept.',
+        'Saving creates Geneva 3 km v2. v1 and its 3 pricing versions stay as they are. Will rebuild: 2 Hubs; step 1 is kept.',
       ),
     ).toBeInTheDocument();
     const table = screen.getByRole('table');
@@ -288,8 +288,6 @@ describe('DraftForm · the edit form', () => {
             { kind: 'trip_planner_graph', parameters: [] },
           ],
         },
-        { ...planStep(2), lastDurationS: 180 },
-        { ...planStep(3), lastDurationS: 180 },
       ],
       verdict: { allowed: true, reasons: [] },
     };
@@ -297,9 +295,7 @@ describe('DraftForm · the edit form', () => {
     await ready();
 
     expect(
-      screen.getByText(
-        /Will rebuild: 1 Area, 2 Hubs, 3 Routes, 4 Travellers and bikes\. Last build of this size: about 9 min\.$/,
-      ),
+      screen.getByText(/Will rebuild: 1 Area, 2 Hubs\. Last build of this size: about 3 min\.$/),
     ).toBeInTheDocument();
     expect(
       screen.getByText("The pricing model's package changed since v1: every step is rebuilt."),

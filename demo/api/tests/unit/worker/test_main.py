@@ -22,7 +22,7 @@ from pricing_demo.application.use_cases.show_basemap_bounds import (
 )
 from pricing_demo.application.use_cases.verify_build import VerifyResult
 from pricing_demo.application.use_cases.verify_solve import VerifySolveResult
-from pricing_demo.domain.build_plan import BUILD_STEPS
+from pricing_demo.domain.build_plan import BUILD_STEPS, SLOT_STEPS
 from pricing_demo.domain.build_verification import FileComparison
 from pricing_demo.domain.city_instances import InstanceVersionNotFound
 from pricing_demo.domain.runs import StepName
@@ -331,11 +331,15 @@ def test_each_adapter_set_registers_the_build_steps_with_its_own_preparation(
     built.engine.dispose()
 
     registry = built.worker._process._registry
-    for step in BUILD_STEPS:
+    # One executor and keeper for the build's steps and each slot's routes and travellers.
+    executors = {id(registry.executor_for(step)) for step in BUILD_STEPS + SLOT_STEPS}
+    keepers = {id(registry.keeper_for(step)) for step in BUILD_STEPS + SLOT_STEPS}
+    assert len(executors) == len(keepers) == 1
+    for step in BUILD_STEPS + SLOT_STEPS:
         executor = registry.executor_for(step)
         assert isinstance(executor, BuildStepExecutor)
         assert isinstance(executor._preparation, preparation)
-        assert registry.keeper_for(step) is not None
+        assert registry.keeper_for(step) is executor
 
 
 def test_the_fake_set_registers_both_pricing_steps(tmp_path: Path) -> None:

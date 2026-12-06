@@ -1404,7 +1404,10 @@
         "type": "object"
       },
       "InstanceCounts": {
-        "description": "The five headline counts of a built version.",
+        "$ref": "#/components/schemas/InstanceCountsJson"
+      },
+      "InstanceCountsJson": {
+        "description": "The JSON of `InstanceCounts`: a count the version does not have is left out.",
         "properties": {
           "bike_stations": {
             "$ref": "#/components/schemas/NumberResource"
@@ -1425,11 +1428,9 @@
         "required": [
           "stops",
           "bike_stations",
-          "hubs",
-          "hub_pairs_with_routes",
-          "travellers"
+          "hubs"
         ],
-        "title": "InstanceCounts",
+        "title": "InstanceCountsJson",
         "type": "object"
       },
       "InstanceParametersResource": {
@@ -2576,6 +2577,17 @@
           "hub_pairs_with_bike_option": {
             "$ref": "#/components/schemas/NumberResource"
           },
+          "hub_pairs_with_routes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NumberResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The hub pairs the open slot's routes step routed, counted from its routes artefact; null when the slot has none."
+          },
           "model_split": {
             "additionalProperties": {
               "$ref": "#/components/schemas/NumberResource"
@@ -2648,6 +2660,7 @@
           "advanced",
           "coefficients",
           "hub_pairs_with_bike_option",
+          "hub_pairs_with_routes",
           "provenance"
         ],
         "title": "PricingResultResponse",
@@ -4402,10 +4415,41 @@
           "runner": {
             "$ref": "#/components/schemas/RunnerResource"
           },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunScope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`day` or `slot` for a pricing or simulation run; null for a build."
+          },
           "server_time": {
             "format": "date-time",
             "title": "Server Time",
             "type": "string"
+          },
+          "slot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `HHMM` of the slot of a run whose scope is `slot`.",
+            "title": "Slot"
+          },
+          "slots": {
+            "description": "One entry per slot of the run, in slot order; empty for a build.",
+            "items": {
+              "$ref": "#/components/schemas/RunSlotResource"
+            },
+            "title": "Slots",
+            "type": "array"
           },
           "started_at": {
             "anyOf": [
@@ -4447,9 +4491,97 @@
           "runner",
           "steps",
           "failure",
-          "failure_pct"
+          "failure_pct",
+          "scope",
+          "slot",
+          "slots"
         ],
         "title": "RunResource",
+        "type": "object"
+      },
+      "RunScope": {
+        "description": "What a pricing or simulation run covers: the version's whole day, or one slot of it.\nA build has none.",
+        "enum": [
+          "day",
+          "slot"
+        ],
+        "title": "RunScope",
+        "type": "string"
+      },
+      "RunSlotResource": {
+        "description": "One slot of a pricing or simulation run, read from the steps the run planned for it.",
+        "properties": {
+          "current_step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepName"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The step the slot is in while it is running; null in every other state."
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunFailureResource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "slot": {
+            "description": "The slot's `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "enum": [
+              "waiting",
+              "running",
+              "done",
+              "failed",
+              "not_run"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot",
+          "state",
+          "current_step",
+          "started_at",
+          "finished_at",
+          "failure"
+        ],
+        "title": "RunSlotResource",
         "type": "object"
       },
       "RunState": {
@@ -4506,6 +4638,7 @@
                 "type": "null"
               }
             ],
+            "description": "The id of the step's slot; null for a build step.",
             "title": "Period"
           },
           "progress": {
@@ -4528,6 +4661,18 @@
               }
             ],
             "title": "Reason"
+          },
+          "slot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `HHMM` of the step's slot; null for a build step.",
+            "title": "Slot"
           },
           "started_at": {
             "anyOf": [
@@ -4552,6 +4697,7 @@
           "step",
           "number",
           "period",
+          "slot",
           "state",
           "started_at",
           "finished_at",
@@ -7237,7 +7383,7 @@
                 }
               }
             },
-            "description": "`rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its goal and value), `run_active` (`run_id` is the run), `already_run`, or `day_run_not_available` (the version's day is not one slot at its data set's routing moment: only such a day can run until the day run exists)"
+            "description": "`rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its goal and value), `date_not_set` (the version's day has no date), `run_active` (`run_id` is the run) or `already_run`"
           },
           "422": {
             "content": {

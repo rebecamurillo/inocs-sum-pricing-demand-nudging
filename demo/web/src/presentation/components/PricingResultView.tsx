@@ -470,7 +470,7 @@ function ResultCard({
               }}
             >
               <span aria-hidden="true">{tableOpen ? '▾' : '▸'}</span>{' '}
-              {HUB_PAIRS_LINK(hubPairCounts(hubPairs, hubPairsWithRoutes ?? hubPairs.length))}
+              {HUB_PAIRS_LINK(hubPairCounts(hubPairs, hubPairsWithRoutes))}
             </button>
           </h2>
           {tableOpen && (
@@ -541,7 +541,7 @@ export function PricingResultView(props: PricingResultViewProps) {
       instanceName={instanceName}
       instanceLabel={instanceLabel}
       bikeStations={view.data?.version.counts?.bikeStations ?? 0}
-      hubPairsWithRoutes={view.data?.version.counts?.hubPairsWithRoutes ?? null}
+      hubPairsWithRoutes={stored.hubPairsWithRoutes ?? null}
       centre={{
         lat: view.data?.version.parameters.centerLat ?? 0,
         lon: view.data?.version.parameters.centerLon ?? 0,

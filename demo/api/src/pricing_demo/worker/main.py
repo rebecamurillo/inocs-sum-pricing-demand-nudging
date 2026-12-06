@@ -68,7 +68,7 @@ from pricing_demo.application.use_cases.run_worker import RunWorker
 from pricing_demo.application.use_cases.show_basemap_bounds import ShowBasemapBounds
 from pricing_demo.application.use_cases.verify_build import VerifyBuild
 from pricing_demo.application.use_cases.verify_solve import VerifySolve
-from pricing_demo.domain.build_plan import BUILD_STEPS
+from pricing_demo.domain.build_plan import BUILD_STEPS, SLOT_STEPS
 from pricing_demo.domain.build_verification import report_lines
 from pricing_demo.domain.city_datasets import DisjointAreas
 from pricing_demo.domain.city_instances import InstanceVersionNotFound
@@ -183,7 +183,7 @@ def build_graph_fingerprints(
 def build_city_preparation(
     settings: Settings, fake_settings: PostgresFakeSettings | None, waiter: Waiter
 ) -> CityPreparation:
-    """The adapter of the four build steps, by adapter set: the build and `verify-build` choose
+    """The adapter of the build and slot steps, by adapter set: the build and `verify-build` choose
     it here, so they cannot drift."""
     if fake_settings is not None:
         return FakeCityPreparation(fake_settings, waiter)
@@ -229,8 +229,8 @@ def register_build_steps(
     graph: FileGraphFingerprints,
     fake_settings: PostgresFakeSettings | None,
 ) -> None:
-    """The executor and keeper of the four build steps. The real city preparation runs steps
-    1 to 4 of the package, each in a child process."""
+    """The executor and keeper of the build steps and of a day run's slot steps. The real city
+    preparation runs steps 1 to 4 of the package, each in a child process."""
     files = LocalArtifactStore(settings.data_dir)
     read_model = PostgresReadModel(engine)
     route_failures = PostgresRouteFailures(engine)
@@ -250,11 +250,13 @@ def register_build_steps(
         PostgresCityDatasets(engine),
         WorkerBuildSources(fingerprint.current, graph),
         clock,
-        StepIngestion(files, read_model, route_failures, feed_shapes),
+        StepIngestion(files, read_model, route_failures, feed_shapes, repository),
         read_model,
         route_failures,
+        PostgresPricingVersions(engine),
     )
-    for step in BUILD_STEPS:
+    # The same executor runs a build's steps and each slot's routes and travellers steps.
+    for step in BUILD_STEPS + SLOT_STEPS:
         registry.register(step, executor, executor)
 
 

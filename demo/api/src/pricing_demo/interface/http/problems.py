@@ -58,7 +58,7 @@ from pricing_demo.domain.pricing_rules import PricingRuleBroken
 from pricing_demo.domain.pricing_versions import (
     AlreadyRun,
     DateNotOffered,
-    DayRunNotAvailable,
+    DateNotSet,
     HasPricingVersions,
     InstanceNotBuilt,
     IsShowcase,
@@ -193,11 +193,7 @@ DOMAIN_PROBLEMS: Mapping[type[DomainError], Problem] = {
     NoPoint: Problem(422, "no_point", "A trip quote needs at least one point"),
     MalformedPoint: Problem(422, "malformed_point", "The point is not a latitude and longitude"),
     SlotUnknown: Problem(422, "slot_unknown", "The pricing version has no such slot"),
-    DayRunNotAvailable: Problem(
-        409,
-        "day_run_not_available",
-        "Only a day of one slot at the routing moment of its data set can run yet",
-    ),
+    DateNotSet: Problem(409, "date_not_set", "The pricing version's day has no date"),
     NotOnePeriodShape: Problem(
         409,
         "not_one_period_shape",

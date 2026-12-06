@@ -29,7 +29,7 @@ from pricing_demo.application.use_cases.list_pricing_version_simulations import 
 from pricing_demo.application.use_cases.run_build_step import BuildStepExecutor
 from pricing_demo.application.use_cases.run_pricing_version import RunPricingVersion
 from pricing_demo.application.use_cases.simulate_pricing_version import SimulatePricingVersion
-from pricing_demo.domain.build_plan import STEP_OUTPUTS
+from pricing_demo.domain.build_plan import BUILD_STEPS, STEP_OUTPUTS
 from pricing_demo.domain.city_datasets import CityDataset
 from pricing_demo.domain.city_instances import (
     CityInstance,
@@ -149,15 +149,7 @@ class MemoryBuilds:
         self.build = BuildInstanceVersion(
             self.instances, self.datasets, self.builds, self.planning, self.ids, self.clock
         )
-        self.run_pricing = RunPricingVersion(
-            self.pricing,
-            self.status,
-            self.ids,
-            self.clock,
-            self.instances,
-            self.datasets,
-            self.artifacts,
-        )
+        self.run_pricing = RunPricingVersion(self.pricing, self.status, self.ids, self.clock)
         self.simulate = SimulatePricingVersion(
             self.pricing, self.simulations, self.status, self.ids, self.clock
         )
@@ -199,11 +191,14 @@ class MemoryBuilds:
             ingestion or CountsOnlyIngestion(self.read_model),  # type: ignore[arg-type]
             self.read_model,
             self.route_failures,
+            self.pricing,
         )
 
     def ingestion(self, files: ArtifactFiles) -> StepIngestion:
         """The real ingestion, reading the files `files` serves."""
-        return StepIngestion(files, self.read_model, self.route_failures, self.feed_shapes)
+        return StepIngestion(
+            files, self.read_model, self.route_failures, self.feed_shapes, self.runs
+        )
 
 
 def postgres_planning(
@@ -222,14 +217,15 @@ def postgres_planning(
 def build_fake_city(
     rig: MemoryBuilds, folder: Path, route_failures: Sequence[Mapping[str, str]] = ()
 ) -> str:
-    """Queue the build of the rig's draft and run its four steps with the fake preparation, the
-    real ingestion and a local artefact store; returns the run id."""
+    """Queue the build of the rig's draft and run its two steps, area and hubs, with the fake
+    preparation, the real ingestion and a local artefact store; returns the run id.
+    `route_failures` is set in the fake's settings, where no step of a build reads it."""
     settings = InMemoryFakeSettings()
     settings.set_pricing_model({"route_failures": list(route_failures)})
     files = LocalArtifactStore(folder)
     executor = rig.executor(FakeCityPreparation(settings, rig.waiter), files, rig.ingestion(files))
     run = rig.build.execute(f"{SLUG}.v1")
-    for step in STEP_OUTPUTS:
+    for step in BUILD_STEPS:
         stored = rig.runs.get(run.id)
         assert stored is not None
         item = next(candidate for candidate in stored.steps if candidate.step is step)

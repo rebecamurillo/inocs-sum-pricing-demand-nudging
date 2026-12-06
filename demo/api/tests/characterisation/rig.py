@@ -8,8 +8,9 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from pricing_demo.application.ports.city_preparation import PreparationRequest
+from pricing_demo.application.ports.city_preparation import PreparationRequest, SlotMoment
 from pricing_demo.application.ports.step_executor import StepOutcome, StopSignal
+from pricing_demo.domain.build_plan import SLOT_STEPS
 from pricing_demo.domain.city_datasets import CityDataset
 from pricing_demo.domain.city_instances import first_period, parameters_from_defaults
 from pricing_demo.domain.runs import StepName
@@ -51,12 +52,21 @@ class City:
         folder.mkdir(parents=True, exist_ok=True)
         parameters = parameters_from_defaults(FAKE_FINGERPRINT.defaults, self.dataset.preset)
         return PreparationRequest(
-            "run-1", step, folder, replace(parameters, **changes), self.dataset, self.period
+            "run-1",
+            step,
+            folder,
+            replace(parameters, **changes),
+            self.dataset,
+            self.slot if step in SLOT_STEPS else None,
         )
 
     @property
-    def period(self):  # type: ignore[no-untyped-def]
-        return first_period("geneva-3km.v1", self.dataset)
+    def slot(self) -> SlotMoment:
+        """A slot at the data set's routing moment: the routes are asked on its date and time."""
+        period = first_period("geneva-3km.v1", self.dataset)
+        return SlotMoment(
+            "geneva-3km.v1.A.0830", period.routing_date, period.routing_time.strftime("%H%M"), 100
+        )
 
     def prepare(
         self, folder: Path, step: StepName, stop: StopSignal, **changes: float

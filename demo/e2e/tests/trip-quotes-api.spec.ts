@@ -271,8 +271,9 @@ test.describe('Trip quotes · API', () => {
       ],
     });
     const { version } = await buildFakeInstance(request, control, FAILURES_DISTANCE_M);
-    await control.setPricingModel({});
+    // The failures are the day run's: its slot's routes step sends the queries.
     const { id } = await seedOnePeriodVersion(request, version, 'Baseline');
+    await control.setPricingModel({});
     const hubs = await hubsOf(request, version);
     const point = (hubId: string) => {
       const found = hubs.get(hubId);

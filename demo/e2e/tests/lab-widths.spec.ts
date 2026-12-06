@@ -137,9 +137,9 @@ test.describe('Lab', () => {
     request,
     control,
   }) => {
-    // The building, queued, failed and cancelled states: one run held at its routes step, a
+    // The building, queued, failed and cancelled states: one run held at its hubs step, a
     // second instance queued behind it.
-    await control.setPricingModel({ hold_at: 'routes' });
+    await control.setPricingModel({ hold_at: 'hubs' });
     const first = await queueFakeInstance(request, control, {
       name: 'Geneva 4 km',
       minOdDistanceM: 990,
@@ -173,13 +173,13 @@ test.describe('Lab', () => {
     ).toBeVisible();
     await holdsAtEverySize(page, page.getByRole('main'), buildingLine);
 
-    // The held run goes on to a failure at its routes step.
-    await control.setPricingModel({ fail_at: { step: 'routes', code: 'stage_error' } });
+    // The held run goes on to a failure at its hubs step.
+    await control.setPricingModel({ fail_at: { step: 'hubs', code: 'stage_error' } });
     await control.releaseRun(first.runId);
     await page.goto(`/#/lab/${first.version}`);
     await expect(
       page.getByText(
-        /^✕ Routes failed: an error stopped the step\. The details are in the run's log\./,
+        /^✕ Hubs failed: an error stopped the step\. The details are in the run's log\./,
       ),
     ).toBeVisible({ timeout: 30_000 });
     await holdsAtEverySize(page, page.getByRole('main'));
@@ -581,8 +581,10 @@ test.describe('Lab', () => {
     await expect(page.getByRole('button', { name: 'Keep', exact: true })).toBeVisible();
     await holdsAtEverySize(page, page.getByRole('main'), runningLine, false);
     await page.getByRole('button', { name: 'Remove from the queue' }).click();
+    // Removed before any claim, no step was stopped: the card names the run's first cancelled
+    // step, the day run's first step.
     await expect(
-      page.getByText(/^Run cancelled during Pricing model on \d{1,2} [A-Z][a-z]{2} \d{4}\./),
+      page.getByText(/^Run cancelled during Routes on \d{1,2} [A-Z][a-z]{2} \d{4}\./),
     ).toBeVisible();
     await holdsAtEverySize(page, page.getByRole('main'), runningLine, false);
 
@@ -718,7 +720,7 @@ test.describe('Lab', () => {
     // Built: the baseline count and the step 4 rows of § 10.1.
     await page.goto(`/#/lab/${version}`);
     await page.reload();
-    await expect(page.getByRole('term').nth(4)).toHaveText('Travellers per hub pair (baseline)');
+    await expect(page.getByRole('term').nth(3)).toHaveText('Travellers per hub pair (baseline)');
     const people = page.getByRole('region', { name: 'Travellers and bikes' });
     await expect(
       people.getByText('Bikes at the stations (one random draw, the same at every slot)', {
@@ -871,7 +873,7 @@ test.describe('Lab', () => {
     await page.goto(`/#/lab/${version}`);
     await page.reload();
     await expect(page.getByText('City instance · pipeline steps 1 to 4')).toBeVisible();
-    await expect(page.getByRole('term').nth(4)).toHaveText('Travellers per hub pair (baseline)');
+    await expect(page.getByRole('term').nth(3)).toHaveText('Travellers per hub pair (baseline)');
     await noTime();
 
     // The details panel of L-2 opens without a transition.

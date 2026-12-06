@@ -109,6 +109,7 @@ def test_a_run_naming_an_unknown_pricing_version_is_refused_by_the_foreign_key(
                 pricing_version_id="g.v1.A",
                 state="queued",
                 queued_at=T0,
+                scope="day",
             )
         )
 

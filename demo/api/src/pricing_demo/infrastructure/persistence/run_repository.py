@@ -9,6 +9,7 @@ from pricing_demo.domain.runs import (
     RunFailure,
     RunKind,
     RunNotFound,
+    RunScope,
     RunState,
     RunStep,
     StepName,
@@ -165,6 +166,8 @@ def run_values(run: Run) -> dict[str, Any]:
         "failure_code": failure.code if failure else None,
         "failure_reason": failure.reason if failure else None,
         "failure_pct": run.failure_pct,
+        "scope": run.scope.value if run.scope is not None else None,
+        "slot_id": run.slot,
     }
 
 
@@ -238,4 +241,6 @@ def run_of(row: Any, steps: tuple[RunStep, ...]) -> Run:
         failure=failure,
         failure_pct=row["failure_pct"],
         steps=steps,
+        scope=RunScope(row["scope"]) if row["scope"] is not None else None,
+        slot=row["slot_id"],
     )

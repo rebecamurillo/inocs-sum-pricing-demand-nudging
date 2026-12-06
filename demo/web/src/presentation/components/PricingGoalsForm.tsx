@@ -26,6 +26,7 @@ import {
   STEP_3,
   bannerWithStoredResults,
   costMessage,
+  dateToChoose,
   discardQuestion,
   failedFields,
   goalBars,
@@ -34,6 +35,7 @@ import {
   pricingBannerSentences,
   pricingPrimaryState,
   rankingLine,
+  runRefusalAction,
   ruleLines,
   step4Heading,
   thisRunLine,
@@ -354,7 +356,22 @@ function Editor({
     };
     actions.run.mutateAsync({ id: version.id, flush }).then(
       (result) => {
-        if (result.kind === 'refused') setRunNote(result.detail);
+        if (result.kind !== 'refused') return;
+        switch (runRefusalAction(result.code)) {
+          case 'dateField':
+            setDateRefusal(result.code);
+            return;
+          case 'readAgain':
+            // What the API holds now: the stored day, the rules, or the version sealed elsewhere.
+            actions.readAgain(version).then((fresh) => {
+              if (fresh === null) return;
+              lastAnswer.current = fresh;
+              showStored();
+            }, reportFailure);
+            return;
+          case 'note':
+            setRunNote(result.detail);
+        }
       },
       (error: unknown) => {
         // A day write's failure is shown once, by its own line.
@@ -380,8 +397,22 @@ function Editor({
         : dayFailure;
 
   const failed = failedFields(version.rules);
-  const primary = pricingPrimaryState(version.rules, status);
+  const offered = dates.kind === 'ready' ? dates.dates.dates : null;
+  const primary = pricingPrimaryState(
+    version.rules,
+    status,
+    dateToChoose(version.day.date, offered),
+  );
   const note = runNote ?? primary.note;
+  // Besides the notes: the date field's own reason (dates not read, refused or none), the To
+  // message under To, a day write unsettled and the run's request pending.
+  const runDisabled =
+    primary.disabled ||
+    offered === null ||
+    offered.length === 0 ||
+    toMessage ||
+    dayWrites.dayBusy ||
+    closing;
   const banners = pricingBannerSentences(status);
   const cost = costMessage(goals.cost_bike_chf, goals.lowest_price_chf);
   const bars = goalBars(goals);
@@ -592,13 +623,7 @@ function Editor({
               </div>
             )}
             <div className={styles.actions}>
-              <button
-                type="button"
-                className={styles.primary}
-                // Disabled until the day run exists (story H2.1).
-                disabled
-                onClick={run}
-              >
+              <button type="button" className={styles.primary} disabled={runDisabled} onClick={run}>
                 {runLabel(version.slots.length)}
               </button>
               {confirming ? (
@@ -633,11 +658,20 @@ function Editor({
                   Discard draft
                 </button>
               )}
-              {note !== null && (
-                <span
-                  className={runNote === null && primary.disabled ? styles.noteBad : styles.note}
-                >
-                  {note}
+              {(note !== null || primary.dateNote !== null) && (
+                <span className={styles.notes}>
+                  {note !== null && (
+                    <span
+                      className={
+                        runNote === null && primary.disabled ? styles.noteBad : styles.note
+                      }
+                    >
+                      {note}
+                    </span>
+                  )}
+                  {primary.dateNote !== null && (
+                    <span className={styles.noteBad}>{primary.dateNote}</span>
+                  )}
                 </span>
               )}
             </div>

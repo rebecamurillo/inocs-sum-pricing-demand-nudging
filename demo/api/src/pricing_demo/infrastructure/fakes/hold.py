@@ -7,6 +7,13 @@ from pricing_demo.application.ports.waiter import Waiter
 from pricing_demo.domain.runs import Run, RunStep, StepName
 from pricing_demo.infrastructure.fakes.component_probe import FakeSettingsSource
 
+
+def acts_on_slot(named: object, slot: str | None) -> bool:
+    """A setting naming no slot acts on every step; one naming a slot (`HHMM`) only on the
+    step of that slot, never on a step that has none."""
+    return named is None or (slot is not None and named == slot)
+
+
 # How often a held step looks for its release.
 HOLD_POLL_S = 0.05
 
@@ -36,9 +43,11 @@ class HoldingStepExecutor:
 
     def execute(self, run: Run, step: RunStep, stop: StopSignal) -> StepOutcome:
         config = self._settings.read().get("pricing_model")
+        slot = step.slot.rsplit(".", 1)[-1] if step.slot is not None else None
         held = (
             isinstance(config, dict)
             and config.get("hold_at") == StepName.TRAVELLER_SIMULATION.value
+            and acts_on_slot(config.get("hold_slot"), slot)
         )
         if held and not hold_until_released(self._settings, self._waiter, run.id, stop):
             return StepOutcome.stopped_on_signal()

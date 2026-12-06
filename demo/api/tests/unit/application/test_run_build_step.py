@@ -1,17 +1,23 @@
 import threading
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 
 from pricing_demo.application.ports.artifacts import Artifact
+from pricing_demo.application.ports.city_preparation import SlotMoment
 from pricing_demo.application.ports.read_model import IngestionBatch
 from pricing_demo.application.ports.step_executor import StepOutcome
+from pricing_demo.application.use_cases.list_route_pairs import ListRoutePairs
 from pricing_demo.application.use_cases.run_build_step import NO_KEY_REASON, BuildStepExecutor
 from pricing_demo.domain.build_plan import STEP_OUTPUTS, PlannedStep
 from pricing_demo.domain.city_instances import InstanceVersion, first_period
+from pricing_demo.domain.pricing_versions import new_draft_goals
 from pricing_demo.domain.read_model import RouteFailure
-from pricing_demo.domain.runs import Run, RunStep, StepName
-from pricing_demo.infrastructure.fakes.build_sources import InMemoryBuildSources
+from pricing_demo.domain.runs import Run, RunState, RunStep, StepName
+from pricing_demo.infrastructure.artifact_store.local import LocalArtifactStore
 from pricing_demo.infrastructure.fakes.city_datasets import fake_city_dataset
+from pricing_demo.infrastructure.fakes.city_preparation import FakeCityPreparation
+from pricing_demo.infrastructure.fakes.fake_settings import InMemoryFakeSettings
 from tests.support.builds import (
     DATASET_ID,
     FINGERPRINT,
@@ -19,6 +25,7 @@ from tests.support.builds import (
     RecordingFiles,
     ScriptedPreparation,
 )
+from tests.support.pricing_versions import ONE_SLOT_DAY
 from tests.support.runs import T0
 
 AREA, HUBS, ROUTES, TRAVELLERS = (
@@ -27,6 +34,7 @@ AREA, HUBS, ROUTES, TRAVELLERS = (
     StepName.ROUTES,
     StepName.TRAVELLERS_AND_BIKES,
 )
+VERSION = "geneva-3km.v1"
 
 
 class Rig:
@@ -37,12 +45,12 @@ class Rig:
         self.preparation = ScriptedPreparation()
         self.executor: BuildStepExecutor = self.builds.executor(self.preparation, self.files)
 
-    def version(self, version_id: str = "geneva-3km.v1") -> InstanceVersion:
+    def version(self, version_id: str = VERSION) -> InstanceVersion:
         version = self.builds.instances.get_version(version_id)
         assert version is not None
         return version
 
-    def planned(self, step: StepName, version_id: str = "geneva-3km.v1") -> PlannedStep:
+    def planned(self, step: StepName, version_id: str = VERSION) -> PlannedStep:
         return self.builds.planning.plan(self.version(version_id)).step(step)
 
     def step_of(self, run: Run, step: StepName) -> RunStep:
@@ -56,9 +64,46 @@ class Rig:
     def keep(self, run: Run, step: StepName) -> bool:
         return self.executor.keep(run, self.step_of(run, step))
 
+    def run_step(self, run: Run, step: StepName) -> StepOutcome | None:
+        """Keep the step, else execute it, as the worker does; None when it was kept."""
+        if self.keep(run, step):
+            return None
+        return self.execute(run, step)
+
 
 def queued(rig: Rig) -> Run:
     return rig.builds.build.execute(rig.draft.id)
+
+
+def built(rig: Rig) -> Run:
+    """The rig's build run, its area and hubs kept or run, ended as succeeded."""
+    build = queued(rig)
+    for step in (AREA, HUBS):
+        outcome = rig.run_step(build, step)
+        assert outcome is None or outcome.failure_code is None
+    rig.builds.runs.update(build.id, lambda run: replace(run, state=RunState.SUCCEEDED))
+    return build
+
+
+def queue_day(rig: Rig, **goals: float) -> Run:
+    """A pricing draft on the built version with the one-slot day of `PricingRig.version`, and
+    its day run queued."""
+    version = rig.builds.pricing.create_draft(
+        VERSION, None, new_draft_goals(None).replacing(goals), ONE_SLOT_DAY, None, T0
+    )
+    return rig.builds.run_pricing.execute(version.id)
+
+
+def day_run(rig: Rig) -> Run:
+    """The build run to its end, then a queued day run of one slot on its version."""
+    built(rig)
+    return queue_day(rig)
+
+
+def slot_of(run: Run) -> str:
+    slot = run.steps[0].slot
+    assert slot is not None
+    return slot
 
 
 def test_a_step_that_succeeds_stores_its_artefact_links_it_and_discards_the_working_directory() -> (
@@ -96,51 +141,70 @@ def test_a_step_that_succeeds_stores_its_artefact_links_it_and_discards_the_work
 
 def test_the_step_gets_its_parameters_the_data_set_and_the_period() -> None:
     rig = Rig()
-    run = queued(rig)
+    run = day_run(rig)
+    n = len(rig.preparation.requests)
 
     rig.execute(run, ROUTES)
 
-    (request,) = rig.preparation.requests
+    # The build's area and hubs read no moment.
+    assert [request.slot for request in rig.preparation.requests[:n]] == [None, None]
+    (request,) = rig.preparation.requests[n:]
     assert (request.run_id, request.step) == (run.id, ROUTES)
     assert request.working_dir == Path("/work") / run.id / "routes"
     assert request.parameters == rig.version().parameters
     assert request.dataset.id == "geneva-2026-11-26"
-    assert request.period.id == "geneva-3km.v1.mon-08"
+    assert request.slot == SlotMoment(slot_of(run), date(2025, 3, 10), "0830", 100)
 
 
 def test_the_upstream_artefacts_are_copied_in_by_file_name() -> None:
     rig = Rig()
-    run = queued(rig)
-    keys = {step: rig.planned(step).input_key for step in (AREA, HUBS, ROUTES)}
-    working = Path("/work") / run.id
+    build = queued(rig)
+    keys = {step: rig.planned(step).input_key for step in (AREA, HUBS)}
+    for step in (AREA, HUBS):
+        rig.execute(build, step)
+    rig.builds.runs.update(build.id, lambda stored: replace(stored, state=RunState.SUCCEEDED))
+    run = queue_day(rig)
 
-    for step in (AREA, HUBS, ROUTES, TRAVELLERS):
+    for step in (ROUTES, TRAVELLERS):
         rig.execute(run, step)
 
+    routes_key = rig.step_of(run, ROUTES).input_key
+    travellers_key = rig.step_of(run, TRAVELLERS).input_key
+    assert routes_key is not None
+    assert travellers_key is not None
+    working = Path("/work") / run.id
     assert [item[1:] for item in rig.files.named("copy_upstream")] == [
-        (AREA, keys[AREA], ("stations.json",), working / "hubs"),
+        (AREA, keys[AREA], ("stations.json",), Path("/work") / build.id / "hubs"),
         (HUBS, keys[HUBS], ("hubs.geojson",), working / "routes"),
         (AREA, keys[AREA], ("stations.json",), working / "travellers_and_bikes"),
         (HUBS, keys[HUBS], ("hubs.geojson",), working / "travellers_and_bikes"),
-        (ROUTES, keys[ROUTES], ("od_routes.json",), working / "travellers_and_bikes"),
+        (ROUTES, routes_key, ("od_routes.json",), working / "travellers_and_bikes"),
     ]
-    assert len(rig.builds.artifacts.links_of("geneva-3km.v1")) == 4
+    assert rig.builds.artifacts.links_of(VERSION) == {AREA: keys[AREA], HUBS: keys[HUBS]}
+    assert rig.builds.artifacts.links_of_slot(slot_of(run)) == {
+        ROUTES: routes_key,
+        TRAVELLERS: travellers_key,
+    }
 
 
 def test_a_step_that_fails_keeps_its_working_directory_and_stores_nothing() -> None:
     rig = Rig()
-    run = queued(rig)
+    run = day_run(rig)
+    build_links = dict(rig.builds.artifacts.links_of(VERSION))
     rig.preparation.outcomes = {ROUTES: StepOutcome.failed("trip_planner_unreachable", "down")}
-    key = rig.planned(ROUTES).input_key
-    assert key is not None
+    calls, discarded = len(rig.files.calls), len(rig.files.discarded)
 
     outcome = rig.execute(run, ROUTES)
 
     assert (outcome.failure_code, outcome.failure_reason) == ("trip_planner_unreachable", "down")
-    assert rig.files.named("store") == []
-    assert rig.files.discarded == []
+    assert [item for item in rig.files.calls[calls:] if item[0] == "store"] == []
+    assert rig.files.discarded[discarded:] == []
+    key = rig.step_of(run, ROUTES).input_key
+    assert key is not None
     assert rig.builds.artifacts.get(key) is None
-    assert rig.builds.artifacts.links_of("geneva-3km.v1") == {}
+    assert rig.builds.artifacts.links_of_slot(slot_of(run)) == {}
+    assert rig.builds.artifacts.links_of(VERSION) == build_links
+    assert set(build_links) == {AREA, HUBS}
 
 
 def test_a_step_that_is_stopped_discards_its_working_directory_and_stores_nothing() -> None:
@@ -189,15 +253,17 @@ def test_a_step_whose_key_has_no_artefact_is_not_kept() -> None:
 
 def test_a_step_with_no_key_is_not_kept_and_cannot_run() -> None:
     rig = Rig()
-    run = queued(rig)
-    # The graph's manifest disappeared after the build was queued.
+    run = day_run(rig)
+    # The graph's manifest disappeared after the day run was queued.
     rig.builds.sources.manifest = None
+    n = len(rig.preparation.requests)
 
     assert rig.keep(run, ROUTES) is False
     outcome = rig.execute(run, ROUTES)
 
     assert (outcome.failure_code, outcome.failure_reason) == ("stage_error", NO_KEY_REASON)
-    assert rig.preparation.requests == []
+    assert rig.preparation.requests[n:] == []
+    assert rig.step_of(run, ROUTES).input_key is None
 
 
 def test_the_key_the_worker_computes_replaces_the_one_that_was_queued() -> None:
@@ -217,12 +283,26 @@ def test_the_key_the_worker_computes_replaces_the_one_that_was_queued() -> None:
 
     assert rig.step_of(run, AREA).input_key == key
     assert rig.step_of(run, HUBS).input_key == rig.planned(HUBS).input_key
-    assert rig.step_of(run, ROUTES).input_key == "stale"
+
+
+def test_a_queued_slot_step_has_no_key_until_the_worker_reaches_it() -> None:
+    rig = Rig()
+    run = day_run(rig)
+    assert [item.input_key for item in run.steps] == [None] * 4
+
+    rig.execute(run, ROUTES)
+
+    routes = rig.step_of(run, ROUTES).input_key
+    assert routes is not None
+    assert rig.builds.artifacts.get(routes) is not None
+    # A step the worker has not reached keeps what was queued: no key.
+    assert rig.step_of(run, TRAVELLERS).input_key is None
+    assert rig.step_of(run, StepName.PRICING_MODEL).input_key is None
 
 
 def test_the_progress_of_the_step_is_written_to_the_run() -> None:
     rig = Rig()
-    run = queued(rig)
+    run = day_run(rig)
     rig.preparation.report_progress = True
 
     rig.execute(run, ROUTES)
@@ -337,71 +417,60 @@ def failure(origin: str, query: str) -> RouteFailure:
     return RouteFailure(origin, "H2", query, "no_route", "none", 1)  # type: ignore[arg-type]
 
 
-def test_the_failed_queries_are_recorded_for_the_routes_step_with_no_slot() -> None:
+def test_the_failed_queries_are_recorded_for_the_routes_step_with_its_slot() -> None:
     rig = Rig()
-    run = queued(rig)
+    run = day_run(rig)
     rig.preparation.route_failures = [failure("H1", "pt_bike"), failure("H3", "car")]
 
     rig.execute(run, ROUTES)
 
+    slot = slot_of(run)
     assert rig.builds.route_failures.of_run(run.id) == [
-        (failure("H1", "pt_bike"), None),
-        (failure("H3", "car"), None),
+        (failure("H1", "pt_bike"), slot),
+        (failure("H3", "car"), slot),
     ]
-    assert len(rig.builds.route_failures.of_step(run.id, 3)) == 2
+    # The slot's routes step is at position 1 of the day run.
+    assert len(rig.builds.route_failures.of_step(run.id, 1)) == 2
 
 
 def test_a_re_executed_routes_step_starts_with_no_failure_of_the_earlier_attempt() -> None:
     rig = Rig()
-    run = queued(rig)
-    rig.builds.route_failures.add(run.id, 3, "p", failure("H9", "car"), T0)
-    rig.builds.route_failures.add(run.id, 1, "p", failure("H8", "car"), T0)
+    run = day_run(rig)
+    slot = slot_of(run)
+    rig.builds.route_failures.add(run.id, 1, slot, failure("H9", "car"), T0)
+    rig.builds.route_failures.add(run.id, 2, slot, failure("H8", "car"), T0)
     rig.preparation.outcomes = {ROUTES: StepOutcome.failed("trip_planner_unreachable", "down")}
 
     rig.execute(run, ROUTES)
 
-    assert rig.builds.route_failures.of_step(run.id, 3) == []
-    assert rig.builds.route_failures.of_step(run.id, 1) == [failure("H8", "car")]
+    assert rig.builds.route_failures.of_step(run.id, 1) == []
+    assert rig.builds.route_failures.of_step(run.id, 2) == [failure("H8", "car")]
 
 
-def test_the_run_keeps_the_failure_rate_of_a_routes_step_that_is_done() -> None:
+def test_a_slot_routes_step_that_is_done_carries_its_failure_rate() -> None:
     rig, _ = with_spy()
-    run = queued(rig)
+    run = day_run(rig)
 
-    rig.execute(run, ROUTES)
+    outcome = rig.execute(run, ROUTES)
 
+    assert outcome.counts["failure_pct"] == 2.5
     stored = rig.builds.runs.get(run.id)
     assert stored is not None
-    assert stored.failure_pct == 2.5
+    assert stored.failure_pct is None
 
 
-def test_the_run_keeps_the_failure_rate_of_a_routes_step_that_is_kept() -> None:
-    rig = Rig()
-    first = queued(rig)
-    rig.builds.read_model.ingest(
-        IngestionBatch(
-            rig.planned(ROUTES).input_key or "",
-            ROUTES,
-            {"failure_pct": 8.0},
-        )
-    )
-    rig.builds.artifacts.add(
-        Artifact(
-            rig.planned(ROUTES).input_key or "",
-            ROUTES,
-            {},
-            (),
-            "p",
-            FINGERPRINT,
-            T0,
-        )
-    )
+def test_a_slot_routes_step_that_is_kept_carries_its_failure_rate() -> None:
+    rig, _ = with_spy()
+    first = day_run(rig)
+    rig.execute(first, ROUTES)
+    second = queue_day(rig)
 
-    assert rig.keep(first, ROUTES) is True
+    assert rig.keep(second, ROUTES) is True
 
-    stored = rig.builds.runs.get(first.id)
+    assert rig.step_of(second, ROUTES).counts["failure_pct"] == 2.5
+    stored = rig.builds.runs.get(second.id)
     assert stored is not None
-    assert stored.failure_pct == 8.0
+    assert stored.failure_pct is None
 
 
 def test_the_log_excerpt_and_peak_memory_of_the_preparation_reach_the_done_outcome() -> None:
@@ -452,23 +521,164 @@ def test_a_failed_ingestion_keeps_the_log_excerpt_and_peak_memory_of_the_prepara
 
 def test_a_graph_built_from_another_timetable_is_refused_before_anything_runs() -> None:
     rig = Rig()
-    rig.builds.sources = InMemoryBuildSources(FINGERPRINT, {"gtfs_sha256": "1" * 64})
-    rig.executor = rig.builds.executor(rig.preparation, rig.files)
-    run = queued(rig)
+    run = day_run(rig)
+    rig.builds.sources.manifest = {"gtfs_sha256": "1" * 64}
+    n = len(rig.preparation.requests)
 
     outcome = rig.execute(run, ROUTES)
 
     assert outcome.failure_code == "timetable_mismatch"
     assert outcome.failure_reason == "the trip planner's timetable is not the city data's timetable"
-    assert rig.preparation.requests == []
-    assert rig.files.named("working_dir") == []
+    assert rig.preparation.requests[n:] == []
+    assert [item for item in rig.files.named("working_dir") if item[1] == run.id] == []
 
 
 def test_a_graph_built_from_the_datasets_timetable_runs_the_routes_step() -> None:
     rig = Rig()
-    run = queued(rig)
+    run = day_run(rig)
+    n = len(rig.preparation.requests)
 
     outcome = rig.execute(run, ROUTES)
 
     assert outcome.failure_code is None
-    assert [request.step for request in rig.preparation.requests] == [ROUTES]
+    assert [request.step for request in rig.preparation.requests[n:]] == [ROUTES]
+
+
+def test_a_slot_step_that_ends_done_or_kept_writes_its_slot_steps_row() -> None:
+    rig = Rig()
+    first = day_run(rig)
+    for step in (ROUTES, TRAVELLERS):
+        rig.execute(first, step)
+    keys = {step: rig.step_of(first, step).input_key for step in (ROUTES, TRAVELLERS)}
+    assert rig.builds.artifacts.links_of_slot(slot_of(first)) == keys
+    second = queue_day(rig)
+
+    kept = [rig.keep(second, step) for step in (ROUTES, TRAVELLERS)]
+
+    assert kept == [True, True]
+    assert rig.builds.artifacts.links_of_slot(slot_of(second)) == keys
+    # A re-run of the slot whose key changed replaces the row: a new graph, new routes.
+    rig.builds.sources.manifest = {"otp_image": "other", "gtfs_sha256": "0" * 64}
+    for step in (ROUTES, TRAVELLERS):
+        rig.execute(second, step)
+    replaced = rig.builds.artifacts.links_of_slot(slot_of(second))
+    assert replaced[ROUTES] == rig.step_of(second, ROUTES).input_key != keys[ROUTES]
+    assert replaced[TRAVELLERS] == rig.step_of(second, TRAVELLERS).input_key != keys[TRAVELLERS]
+    assert rig.builds.artifacts.links_of_slot(slot_of(first)) == keys
+
+
+def test_a_slot_step_reads_the_built_links_under_a_new_fingerprint() -> None:
+    rig = Rig()
+    run = day_run(rig)
+    hubs = rig.builds.artifacts.links_of(VERSION)[HUBS]
+    # A package upgrade after the build: a key recomputed now would name no stored artefact.
+    rig.builds.sources.fingerprint = "b" * 64
+    assert rig.planned(HUBS).input_key != hubs
+
+    outcome = rig.execute(run, ROUTES)
+
+    assert outcome.failure_code is None
+    (copied,) = [item for item in rig.files.named("copy_upstream") if item[4].parent.name == run.id]
+    assert copied[1:4] == (HUBS, hubs, ("hubs.geojson",))
+    key = rig.step_of(run, ROUTES).input_key
+    assert key is not None
+    artifact = rig.builds.artifacts.get(key)
+    assert artifact is not None
+    assert artifact.inputs["upstream"] == {"hubs": hubs}
+    assert artifact.package_fingerprint == "b" * 64
+
+
+def test_a_day_run_leaves_the_instance_versions_links_unchanged(tmp_path: Path) -> None:
+    rig = Rig()
+    settings = InMemoryFakeSettings()
+    files = LocalArtifactStore(tmp_path)
+    rig.files = files  # type: ignore[assignment]
+    rig.executor = rig.builds.executor(
+        FakeCityPreparation(settings, rig.builds.waiter), files, rig.builds.ingestion(files)
+    )
+    first = day_run(rig)
+    build_links = dict(rig.builds.artifacts.links_of(VERSION))
+    for step in (ROUTES, TRAVELLERS):
+        assert rig.execute(first, step).failure_code is None
+    second = queue_day(rig, flat_price_per_ride_chf=2.5)
+
+    assert [rig.keep(second, step) for step in (ROUTES, TRAVELLERS)] == [True, True]
+
+    assert rig.builds.artifacts.links_of(VERSION) == build_links
+    assert set(build_links) == {AREA, HUBS}
+    for run in (first, second):
+        assert rig.builds.artifacts.links_of_slot(slot_of(run)) == {
+            ROUTES: rig.step_of(first, ROUTES).input_key,
+            TRAVELLERS: rig.step_of(first, TRAVELLERS).input_key,
+        }
+    counts, routes = rig.builds.built.of(VERSION)
+    assert counts is not None
+    assert list(counts) == ["stops", "bike_stations", "hubs"]
+    assert routes is None
+
+
+def test_a_day_run_leaves_the_four_links_of_a_build_made_before_it() -> None:
+    rig = Rig()
+    run = day_run(rig)
+    for step, key in ((ROUTES, "legacy-routes"), (TRAVELLERS, "legacy-travellers")):
+        rig.builds.artifacts.add(Artifact(key, step, {}, (), f"artifacts/{key}", FINGERPRINT, T0))
+        rig.builds.artifacts.link(VERSION, step, key)
+    before = dict(rig.builds.artifacts.links_of(VERSION))
+
+    for step in (ROUTES, TRAVELLERS):
+        rig.execute(run, step)
+
+    assert rig.builds.artifacts.links_of(VERSION) == before
+    assert len(before) == 4
+
+
+def four_step_build_failed_at_travellers(rig: Rig) -> dict[StepName, str]:
+    """The version as a build made before the day runs left it: area, hubs and routes linked,
+    the travellers step failed. Its run is failed, so the same `POST` builds it again."""
+    build = queued(rig)
+    for step in (AREA, HUBS):
+        rig.execute(build, step)
+    rig.builds.artifacts.add(
+        Artifact("old-routes", ROUTES, {}, (), "artifacts/routes/old", FINGERPRINT, T0)
+    )
+    rig.builds.read_model.ingest(IngestionBatch("old-routes", ROUTES, {"failure_pct": 0.0}))
+    rig.builds.artifacts.link(VERSION, ROUTES, "old-routes")
+    rig.builds.runs.update(build.id, lambda run: replace(run, state=RunState.FAILED))
+    links = dict(rig.builds.artifacts.links_of(VERSION))
+    assert set(links) == {AREA, HUBS, ROUTES}
+    return links
+
+
+def route_pairs(rig: Rig) -> list[object]:
+    use_case = ListRoutePairs(rig.builds.instances, rig.builds.artifacts, rig.builds.read_model)
+    return list(use_case.execute(VERSION))
+
+
+def test_a_rebuilt_version_keeps_only_its_build_links() -> None:
+    rig = Rig()
+    earlier = four_step_build_failed_at_travellers(rig)
+    again = queued(rig)
+    assert [item.step for item in again.steps] == [AREA, HUBS]
+
+    for step in (AREA, HUBS):
+        rig.run_step(again, step)
+
+    assert rig.builds.artifacts.links_of(VERSION) == {AREA: earlier[AREA], HUBS: earlier[HUBS]}
+    assert route_pairs(rig) == []
+
+
+def test_a_failed_rebuild_drops_the_routes_links_of_the_earlier_build() -> None:
+    rig = Rig()
+    earlier = four_step_build_failed_at_travellers(rig)
+    again = queued(rig)
+    rig.preparation.outcomes = {AREA: StepOutcome.failed("stage_error", "boom")}
+    # A new package: the area's key names no stored artefact, so the step runs (and fails).
+    rig.builds.sources.fingerprint = "c" * 64
+
+    outcome = rig.execute(again, AREA)
+
+    assert outcome.failure_code == "stage_error"
+    assert rig.builds.artifacts.links_of(VERSION) == {AREA: earlier[AREA], HUBS: earlier[HUBS]}
+    assert route_pairs(rig) == []
+    # The artefact stays stored until nothing references it.
+    assert rig.builds.artifacts.get("old-routes") is not None

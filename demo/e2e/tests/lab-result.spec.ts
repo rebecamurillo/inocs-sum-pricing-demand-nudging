@@ -1,4 +1,4 @@
-import { buildFakeInstance, builtCounts } from '../support/build';
+import { buildFakeInstance } from '../support/build';
 import { expect, test } from '../support/fixtures';
 import {
   createPricingVersion,
@@ -187,9 +187,13 @@ test.describe('Result', () => {
     control,
   }) => {
     const built = await buildFakeInstance(request, control, PAIRS_DISTANCE_M);
-    const counts = await builtCounts(request, built.version);
     const draft = await createPricingVersion(request, built.version, { name: 'Incentive' });
     const result = await runToResult(request, draft.id);
+    // The open slot's own count of hub pairs with routes: a build routes no pair.
+    const routedPairs = must(
+      result.hub_pairs_with_routes ?? undefined,
+      'hub_pairs_with_routes',
+    ).value;
     const { advanced } = result;
     const pairs = await hubPairResultsOf(request, draft.id);
     const hubs = await hubResultsOf(request, draft.id);
@@ -202,10 +206,10 @@ test.describe('Result', () => {
     await page.reload();
     const main = page.getByRole('main');
 
-    // The link counts the pairs with routes and those with a bike option offered.
+    // The link counts the slot's pairs with routes and those with a bike option offered.
     const link = main.getByRole('button', { name: /^Price and flow per hub pair \(/ });
     await expect(link).toHaveText(
-      `▸ Price and flow per hub pair (${grouped(counts.hub_pairs_with_routes ?? 0)} hub pairs, ${grouped(withBike)} with a bike option offered)`,
+      `▸ Price and flow per hub pair (${grouped(routedPairs)} hub pairs, ${grouped(withBike)} with a bike option offered)`,
     );
     await link.click();
 
@@ -353,7 +357,7 @@ test.describe('Result', () => {
       ] ?? advanced.solver_status_name.toLowerCase().replaceAll('_', ' '),
     );
     await expect(cell('Solver', 'Hub pairs · bike options offered')).toHaveText(
-      `${grouped(counts.hub_pairs_with_routes ?? 0)} · ${grouped(
+      `${grouped(routedPairs)} · ${grouped(
         pairs.reduce((sum, pair) => sum + offeredOptionsOf(pair).length, 0),
       )}`,
     );

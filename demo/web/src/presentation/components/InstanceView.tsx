@@ -3,14 +3,13 @@ import type { InstanceView as InstanceViewValue } from '../../application/use-ca
 import type { InstanceCounts, InstanceParameters, RoutesSummary } from '../../domain/city-instance';
 import {
   BASELINE_COUNT_LABEL,
-  COUNT_LABELS,
   L1_BRIEF,
   L1_SENTENCE,
   NEVER_CHANGED,
   NEVER_REUSED,
   baselineRangeText,
+  countRows,
   failureRowTexts,
-  groupThousands,
   l1Groups,
   readyLine,
   routesLine,
@@ -38,7 +37,7 @@ const UNROUTED_LEGEND: readonly LegendEntry[] = [
 ];
 const NO_LEGEND: readonly LegendEntry[] = [];
 
-/** The four built counts, then the baseline range the version's parameters set. */
+/** The built counts the version holds, then the baseline range the version's parameters set. */
 function Counts({
   counts,
   parameters,
@@ -48,10 +47,10 @@ function Counts({
 }) {
   return (
     <dl className={styles.counts}>
-      {COUNT_LABELS.map(([key, label]) => (
+      {countRows(counts).map(({ key, label, value }) => (
         <div key={key} className={styles.count}>
           <dt>{label}</dt>
-          <dd>{groupThousands(counts[key])}</dd>
+          <dd>{value}</dd>
         </div>
       ))}
       <div className={styles.count}>

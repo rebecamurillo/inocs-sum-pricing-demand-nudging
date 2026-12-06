@@ -243,7 +243,7 @@ def runs_path(version_id: str) -> str:
 
 
 def a_draft(app: CityInstancesApp) -> str:
-    """A draft on the one-slot day, which the interim pricing run accepts."""
+    """A draft on the one-slot day `ONE_SLOT_DAY` (2025-03-10, its one slot at 08:30)."""
     built(app)
     return str(app.client.post(LIST, json={"day": ONE_SLOT_DAY}).json()["id"])
 
@@ -260,27 +260,29 @@ def test_running_a_draft_answers_202_with_the_run_and_its_location(
     assert response.headers["Location"] == f"/api/v1/runs/{body['id']}"
     assert (body["kind"], body["state"]) == ("pricing", "queued")
     assert body["subject"] == {"type": "pricing_version", "id": version}
-    assert [(item["step"], item["state"]) for item in body["steps"]] == [
-        ("pricing_model", "pending"),
-        ("traveller_simulation", "pending"),
+    assert [(item["step"], item["state"], item["slot"]) for item in body["steps"]] == [
+        ("routes", "pending", "0830"),
+        ("travellers_and_bikes", "pending", "0830"),
+        ("pricing_model", "pending", "0830"),
+        ("traveller_simulation", "pending", "0830"),
     ]
+    assert (body["scope"], body["slot"]) == ("day", None)
     sealed = instances_app.client.get(f"/api/v1/pricing-versions/{version}").json()
     assert (sealed["status"], sealed["state"]) == ("sealed", "queued")
 
 
-def test_the_run_names_the_one_slot_of_the_version_on_its_two_steps(
+def test_the_run_names_the_one_slot_of_the_version_on_its_four_steps(
     instances_app: CityInstancesApp,
 ) -> None:
     version = a_draft(instances_app)
 
     body = instances_app.client.post(runs_path(version)).json()
 
-    assert [item["period"] for item in body["steps"]] == [f"{version}.0830"] * 2
+    assert [item["period"] for item in body["steps"]] == [f"{version}.0830"] * 4
+    assert [item["slot"] for item in body["steps"]] == ["0830"] * 4
 
 
-def test_a_day_other_than_one_slot_at_the_routing_moment_answers_409_day_run_not_available(
-    instances_app: CityInstancesApp,
-) -> None:
+def test_a_day_on_another_date_runs_as_a_day_run(instances_app: CityInstancesApp) -> None:
     version = a_draft(instances_app)
     stored = instances_app.rig.pricing.get(version)
     assert stored is not None
@@ -291,7 +293,26 @@ def test_a_day_other_than_one_slot_at_the_routing_moment_answers_409_day_run_not
 
     response = instances_app.client.post(runs_path(version))
 
-    assert (response.status_code, response.json()["code"]) == (409, "day_run_not_available")
+    assert response.status_code == 202
+    assert instances_app.client.get(f"/api/v1/pricing-versions/{version}").json()["status"] == (
+        "sealed"
+    )
+
+
+def test_a_draft_whose_date_is_not_set_answers_409_date_not_set(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_draft(instances_app)
+    stored = instances_app.rig.pricing.get(version)
+    assert stored is not None
+    assert stored.day is not None
+    instances_app.rig.pricing._versions[version] = replace(
+        stored, day=replace(stored.day, date=None)
+    )
+
+    response = instances_app.client.post(runs_path(version))
+
+    assert (response.status_code, response.json()["code"]) == (409, "date_not_set")
     assert instances_app.client.get(f"/api/v1/pricing-versions/{version}").json()["status"] == (
         "draft"
     )
@@ -946,12 +967,12 @@ def test_the_autosave_of_levels_times_and_goals_works_while_the_trip_planner_is_
     assert calls == []
 
 
-def test_a_draft_created_without_a_day_cannot_run_yet(instances_app: CityInstancesApp) -> None:
+def test_a_draft_created_without_a_date_cannot_run(instances_app: CityInstancesApp) -> None:
     a_default_draft(instances_app)
 
     response = instances_app.client.post(runs_path(f"{VERSION}.A"))
 
-    assert (response.status_code, response.json()["code"]) == (409, "day_run_not_available")
+    assert (response.status_code, response.json()["code"]) == (409, "date_not_set")
 
 
 def test_an_instance_version_answers_no_last_slot_duration_yet(

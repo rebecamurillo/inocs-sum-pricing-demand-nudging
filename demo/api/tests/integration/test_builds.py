@@ -38,6 +38,7 @@ from pricing_demo.domain.city_instances import (
     first_period,
     parameters_from_defaults,
 )
+from pricing_demo.domain.failure_codes import failure_reason
 from pricing_demo.domain.read_model import RouteFailure
 from pricing_demo.domain.runs import Run, RunState, StepName, StepState
 from pricing_demo.domain.system_status import ComponentName, ComponentStatus
@@ -63,6 +64,7 @@ from pricing_demo.infrastructure.persistence.fake_settings import PostgresFakeSe
 from pricing_demo.infrastructure.persistence.package_fingerprints import (
     PostgresPackageFingerprints,
 )
+from pricing_demo.infrastructure.persistence.pricing_versions import PostgresPricingVersions
 from pricing_demo.infrastructure.persistence.read_model import PostgresReadModel
 from pricing_demo.infrastructure.persistence.route_failures import PostgresRouteFailures
 from pricing_demo.infrastructure.persistence.run_repository import PostgresRunRepository
@@ -187,7 +189,9 @@ def rig(migrated_database: Engine, tmp_path: Path) -> Rig:
     files = LocalArtifactStore(tmp_path)
     read_model = PostgresReadModel(engine)
     route_failures = PostgresRouteFailures(engine)
-    ingestion = FlakyIngestion(files, read_model, route_failures, FakeFeedShapes(frozenset({"1"})))
+    ingestion = FlakyIngestion(
+        files, read_model, route_failures, FakeFeedShapes(frozenset({"1"})), runs
+    )
     executor = BuildStepExecutor(
         preparation,
         files,
@@ -200,7 +204,9 @@ def rig(migrated_database: Engine, tmp_path: Path) -> Rig:
         ingestion,
         read_model,
         route_failures,
+        PostgresPricingVersions(engine),
     )
+    # A build's steps only: the slot steps of a day run are `test_pricing_runs.py`'s.
     registry = StepRegistry()
     for step in BUILD_STEPS:
         registry.register(step, executor, executor)
@@ -222,7 +228,7 @@ def rig(migrated_database: Engine, tmp_path: Path) -> Rig:
     )
 
 
-def test_a_build_runs_its_four_steps_and_stores_their_artefacts(rig: Rig) -> None:
+def test_a_build_runs_its_two_steps_and_stores_their_artefacts(rig: Rig) -> None:
     version = rig.draft()
     queued = rig.build.execute(version)
 
@@ -230,12 +236,12 @@ def test_a_build_runs_its_four_steps_and_stores_their_artefacts(rig: Rig) -> Non
 
     run = rig.run_of(queued.id)
     assert run.state is RunState.SUCCEEDED
-    assert [item.state for item in run.steps] == [StepState.DONE] * 4
+    assert [item.state for item in run.steps] == [StepState.DONE] * 2
     assert run.steps[0].counts == {"stops": 30, "bike_stations": 12}
-    assert run.steps[3].counts["bike_stations"] == 12
+    assert run.steps[1].counts == {"hubs": 6}
     keys = [item.input_key for item in run.steps]
     assert all(keys)
-    assert len(rig.rows("artifacts")) == 4
+    assert len(rig.rows("artifacts")) == 2
     assert rig.artifacts.links_of(version) == dict(zip(BUILD_STEPS, keys, strict=True))
     for step, key in zip(BUILD_STEPS, keys, strict=True):
         artifact = rig.artifacts.get(key or "")
@@ -259,7 +265,7 @@ def test_a_successful_build_deletes_its_working_directories_and_leaves_read_only
 
     assert rig.working(queued.id) == []
     folders = sorted((rig.data_dir / "artifacts").glob("*/*"))
-    assert len(folders) == 4
+    assert len(folders) == 2
     assert all(folder.stat().st_mode & 0o222 == 0 for folder in folders)
     assert not list((rig.data_dir / "artifacts").glob("*/*.tmp-*"))
 
@@ -270,8 +276,8 @@ def test_the_next_draft_of_an_unchanged_version_keeps_every_step(rig: Rig) -> No
     rig.process.execute()
     second = rig.draft(2, first)
     plan = rig.planning.plan(rig.instances.get_version(second))  # type: ignore[arg-type]
-    assert [item.action for item in plan.steps] == ["kept"] * 4
-    assert [item.causes for item in plan.steps] == [()] * 4
+    assert [item.action for item in plan.steps] == ["kept"] * 2
+    assert [item.causes for item in plan.steps] == [()] * 2
     assert all(item.last_duration_s is not None for item in plan.steps)
     rig.preparation.steps.clear()
 
@@ -280,10 +286,11 @@ def test_the_next_draft_of_an_unchanged_version_keeps_every_step(rig: Rig) -> No
 
     run = rig.run_of(queued.id)
     assert run.state is RunState.SUCCEEDED
-    assert [item.state for item in run.steps] == [StepState.KEPT] * 4
+    assert [item.state for item in run.steps] == [StepState.KEPT] * 2
     assert rig.preparation.steps == []
-    assert len(rig.rows("artifacts")) == 4
-    assert len(rig.rows("instance_version_steps")) == 8
+    assert len(rig.rows("artifacts")) == 2
+    # Two versions of two links each.
+    assert len(rig.rows("instance_version_steps")) == 4
     assert rig.artifacts.links_of(second) == rig.artifacts.links_of(first)
 
 
@@ -292,52 +299,46 @@ def test_an_edit_rebuilds_only_the_steps_that_read_it(rig: Rig) -> None:
     rig.build.execute(first)
     rig.process.execute()
     second = rig.draft(2, first)
-    rig.instances.update_draft_parameters(second, {"seed": 7})
+    # A hubs parameter: the seed is read by no build step (a slot's travellers read it).
+    rig.instances.update_draft_parameters(second, {"clustering_buffer_m": 150})
     rig.preparation.steps.clear()
 
     plan = rig.planning.plan(rig.instances.get_version(second))  # type: ignore[arg-type]
     queued = rig.build.execute(second)
     rig.process.execute()
 
-    assert [item.action for item in plan.steps] == ["kept", "kept", "kept", "rebuilt"]
-    assert [cause.kind for cause in plan.steps[3].causes] == ["parameter"]
-    assert plan.steps[3].causes[0].parameters == ("seed",)
+    assert [item.action for item in plan.steps] == ["kept", "rebuilt"]
+    assert [cause.kind for cause in plan.steps[1].causes] == ["parameter"]
+    assert plan.steps[1].causes[0].parameters == ("clustering_buffer_m",)
     assert [item.state for item in rig.run_of(queued.id).steps] == [
-        StepState.KEPT,
-        StepState.KEPT,
         StepState.KEPT,
         StepState.DONE,
     ]
-    assert rig.preparation.steps == [StepName.TRAVELLERS_AND_BIKES]
-    assert len(rig.rows("artifacts")) == 5
+    assert rig.preparation.steps == [StepName.HUBS]
+    assert len(rig.rows("artifacts")) == 3
 
 
-def test_a_failure_at_the_routes_keeps_the_steps_done_and_the_same_post_resumes(
+def test_a_failure_at_the_hubs_keeps_the_step_done_and_the_same_post_resumes(
     rig: Rig,
 ) -> None:
     version = rig.draft()
-    rig.settings.set_pricing_model(
-        {"fail_at": {"step": "routes", "code": "trip_planner_unreachable"}}
-    )
+    rig.settings.set_pricing_model({"fail_at": {"step": "hubs", "code": "stage_error"}})
     failed = rig.build.execute(version)
 
     rig.process.execute()
 
     run = rig.run_of(failed.id)
     assert run.state is RunState.FAILED
-    assert [item.state for item in run.steps] == [
-        StepState.DONE,
-        StepState.DONE,
-        StepState.FAILED,
-        StepState.PENDING,
-    ]
+    assert [item.state for item in run.steps] == [StepState.DONE, StepState.FAILED]
     assert run.failure is not None
-    assert (run.failure.step, run.failure.code) == ("routes", "trip_planner_unreachable")
-    assert run.failure.reason == "the trip planner is not reachable at http://trip-planner.fake/otp"
-    assert run.steps[2].reason == run.failure.reason
-    assert rig.working(failed.id) == ["routes"]
-    assert set(rig.artifacts.links_of(version)) == {StepName.AREA, StepName.HUBS}
-    assert len(rig.rows("artifacts")) == 2
+    assert (run.failure.step, run.failure.code) == ("hubs", "stage_error")
+    assert run.failure.reason == failure_reason(
+        "stage_error", exception_type="RuntimeError", message="fake failure"
+    )
+    assert run.steps[1].reason == run.failure.reason
+    assert rig.working(failed.id) == ["hubs"]
+    assert set(rig.artifacts.links_of(version)) == {StepName.AREA}
+    assert len(rig.rows("artifacts")) == 1
 
     rig.settings.set_pricing_model(None)
     rig.preparation.steps.clear()
@@ -347,11 +348,9 @@ def test_a_failure_at_the_routes_keeps_the_steps_done_and_the_same_post_resumes(
     assert resumed.id != failed.id
     assert [item.state for item in rig.run_of(resumed.id).steps] == [
         StepState.KEPT,
-        StepState.KEPT,
-        StepState.DONE,
         StepState.DONE,
     ]
-    assert rig.preparation.steps == [StepName.ROUTES, StepName.TRAVELLERS_AND_BIKES]
+    assert rig.preparation.steps == [StepName.HUBS]
     assert rig.run_of(resumed.id).state is RunState.SUCCEEDED
     version_row = rig.instances.get_version(version)
     assert version_row is not None
@@ -422,29 +421,14 @@ def test_the_link_of_a_step_is_readable_while_the_next_step_is_held(rig: Rig) ->
 
         run = rig.run_of(queued.id)
         assert run.state is RunState.RUNNING
-        assert [item.state for item in run.steps][:3] == [
-            StepState.DONE,
-            StepState.RUNNING,
-            StepState.PENDING,
-        ]
+        assert [item.state for item in run.steps] == [StepState.DONE, StepState.RUNNING]
         assert set(rig.artifacts.links_of(version)) == {StepName.AREA}
     finally:
         rig.settings.release_run(queued.id)
         worker.join(20)
 
     assert rig.run_of(queued.id).state is RunState.SUCCEEDED
-    assert len(rig.artifacts.links_of(version)) == 4
-
-
-def test_a_paced_routes_step_reports_its_progress_in_the_run(rig: Rig) -> None:
-    version = rig.draft()
-    rig.settings.set_pricing_model({"routes_pace_ms": 1})
-    queued = rig.build.execute(version)
-
-    rig.process.execute()
-
-    routes = rig.run_of(queued.id).steps[2]
-    assert (routes.progress_done, routes.progress_total) == (24, 24)
+    assert len(rig.artifacts.links_of(version)) == 2
 
 
 READ_MODEL_TABLES = (
@@ -464,15 +448,16 @@ def test_after_a_build_the_read_model_tables_hold_the_fake_city(rig: Rig) -> Non
 
     rig.process.execute()
 
+    # The routes and travellers rows belong to a slot (`test_pricing_runs.py`).
     assert {table: len(rig.rows(table)) for table in READ_MODEL_TABLES} == {
         "stations": 42,
         "hubs": 6,
         "station_hubs": 42,
-        "hub_pairs": 24,
-        "route_options": 73,
-        "station_bikes": 12,
-        "option_station_deltas": 25,
-        "route_pairs": 24,
+        "hub_pairs": 0,
+        "route_options": 0,
+        "station_bikes": 0,
+        "option_station_deltas": 0,
+        "route_pairs": 0,
     }
     assert rig.rows("route_failures") == []
 
@@ -489,7 +474,7 @@ def test_a_second_build_of_an_unchanged_version_keeps_every_step_and_adds_no_row
     queued = rig.build.execute(second)
     rig.process.execute()
 
-    assert [item.state for item in rig.run_of(queued.id).steps] == [StepState.KEPT] * 4
+    assert [item.state for item in rig.run_of(queued.id).steps] == [StepState.KEPT] * 2
     assert {table: rig.rows(table) for table in READ_MODEL_TABLES} == before
 
 
@@ -497,12 +482,12 @@ def count(rig: Rig, table: str) -> int:
     return len(rig.rows(table))
 
 
-def two_versions_sharing_three_steps(rig: Rig) -> tuple[str, str]:
+def two_versions_sharing_the_area_step(rig: Rig) -> tuple[str, str]:
     first = rig.draft()
     rig.build.execute(first)
     rig.process.execute()
     second = rig.draft(2, first)
-    rig.instances.update_draft_parameters(second, {"seed": 7})
+    rig.instances.update_draft_parameters(second, {"clustering_buffer_m": 150})
     rig.build.execute(second)
     rig.process.execute()
     return first, second
@@ -511,10 +496,12 @@ def two_versions_sharing_three_steps(rig: Rig) -> tuple[str, str]:
 def test_deleting_a_built_version_removes_its_runs_links_and_route_failures(
     rig: Rig,
 ) -> None:
-    first, second = two_versions_sharing_three_steps(rig)
+    first, second = two_versions_sharing_the_area_step(rig)
     failing_run = rig.runs.list_by_states(list(RunState))[0]
+    # A row of the build run's hubs step: a build has no step 3, and the cascade removes a
+    # row of any step of the run.
     PostgresRouteFailures(rig.engine).add(
-        failing_run.id, 3, None, RouteFailure("h1", "h2", "car", "no_route", "none", 1), T0
+        failing_run.id, 2, None, RouteFailure("h1", "h2", "car", "no_route", "none", 1), T0
     )
     assert count(rig, "route_failures") == 1
 
@@ -523,16 +510,16 @@ def test_deleting_a_built_version_removes_its_runs_links_and_route_failures(
     assert rig.instances.get_version(first) is None
     assert rig.instances.get_version(second) is not None
     assert count(rig, "runs") == 1
-    assert count(rig, "run_steps") == 4
+    assert count(rig, "run_steps") == 2
     assert count(rig, "route_failures") == 0
-    assert count(rig, "instance_version_steps") == 4
+    assert count(rig, "instance_version_steps") == 2
     assert [row[0] for row in rig.rows("instance_versions")] == [second]
-    # The artefacts stay until the collection runs.
-    assert count(rig, "artifacts") == 5
+    # The artefacts stay until the collection runs: the area and the two hubs.
+    assert count(rig, "artifacts") == 3
 
 
 def test_a_deleted_version_keeps_its_number_taken(rig: Rig) -> None:
-    first, second = two_versions_sharing_three_steps(rig)
+    first, second = two_versions_sharing_the_area_step(rig)
 
     PostgresBuilds(rig.engine).delete_version(second)
 
@@ -569,18 +556,18 @@ def test_a_build_queued_or_running_refuses_the_deletion_of_the_version_and_of_th
 def test_the_collection_removes_what_no_version_links_and_keeps_what_one_still_links(
     rig: Rig,
 ) -> None:
-    first, second = two_versions_sharing_three_steps(rig)
+    first, second = two_versions_sharing_the_area_step(rig)
     PostgresBuilds(rig.engine).delete_version(first)
     only_first = list(rig.artifacts.unreferenced())
     assert len(only_first) == 1
     gone = only_first[0]
-    assert gone.step is StepName.TRAVELLERS_AND_BIKES
+    assert gone.step is StepName.HUBS
     (rig.data_dir / "runs" / "stale-run" / "area").mkdir(parents=True)
     files = LocalArtifactStore(rig.data_dir)
 
     CollectUnreferenced(rig.artifacts, files, rig.runs).execute()
 
-    assert count(rig, "artifacts") == 4
+    assert count(rig, "artifacts") == 2
     assert rig.artifacts.get(gone.input_key) is None
     assert not (rig.data_dir / gone.path).exists()
     for key in rig.artifacts.links_of(second).values():

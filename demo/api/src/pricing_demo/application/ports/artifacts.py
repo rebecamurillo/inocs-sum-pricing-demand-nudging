@@ -53,6 +53,11 @@ class Artifacts(Protocol):
         """The key linked to each step of the version."""
         ...
 
+    def unlink(self, version_id: str, steps: Collection[StepName]) -> None:
+        """Remove the version's links of those steps; a step with no link is left as it is. The
+        artefacts stay until nothing references them."""
+        ...
+
     def link_slot(self, slot_id: str, step: StepName, key: str) -> None:
         """Make `key` the artefact of the slot's step, `routes` or `travellers_and_bikes`
         (insert or replace)."""

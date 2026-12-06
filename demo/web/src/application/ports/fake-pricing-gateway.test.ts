@@ -78,6 +78,48 @@ describe('the in-memory pricing gateway', () => {
     await expect(gateway.patch('geneva-3km.v1.D', { cost_bike_chf: 1 })).rejects.toThrow();
   });
 
+  it('refuses a run with the code and the detail of the API: a broken rule, a day without a date', async () => {
+    const { gateway } = fakePricing([
+      samplePricingDraft({ goals: { max_displayed_options: 0 } }),
+      samplePricingDraft({
+        id: 'geneva-3km.v1.E',
+        letter: 'E',
+        day: { date: null, from: '0830', to: '0830', every: 60 },
+      }),
+    ]);
+
+    expect(await gateway.run('geneva-3km.v1.D')).toEqual({
+      kind: 'refused',
+      code: 'rule_broken',
+      detail: 'The draft breaks a rule.',
+    });
+    expect(await gateway.run('geneva-3km.v1.E')).toEqual({
+      kind: 'refused',
+      code: 'date_not_set',
+      detail: 'The day to price has no date.',
+    });
+  });
+
+  it('answers the refusal it was given for every run, with its code and detail', async () => {
+    for (const code of [
+      'bike_feed_live',
+      'date_not_set',
+      'rule_broken',
+      'run_active',
+      'component_unavailable',
+    ]) {
+      const refusal = { code, detail: `Because ${code}.` };
+      const { gateway, versions } = fakePricing(
+        [samplePricingDraft()],
+        {},
+        { runRefusal: refusal },
+      );
+
+      expect(await gateway.run('geneva-3km.v1.D')).toEqual({ kind: 'refused', ...refusal });
+      expect(versions()[0]?.status).toBe('draft');
+    }
+  });
+
   it('lists by instance version and discards', async () => {
     const { gateway } = fakePricing([
       samplePricingDraft(),

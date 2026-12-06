@@ -9,6 +9,7 @@ from pricing_demo.application.ports.step_executor import StepOutcome, StopSignal
 from pricing_demo.domain.runs import (
     Run,
     RunKind,
+    RunScope,
     RunState,
     RunStep,
     StepName,
@@ -46,7 +47,8 @@ def make_run(
     steps: tuple[RunStep, ...] | None = None,
     **fields: object,
 ) -> Run:
-    """A run of the given kind and state; a build gets the four build steps, pending."""
+    """A run of the given kind and state; a build gets the four build steps, pending, and no
+    scope; a pricing or simulation run the scope `day` unless `scope` is given."""
     if kind is RunKind.BUILD:
         subject = Subject(SubjectType.INSTANCE_VERSION, subject_id or "geneva-3km.v1")
         default_steps = tuple(step(n, name) for n, name in enumerate(BUILD_STEPS, start=1))
@@ -63,6 +65,7 @@ def make_run(
         state=state,
         queued_at=queued_at,
         steps=default_steps if steps is None else steps,
+        scope=None if kind is RunKind.BUILD else RunScope.DAY,
     )
     return replace(run, **fields)  # type: ignore[arg-type]
 

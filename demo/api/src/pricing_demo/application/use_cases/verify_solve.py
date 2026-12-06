@@ -78,11 +78,10 @@ class VerifySolve:
         stored_rows = self._solves.rows(ref.key)
         if version is None or record is None or not stored_rows:
             raise SolveNotVerifiable(solve_id, "its rows are not stored")
-        instance_key = self._artifacts.links_of(version.instance_version_id).get(
-            StepName.TRAVELLERS_AND_BIKES
-        )
+        # The slot's instance, through its `slot_steps` row (X-2).
+        instance_key = self._artifacts.links_of_slot(ref.slot_id).get(StepName.TRAVELLERS_AND_BIKES)
         if instance_key is None:
-            raise SolveNotVerifiable(solve_id, "the instance version has no stored build")
+            raise SolveNotVerifiable(solve_id, "the slot has no stored instance")
         stored = [
             found
             for link in self._simulations.links_of(version.id)
@@ -108,6 +107,7 @@ class VerifySolve:
                     {name: values[name] for name in SOLVER_GOALS},
                     dict(FIXED_SOLVER_INPUTS),
                     record.provenance.package_fingerprint,
+                    None,
                 ),
                 stop,
             )

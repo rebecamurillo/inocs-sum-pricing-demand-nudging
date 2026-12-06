@@ -336,7 +336,7 @@ def test_discarding_the_only_draft_answers_204_and_deletes_the_instance(
 
 VERSION = "/api/v1/instance-versions/geneva-3km.v1"
 BUILDS = f"{VERSION}/builds"
-STEPS = ["area", "hubs", "routes", "travellers_and_bikes"]
+STEPS = ["area", "hubs"]
 
 
 def valid_draft(app: CityInstancesApp) -> dict[str, Any]:
@@ -348,19 +348,14 @@ def valid_draft(app: CityInstancesApp) -> dict[str, Any]:
     return body
 
 
-def test_a_draft_carries_its_build_plan_of_four_steps(instances_app: CityInstancesApp) -> None:
+def test_a_draft_carries_its_build_plan_of_two_steps(instances_app: CityInstancesApp) -> None:
     created = create(instances_app)
 
     for body in (created, instances_app.client.get(VERSION).json()):
         plan = body["build_plan"]
         assert [item["step"] for item in plan["steps"]] == STEPS
-        assert [item["number"] for item in plan["steps"]] == [1, 2, 3, 4]
-        assert [item["period_id"] for item in plan["steps"]] == [
-            None,
-            None,
-            "geneva-3km.v1.mon-08",
-            "geneva-3km.v1.mon-08",
-        ]
+        assert [item["number"] for item in plan["steps"]] == [1, 2]
+        assert [item["period_id"] for item in plan["steps"]] == [None, None]
         assert all(len(item["input_key"]) == 64 for item in plan["steps"])
         assert {item["action"] for item in plan["steps"]} == {"rebuilt"}
         assert all(item["causes"] == [] for item in plan["steps"])
@@ -373,11 +368,10 @@ def test_a_patch_answers_the_plan_of_the_edited_draft(instances_app: CityInstanc
 
     after = instances_app.client.patch(VERSION, json={"seed": 7}).json()["build_plan"]["steps"]
 
+    # No build step reads the seed: a slot's travellers step does.
     assert [a["input_key"] == b["input_key"] for a, b in zip(before, after, strict=True)] == [
         True,
         True,
-        True,
-        False,
     ]
 
 
@@ -388,7 +382,7 @@ def test_a_plan_without_a_fingerprint_has_no_keys_and_says_why() -> None:
 
     plan = created["build_plan"]
 
-    assert [item["input_key"] for item in plan["steps"]] == [None] * 4
+    assert [item["input_key"] for item in plan["steps"]] == [None] * 2
     assert {item["action"] for item in plan["steps"]} == {"rebuilt"}
     assert plan["build_verdict"]["allowed"] is False
     assert [item["component"] for item in plan["build_verdict"]["reasons"]] == ["package"]
@@ -402,11 +396,24 @@ def test_the_verdict_names_each_missing_component(instances_app: CityInstancesAp
 
     assert verdict == {
         "allowed": False,
-        "reasons": [
-            {"component": "runner", "reason": "runner is down."},
-            {"component": "trip_planner", "reason": "trip_planner is down."},
-        ],
+        "reasons": [{"component": "runner", "reason": "runner is down."}],
     }
+
+
+def test_a_build_answers_202_while_the_trip_planner_is_down(
+    instances_app: CityInstancesApp,
+) -> None:
+    valid_draft(instances_app)
+    instances_app.status.value = unavailable(ComponentName.TRIP_PLANNER)
+    assert instances_app.client.get(VERSION).json()["build_plan"]["build_verdict"] == {
+        "allowed": True,
+        "reasons": [],
+    }
+
+    response = instances_app.client.post(BUILDS)
+
+    assert response.status_code == 202
+    assert response.json()["kind"] == "build"
 
 
 def test_a_build_answers_202_with_the_run_and_its_location(
@@ -560,10 +567,10 @@ def build_with_failures(app: CityInstancesApp, folder: Path, failures: list[dict
     return build_fake_city(app.rig, folder, failures)
 
 
-def test_a_built_version_reports_five_headline_counts_and_the_routes_summary(
+def test_a_two_step_build_reports_three_headline_counts_and_no_routes_summary(
     instances_app: CityInstancesApp, tmp_path: Path
 ) -> None:
-    run_id = build_with_failures(
+    build_with_failures(
         instances_app,
         tmp_path,
         [
@@ -586,32 +593,18 @@ def test_a_built_version_reports_five_headline_counts_and_the_routes_summary(
 
     body = instances_app.client.get("/api/v1/instance-versions/geneva-3km.v1").json()
 
-    assert list(body["counts"]) == [
-        "stops",
-        "bike_stations",
-        "hubs",
-        "hub_pairs_with_routes",
-        "travellers",
-    ]
+    # No routes and no travellers belong to the instance: they are each slot's.
+    assert list(body["counts"]) == ["stops", "bike_stations", "hubs"]
     assert body["counts"]["stops"] == {
         "value": 30,
         "unit": "stops",
         "source": "input",
         "group": "headline",
     }
-    assert body["counts"]["hub_pairs_with_routes"]["value"] == 23
     assert all(
         (item["source"], item["group"]) == ("input", "headline") for item in body["counts"].values()
     )
-    assert body["routes"] == {
-        "queries": 48,
-        "queries_failed": 2,
-        "failure_pct": pytest.approx(100 * 2 / 48),
-        "pairs_without_public_transport": 1,
-        "pairs_without_car": 1,
-        "retries": 3,
-        "run_id": run_id,
-    }
+    assert body["routes"] is None
 
 
 def test_a_version_that_is_not_built_has_no_counts_and_no_routes(

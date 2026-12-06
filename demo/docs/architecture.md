@@ -166,8 +166,8 @@ directory is deleted. The run step stores `log_excerpt` (the whole log up to 256
 first and last 128 KiB) and `peak_rss_bytes`. Step 4 also writes `option_bike_legs.json`, the
 bike-leg count of each option from the package's own parser.
 
-Step 3 (routes) runs in the same child. The worker writes `otp_timestamp` (the period's routing
-date and time, local wall clock with a `Z` suffix), `otp_url`, `otp_workers` and the version's
+Step 3 (routes) runs in the same child. The worker writes `otp_timestamp` (the slot's date
+and time from the request's `SlotMoment`, local wall clock with a `Z` suffix), `otp_url`, `otp_workers` and the version's
 minimum trip distance into the spec; the child sets the route builder's logger to DEBUG and the
 client's to INFO, deletes any `od_cache.json` before and after (a resumed build repeats option ids), and mounts the
 demonstrator's retry policy (`PRICING_DEMO_OTP_RETRIES` retries, a fixed wait of
@@ -222,12 +222,13 @@ manifest names the frozen feed, `live` when it does not, null without a manifest
 
 A fourth worker command, `pricing-demo-worker verify-build {instance version}`, is the
 maintainer's proof that a build is reproducible. `VerifyBuild` reads the stored build (the
-artefacts the version links to, the failures of the routes step's run), rebuilds steps 1 to 4
+area and hubs artefacts the version links to), rebuilds the build's steps 1 and 2
 with reuse off through the same `CityPreparation` as a build, in a scratch folder
 `{data_dir}/verify/{uuid}/` behind the `ScratchBuilds` port (`LocalScratchBuilds`; removed on
-every path), and hands both descriptions to `domain/build_verification.py`, which compares file
-hashes, or the hub pairs both builds have when a query failed in either (options without their
-ids). It also draws the per-pair constants again from the rebuilt hubs' candidate pairs
+every path), and hands both descriptions to `domain/build_verification.py`, which compares the
+file hashes of the steps it is given (`compare_builds(stored, rebuilt, BUILD_STEPS)`; for routes
+and travellers steps, the hub pairs both builds have when a query failed in either, options
+without their ids). It also draws the per-pair constants again from the rebuilt hubs' candidate pairs
 (`CandidatePairs.pairs_in`, `draw_pair_constants`) and compares them with the stored
 `pair_constants` rows; each pair that differs or exists on one side only is listed. It writes no
 artefact, link, read-model row, route failure, pair constant or run. Exit status: 0 match,
@@ -336,9 +337,8 @@ works while the trip planner is down. `update_draft` writes the day columns and 
 rows in one transaction under the version's row lock. Every answer lists each slot with its
 `travellers {per_pair_low, per_pair_high, total}` (`travellers_at` of `domain/
 pair_constants.py`: `slot_travellers` of the instance version's `baseline_bounds`, and the sum
-over its `pair_constants`, null while it has none). Until the day run exists (H2.1) the run
-accepts only a day of one slot at the data set's routing moment, so a draft on the default day
-answers `day_run_not_available`. The eight goals are `double precision` columns stored as sent;
+over its `pair_constants`, null while it has none). A draft whose day has no date (the default
+day) cannot run: its `POST …/runs` answers `date_not_set`. The eight goals are `double precision` columns stored as sent;
 a `BEFORE UPDATE` trigger (in the migrations only) raises when a sealed row has one of them or
 one of its day columns (`date`, `from`, `to`, `every`) changed (`origin` and the name stay
 free), and a trigger on `pricing_version_slots` refuses an insert, an update of `time`, `level`
@@ -353,21 +353,35 @@ runs and their steps in one transaction (`run_active` while a run of it is queue
 version or of a city instance answers 409 `has_pricing_versions` (with `pricing_version_ids`)
 while pricing versions exist, unless `?including_pricing_versions=true` is sent.
 
-### Pricing runs: the pricing model, then the simulation
+### Pricing runs: a day run, four steps per slot
 
 `POST /api/v1/pricing-versions/{id}/runs` (`RunPricingVersion`) checks, in this order, that the
 version exists (`pricing_version_not_found`), that a draft breaks no rule (`rule_broken`, whose
-problem document carries `pricing_failures`), that no run of it is queued or running
-(`run_active`), that its last run has not succeeded (`already_run`), that its day is one slot at
-its data set's routing moment (`day_run_not_available`: until the day run exists, the run prices
-such a day only, on the instance version's built steps 3-4) and that `can_run_pricing` holds (`component_unavailable`: storage, the runner, the package and the solver; the trip planner
-is not needed). It then, in one transaction (`PricingVersions.queue_run`, under the version's row
-lock), seals the draft when its goals are still the ones checked and inserts a `pricing` run with
-two `pending` steps on the version's one slot, `pricing_model` (number 5) and
-`traveller_simulation` (5b); before the first step, the slot's two `slot_steps` rows (`routes`,
-`travellers_and_bikes`) are written from the instance version's steps 3-4 links
-(`Artifacts.link_slot`), so the slot's reads go through them. The answer is 202 with the run and
-`Location: /api/v1/runs/{id}`.
+problem document carries `pricing_failures`), that its day has a date (`date_not_set`), that no
+run of it is queued or running (`run_active`), that its last run has not succeeded
+(`already_run`) and that `can_run_pricing` holds (`component_unavailable`: storage, the runner,
+the package and the solver; the trip planner is not needed: each slot's routes step fails on its
+own while it is down). It then, in one transaction (`PricingVersions.queue_run`, under the
+version's row lock), seals the draft when its goals are still the ones checked and inserts a
+`pricing` run of scope `day` (`runs.scope`; `runs.slot_id` names the slot of a run of scope
+`slot`, check `ck_runs_scope`) whose steps are `plan_day_run(slots)` (`domain/day_runs.py`): for
+the slot at index i, in time order, positions 4i+1 … 4i+4 `routes` (3), `travellers_and_bikes`
+(4), `pricing_model` (5) and `traveller_simulation` (5b), each naming its slot and queued with
+no input key. The answer is 202 with the run and `Location: /api/v1/runs/{id}`.
+`GET /api/v1/runs/{id}` answers the run's `scope`, `slot`, each step's `slot` (`HHMM`) and
+`slots[]`, the state of each slot read from its steps by `slot_state` (`domain/day_runs.py`).
+
+The worker runs a slot's `routes` and `travellers_and_bikes` with the build's executor
+(`BuildStepExecutor`). Their keys (`slot_step_inputs` of `domain/build_plan.py`) read the
+instance version's stored `area` and `hubs` links (never keys recomputed now), the slot's own
+routes step's key, and the slot's moment: the routes key holds `routing_moment {date, time,
+direction: depart_at, override: "depart-at v1"}`, so a migrated arrive-by artefact is never
+kept for a slot; the travellers key holds `demand {level, rule: "baseline-per-pair v1"}`. A step
+whose key has an ingested artefact is `kept` (from another version of the same instance on the
+same date and slot time, or an earlier run). Either way the slot's `slot_steps` row is written
+(`Artifacts.link_slot`, an upsert) before the step's end is recorded; a day run never links an
+artefact to the instance version, and the slot's pricing model and simulation read its instance
+through that row.
 "Run again" is the same request on a sealed version whose last run failed or was cancelled.
 
 The worker registers two executors (`worker/main.py`, `register_pricing_steps`); each is also the
@@ -544,9 +558,9 @@ A step's **input key** is the sha256 of the canonical JSON (sorted keys, compact
 number written without a decimal) of: the step name, the parameters it reads
 (`domain/build_plan.py`: `STEP_PARAMETERS`), the keys of the steps it reads, the snapshot
 hashes it reads (the timetable and bike-station hashes for `area`, the timetable's for `hubs`,
-the trip planner's graph manifest for `routes`), the routing moment (steps 3 and 4) and the
-package fingerprint. `otp_workers` is not in any key. A key is null while the fingerprint (or,
-for steps 3 and 4, the graph manifest) is unknown; the step is then planned as rebuilt and the
+the trip planner's graph manifest for `routes`), a slot's moment and level (the slot steps 3
+and 4) and the package fingerprint. `otp_workers` is not in any key. A key is null while the
+fingerprint (or, for a slot's steps 3 and 4, the graph manifest) is unknown; the step is then planned as rebuilt and the
 plan's `build_verdict` says which component lacks it. The API computes the plan from what is
 stored (`application/build_planning.py`); the worker computes it again for each step and writes
 the key it finds to the run step, so the stored artefacts, not the plan the API made earlier,
@@ -629,10 +643,13 @@ preparation) and counts and rows are those a fresh build would write.
 `travellers_and_bikes` `hub_pairs`, `travellers`, `bike_stations` and `options` per mode. The
 artefact also keeps the run that produced it (`run_id`) and the counts that run's step reported
 (`reported_counts`): an ingest-only rerun, which has no preparation to ask, reads them back.
-`GET /instance-versions/{id}` derives its five headline numbers and its routes summary from
-these, and both are null until every step of the version is linked to an ingested artefact.
+`GET /instance-versions/{id}` derives its headline numbers from these: `stops`, `bike_stations`
+and `hubs` for a build of its two steps, and also `hub_pairs_with_routes`, `travellers` and the
+routes summary for a version built with steps 1–4 before the day runs; they are null until every
+build step of the version is linked to an ingested artefact. A slot's routes and travellers are
+read through its `slot_steps` rows; the result answers the open slot's `hub_pairs_with_routes`.
 `GET /instance-versions/{id}/route-pairs` lists the pairs of the version's linked `routes` artefact
-(`[]` until step 3 is linked), written by the routes step's ingestion in its transaction.
+(`[]` for a build of two steps), written by the routes step's ingestion in its transaction.
 `GET /instance-versions/{id}/dates` (`ListServiceDates`) answers the dates a day may be priced
 on: the data set's stored service dates within the service window of the graph manifest the
 worker reports (`build_config`), with the window; the first failing check answers 409, in the
@@ -804,8 +821,11 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   or `{levels}` alone (500 ms after a From, To, Every or level change, at once for a date),
   never mixed with each other or with a goal, chained through the autosave's `after` so that no
   two `PATCH`es of the form overlap; a failed write shows the stored day again. "Run the pricing
-  model · {n} slots" is shown disabled until the day run exists (story H2.1); its flush awaits
-  the autosave, then the day writes, before the `POST`. `PricingDetailsPanel` is the 400 px "How the model reads these
+  model · {n} slots" is enabled when the draft's date is one the dates route answered and its
+  rules pass; it is disabled, with the reason at its field or in its note slot ("Choose a date to
+  run the day."), while a date is missing, the dates route is refused or empty, To is not after
+  From, a day write is unsettled or the run's request is pending. Its flush awaits the autosave,
+  then the day writes, before the `POST`; a refused `POST` acts on its `code`. `PricingDetailsPanel` is the 400 px "How the model reads these
   values" panel. A pricing version also carries `kept_from` (the sealed version its kept values came
   from; column `pricing_versions.kept_from_id`) and `last_duration_s` (the last done `pricing_model`
   step on the same data set and radius).

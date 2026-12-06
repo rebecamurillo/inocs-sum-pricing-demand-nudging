@@ -47,6 +47,7 @@ class ResultRig(PricingRig):
             base.artifacts,
             self.fingerprints,
             base.status,
+            base.read_model,
         )
         self.compare = ComparePricingVersions(
             base.pricing, self.result, base.solves, base.instances, self.lookup

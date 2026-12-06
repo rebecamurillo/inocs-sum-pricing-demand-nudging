@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Response } from '@playwright/test';
 import { expect, test } from '../support/fixtures';
 import { buildFakeInstance, queueFakeInstance } from '../support/build';
 import {
@@ -92,7 +92,7 @@ test.describe('Pricing · run', () => {
     const menu = page.getByRole('complementary', { name: 'Menu' });
     await menu.getByRole('button', { name: '+ New pricing version' }).click();
     await expect(page).toHaveURL(new RegExp(`#/lab/${escaped(built.version)}/pricing/A$`));
-    // The run accepts only the one-slot day until H2.1; the screen's autosave sends the goals only.
+    // A run needs a date, which a new draft has not; the screen's autosave sends the goals only.
     const dayed = await request.patch(`/api/v1/pricing-versions/${built.version}.A`, {
       data: { day: ONE_SLOT_DAY },
     });
@@ -136,7 +136,7 @@ test.describe('Pricing · run', () => {
     await expect(panel).toHaveCount(0);
 
     // A broken rule names its value and disables the primary; restoring the value removes the
-    // rule's red line, and the primary stays disabled until the day run exists (story H2.1).
+    // rule's red line and enables the primary again (the draft's date is served).
     const options = page.getByRole('textbox', { name: 'Options shown per hub pair' });
     const run = page.getByRole('button', { name: 'Run the pricing model · 1 slot' });
     await options.fill('0');
@@ -148,10 +148,10 @@ test.describe('Pricing · run', () => {
     await options.fill('10');
     await expect(page.getByText('Options shown per hub pair: at least 1')).toBeVisible();
     await expect(page.getByText('One rule is not met.')).toHaveCount(0);
-    await expect(run).toBeDisabled();
+    await expect(run).toBeEnabled();
 
-    // Until H2.1 the run is started through the API: it seals the version and queues the run.
-    expect((await runPricingVersion(request, `${built.version}.A`)).status()).toBe(202);
+    // Run seals the version and queues the run.
+    expect((await clickRun(page, run)).status()).toBe(202);
     await page.reload();
     await expect(
       menu.getByRole('button', { name: /^Version A (◷ queued|● running|✓ result)/ }),
@@ -194,7 +194,10 @@ test.describe('Pricing · run', () => {
 
     const done = await waitForRun(request, run.id, 'succeeded');
     expect(done.subject).toEqual({ type: 'pricing_version', id: first.id });
+    // A day run of one slot: the slot's routes, travellers and bikes, pricing model and simulation.
     expect(done.steps.map((step) => [step.step, step.state])).toEqual([
+      ['routes', 'done'],
+      ['travellers_and_bikes', 'done'],
       ['pricing_model', 'done'],
       ['traveller_simulation', 'done'],
     ]);
@@ -213,12 +216,15 @@ test.describe('Pricing · run', () => {
     const rerun = (await (await runPricingVersion(request, second.id)).json()) as { id: string };
 
     const kept = await waitForRun(request, rerun.id, 'succeeded');
-    expect(kept.steps[0]).toMatchObject({
+    // The same date and slot: the slot's routes, travellers and bikes are kept too.
+    expect(kept.steps[0]).toMatchObject({ step: 'routes', state: 'kept' });
+    expect(kept.steps[1]).toMatchObject({ step: 'travellers_and_bikes', state: 'kept' });
+    expect(kept.steps[2]).toMatchObject({
       step: 'pricing_model',
       state: 'kept',
       reason: KEPT_REASON,
     });
-    expect(kept.steps[1]).toMatchObject({ step: 'traveller_simulation', state: 'done' });
+    expect(kept.steps[3]).toMatchObject({ step: 'traveller_simulation', state: 'done' });
   });
 
   test('Pricing · simulating a stored version again with a staged rule adds the new rule’s simulations without solving', async ({
@@ -284,11 +290,10 @@ test.describe('Pricing · run', () => {
 
     await page.goto(`/#/lab/${built.version}/pricing/${first.letter}`);
     await page.reload();
-    await expect(
-      page.getByRole('button', { name: 'Run the pricing model · 1 slot' }),
-    ).toBeDisabled();
-    // Until H2.1 the run is started through the API (the interim run of story h1-1).
-    expect((await runPricingVersion(request, first.id)).status()).toBe(202);
+    // The draft's date is served and its rules pass: Run is enabled and starts the day run.
+    const run = page.getByRole('button', { name: 'Run the pricing model · 1 slot' });
+    await expect(run).toBeEnabled();
+    expect((await clickRun(page, run)).status()).toBe(202);
     await page.reload();
 
     // Step 5 runs (held by the fake), with its clock; 5b waits.
@@ -297,9 +302,7 @@ test.describe('Pricing · run', () => {
         'The pricing model is setting the bike prices for Monday 08:00–09:00; then the travellers are simulated.',
       ),
     ).toBeVisible({ timeout: 30_000 });
-    await expect(
-      page.getByText(/^✓ City instance · Geneva 3 km v1 · \d[\d ]* hub pairs with routes$/),
-    ).toBeVisible();
+    await expect(page.getByText(/^✓ City instance · Geneva 3 km v1$/)).toBeVisible();
     const step5 = page.getByText(/5 Pricing model — running for \d+ s/);
     await expect(step5).toBeVisible();
     const clock = async () => /running for (\d+) s/.exec((await step5.textContent()) ?? '')?.[1];
@@ -405,6 +408,19 @@ test.describe('Pricing · run', () => {
   });
 });
 
+/** Clicks S-1's run button and returns the answer to the `POST …/runs` it sends. */
+async function clickRun(page: Page, run: Locator): Promise<Response> {
+  const [answer] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        /\/api\/v1\/pricing-versions\/[^/]+\/runs$/.test(new URL(response.url()).pathname),
+    ),
+    run.click(),
+  ]);
+  return answer;
+}
+
 /** Reloads S-1 until `shown` is visible: the worker reports the trip planner every second. */
 async function reloadUntilVisible(page: Page, shown: Locator): Promise<void> {
   await expect(async () => {
@@ -414,7 +430,7 @@ async function reloadUntilVisible(page: Page, shown: Locator): Promise<void> {
 }
 
 test.describe('S-1 · Day to price', () => {
-  test('S-1 · Day to price shows the slots, their demand and the cost of the day from the draft; shift-click sets a range; Run is shown disabled', async ({
+  test('S-1 · Day to price shows the slots, their demand and the cost of the day from the draft; shift-click sets a range; Run is disabled until a date is chosen, then enabled', async ({
     page,
     request,
     control,
@@ -434,7 +450,11 @@ test.describe('S-1 · Day to price', () => {
       );
 
     await page.goto(`/#/lab/${built.version}/pricing/${draft.letter}`);
-    await page.reload();
+    // The dates are offered once the worker has reported the trip planner's graph.
+    await reloadUntilVisible(
+      page,
+      page.getByText('Dates with service: 15 Dec 2024 to 13 Dec 2025'),
+    );
     const step = page.getByRole('region', { name: 'Day to price' });
     await expect(step).toBeVisible();
     await expect(page.getByRole('group', { name: 'Periods to price, Monday' })).toHaveCount(0);
@@ -456,9 +476,11 @@ test.describe('S-1 · Day to price', () => {
     await expect(
       page.getByText('13 slots · first run on this instance: no duration measured yet'),
     ).toBeVisible();
+    // A new draft has no date: Run is disabled and says why.
     await expect(
       page.getByRole('button', { name: 'Run the pricing model · 13 slots' }),
     ).toBeDisabled();
+    await expect(page.getByText('Choose a date to run the day.', { exact: true })).toBeVisible();
     await expect(
       page.getByText(
         'Each time slot is priced alone: its bikes are drawn at random, not carried from the slot before.',
@@ -481,6 +503,13 @@ test.describe('S-1 · Day to price', () => {
       .poll(storedLevels)
       .toMatchObject({ '0600': 100, '0700': 110, '0800': 110, '0900': 110, '1000': 100 });
 
+    // A served date chosen: Run is enabled and the line goes.
+    await page.getByRole('combobox', { name: /^Date/ }).selectOption('2025-03-10');
+    await expect(
+      page.getByRole('button', { name: 'Run the pricing model · 13 slots' }),
+    ).toBeEnabled();
+    await expect(page.getByText('Choose a date to run the day.', { exact: true })).toHaveCount(0);
+
     // A change of Every sends the day alone: the levels stay where their times do.
     await step
       .getByRole('group', { name: 'Every' })
@@ -489,7 +518,7 @@ test.describe('S-1 · Day to price', () => {
     await expect(step.getByText(/^25 time slots · 06:00, 06:30 … 18:00 · /)).toBeVisible();
     await expect(
       page.getByRole('button', { name: 'Run the pricing model · 25 slots' }),
-    ).toBeDisabled();
+    ).toBeEnabled();
     await expect.poll(storedLevels).toMatchObject({ '0700': 110, '0730': 100, '0900': 110 });
     // The range is held by its time span on the new grid.
     await expect(step.getByText('07:00 to 09:00', { exact: true })).toBeVisible();

@@ -13,6 +13,7 @@ from pricing_demo.domain.pricing_versions import (
 from pricing_demo.domain.runs import (
     Run,
     RunKind,
+    RunScope,
     RunState,
     RunStep,
     StepName,
@@ -89,6 +90,7 @@ class SimulatePricingVersion:
             state=RunState.QUEUED,
             queued_at=self._clock.now(),
             steps=(RunStep(position=1, step=StepName.TRAVELLER_SIMULATION, slot=slot_id),),
+            scope=RunScope.DAY,
         )
         self._pricing_versions.queue_run(run, None, None)
         return run

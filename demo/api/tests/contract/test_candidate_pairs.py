@@ -29,7 +29,7 @@ from pricing_demo.infrastructure.pricing_model.candidate_pairs import (
 from pricing_demo.infrastructure.pricing_model.stage_child import StageChild
 from pricing_demo.infrastructure.waiter import SystemWaiter
 from tests.characterisation.rig import FIXTURES, NEVER, make_city
-from tests.contract.test_city_preparation import DATASET, PARAMETERS, PERIOD
+from tests.contract.test_city_preparation import DATASET, PARAMETERS
 from tests.support.runs import T0
 
 KEY = "hubs-key"
@@ -66,7 +66,7 @@ def _artifact(path: str) -> Artifact:
 def fake_rig(root: Path) -> Rig:
     folder = root / "artifacts" / "hubs" / KEY
     folder.mkdir(parents=True)
-    request = PreparationRequest("run-1", StepName.HUBS, folder, PARAMETERS, DATASET, PERIOD)
+    request = PreparationRequest("run-1", StepName.HUBS, folder, PARAMETERS, DATASET, None)
     outcome = FakeCityPreparation(InMemoryFakeSettings(), SystemWaiter()).prepare(
         request, lambda done, total: None, threading.Event()
     )

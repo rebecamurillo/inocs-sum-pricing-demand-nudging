@@ -12,14 +12,13 @@ import {
   cancelLabels,
   cancelQuestion,
   elapsedSeconds,
+  failedBuildLabel,
   failureReason,
   lastTimeSentence,
   queuedAgainLine,
   queuedSentence,
-  runAgainFromLabel,
   runnerSilentLine,
   stepLine,
-  stepNameOf,
   subjectName,
 } from '../../domain/run-text';
 import { L1_BRIEF, L1_SENTENCE } from '../../domain/l1-text';
@@ -113,13 +112,14 @@ function RunBar({
   run,
   versionId,
   name,
-  failedStep,
+  label,
   deletion,
 }: {
   run: Run;
   versionId: string;
   name: string;
-  failedStep: string | null;
+  /** The failed build's button: "Run again from {step}", or "Run again". */
+  label: string;
   deletion: ReactNode;
 }) {
   const actions = useRunActions(versionId);
@@ -145,7 +145,7 @@ function RunBar({
               });
             }}
           >
-            {runAgainFromLabel(failedStep ?? STEP_NAMES.area)}
+            {label}
           </button>
           {deletion}
         </div>
@@ -204,7 +204,7 @@ function RunBar({
   );
 }
 
-/** A build that is queued, running or failed (L-1): its four steps, what is kept, and what can be done. */
+/** A build that is queued, running or failed (L-1): its steps, what is kept, and what can be done. */
 export function BuildingView({
   view,
   advancedView,
@@ -264,12 +264,7 @@ export function BuildingView({
   const failure = run.failure;
   const reason =
     failure === null ? null : failureReason(failure.code, dataset.routingDate, failure.reason);
-  const failedName =
-    failedStep !== undefined
-      ? STEP_NAMES[failedStep.step]
-      : failure?.step != null
-        ? stepNameOf(failure.step)
-        : null;
+  const failedKey = failedStep?.step ?? failure?.step ?? null;
   const running = activeRuns.find((candidate) => candidate.state === 'running');
   const ahead = run.state === 'queued' && running !== undefined && run.queuePosition !== null;
   const silent = active && !run.runner.alive;
@@ -322,7 +317,7 @@ export function BuildingView({
         run={run}
         versionId={version.id}
         name={name}
-        failedStep={failedName}
+        label={failedBuildLabel(failedKey)}
         deletion={
           <VersionDelete
             versionId={version.id}

@@ -128,6 +128,17 @@ class PostgresArtifacts:
         with self._engine.connect() as connection:
             return {StepName(step): key for step, key in connection.execute(query)}
 
+    def unlink(self, version_id: str, steps: Collection[StepName]) -> None:
+        if not steps:
+            return
+        with self._engine.begin() as connection:
+            connection.execute(
+                delete(instance_version_steps).where(
+                    instance_version_steps.c.instance_version_id == version_id,
+                    instance_version_steps.c.step.in_([step.value for step in steps]),
+                )
+            )
+
     def link_slot(self, slot_id: str, step: StepName, key: str) -> None:
         statement = insert(slot_steps).values(slot_id=slot_id, step=step.value, input_key=key)
         statement = statement.on_conflict_do_update(

@@ -18,7 +18,7 @@ from pricing_demo.domain.traveller_simulation import (
     SimulationOutputs,
 )
 from pricing_demo.infrastructure.fakes.simulations import InMemorySimulations
-from tests.support.pricing_runs import PricingRig, slot_id_of
+from tests.support.pricing_runs import PricingRig, model_step, simulation_step, slot_id_of
 
 
 @pytest.fixture
@@ -59,7 +59,7 @@ def test_a_run_simulates_with_the_models_prices_and_with_the_flat_price(rig: Pri
     run = rig.run(version)
 
     assert run.state is RunState.SUCCEEDED
-    assert [item.state for item in run.steps] == [StepState.DONE, StepState.DONE]
+    assert [item.state for item in run.steps] == [StepState.DONE] * 4
     found = links(rig, version)
     assert set(found) == {"model_prices", "flat"}
     model, flat = simulation(rig, found["model_prices"]), simulation(rig, found["flat"])
@@ -104,7 +104,7 @@ def test_the_two_simulations_differ_when_the_flat_price_undercuts_the_model(
 def test_the_step_reports_the_counts_of_each_simulation(rig: PricingRig) -> None:
     run = rig.run(rig.version())
 
-    counts = run.steps[1].counts
+    counts = simulation_step(run).counts
 
     assert counts["reused"] == []
     for scheme in ("model_prices", "flat"):
@@ -125,9 +125,9 @@ def test_a_version_with_the_same_flat_price_fare_and_parking_fee_shares_the_flat
     after = links(rig, third)
     assert after["flat"] == before["flat"]
     assert after["model_prices"] != before["model_prices"]
-    assert run.steps[1].state is StepState.DONE
-    assert run.steps[1].counts["reused"] == ["flat"]
-    assert "flat" not in run.steps[1].counts
+    assert simulation_step(run).state is StepState.DONE
+    assert simulation_step(run).counts["reused"] == ["flat"]
+    assert "flat" not in simulation_step(run).counts
     flats = [
         key
         for key in {*links(rig, first).values(), *after.values()}
@@ -154,9 +154,9 @@ def test_a_version_identical_in_every_goal_keeps_both_steps(rig: PricingRig) -> 
 
     run = rig.run(second)
 
-    assert [item.state for item in run.steps] == [StepState.KEPT, StepState.KEPT]
-    assert run.steps[0].reason == KEPT_SOLVE_REASON
-    assert run.steps[1].reason == KEPT_SIMULATION_REASON
+    assert [item.state for item in run.steps] == [StepState.KEPT] * 4
+    assert model_step(run).reason == KEPT_SOLVE_REASON
+    assert simulation_step(run).reason == KEPT_SIMULATION_REASON
     assert run.state is RunState.SUCCEEDED
     assert links(rig, second) == links(rig, first)
 
@@ -170,7 +170,12 @@ def test_a_stopped_simulation_writes_nothing(rig: PricingRig) -> None:
         lambda run: replace(
             run,
             state=RunState.RUNNING,
-            steps=(run.steps[0], replace(run.steps[1], state=StepState.PENDING)),
+            steps=tuple(
+                replace(item, state=StepState.PENDING)
+                if item.step is StepName.TRAVELLER_SIMULATION
+                else item
+                for item in run.steps
+            ),
         ),
     )
     stored_run = rig.stored(queued.id)
@@ -179,7 +184,7 @@ def test_a_stopped_simulation_writes_nothing(rig: PricingRig) -> None:
     stop = threading.Event()
     stop.set()
 
-    outcome = rig.simulation.execute(stored_run, stored_run.steps[1], stop)
+    outcome = rig.simulation.execute(stored_run, simulation_step(stored_run), stop)
 
     assert outcome.stopped is True
     assert rig.rig.simulations.links_of(version) == []
@@ -193,7 +198,7 @@ def test_a_broken_check_fails_the_step_keeps_the_solve_and_writes_no_simulation(
 
     run = rig.run(version)
 
-    assert (run.state, run.steps[0].state, run.steps[1].state) == (
+    assert (run.state, model_step(run).state, simulation_step(run).state) == (
         RunState.FAILED,
         StepState.DONE,
         StepState.FAILED,
@@ -214,7 +219,7 @@ def test_run_again_after_a_broken_check_keeps_the_solve_and_simulates(rig: Prici
     run = rig.run(version)
 
     assert run.state is RunState.SUCCEEDED
-    assert [item.state for item in run.steps] == [StepState.KEPT, StepState.DONE]
+    assert [item.state for item in run.steps] == [StepState.KEPT] * 3 + [StepState.DONE]
     assert set(links(rig, version)) == {"model_prices", "flat"}
 
 
@@ -225,7 +230,7 @@ def test_a_solve_that_failed_leaves_the_simulation_step_unrun(rig: PricingRig) -
 
     run = rig.run(rig.version())
 
-    assert run.steps[1].state is StepState.PENDING
+    assert simulation_step(run).state is StepState.PENDING
 
 
 def test_a_simulation_runs_only_for_the_schemes_not_stored(rig: PricingRig) -> None:
@@ -243,27 +248,38 @@ def test_a_simulation_runs_only_for_the_schemes_not_stored(rig: PricingRig) -> N
 def test_a_version_without_a_stored_solve_fails_the_step_with_its_reason(rig: PricingRig) -> None:
     version = rig.version()
     queued = rig.rig.run_pricing.execute(version)
+    # The slot's instance exists: what is missing is the solve.
+    rig.prepare_slot(queued.id)
 
-    outcome = rig.simulation.execute(queued, queued.steps[1], threading.Event())
+    outcome = rig.simulation.execute(queued, simulation_step(queued), threading.Event())
 
     assert outcome.failure_code == STAGE_ERROR
     assert "solve" in (outcome.failure_reason or "")
-    assert rig.simulation.keep(queued, queued.steps[1]) is False
+    assert rig.simulation.keep(queued, simulation_step(queued)) is False
 
 
 def test_an_instance_stored_without_the_car_costs_fails_the_step_as_a_stage_error(
     rig: PricingRig,
 ) -> None:
-    instance_key = rig.rig.artifacts.links_of("geneva-3km.v1")[StepName.TRAVELLERS_AND_BIKES]
+    # The slot's instance exists once the worker has reached its travellers step: a first
+    # version is run, then its instance is stripped of the car costs.
+    first = rig.run(rig.version())
+    instance_key = rig.rig.artifacts.links_of_slot(slot_id_of(first.subject.id))[
+        StepName.TRAVELLERS_AND_BIKES
+    ]
     batch = rig.rig.read_model._batch(instance_key)  # the fake read model keeps its batches
     assert batch is not None
     bare = tuple(
         replace(row, car_cost_chf=None, parking_time_min=None) for row in batch.route_options
     )
     rig.rig.read_model.ingest(replace(batch, route_options=bare))
-    version = rig.version()
+    # Another flat price: its simulation key differs from the first's, so the step runs.
+    version = rig.version(flat_price_per_ride_chf=2.5)
 
     run = rig.run(version)
+
+    travellers = rig.step(run, StepName.TRAVELLERS_AND_BIKES)
+    assert (travellers.state, travellers.input_key) == (StepState.KEPT, instance_key)
 
     assert run.state is RunState.FAILED
     assert run.failure is not None
@@ -317,7 +333,7 @@ def test_the_rule_is_read_once_per_execution_and_a_changed_rule_adds_new_simulat
     current[0] = BalancedScore(0.6, 0.4, rule_version=2)
     reads.clear()
     # A simulation run of the version: its single step is the traveller simulation.
-    step = done.steps[1]
+    step = simulation_step(done)
     assert rig.simulation.keep(done, step) is False
     assert len(reads) == 1
     reads.clear()

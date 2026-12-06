@@ -123,8 +123,8 @@ function toVersion(wire: Schemas['InstanceVersionResource']): InstanceVersion {
             stops: counts.stops.value,
             bikeStations: counts.bike_stations.value,
             hubs: counts.hubs.value,
-            hubPairsWithRoutes: counts.hub_pairs_with_routes.value,
-            travellers: counts.travellers.value,
+            hubPairsWithRoutes: counts.hub_pairs_with_routes?.value ?? null,
+            travellers: counts.travellers?.value ?? null,
           },
     routes:
       routes === null

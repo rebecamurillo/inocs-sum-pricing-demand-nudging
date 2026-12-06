@@ -6,6 +6,7 @@ import pytest
 
 from pricing_demo.application.errors import SolveNotFound, SolveNotVerifiable
 from pricing_demo.application.ports.pricing_solver import SolveOutcome, SolveRequest
+from pricing_demo.application.ports.step_executor import StopSignal
 from pricing_demo.application.use_cases.verify_solve import VerifySolve, VerifySolveResult
 from pricing_demo.domain.failure_codes import SOLVER_NO_SOLUTION
 from pricing_demo.domain.pricing_keys import solve_id
@@ -246,3 +247,39 @@ def test_the_scratch_folder_is_removed_when_the_solver_raises(rig: Rig) -> None:
         verify.execute(rig.solve, threading.Event())
 
     assert rig.scratch_folders() == []
+
+
+def test_verify_sends_no_slot_to_the_solver(rig: Rig) -> None:
+    requests: list[SolveRequest] = []
+    inner = FakePricingSolver(rig.settings, rig.rig.waiter)
+
+    class Recording:
+        def solve(self, request: SolveRequest, stop: StopSignal) -> SolveOutcome:
+            requests.append(request)
+            return inner.solve(request, stop)
+
+    verify = VerifySolve(
+        rig.rig.solves,
+        rig.rig.pricing,
+        rig.rig.simulations,
+        rig.rig.artifacts,
+        rig.files,
+        rig.rig.read_model,
+        Recording(),
+        rig.rig.clock,
+    )
+
+    verify.execute(rig.solve, threading.Event())
+
+    assert [request.slot for request in requests] == [None]
+
+
+def test_a_failure_naming_a_slot_does_not_fail_the_re_solve(rig: Rig) -> None:
+    rig.settings.set_pricing_model(
+        {"fail_at": {"step": "pricing_model", "code": SOLVER_NO_SOLUTION, "slot": SLOT}}
+    )
+
+    result = result_of(rig)
+
+    assert result.failure is None
+    assert result.verification is not None
