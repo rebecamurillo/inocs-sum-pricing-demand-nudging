@@ -263,9 +263,7 @@ export function BuildingView({
   const failedStep = run.steps.find((step) => step.state === 'failed');
   const failure = run.failure;
   const reason =
-    failure === null
-      ? null
-      : failureReason(failure.code, version.periods[0]?.routingDate ?? null, failure.reason);
+    failure === null ? null : failureReason(failure.code, dataset.routingDate, failure.reason);
   const failedName =
     failedStep !== undefined
       ? STEP_NAMES[failedStep.step]

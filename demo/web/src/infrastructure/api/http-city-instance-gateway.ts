@@ -116,15 +116,6 @@ function toVersion(wire: Schemas['InstanceVersionResource']): InstanceVersion {
         })),
       },
     },
-    periods: wire.periods.map((period) => ({
-      id: period.id,
-      label: period.label,
-      startTime: period.start_time,
-      routingDate: period.routing_date,
-      routingTime: period.routing_time,
-      arriveBy: period.arrive_by,
-      provisional: period.routing_date_provisional,
-    })),
     counts:
       counts === null
         ? null
@@ -236,6 +227,7 @@ export class HttpCityInstanceGateway implements CityInstanceGateway {
       timetableValidFrom: found.gtfs_valid_from,
       timetableValidTo: found.gtfs_valid_to,
       bikeStationsFetchedAt: found.gbfs_fetched_at,
+      routingDate: found.routing_moment.date,
     };
   }
 

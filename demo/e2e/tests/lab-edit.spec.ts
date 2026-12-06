@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 import { awaitPackageDefaults, builtCounts, buildFakeInstance } from '../support/build';
 import { expect, test } from '../support/fixtures';
 
@@ -9,11 +9,27 @@ const COUNT_LABELS = [
   ['bike_stations', 'Bike stations'],
   ['hubs', 'Hubs'],
   ['hub_pairs_with_routes', 'Hub pairs with routes'],
-  ['travellers', 'Travellers in the period'],
 ] as const;
 
-/** The five counts of the saved card, as the API gave them. */
-async function expectCounts(page: Page, counts: Record<string, number>) {
+/** The version's `min_demand` to `max_demand`, as the API gives them: the fifth count. */
+async function baselineRange(request: APIRequestContext, version: string): Promise<string> {
+  const answer = (await (await request.get(`/api/v1/instance-versions/${version}`)).json()) as {
+    parameters: { min_demand: number; max_demand: number };
+  };
+  return `${String(answer.parameters.min_demand)} to ${String(answer.parameters.max_demand)}`;
+}
+
+/** The five counts of the saved card: four as the API counted them, then the baseline range. */
+async function expectCounts(page: Page, counts: Record<string, number>, baseline: string) {
+  await expect(
+    page.getByRole('term').filter({ hasText: /^Travellers per hub pair \(baseline\)$/ }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole('definition')
+      .filter({ hasText: new RegExp(`^${baseline}$`) })
+      .first(),
+  ).toBeVisible();
   for (const [key, label] of COUNT_LABELS) {
     const count = counts[key];
     expect(count).toBeDefined();
@@ -87,10 +103,11 @@ test.describe('Lab', () => {
 
     // The build runs in the worker; the saved card reads its five counts.
     const counts = await builtCounts(request, 'geneva-3km.v1');
+    const baseline = await baselineRange(request, 'geneva-3km.v1');
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Geneva 3 km' })).toBeVisible();
     await expect(page.getByText(/^Ready · saved/)).toBeVisible();
-    await expectCounts(page, counts);
+    await expectCounts(page, counts, baseline);
     await expect(page.getByLabel('Breadcrumb')).toHaveText('Geneva 3 km v1 › Instance set-up');
   });
 
@@ -139,6 +156,7 @@ test.describe('Lab', () => {
   }) => {
     const { version } = await buildFakeInstance(request, control);
     const v1Counts = await builtCounts(request, version);
+    const v1Baseline = await baselineRange(request, version);
     await page.goto(`/#/lab/${version}`);
     await page.getByRole('button', { name: 'Edit as a new version' }).click();
     await expect(
@@ -187,6 +205,6 @@ test.describe('Lab', () => {
         .filter({ hasText: /^500 m$/ })
         .first(),
     ).toBeVisible();
-    await expectCounts(page, v1Counts);
+    await expectCounts(page, v1Counts, v1Baseline);
   });
 });

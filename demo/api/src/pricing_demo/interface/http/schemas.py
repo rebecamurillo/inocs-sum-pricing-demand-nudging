@@ -40,7 +40,6 @@ from pricing_demo.domain.build_plan import BUILD_STEPS, BuildPlan, Cause, Planne
 from pricing_demo.domain.city_datasets import CityDataset
 from pricing_demo.domain.city_instances import (
     PARAMETER_NAMES,
-    InstancePeriod,
     Number,
     ParameterChange,
 )
@@ -626,34 +625,6 @@ class ParameterChangeResource(BaseModel):
         return cls(parameter=change.parameter, before=change.before, after=change.after)
 
 
-class InstancePeriodResource(BaseModel):
-    id: str
-    key: str
-    label: str
-    weekday: int
-    start_time: time
-    end_time: time
-    routing_date: date
-    routing_time: time
-    arrive_by: bool
-    routing_date_provisional: bool
-
-    @classmethod
-    def from_domain(cls, period: InstancePeriod) -> "InstancePeriodResource":
-        return cls(
-            id=period.id,
-            key=period.key,
-            label=period.label,
-            weekday=period.weekday,
-            start_time=period.start_time,
-            end_time=period.end_time,
-            routing_date=period.routing_date,
-            routing_time=period.routing_time,
-            arrive_by=period.arrive_by,
-            routing_date_provisional=period.routing_date_provisional,
-        )
-
-
 class CauseResource(BaseModel):
     kind: Literal["parameter", "city_data", "package", "trip_planner_graph"]
     parameters: list[str] = Field(description="The parameter names, for a `parameter` cause.")
@@ -828,7 +799,6 @@ class InstanceVersionResource(BaseModel):
         "`building`, `ready`, `failed` or `cancelled` (`sealed` while it has none)."
     )
     parameters: InstanceParametersResource
-    periods: list[InstancePeriodResource]
     rules: list[RuleResultResource]
     changes: list[ParameterChangeResource] = Field(
         description="The parameters that differ from `based_on_id`, in column order."
@@ -862,7 +832,6 @@ class InstanceVersionResource(BaseModel):
             sealed_at=version.sealed_at,
             state=view.state,
             parameters=InstanceParametersResource(**version.parameters.as_dict()),
-            periods=[InstancePeriodResource.from_domain(item) for item in view.periods],
             rules=[RuleResultResource.from_domain(item) for item in view.rules],
             changes=[ParameterChangeResource.from_domain(item) for item in view.changes],
             counts=InstanceCounts(

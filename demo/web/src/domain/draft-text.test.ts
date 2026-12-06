@@ -227,9 +227,9 @@ describe('rules', () => {
   });
 
   it('writes the routing-date line with its dates', () => {
-    const period = { routingDate: '2025-03-10' } as Parameters<typeof routingDateLine>[1];
+    const routingDate = '2025-03-10';
     const timetable = { from: '2024-12-15', to: '2025-12-13' };
-    expect(routingDateLine(undefined, period, timetable)).toEqual({
+    expect(routingDateLine(undefined, routingDate, timetable)).toEqual({
       passed: true,
       text: 'Routing date inside the timetable: Monday 10 March 2025 is within 15 Dec 2024 – 13 Dec 2025',
     });
@@ -241,7 +241,7 @@ describe('rules', () => {
           { name: 'a', value: 'x', unit: null },
           { name: 'b', value: 'y', unit: null },
         ),
-        period,
+        routingDate,
         timetable,
       ),
     ).toEqual({

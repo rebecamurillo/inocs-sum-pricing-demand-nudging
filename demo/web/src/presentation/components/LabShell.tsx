@@ -11,7 +11,7 @@ import {
 } from '../../domain/layout';
 import { NEW_INSTANCE_ACTION, NO_CITY_DATA } from '../../domain/draft-text';
 import { compareBreadcrumb } from '../../domain/comparison-text';
-import { breadcrumb, routingMomentChip } from '../../domain/l1-text';
+import { breadcrumb } from '../../domain/l1-text';
 import { pricingBreadcrumb, pricingVersionName } from '../../domain/pricing-goals-text';
 import { pricingVersionId, type PricingVersionState } from '../../domain/pricing-version';
 import { travellerRoute, type LabRoute } from '../../domain/route';
@@ -27,7 +27,7 @@ import {
   missingPricingVersionLabel,
   nothingAtThisLink,
 } from '../../domain/unknown-link';
-import { useInstanceMenu, useInstanceView, useNewInstanceBasis } from '../hooks/useCityInstances';
+import { useInstanceMenu, useNewInstanceBasis } from '../hooks/useCityInstances';
 import { useActiveRuns, useEndedRun } from '../hooks/useRuns';
 import { useLabRoute } from '../hooks/useHashRoute';
 import { useLayoutPreferences } from '../hooks/useLayoutPreferences';
@@ -303,14 +303,12 @@ export function LabShell() {
   const simulatingIds = new Set(
     activeRuns.filter((run) => run.kind === 'simulation').map((run) => run.subject.id),
   );
-  const openedView = useInstanceView(openVersion?.versionId ?? null).data ?? null;
   // Held here, not in the run line: the line is unmounted while the menu is closed.
   const openPricingId =
     pricingRoute !== null && openVersion !== null
       ? pricingVersionId(openVersion.versionId, pricingRoute.letter)
       : null;
   const endedRun = useEndedRun([openVersion?.versionId ?? null, openPricingId]);
-  const firstPeriod = openedView?.version.periods[0];
 
   const openResult = (instanceId: string, number: number, letter: string) => {
     setCreating(false);
@@ -567,9 +565,6 @@ export function LabShell() {
                       )
                 : choiceLabels[current ?? 'instances']}
             </nav>
-            {firstPeriod !== undefined && (
-              <span className={styles.chip}>{routingMomentChip(firstPeriod)}</span>
-            )}
             {!noMap && (
               <button
                 type="button"

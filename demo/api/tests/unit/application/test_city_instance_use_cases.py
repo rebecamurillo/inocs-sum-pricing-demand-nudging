@@ -104,7 +104,7 @@ class Rig:
         return self.create.execute("Geneva 3 km", DATASET_ID, FromPackageDefaults())
 
 
-def test_an_instance_is_created_with_its_first_draft_and_period() -> None:
+def test_an_instance_is_created_with_its_first_draft() -> None:
     rig = Rig()
 
     view = rig.geneva()
@@ -113,7 +113,7 @@ def test_an_instance_is_created_with_its_first_draft_and_period() -> None:
     assert (view.version.status, view.version.based_on_id, view.state) == ("draft", None, "draft")
     assert view.version.parameters.seed == 42
     assert view.version.parameters.radius_m == 3000
-    assert [period.id for period in view.periods] == ["geneva-3km.v1.mon-08"]
+    assert not hasattr(view, "periods")
     assert view.changes == ()
     # The package's own defaults tie the trip distance and the grouping distance at 500 m.
     assert [rule.rule for rule in view.rules if not rule.passed] == [
@@ -194,7 +194,7 @@ def test_a_new_draft_takes_the_next_number_and_a_discarded_number_is_never_reuse
 
     assert (second.version.id, third.version.id) == ("geneva-3km.v2", "geneva-3km.v3")
     assert third.version.based_on_id == "geneva-3km.v1"
-    assert [period.id for period in third.periods] == ["geneva-3km.v3.mon-08"]
+    assert not hasattr(third, "periods")
 
 
 def test_a_draft_of_an_unknown_instance_or_base_is_refused() -> None:

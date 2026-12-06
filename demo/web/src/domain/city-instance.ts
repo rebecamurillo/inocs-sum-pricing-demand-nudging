@@ -37,19 +37,6 @@ export interface InstanceParameters {
   readonly seed: number;
 }
 
-export interface InstancePeriod {
-  readonly id: string;
-  readonly label: string;
-  /** `HH:MM` or `HH:MM:SS`, local. */
-  readonly startTime: string;
-  /** `YYYY-MM-DD`. */
-  readonly routingDate: string;
-  /** `HH:MM` or `HH:MM:SS`, local. */
-  readonly routingTime: string;
-  readonly arriveBy: boolean;
-  readonly provisional: boolean;
-}
-
 export interface InstanceCounts {
   readonly stops: number;
   readonly bikeStations: number;
@@ -181,7 +168,6 @@ export interface InstanceVersion {
   readonly changes: readonly ParameterChange[];
   readonly buildPlan: BuildPlan;
   readonly parameters: InstanceParameters;
-  readonly periods: readonly InstancePeriod[];
   /** Null until the version is built. */
   readonly counts: InstanceCounts | null;
   /** Null until the version is built. */
@@ -201,6 +187,8 @@ export interface DatasetInfo {
   readonly timetableValidTo: string;
   /** An ISO date-time. */
   readonly bikeStationsFetchedAt: string;
+  /** `YYYY-MM-DD`: the data set's routing date, the day the trip planner is asked about. */
+  readonly routingDate: string;
 }
 
 export interface RouteFailure {

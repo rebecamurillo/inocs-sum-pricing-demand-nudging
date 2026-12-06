@@ -379,15 +379,17 @@ describe('LabShell · an open instance version', () => {
     expect(screen.queryByText('No instance yet')).not.toBeInTheDocument();
   });
 
-  it('writes the breadcrumb and the period chip once the version is read', async () => {
+  it('writes the breadcrumb and no date chip once the version is read', async () => {
     window.location.hash = '#/lab/geneva-3km.v1';
     renderShell(DEFAULT_LAYOUT, instances());
 
-    // The instance version's routing moment: its date and time.
-    expect(await screen.findByText('Mon 10 Mar 2025 · 08:30')).toBeInTheDocument();
-    expect(screen.getByLabelText('Breadcrumb')).toHaveTextContent(
-      'Geneva 3 km v1 › Instance set-up',
-    );
+    await waitFor(() => {
+      expect(screen.getByLabelText('Breadcrumb')).toHaveTextContent(
+        'Geneva 3 km v1 › Instance set-up',
+      );
+    });
+    // Each view names its own date and slot: the top bar carries no routing-moment chip.
+    expect(screen.queryByText('Mon 10 Mar 2025 · 08:30', { exact: true })).toBeNull();
   });
 
   it('shows the skeleton while the version is read, then the saved card', async () => {
@@ -1455,13 +1457,14 @@ describe('LabShell · compare versions (L-4)', () => {
     );
   }
 
-  it('shows L-4 on its route with its breadcrumb, the period chip, 34 % for the map and the menu item current', async () => {
+  it('shows L-4 on its route with its breadcrumb, no date chip, 34 % for the map and the menu item current', async () => {
     open('#/lab/geneva-3km.v1/compare/A,B');
 
     expect(await screen.findByText('Versions of one city instance, side by side')).toBeVisible();
     expect(screen.getByLabelText('Breadcrumb')).toHaveTextContent(
       'Geneva 3 km v1 › Compare versions',
     );
+    expect(screen.queryByText('Mon 10 Mar 2025 · 08:30', { exact: true })).toBeNull();
     expect(screen.getByRole('button', { name: 'Compare versions' })).toHaveAttribute(
       'aria-current',
       'page',

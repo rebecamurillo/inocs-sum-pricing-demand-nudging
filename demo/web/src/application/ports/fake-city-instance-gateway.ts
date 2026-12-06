@@ -41,17 +41,6 @@ export const sampleVersion: InstanceVersion = {
     maxParkTimeMin: 5,
     seed: 42,
   },
-  periods: [
-    {
-      id: 'geneva-3km.v1.mon-08',
-      label: 'Monday 08:00–09:00',
-      startTime: '08:00:00',
-      routingDate: '2025-03-10',
-      routingTime: '08:30:00',
-      arriveBy: true,
-      provisional: true,
-    },
-  ],
   counts: { stops: 1412, bikeStations: 118, hubs: 64, hubPairsWithRoutes: 1806, travellers: 72240 },
   routes: {
     queries: 3960,
@@ -157,6 +146,7 @@ export const sampleDataset: DatasetInfo = {
   timetableValidFrom: '2024-12-15',
   timetableValidTo: '2025-12-13',
   bikeStationsFetchedAt: '2026-11-10T09:30:00Z',
+  routingDate: '2025-03-10',
 };
 
 /** The dates the sample's trip planner offers: a few days of its window, the sample draft's among them. */

@@ -10,7 +10,6 @@ from pricing_demo.application.ports.pair_constants import PairConstantsStore
 from pricing_demo.domain.build_plan import BuildPlan
 from pricing_demo.domain.city_instances import (
     InstanceParameters,
-    InstancePeriod,
     InstanceVersion,
     InstanceVersionNotFound,
     ParameterChange,
@@ -39,7 +38,6 @@ class BaselineView:
 @dataclass(frozen=True)
 class InstanceVersionView:
     version: InstanceVersion
-    periods: tuple[InstancePeriod, ...]
     rules: tuple[RuleResult, ...]
     changes: tuple[ParameterChange, ...]
     # `draft`, or the state of the latest build (`sealed` while none exists).
@@ -69,8 +67,8 @@ def build_view(
     fingerprints: PackageFingerprints,
     pair_constants: PairConstantsStore | None = None,
 ) -> InstanceVersionView:
-    """The version with its period (its data set's routing moment, `first_period`), the rule
-    results of its values, what differs from the version it is based on, its build plan and
+    """The version with the rule results of its values (checked against its data set's routing
+    moment, `first_period`), what differs from the version it is based on, its build plan and
     the verdict on that plan, and its baseline (no total without a store: a new draft has no
     pair constants)."""
     instance = instances.get_instance(version.instance_id)
@@ -78,8 +76,7 @@ def build_view(
     # A version always has an instance and a data set (foreign keys, creation).
     if instance is None or dataset is None:
         raise InstanceVersionNotFound(version.id)
-    periods = (first_period(version.id, dataset),)
-    rules = check_rules(version.parameters, dataset, periods[0])
+    rules = check_rules(version.parameters, dataset, first_period(version.id, dataset))
     based_on = instances.get_version(version.based_on_id) if version.based_on_id else None
     changes = what_changes(based_on.parameters, version.parameters) if based_on else []
     plan = planning.plan(version)
@@ -93,7 +90,6 @@ def build_view(
     total = pair_constants.total_baseline(version.id) if pair_constants is not None else None
     return InstanceVersionView(
         version,
-        periods,
         tuple(rules),
         tuple(changes),
         state,

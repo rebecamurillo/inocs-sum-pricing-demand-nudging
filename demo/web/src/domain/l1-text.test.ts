@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type {
-  DatasetInfo,
-  InstanceParameters,
-  InstancePeriod,
-  RouteFailure,
-  RoutesSummary,
-} from './city-instance';
+import type { DatasetInfo, InstanceParameters, RouteFailure, RoutesSummary } from './city-instance';
 import {
+  BASELINE_COUNT_LABEL,
+  COUNT_LABELS,
+  L1_SENTENCE,
+  baselineRangeText,
   breadcrumb,
   centreText,
   collapsedCount,
@@ -18,11 +16,9 @@ import {
   latestVersion,
   menuVersionState,
   packageUnitsCaption,
-  routingMomentChip,
   radiusText,
   readyLine,
   routesLine,
-  routingMomentSentence,
   showPairsLink,
   timetableSentence,
   usedBy,
@@ -46,22 +42,13 @@ const parameters: InstanceParameters = {
   seed: 42,
 };
 
-const period: InstancePeriod = {
-  id: 'geneva-3km.v1.mon-08',
-  label: 'Monday 08:00–09:00',
-  startTime: '08:00:00',
-  routingDate: '2025-03-10',
-  routingTime: '08:30:00',
-  arriveBy: true,
-  provisional: true,
-};
-
 const dataset: DatasetInfo = {
   id: 'geneva-2026-11-26',
   name: 'Geneva · tpg + Donkey Republic',
   timetableValidFrom: '2024-12-15',
   timetableValidTo: '2025-12-13',
   bikeStationsFetchedAt: '2026-11-10T09:30:00Z',
+  routingDate: '2025-03-10',
 };
 
 const routes: RoutesSummary = {
@@ -114,20 +101,50 @@ describe('the ready line', () => {
   });
 });
 
-describe('a version without a save instant or periods', () => {
+describe('a version without a save instant', () => {
   it('leaves the save day out of the ready line', () => {
     expect(readyLine(null, 0)).toBe('Ready · used by 0 pricing versions');
   });
+});
 
-  it('writes the groups with no routing sentence and the default start hour', () => {
-    const flat = l1Groups({ parameters, periods: [] }, dataset).flatMap((group) => group.fields);
+describe('the city instance without periods (S-7)', () => {
+  const flat = l1Groups({ parameters }, dataset).flatMap((group) => group.fields);
 
-    expect(flat.find((f) => f.name === 'Periods prepared')).toMatchObject({
-      value: '',
+  it('writes no periods field and no period in any text', () => {
+    expect(flat.filter((f) => /Periods\sprepared/.test(f.name))).toEqual([]);
+    expect(flat.map((f) => f.packageNames)).not.toContain('otp_timestamp');
+    const texts = flat.flatMap((f) => [f.name, f.value, f.sentence ?? '']).join(' ');
+    expect(texts).not.toContain('period');
+    expect(texts).not.toContain('arrive by');
+  });
+
+  it('names the bike field and the travellers sentence of § 10.1', () => {
+    expect(flat.find((f) => f.packageNames === 'min_inventory_pct · max_inventory_pct')?.name).toBe(
+      'Bikes at the stations (one random draw, the same at every slot)',
+    );
+    expect(flat.find((f) => f.packageNames === 'min_demand · max_demand')).toMatchObject({
+      name: 'Travellers per hub pair',
       sentence:
-        'The periods this instance has routes and travellers for; a pricing version chooses among them. 0 in this version.',
+        'Drawn once for this city instance version; each time slot scales it by its demand level.',
     });
-    expect(flat.map((f) => f.name)).toContain('Bikes at 08:00');
+  });
+
+  it('writes the brief without a period', () => {
+    expect(L1_SENTENCE).toBe(
+      "The study area prepared for the pricing model: stops and bike stations, hubs, and the travellers' baseline. Routes, travellers and bikes are prepared for each time slot when a pricing version runs.",
+    );
+  });
+
+  it('counts four built numbers and names the baseline range from the parameters', () => {
+    expect(COUNT_LABELS.map(([, label]) => label)).toEqual([
+      'Stops and platforms',
+      'Bike stations',
+      'Hubs',
+      'Hub pairs with routes',
+    ]);
+    expect(BASELINE_COUNT_LABEL).toBe('Travellers per hub pair (baseline)');
+    expect(baselineRangeText(parameters)).toBe('10 to 70');
+    expect(baselineRangeText({ ...parameters, minDemand: 5, maxDemand: 120 })).toBe('5 to 120');
   });
 });
 
@@ -151,15 +168,6 @@ describe('the parameter texts', () => {
     );
     expect(packageUnitsCaption(100, 46.2057)).toBe(
       'package units, about 0.69 m on the ground at Geneva: 100 is about 69 m',
-    );
-  });
-
-  it('writes the routing moment, with "provisional" only when it is', () => {
-    expect(routingMomentSentence(period)).toBe(
-      'Routes planned for Monday 10 March 2025, arrive by 08:30 · provisional.',
-    );
-    expect(routingMomentSentence({ ...period, arriveBy: false, provisional: false })).toBe(
-      'Routes planned for Monday 10 March 2025, leave at 08:30.',
     );
   });
 });
@@ -241,10 +249,8 @@ describe('a failure row', () => {
 });
 
 describe('the menu and the top bar', () => {
-  it('writes the breadcrumb, the chip, the tag and the counts', () => {
+  it('writes the breadcrumb, the tag and the counts', () => {
     expect(breadcrumb('Geneva 3 km', 1)).toBe('Geneva 3 km v1 › Instance set-up');
-    // The chip names the routing moment of the instance version: its date and time.
-    expect(routingMomentChip(period)).toBe('Mon 10 Mar 2025 · 08:30');
     expect(versionTag(2)).toBe('v2');
     expect(collapsedCount(1)).toBe('1 version');
     expect(collapsedCount(3)).toBe('3 versions');
@@ -280,7 +286,7 @@ describe('the menu and the top bar', () => {
 });
 
 describe('the four groups', () => {
-  const groups = l1Groups({ parameters, periods: [period] }, dataset);
+  const groups = l1Groups({ parameters }, dataset);
   const flat = groups.flatMap((group) => group.fields.map((f) => ({ group: group.name, ...f })));
 
   it('names the groups in order', () => {
@@ -300,10 +306,13 @@ describe('the four groups', () => {
       ['Grouping distance', '500 m', 'clustering_threshold_m'],
       ['Hub outline margin', '100 m', 'clustering_buffer_m'],
       ['Minimum trip distance', '900 m', 'min_od_distance_m'],
-      ['Periods prepared', 'Monday 08:00–09:00', 'otp_timestamp'],
       ['Travellers per hub pair', '10 to 70', 'min_demand · max_demand'],
       ['Docks per station', '20', 'fixed_capacity'],
-      ['Bikes at 08:00', '0 to 100 % of docks', 'min_inventory_pct · max_inventory_pct'],
+      [
+        'Bikes at the stations (one random draw, the same at every slot)',
+        '0 to 100 % of docks',
+        'min_inventory_pct · max_inventory_pct',
+      ],
       ['Car parking search', '1 to 5 min', 'min_park_time_min · max_park_time_min'],
       ['Random seed', '42', 'seed'],
     ]);
@@ -314,8 +323,7 @@ describe('the four groups', () => {
       'Stops and stations closer than this form one hub.',
       "Space drawn around a hub's stops and stations.",
       'Hub pairs closer than this are not priced. Must be greater than the grouping distance.',
-      'The periods this instance has routes and travellers for; a pricing version chooses among them. One in this version. Routes planned for Monday 10 March 2025, arrive by 08:30 · provisional.',
-      'Drawn at random for the period.',
+      'Drawn once for this city instance version; each time slot scales it by its demand level.',
       'Places for bikes at each station.',
       'Drawn at random for each station.',
       'Time added to a car trip, drawn at random.',
@@ -334,16 +342,5 @@ describe('the four groups', () => {
         'package units, about 0.69 m on the ground at Geneva: 100 is about 69 m',
       ],
     ]);
-  });
-
-  it('counts the periods when there are several', () => {
-    const two = l1Groups(
-      { parameters, periods: [period, { ...period, label: 'Monday 17:00–18:00' }] },
-      dataset,
-    );
-    const periods = two[2]?.fields[1];
-
-    expect(periods?.value).toBe('Monday 08:00–09:00, Monday 17:00–18:00');
-    expect(periods?.sentence).toContain('2 in this version.');
   });
 });

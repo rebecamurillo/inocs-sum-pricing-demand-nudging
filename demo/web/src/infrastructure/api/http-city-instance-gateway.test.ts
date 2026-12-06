@@ -31,20 +31,6 @@ const versionWire = {
     max_park_time_min: 5,
     seed: 42,
   },
-  periods: [
-    {
-      id: 'geneva-3km.v1.mon-08',
-      key: 'mon-08',
-      label: 'Monday 08:00–09:00',
-      weekday: 1,
-      start_time: '08:00:00',
-      end_time: '09:00:00',
-      routing_date: '2025-03-10',
-      routing_time: '08:30:00',
-      arrive_by: true,
-      routing_date_provisional: true,
-    },
-  ],
   rules: [],
   changes: [],
   counts: {
@@ -184,7 +170,7 @@ describe('HttpCityInstanceGateway', () => {
     });
   });
 
-  it('maps a built version: parameters, periods, counts, routes and the save instant', async () => {
+  it('maps a built version: parameters, counts, routes and the save instant, and no periods', async () => {
     const { gateway, fetchFake } = gatewayAnswering(Response.json(versionWire));
 
     const version = await gateway.version('geneva-3km.v1');
@@ -198,16 +184,6 @@ describe('HttpCityInstanceGateway', () => {
       state: 'ready',
       buildRunId: 'run-1',
       parameters: { centerLat: 46.2057, clusteringThresholdM: 500, minParkTimeMin: 1, seed: 42 },
-      periods: [
-        {
-          label: 'Monday 08:00–09:00',
-          startTime: '08:00:00',
-          routingDate: '2025-03-10',
-          routingTime: '08:30:00',
-          arriveBy: true,
-          provisional: true,
-        },
-      ],
       counts: { stops: 30, bikeStations: 12, hubs: 6, hubPairsWithRoutes: 24, travellers: 1000 },
       routes: {
         queries: 48,
@@ -222,6 +198,7 @@ describe('HttpCityInstanceGateway', () => {
       lastSlotDurationS: 4020,
     });
     expect(version?.sealedAt?.toISOString()).toBe('2026-11-12T10:00:00.000Z');
+    expect(version).not.toHaveProperty('periods');
   });
 
   it('maps a version whose baselines are not stored yet and that has no measured slot', async () => {
@@ -303,6 +280,12 @@ describe('HttpCityInstanceGateway', () => {
           gtfs_valid_from: '2024-12-15',
           gtfs_valid_to: '2025-12-13',
           gbfs_fetched_at: '2026-11-10T09:30:00Z',
+          routing_moment: {
+            date: '2025-03-10',
+            time: '08:30:00',
+            arrive_by: true,
+            provisional: true,
+          },
         },
       ],
     };
@@ -313,6 +296,7 @@ describe('HttpCityInstanceGateway', () => {
       timetableValidFrom: '2024-12-15',
       timetableValidTo: '2025-12-13',
       bikeStationsFetchedAt: '2026-11-10T09:30:00Z',
+      routingDate: '2025-03-10',
     });
     expect(await gatewayAnswering(Response.json(wire)).gateway.dataset('b')).toBeNull();
   });

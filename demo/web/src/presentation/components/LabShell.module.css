@@ -242,13 +242,6 @@
   background: var(--tint-2);
 }
 
-.chip {
-  padding: 0.125rem 0.75rem;
-  white-space: nowrap;
-  border: 1px solid var(--line);
-  border-radius: 99px;
-}
-
 .primary {
   margin-top: 0.5rem;
   padding: 0.25rem 0.875rem;

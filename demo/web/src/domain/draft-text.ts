@@ -3,7 +3,6 @@ import {
   PARAMETER_KEYS,
   type BuildPlan,
   type InstanceParameters,
-  type InstancePeriod,
   type ParameterChange,
   type ParameterName,
   type RuleResult,
@@ -268,18 +267,18 @@ function longDate(date: string): string {
   return `${weekday} ${String(day)} ${LONG_MONTHS[month - 1] ?? ''} ${String(year)}`;
 }
 
-/** The routing-date rule as the Periods line writes it; a failed one names both values. */
+/** The routing-date rule as step 3 Routes writes it; a failed one names both values. */
 export function routingDateLine(
   result: RuleResult | undefined,
-  period: InstancePeriod,
+  routingDate: string,
   timetable: { readonly from: string; readonly to: string },
 ): { readonly passed: boolean; readonly text: string } {
   const passed = result?.passed ?? true;
   const rule = RULE_TEXTS[ROUTING_DATE_RULE] ?? '';
   const range = `${formatDate(timetable.from)} – ${formatDate(timetable.to)}`;
   const text = passed
-    ? `${rule}: ${longDate(period.routingDate)} is within ${range}`
-    : `${rule}: now ${longDate(period.routingDate)} against ${range}`;
+    ? `${rule}: ${longDate(routingDate)} is within ${range}`
+    : `${rule}: now ${longDate(routingDate)} against ${range}`;
   return { passed, text };
 }
 

@@ -48,10 +48,7 @@ def test_creating_an_instance_answers_201_with_its_first_draft(
     assert body["changes"] == []
     assert body["parameters"]["seed"] == 42
     assert body["parameters"]["radius_m"] == 3000
-    (period,) = body["periods"]
-    assert period["id"] == "geneva-3km.v1.mon-08"
-    assert period["label"] == "Monday 08:00–09:00"  # noqa: RUF001
-    assert period["routing_date_provisional"] is True
+    assert "periods" not in body
     assert [rule["rule"] for rule in body["rules"]] == list(RULE_IDS)
     assert all(len(rule["values"]) == 2 for rule in body["rules"])
 
@@ -626,6 +623,16 @@ def test_a_version_that_is_not_built_has_no_counts_and_no_routes(
 
     assert body["counts"] is None
     assert body["routes"] is None
+
+
+def test_a_version_answers_no_periods(instances_app: CityInstancesApp) -> None:
+    valid_draft(instances_app)
+    assert instances_app.client.post(BUILDS).status_code == 202
+
+    body = instances_app.client.get(VERSION).json()
+
+    assert body["status"] == "sealed"
+    assert "periods" not in body
 
 
 def test_a_sealed_version_carries_the_instant_it_was_saved_and_a_draft_none(

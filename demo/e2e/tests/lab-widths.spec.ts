@@ -674,6 +674,74 @@ test.describe('Lab', () => {
     await holdsAtEverySize(page, page.getByRole('main'));
   });
 
+  test('Lab · S-7 the city instance holds at 1440 px, 1024 px and 1024 px with Aa (+30 %)', async ({
+    page,
+    request,
+    control,
+  }) => {
+    const { version } = await buildFakeInstance(request, control);
+    const aa = page.getByRole('button', { name: 'Larger text for a projector' });
+    const main = page.getByRole('main');
+
+    /** No page scroll; the card, the footer and the Aa button in view; the root size Aa sets. */
+    const holds = async (large: boolean) => {
+      await expect(aa).toHaveAttribute('aria-pressed', String(large));
+      const size = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        scrollHeight: document.documentElement.scrollHeight,
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        rootFont: getComputedStyle(document.documentElement).fontSize,
+      }));
+      expect(size.scrollWidth).toBeLessThanOrEqual(size.innerWidth);
+      expect(size.scrollHeight).toBeLessThanOrEqual(size.innerHeight);
+      expect(size.rootFont).toBe(large ? '20.8px' : '16px');
+      await expect(page.getByRole('contentinfo')).toBeInViewport({ ratio: 1 });
+      await expect(aa).toBeInViewport({ ratio: 1 });
+      await expect(main).toBeInViewport();
+    };
+    /** 1440 px, 1024 px, then 1024 px with Aa; Aa off again at the end. */
+    const holdsAtS7Sizes = async () => {
+      for (const viewport of [
+        { width: 1440, height: 900 },
+        { width: 1024, height: 768 },
+      ]) {
+        await page.setViewportSize(viewport);
+        await holds(false);
+      }
+      await aa.click();
+      await holds(true);
+      await aa.click();
+      await expect(aa).toHaveAttribute('aria-pressed', 'false');
+    };
+
+    // Built: the baseline count and the step 4 rows of § 10.1.
+    await page.goto(`/#/lab/${version}`);
+    await page.reload();
+    await expect(page.getByRole('term').nth(4)).toHaveText('Travellers per hub pair (baseline)');
+    const people = page.getByRole('region', { name: 'Travellers and bikes' });
+    await expect(
+      people.getByText('Bikes at the stations (one random draw, the same at every slot)', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await holdsAtS7Sizes();
+
+    // Draft: the routing-date line at the end of step 3 Routes, its mark a character, not a colour.
+    await page.getByRole('button', { name: 'Edit as a new version' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Geneva 3 km · new version (draft)' }),
+    ).toBeVisible();
+    const routes = page.getByRole('region', { name: 'Routes' });
+    await expect(
+      routes.getByText(
+        /^✓ ?Routing date inside the timetable: Monday 10 March 2025 is within 15 Dec 2024 – 13 Dec 2025$/,
+      ),
+    ).toBeVisible();
+    await expect(page.getByText(/Periods\sprepared/)).toHaveCount(0);
+    await holdsAtS7Sizes();
+  });
+
   test('Lab · S-1 Day to price holds at 1440 px, 1024 px and 1024 px with Aa (+30 %), 13 slots on one line, 25 scrolling sideways', async ({
     page,
     request,
@@ -798,8 +866,15 @@ test.describe('Lab', () => {
     };
     await noTime();
 
-    // The details panel of L-2 opens without a transition.
+    // S-7: a built city instance open on L-1, without a transition or animation.
     const { version } = await buildFakeInstance(request, control);
+    await page.goto(`/#/lab/${version}`);
+    await page.reload();
+    await expect(page.getByText('City instance · pipeline steps 1 to 4')).toBeVisible();
+    await expect(page.getByRole('term').nth(4)).toHaveText('Travellers per hub pair (baseline)');
+    await noTime();
+
+    // The details panel of L-2 opens without a transition.
     await createPricingVersion(request, version);
     await page.goto(`/#/lab/${version}/pricing/A`);
     await page.reload();

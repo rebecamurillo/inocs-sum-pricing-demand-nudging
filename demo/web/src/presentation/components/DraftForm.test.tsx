@@ -229,7 +229,7 @@ describe('DraftForm · the edit form', () => {
     ).toBeInTheDocument();
   });
 
-  it('lists every rule with its mark, the routing date on the Periods line', async () => {
+  it('lists every rule with its mark, the routing date at the end of step 3 Routes', async () => {
     mount();
     await ready();
 

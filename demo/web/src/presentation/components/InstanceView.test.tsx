@@ -111,13 +111,13 @@ describe('InstanceView · the saved card', () => {
     expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
   });
 
-  it('writes the brief, the name and tag, the ready line and the five counts', async () => {
+  it('writes the brief, the name and tag, the ready line, the four counts and the baseline', async () => {
     mount(fakeCityInstances());
 
     expect(await found('City instance · pipeline steps 1 to 4')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'The study area prepared for the pricing model: stops and bike stations, hubs, routes between hubs, and the travellers and bikes of the period.',
+        "The study area prepared for the pricing model: stops and bike stations, hubs, and the travellers' baseline. Routes, travellers and bikes are prepared for each time slot when a pricing version runs.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Geneva 3 km' })).toBeInTheDocument();
@@ -131,9 +131,10 @@ describe('InstanceView · the saved card', () => {
       'Bike stations',
       'Hubs',
       'Hub pairs with routes',
-      'Travellers in the period',
+      'Travellers per hub pair (baseline)',
     ]);
-    const values = ['1 412', '118', '64', '1 806', '72 240'];
+    // The fifth is the version's min_demand to max_demand, not a built count.
+    const values = ['1 412', '118', '64', '1 806', '10 to 70'];
     values.forEach((value, at) => {
       expect(counts[at]?.nextElementSibling).toHaveTextContent(value);
     });
@@ -163,12 +164,22 @@ describe('InstanceView · the saved card', () => {
       hubs.getByText('package units, about 0.69 m on the ground at Geneva: 100 is about 69 m'),
     ).toBeInTheDocument();
     const routes = within(screen.getByRole('region', { name: 'Routes' }));
-    expect(routes.getByText('Monday 08:00–09:00')).toBeInTheDocument();
-    expect(
-      routes.getByText(/Routes planned for Monday 10 March 2025, arrive by 08:30 · provisional\.$/),
-    ).toBeInTheDocument();
+    expect(routes.getByText('900 m')).toBeInTheDocument();
+    expect(routes.queryByText(/Periods\sprepared/)).not.toBeInTheDocument();
+    expect(routes.queryByText('Monday 08:00–09:00')).not.toBeInTheDocument();
+    expect(routes.queryByText(/Routes planned for/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/arrive by/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Travellers in the\speriod/)).not.toBeInTheDocument();
     const people = within(screen.getByRole('region', { name: 'Travellers and bikes' }));
     expect(people.getByText('10 to 70')).toBeInTheDocument();
+    expect(
+      people.getByText(
+        'Drawn once for this city instance version; each time slot scales it by its demand level.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      people.getByText('Bikes at the stations (one random draw, the same at every slot)'),
+    ).toBeInTheDocument();
     expect(people.getByText('0 to 100 % of docks')).toBeInTheDocument();
     expect(people.getByText('1 to 5 min')).toBeInTheDocument();
     expect(people.getByText('42')).toBeInTheDocument();
@@ -415,7 +426,7 @@ describe('InstanceView · the saved card', () => {
       'gtfs_path · gbfs_path',
       'center_lat · center_lon',
       'radius_m',
-      'otp_timestamp',
+      'min_od_distance_m',
       'seed',
     ]) {
       expect(screen.getByText(names).tagName).toBe('CODE');
@@ -486,6 +497,15 @@ describe('InstanceView · the map', () => {
 });
 
 describe('InstanceView · the Routes line', () => {
+  it('shows neither the line nor the link on a built version without a routes step', async () => {
+    const version = () => Promise.resolve({ ...failedVersion, routes: null });
+    mount(fakeCityInstances({ version }));
+
+    expect(await found('Stops and platforms')).toBeInTheDocument();
+    expect(screen.queryByText(/^Routes:/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Show the/ })).not.toBeInTheDocument();
+  });
+
   it('reads the form with no failure and offers no link', async () => {
     mount(fakeCityInstances());
 

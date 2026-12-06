@@ -277,7 +277,8 @@ child; `FakeCandidatePairs`, the fake city's 24 pairs). The instance version res
 ones, null while there is none. The
 instance's id is the slug of its name, fixed at creation (`Geneva 3 km` becomes `geneva-3km`);
 a version is `{instance}.v{n}`. Its routing moment is its data set's: `first_period` derives the
-one period the instance resource still lists (`{version}.mon-08`), no table stores it.
+one period (`{version}.mon-08`) the rule check and the build plan read, no table stores it and
+the instance resource does not list it.
 `city_instances.next_number` is taken and incremented in the
 transaction that creates a draft, under a row lock, so a discarded number is never used
 again. A partial unique index allows one draft per instance. The 14 parameters are typed
@@ -749,8 +750,8 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   menu whether an instance link names an existing version (while the menu is pending the card
   shows the skeleton, when its read fails "The city instance could not be read: {message}", and
   "Nothing at this link" only once it has answered without the version), shows `InstanceMenu`
-  once the menu has answered ("No instance yet" only for an empty list) and the chip of the open
-instance version's routing moment ("Mon 10 Mar 2025 · 08:30"), and gives
+  once the menu has answered ("No instance yet" only for an empty list), puts no date chip in
+  the top bar (each view names its own date and slot), and gives
   `InstanceView` the card: it shows the skeleton while its reads are pending, declares
   `l1Layers(...)` and the study circle's fit, and, for "Show on map" on a route failure, the dotted
   red `unroutedPairLayer(...)` and a legend entry (`useMapLegend`) that `MapPane` lists over the

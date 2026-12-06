@@ -1133,41 +1133,6 @@ export interface components {
             /** Seed */
             seed: number;
         };
-        /** InstancePeriodResource */
-        InstancePeriodResource: {
-            /** Arrive By */
-            arrive_by: boolean;
-            /**
-             * End Time
-             * Format: time
-             */
-            end_time: string;
-            /** Id */
-            id: string;
-            /** Key */
-            key: string;
-            /** Label */
-            label: string;
-            /**
-             * Routing Date
-             * Format: date
-             */
-            routing_date: string;
-            /** Routing Date Provisional */
-            routing_date_provisional: boolean;
-            /**
-             * Routing Time
-             * Format: time
-             */
-            routing_time: string;
-            /**
-             * Start Time
-             * Format: time
-             */
-            start_time: string;
-            /** Weekday */
-            weekday: number;
-        };
         /**
          * InstanceVersionPatch
          * @description Any subset of the parameters. A value is stored as sent: a rule it breaks is reported
@@ -1241,8 +1206,6 @@ export interface components {
             /** @description The model package's default values with the data set's preset centre and radius, for a draft; null for a saved version or while the package is not known. */
             package_defaults: components["schemas"]["InstanceParametersResource"] | null;
             parameters: components["schemas"]["InstanceParametersResource"];
-            /** Periods */
-            periods: components["schemas"]["InstancePeriodResource"][];
             /** @description Null until the version is built. */
             routes: components["schemas"]["RoutesSummaryResource"] | null;
             /** Rules */

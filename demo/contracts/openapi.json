@@ -1510,68 +1510,6 @@
         "title": "InstanceParametersResource",
         "type": "object"
       },
-      "InstancePeriodResource": {
-        "properties": {
-          "arrive_by": {
-            "title": "Arrive By",
-            "type": "boolean"
-          },
-          "end_time": {
-            "format": "time",
-            "title": "End Time",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "routing_date": {
-            "format": "date",
-            "title": "Routing Date",
-            "type": "string"
-          },
-          "routing_date_provisional": {
-            "title": "Routing Date Provisional",
-            "type": "boolean"
-          },
-          "routing_time": {
-            "format": "time",
-            "title": "Routing Time",
-            "type": "string"
-          },
-          "start_time": {
-            "format": "time",
-            "title": "Start Time",
-            "type": "string"
-          },
-          "weekday": {
-            "title": "Weekday",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "key",
-          "label",
-          "weekday",
-          "start_time",
-          "end_time",
-          "routing_date",
-          "routing_time",
-          "arrive_by",
-          "routing_date_provisional"
-        ],
-        "title": "InstancePeriodResource",
-        "type": "object"
-      },
       "InstanceVersionPatch": {
         "additionalProperties": false,
         "description": "Any subset of the parameters. A value is stored as sent: a rule it breaks is reported\nin the answer, never corrected.",
@@ -1856,13 +1794,6 @@
           "parameters": {
             "$ref": "#/components/schemas/InstanceParametersResource"
           },
-          "periods": {
-            "items": {
-              "$ref": "#/components/schemas/InstancePeriodResource"
-            },
-            "title": "Periods",
-            "type": "array"
-          },
           "routes": {
             "anyOf": [
               {
@@ -1918,7 +1849,6 @@
           "sealed_at",
           "state",
           "parameters",
-          "periods",
           "rules",
           "changes",
           "counts",

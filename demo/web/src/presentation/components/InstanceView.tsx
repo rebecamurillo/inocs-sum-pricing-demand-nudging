@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react';
 import type { InstanceView as InstanceViewValue } from '../../application/use-cases/load-instance-view';
-import type { InstanceCounts, RoutesSummary } from '../../domain/city-instance';
+import type { InstanceCounts, InstanceParameters, RoutesSummary } from '../../domain/city-instance';
 import {
+  BASELINE_COUNT_LABEL,
   COUNT_LABELS,
   L1_BRIEF,
   L1_SENTENCE,
   NEVER_CHANGED,
   NEVER_REUSED,
+  baselineRangeText,
   failureRowTexts,
   groupThousands,
   l1Groups,
@@ -36,7 +38,14 @@ const UNROUTED_LEGEND: readonly LegendEntry[] = [
 ];
 const NO_LEGEND: readonly LegendEntry[] = [];
 
-function Counts({ counts }: { counts: InstanceCounts }) {
+/** The four built counts, then the baseline range the version's parameters set. */
+function Counts({
+  counts,
+  parameters,
+}: {
+  counts: InstanceCounts;
+  parameters: InstanceParameters;
+}) {
   return (
     <dl className={styles.counts}>
       {COUNT_LABELS.map(([key, label]) => (
@@ -45,6 +54,10 @@ function Counts({ counts }: { counts: InstanceCounts }) {
           <dd>{groupThousands(counts[key])}</dd>
         </div>
       ))}
+      <div className={styles.count}>
+        <dt>{BASELINE_COUNT_LABEL}</dt>
+        <dd>{baselineRangeText(parameters)}</dd>
+      </div>
     </dl>
   );
 }
@@ -210,7 +223,9 @@ function SavedInstance({
         )}
         {advancedView && <p className={styles.never}>{NEVER_REUSED}</p>}
       </div>
-      {version.counts !== null && <Counts counts={version.counts} />}
+      {version.counts !== null && (
+        <Counts counts={version.counts} parameters={version.parameters} />
+      )}
       {version.routes !== null && (
         <RoutesBox
           routes={version.routes}

@@ -45,7 +45,10 @@ test.describe('Lab restart', () => {
     const before = await read();
     const [, built, stations, hubs, pairs, , result, pairResults, hubResults] = before as [
       unknown,
-      { counts: Record<string, { value: number }> | null },
+      {
+        counts: Record<string, { value: number }> | null;
+        parameters: { min_demand: number; max_demand: number };
+      },
       { items: unknown[] },
       { items: unknown[] },
       { items: unknown[] },
@@ -71,7 +74,10 @@ test.describe('Lab restart', () => {
       ['Bike stations', grouped(built.counts?.bike_stations?.value)],
       ['Hubs', grouped(built.counts?.hubs?.value)],
       ['Hub pairs with routes', grouped(built.counts?.hub_pairs_with_routes?.value)],
-      ['Travellers in the period', grouped(built.counts?.travellers?.value)],
+      [
+        'Travellers per hub pair (baseline)',
+        `${String(built.parameters.min_demand)} to ${String(built.parameters.max_demand)}`,
+      ],
     ];
     const lab = async () => {
       // A blank page first: the Lab loads again and reads the API, not the page's cache.
