@@ -16,6 +16,7 @@ import {
 const problemType = 'application/problem+json';
 // Its own distance, so no other scenario's build finds this one's routes already computed.
 const API_DISTANCE_M = 975;
+const FAILED_DAY_DISTANCE_M = 977;
 
 interface Problem {
   code: string;
@@ -331,6 +332,31 @@ test.describe('Pricing versions · API', () => {
     expect(finished).toMatchObject({ status: 'sealed', state: 'result', run_id: runId });
     const again = await runPricingVersion(request, id);
     expect(again.status()).toBe(409);
+    expect(((await again.json()) as Problem).code).toBe('already_run');
+  });
+
+  test('Pricing versions · a failed day is 409 already_run: the day does not run again, its slots do', async ({
+    request,
+    control,
+  }) => {
+    const { version } = await buildFakeInstance(request, control, FAILED_DAY_DISTANCE_M);
+    const { id } = await createPricingVersion(request, version);
+    // Every slot fails at its pricing model: the day run fails.
+    await control.setPricingModel({
+      fail_at: { step: 'pricing_model', code: 'solver_no_solution' },
+    });
+
+    const queued = await runPricingVersion(request, id);
+    expect(queued.status()).toBe(202);
+    const runId = ((await queued.json()) as { id: string }).id;
+    await waitForRun(request, runId, 'failed');
+    await control.setPricingModel({});
+
+    const failed = await versionOf(await request.get(`/api/v1/pricing-versions/${id}`));
+    expect(failed).toMatchObject({ status: 'sealed', state: 'failed', run_id: runId });
+    const again = await runPricingVersion(request, id);
+    expect(again.status()).toBe(409);
+    expect(again.headers()['content-type']).toContain(problemType);
     expect(((await again.json()) as Problem).code).toBe('already_run');
   });
 

@@ -6,10 +6,12 @@ from typing import Any
 import pytest
 
 from pricing_demo.application.use_cases.list_service_dates import ServiceDates
+from pricing_demo.domain.build_plan import graph_manifest_sha256
 from pricing_demo.domain.pair_constants import PairConstant
-from pricing_demo.domain.runs import RunKind, RunState, StepState
+from pricing_demo.domain.runs import Run, RunFailure, RunKind, RunState, StepState
 from pricing_demo.domain.system_status import ComponentName, ComponentStatus, SystemStatus
 from pricing_demo.domain.traveller_simulation import BalancedScore, SimulationRule
+from pricing_demo.infrastructure.fakes.component_reports import InMemoryComponentReports
 from pricing_demo.infrastructure.fakes.graph_fingerprints import (
     FAKE_GRAPH_MANIFEST,
     LIVE_ROUTER_CONFIG,
@@ -169,6 +171,10 @@ def test_the_list_and_the_read_carry_the_state(instances_app: CityInstancesApp) 
     ]
     one = instances_app.client.get("/api/v1/pricing-versions/geneva-3km.v1.B")
     assert one.json()["state"] == "running"
+    assert [
+        (item["queue_position"], item["slots_ended"], item["slots_priced"], item["slots_total"])
+        for item in [*listed, one.json()]
+    ] == [(None, None, 0, 13), (None, 0, 0, 13), (None, 0, 0, 13)]
     assert instances_app.client.get("/api/v1/pricing-versions/x.A").status_code == 404
     assert (
         instances_app.client.get("/api/v1/instance-versions/x.v1/pricing-versions").status_code
@@ -370,15 +376,18 @@ def test_a_version_whose_last_run_succeeded_answers_409_already_run(
     assert (response.status_code, response.json()["code"]) == (409, "already_run")
 
 
-def test_a_failed_run_is_run_again_with_the_same_request(instances_app: CityInstancesApp) -> None:
+def test_a_failed_day_answers_409_already_run_and_queues_nothing(
+    instances_app: CityInstancesApp,
+) -> None:
     version = a_draft(instances_app)
     instances_app.rig.pricing.seal(version, instances_app.clock.now())
     sealed_pricing_version(instances_app.rig, version, RunState.FAILED)
 
     response = instances_app.client.post(runs_path(version))
 
-    assert response.status_code == 202
-    assert response.json()["state"] == "queued"
+    # A failed day is completed slot by slot: the day does not run again.
+    assert (response.status_code, response.json()["code"]) == (409, "already_run")
+    assert len(instances_app.rig.runs.list_by_states([RunState.QUEUED])) == 0
 
 
 def test_a_component_the_run_needs_blocks_it_with_503_naming_the_reasons(
@@ -414,8 +423,8 @@ def a_result(app: CityInstancesApp, current: BalancedScore | None = V2) -> str:
     """A sealed version whose pricing run succeeded and whose simulations used rule v1, with a
     live worker that records `current`."""
     version = a_draft(app)
-    sealed_pricing_version(app.rig, version, RunState.SUCCEEDED)
-    simulate_under(app.rig.simulations, version, f"{version}.0830", V1)
+    # Priced: a solve with a solution and its two simulations under rule v1.
+    sealed_pricing_version(app.rig, version, RunState.SUCCEEDED, priced=True)
     app.status.value = replace(
         app.status.value,
         simulation_rule=None if current is None else SimulationRule.of(current),
@@ -987,3 +996,229 @@ def test_an_instance_version_answers_no_last_slot_duration_yet(
     assert (patched.status_code, read.status_code) == (200, 200)
     assert patched.json()["last_slot_duration_s"] is None
     assert read.json()["last_slot_duration_s"] is None
+
+
+def slot_runs_path(version_id: str, slot: str) -> str:
+    return f"/api/v1/pricing-versions/{version_id}/slots/{slot}/runs"
+
+
+# The slot's four steps when its pricing model step failed (story h2-3 criterion 1).
+SLOT_FAILED_AT_THE_MODEL = (
+    (StepState.DONE, None),
+    (StepState.DONE, None),
+    (StepState.FAILED, "solver_no_solution"),
+    (StepState.CANCELLED, None),
+)
+
+
+def a_failed_day(app: CityInstancesApp) -> str:
+    """A version on `ONE_SLOT_DAY` whose day run was claimed with the trip planner's graph and
+    failed, the trip planner reported."""
+    version = a_draft(app)
+    run_id = app.client.post(runs_path(version)).json()["id"]
+    app.rig.runs.update(
+        run_id,
+        lambda run: replace(
+            run,
+            state=RunState.FAILED,
+            started_at=run.queued_at,
+            finished_at=run.queued_at,
+            graph_manifest_sha256=graph_manifest_sha256(FAKE_GRAPH_MANIFEST),
+            steps=tuple(
+                replace(item, state=state, failure_code=code)
+                for item, (state, code) in zip(run.steps, SLOT_FAILED_AT_THE_MODEL, strict=True)
+            ),
+        ),
+    )
+    app.rig.reports.write(ComponentStatus.ready(ComponentName.TRIP_PLANNER), "w-1", app.clock.now())
+    return version
+
+
+def test_running_a_slot_again_answers_202_with_the_run_and_its_location(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_failed_day(instances_app)
+
+    response = instances_app.client.post(slot_runs_path(version, "0830"))
+
+    assert response.status_code == 202
+    body = response.json()
+    assert response.headers["Location"] == f"/api/v1/runs/{body['id']}"
+    assert (body["kind"], body["state"], body["scope"], body["slot"]) == (
+        "pricing",
+        "queued",
+        "slot",
+        "0830",
+    )
+    assert [(item["step"], item["slot"]) for item in body["steps"]] == [
+        ("routes", "0830"),
+        ("travellers_and_bikes", "0830"),
+        ("pricing_model", "0830"),
+        ("traveller_simulation", "0830"),
+    ]
+
+
+def test_running_a_slot_again_answers_404_and_422_for_an_unknown_version_and_slot(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_failed_day(instances_app)
+
+    unknown = instances_app.client.post(slot_runs_path("geneva-3km.v1.Q", "0830"))
+    no_slot = instances_app.client.post(slot_runs_path(version, "0930"))
+
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "pricing_version_not_found")
+    assert (no_slot.status_code, no_slot.json()["code"]) == (422, "slot_unknown")
+
+
+def test_running_a_slot_of_a_draft_answers_409_no_day_run(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_draft(instances_app)
+
+    response = instances_app.client.post(slot_runs_path(version, "0830"))
+
+    assert (response.status_code, response.json()["code"]) == (409, "no_day_run")
+
+
+@pytest.mark.parametrize(
+    ("change", "code"),
+    [
+        (
+            lambda run: replace(
+                run, failure=RunFailure("routes", "date_not_served", "The date is not served.")
+            ),
+            "date_not_served",
+        ),
+        (lambda run: replace(run, graph_manifest_sha256="0" * 64), "graph_changed"),
+    ],
+)
+def test_running_a_slot_again_answers_409_from_the_day_run(
+    instances_app: CityInstancesApp, change: Callable[[Run], Run], code: str
+) -> None:
+    version = a_failed_day(instances_app)
+    (day_run,) = instances_app.rig.runs.list_by_states([RunState.FAILED])
+    instances_app.rig.runs.update(day_run.id, change)
+
+    response = instances_app.client.post(slot_runs_path(version, "0830"))
+
+    assert (response.status_code, response.json()["code"]) == (409, code)
+
+
+def test_running_a_slot_again_while_a_run_is_active_answers_409_run_active(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_failed_day(instances_app)
+    first = instances_app.client.post(slot_runs_path(version, "0830")).json()
+
+    response = instances_app.client.post(slot_runs_path(version, "0830"))
+
+    assert (response.status_code, response.json()["code"]) == (409, "run_active")
+    assert response.json()["run_id"] == first["id"]
+
+
+def test_running_a_priced_slot_again_answers_409_slot_priced(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_draft(instances_app)
+    sealed_pricing_version(instances_app.rig, version, RunState.SUCCEEDED, priced=True)
+
+    response = instances_app.client.post(slot_runs_path(version, "0830"))
+
+    assert (response.status_code, response.json()["code"]) == (409, "slot_priced")
+
+
+def test_running_a_slot_again_without_a_trip_planner_report_answers_503_naming_it(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_failed_day(instances_app)
+    instances_app.rig.reports = InMemoryComponentReports()
+    instances_app.rig.run_pricing_slot._reports = instances_app.rig.reports
+
+    response = instances_app.client.post(slot_runs_path(version, "0830"))
+
+    assert (response.status_code, response.json()["code"]) == (503, "component_unavailable")
+    assert response.json()["detail"] == (
+        "The build needs components that are not available. "
+        "trip_planner: The runner has not reported the trip planner."
+    )
+    assert response.json()["reasons"] == [
+        {"component": "trip_planner", "reason": "The runner has not reported the trip planner."}
+    ]
+
+
+def test_running_a_slot_again_without_a_graph_answers_409_graph_changed(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_failed_day(instances_app)
+    instances_app.rig.sources.manifest = None
+
+    response = instances_app.client.post(slot_runs_path(version, "0830"))
+
+    assert (response.status_code, response.json()["code"]) == (409, "graph_changed")
+
+
+def test_running_a_slot_again_without_a_component_it_needs_answers_503(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_failed_day(instances_app)
+    instances_app.status.value = unavailable(ComponentName.SOLVER)
+
+    response = instances_app.client.post(slot_runs_path(version, "0830"))
+
+    assert (response.status_code, response.json()["code"]) == (503, "component_unavailable")
+    assert response.json()["reasons"] == [{"component": "solver", "reason": "solver is down."}]
+
+
+def test_the_slots_answer_each_slot_merged_and_the_version_state(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_failed_day(instances_app)
+    (day_run,) = instances_app.rig.runs.list_by_states([RunState.FAILED])
+
+    body = instances_app.client.get(f"/api/v1/pricing-versions/{version}/slots").json()
+
+    assert body["slots"] == [
+        {
+            "slot": "0830",
+            "level": 100,
+            "is_last": True,
+            "state": "failed",
+            "priced": False,
+            "current_step": None,
+            "run_id": day_run.id,
+            "failure": body["slots"][0]["failure"],
+        }
+    ]
+    assert body["slots"][0]["failure"]["code"] == "solver_no_solution"
+    assert body["slots"][0]["failure"]["step"] == "pricing_model"
+    assert {key: value for key, value in body.items() if key != "slots"} == {
+        "state": "failed",
+        "queue_position": None,
+        "slots_ended": None,
+        "slots_priced": 0,
+        "slots_total": 1,
+    }
+    queued = instances_app.client.post(slot_runs_path(version, "0830")).json()
+    rerun = instances_app.client.get(f"/api/v1/pricing-versions/{version}/slots").json()
+    assert (rerun["slots"][0]["state"], rerun["slots"][0]["run_id"]) == ("waiting", queued["id"])
+    assert rerun["state"] == "failed"
+
+
+def test_the_slots_of_a_priced_version_read_done_and_the_version_a_result(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_draft(instances_app)
+    sealed_pricing_version(instances_app.rig, version, RunState.SUCCEEDED, priced=True)
+
+    body = instances_app.client.get(f"/api/v1/pricing-versions/{version}/slots").json()
+    one = instances_app.client.get(f"/api/v1/pricing-versions/{version}").json()
+
+    assert [(item["state"], item["priced"]) for item in body["slots"]] == [("done", True)]
+    assert (body["state"], body["slots_priced"], body["slots_total"]) == ("result", 1, 1)
+    assert (one["state"], one["slots_priced"], one["slots_total"]) == ("result", 1, 1)
+
+
+def test_the_slots_of_an_unknown_version_answer_404(instances_app: CityInstancesApp) -> None:
+    response = instances_app.client.get("/api/v1/pricing-versions/geneva-3km.v1.Q/slots")
+
+    assert (response.status_code, response.json()["code"]) == (404, "pricing_version_not_found")

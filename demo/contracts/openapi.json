@@ -2974,6 +2974,18 @@
             "title": "Origin",
             "type": "string"
           },
+          "queue_position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day run's place in the queue, 1 first; set only when `queued`.",
+            "title": "Queue Position"
+          },
           "rules": {
             "items": {
               "$ref": "#/components/schemas/PricingRuleResultResource"
@@ -3013,8 +3025,30 @@
             "title": "Slots",
             "type": "array"
           },
+          "slots_ended": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many slots of the running day run have ended; set only when `running`.",
+            "title": "Slots Ended"
+          },
+          "slots_priced": {
+            "description": "How many slots are priced.",
+            "title": "Slots Priced",
+            "type": "integer"
+          },
+          "slots_total": {
+            "description": "How many slots the version's day has.",
+            "title": "Slots Total",
+            "type": "integer"
+          },
           "state": {
-            "description": "Derived from the status and the version's last run.",
+            "description": "Derived from the day run, the slots and the active run (version_state).",
             "enum": [
               "draft",
               "queued",
@@ -3042,6 +3076,10 @@
           "name",
           "status",
           "state",
+          "queue_position",
+          "slots_ended",
+          "slots_priced",
+          "slots_total",
           "based_on_id",
           "run_id",
           "kept_from",
@@ -3130,6 +3168,152 @@
           "created_at"
         ],
         "title": "PricingVersionSimulationResource",
+        "type": "object"
+      },
+      "PricingVersionSlotList": {
+        "properties": {
+          "queue_position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue Position"
+          },
+          "slots": {
+            "description": "In slot order.",
+            "items": {
+              "$ref": "#/components/schemas/PricingVersionSlotResource"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "slots_ended": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slots Ended"
+          },
+          "slots_priced": {
+            "title": "Slots Priced",
+            "type": "integer"
+          },
+          "slots_total": {
+            "title": "Slots Total",
+            "type": "integer"
+          },
+          "state": {
+            "description": "The version's state, as on the version (version_state).",
+            "enum": [
+              "draft",
+              "queued",
+              "running",
+              "failed",
+              "cancelled",
+              "result"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slots",
+          "state",
+          "queue_position",
+          "slots_ended",
+          "slots_priced",
+          "slots_total"
+        ],
+        "title": "PricingVersionSlotList",
+        "type": "object"
+      },
+      "PricingVersionSlotResource": {
+        "description": "One slot of a pricing version, its state merged across the version's pricing runs.",
+        "properties": {
+          "current_step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepName"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The step the slot is in while it is running; null in every other state."
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunSlotFailureResource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_last": {
+            "title": "Is Last",
+            "type": "boolean"
+          },
+          "level": {
+            "description": "The slot's demand level, in percent of the baseline.",
+            "title": "Level",
+            "type": "integer"
+          },
+          "priced": {
+            "description": "True when the slot has a solve with a solution and both simulations under one same rule.",
+            "title": "Priced",
+            "type": "boolean"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run the state comes from; null for a slot no run touched.",
+            "title": "Run Id"
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "state": {
+            "description": "Its state in the active pricing run that planned it; else `done` when priced; else `failed` or `not_run` from the latest ended run that touched it.",
+            "enum": [
+              "waiting",
+              "running",
+              "done",
+              "failed",
+              "not_run"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot",
+          "level",
+          "is_last",
+          "state",
+          "priced",
+          "current_step",
+          "run_id",
+          "failure"
+        ],
+        "title": "PricingVersionSlotResource",
         "type": "object"
       },
       "ProblemDetails": {
@@ -7469,7 +7653,7 @@
                 }
               }
             },
-            "description": "`rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its goal and value), `date_not_set` (the version's day has no date), `run_active` (`run_id` is the run), `already_run` or `bike_feed_live` (the trip planner the worker reports reads a live bike feed)"
+            "description": "`rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its goal and value), `date_not_set` (the version's day has no date), `run_active` (`run_id` is the run), `already_run` (the version has a day run, or was priced as one period) or `bike_feed_live` (the trip planner the worker reports reads a live bike feed)"
           },
           "422": {
             "content": {
@@ -7502,7 +7686,7 @@
             "description": "`component_unavailable`: `reasons` names each component the run needs and lacks"
           }
         },
-        "summary": "Seal a draft and queue its pricing run, or queue the run again after a failure",
+        "summary": "Seal a draft and queue its day run (a slot runs again alone, through its slot's runs)",
         "tags": [
           "pricing-versions"
         ]
@@ -7653,6 +7837,167 @@
           }
         },
         "summary": "Queue a simulation run: the stored solve, simulated again with the current rule",
+        "tags": [
+          "pricing-versions"
+        ]
+      }
+    },
+    "/api/v1/pricing-versions/{pricing_version_id}/slots": {
+      "get": {
+        "operationId": "listPricingVersionSlots",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pricing_version_id",
+            "required": true,
+            "schema": {
+              "title": "Pricing Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PricingVersionSlotList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "No pricing version has this id"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "The request is not valid"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "Every slot of a version with its state merged across its pricing runs, and the version's state",
+        "tags": [
+          "pricing-versions"
+        ]
+      }
+    },
+    "/api/v1/pricing-versions/{pricing_version_id}/slots/{slot}/runs": {
+      "post": {
+        "operationId": "runPricingVersionSlot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pricing_version_id",
+            "required": true,
+            "schema": {
+              "title": "Pricing Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slot",
+            "required": true,
+            "schema": {
+              "title": "Slot",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunResource"
+                }
+              }
+            },
+            "description": "The slot's run is queued (scope `slot`); the body is the run",
+            "headers": {
+              "Location": {
+                "description": "The run",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "No pricing version has this id"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "The first in this order: `no_day_run` (a draft, or no ended day run), `date_not_served` (the day run failed: the trip planner does not serve its date), `run_active` (`run_id` is the run), `slot_priced`, `graph_changed` (the trip planner's graph is not the one the day run used, or none is known)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "`slot_unknown`: `slot` names no slot of the version"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "`component_unavailable`: the worker has not reported the trip planner (before `graph_changed`), or a component a pricing run needs is not available; `reasons` names each"
+          }
+        },
+        "summary": "Queue a run of one slot of a version whose day run has ended",
         "tags": [
           "pricing-versions"
         ]

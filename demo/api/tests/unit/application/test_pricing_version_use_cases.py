@@ -7,6 +7,7 @@ from pricing_demo.application.use_cases.delete_city_instance import DeleteCityIn
 from pricing_demo.application.use_cases.delete_instance_version import DeleteInstanceVersion
 from pricing_demo.application.use_cases.delete_pricing_version import DeletePricingVersion
 from pricing_demo.application.use_cases.get_pricing_version import GetPricingVersion
+from pricing_demo.application.use_cases.list_pricing_version_slots import ListPricingVersionSlots
 from pricing_demo.application.use_cases.list_pricing_versions import ListPricingVersions
 from pricing_demo.application.use_cases.list_service_dates import ListServiceDates, ServiceDates
 from pricing_demo.application.use_cases.update_pricing_version import UpdatePricingVersion
@@ -521,3 +522,23 @@ def test_each_slot_carries_its_travellers_and_a_total_once_the_pair_constants_ex
     assert view.travellers[0].total == slot_travellers(12, 150) + slot_travellers(33, 150)
     assert view.travellers[1].total == 12 + 33
     assert rig.list.execute(VERSION)[0].travellers == view.travellers
+
+
+def test_the_slots_of_a_version_come_in_slot_order_merged_with_the_version_state() -> None:
+    rig = Rig()
+    draft = rig.create.execute(VERSION, None, None)
+    sealed_pricing_version(rig.rig, draft.version.id, RunState.SUCCEEDED, priced=True)
+
+    found = ListPricingVersionSlots(rig.rig.pricing).execute(draft.version.id)
+
+    assert [slot.time for slot, _ in found.slots] == DEFAULT_TIMES
+    assert all(
+        (merged.slot_id, merged.state, merged.priced) == (slot.id, "done", True)
+        for slot, merged in found.slots
+    )
+    assert found.state == VersionState("result", None, None, 13, 13)
+
+
+def test_the_slots_of_an_unknown_version_are_refused() -> None:
+    with pytest.raises(PricingVersionNotFound):
+        ListPricingVersionSlots(Rig().rig.pricing).execute("geneva-3km.v1.A")

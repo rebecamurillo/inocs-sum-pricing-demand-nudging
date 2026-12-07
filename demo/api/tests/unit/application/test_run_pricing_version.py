@@ -156,15 +156,24 @@ def test_the_refusals_come_in_their_order() -> None:
     with pytest.raises(DateNotSet):
         rig.run_pricing.execute(version)
     rig.pricing.update_draft(version, {}, day=ONE_SLOT_DAY)
+    # Its run sealed it: `already_run` is a sealed version's refusal.
+    rig.pricing.seal(version, T0)
     rig.runs.add(
-        make_run("active", kind=RunKind.PRICING, subject_id=version, state=RunState.RUNNING)
+        make_run(
+            "active",
+            kind=RunKind.PRICING,
+            subject_id=version,
+            state=RunState.RUNNING,
+            started_at=T0,
+        )
     )
     with pytest.raises(RunActive):
         rig.run_pricing.execute(version)
     rig.runs.save(replace(stored(rig, "active"), state=RunState.SUCCEEDED))
     with pytest.raises(AlreadyRun):
         rig.run_pricing.execute(version)
-    rig.runs.save(replace(stored(rig, "active"), state=RunState.FAILED))
+    # A day run cancelled while queued and never claimed is no day run: the checks go on.
+    rig.runs.save(replace(stored(rig, "active"), state=RunState.CANCELLED, started_at=None))
     rig.reported.manifest = LIVE_MANIFEST
     with pytest.raises(BikeFeedLive):
         rig.run_pricing.execute(version)
@@ -207,10 +216,46 @@ def test_the_trip_planner_is_not_a_component_a_pricing_run_needs() -> None:
     assert stored(rig, run.id).state is RunState.QUEUED
 
 
-def test_a_version_whose_day_run_failed_queues_a_new_day_run() -> None:
+def test_a_version_whose_day_run_failed_is_refused_as_already_run() -> None:
     rig, version = rig_with_draft(THREE_SLOTS)
     first = rig.run_pricing.execute(version)
-    rig.runs.save(replace(stored(rig, first.id), state=RunState.FAILED))
+    rig.runs.save(replace(stored(rig, first.id), state=RunState.FAILED, started_at=T0))
+
+    # A failed day is completed slot by slot (X-13): the day never runs again.
+    with pytest.raises(AlreadyRun):
+        rig.run_pricing.execute(version)
+
+    assert [run.id for run in rig.runs.list_by_states(list(RunState))] == [first.id]
+
+
+@pytest.mark.parametrize("state", [RunState.FAILED, RunState.CANCELLED])
+def test_a_sealed_version_whose_claimed_day_run_ended_badly_is_refused_as_already_run(
+    state: RunState,
+) -> None:
+    rig, version = rig_with_draft()
+    sealed_pricing_version(rig, version, state)
+
+    with pytest.raises(AlreadyRun):
+        rig.run_pricing.execute(version)
+
+    assert len(rig.runs.list_by_states(list(RunState))) == 1
+
+
+def test_a_day_run_queued_again_after_a_restart_and_cancelled_is_the_day_run() -> None:
+    rig, version = rig_with_draft(THREE_SLOTS)
+    first = rig.run_pricing.execute(version)
+    rig.runs.save(
+        replace(stored(rig, first.id), state=RunState.CANCELLED, started_at=None, attempt=2)
+    )
+
+    with pytest.raises(AlreadyRun):
+        rig.run_pricing.execute(version)
+
+
+def test_a_day_run_cancelled_while_queued_and_never_claimed_lets_the_day_run_again() -> None:
+    rig, version = rig_with_draft(THREE_SLOTS)
+    first = rig.run_pricing.execute(version)
+    rig.runs.save(replace(stored(rig, first.id), state=RunState.CANCELLED))
 
     run = rig.run_pricing.execute(version)
 
@@ -221,14 +266,16 @@ def test_a_version_whose_day_run_failed_queues_a_new_day_run() -> None:
         (item.step, item.slot) for item in stored(rig, first.id).steps
     ]
     assert len(again.steps) == 12
+    # The version stays sealed as it was: a run again seals nothing.
+    sealed = rig.pricing.get(version)
+    assert sealed is not None
+    assert sealed.sealed_at == T0
 
 
-@pytest.mark.parametrize("state", [RunState.FAILED, RunState.CANCELLED])
-def test_run_again_queues_a_new_run_on_a_sealed_version_whose_last_run_ended_badly(
-    state: RunState,
-) -> None:
+def test_a_sealed_version_with_a_never_claimed_cancelled_run_queues_a_new_day_run() -> None:
     rig, version = rig_with_draft()
-    sealed_pricing_version(rig, version, state)
+    sealed_pricing_version(rig, version, RunState.QUEUED)
+    rig.runs.save(replace(stored(rig, f"pricing-{version}"), state=RunState.CANCELLED))
 
     run = rig.run_pricing.execute(version)
 
@@ -236,6 +283,18 @@ def test_run_again_queues_a_new_run_on_a_sealed_version_whose_last_run_ended_bad
     assert len(rig.runs.list_by_states(list(RunState))) == 2
     # The version stays sealed as it was: a run again seals nothing.
     assert rig.pricing.get(version).sealed_at == datetime(2026, 11, 27, tzinfo=T0.tzinfo)  # type: ignore[union-attr]
+
+
+def test_a_migrated_version_is_refused_as_already_run_whatever_its_runs() -> None:
+    rig, version = rig_with_draft()
+    sealed_pricing_version(rig, version, RunState.QUEUED)
+    rig.runs.save(replace(stored(rig, f"pricing-{version}"), state=RunState.CANCELLED))
+    rig.pricing.set_origin(version, "one_period")
+
+    with pytest.raises(AlreadyRun):
+        rig.run_pricing.execute(version)
+
+    assert len(rig.runs.list_by_states(list(RunState))) == 1
 
 
 class ChangingPricing:

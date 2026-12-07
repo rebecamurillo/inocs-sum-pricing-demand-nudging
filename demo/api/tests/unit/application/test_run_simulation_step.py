@@ -5,10 +5,13 @@ from pathlib import Path
 import pytest
 
 from pricing_demo.application.ports.simulations import SimulationLink, StoredSimulation
+from pricing_demo.domain.build_plan import graph_manifest_sha256
 from pricing_demo.domain.failure_codes import SIMULATION_CHECK_FAILED, SOLVER_NO_SOLUTION
 from pricing_demo.domain.pricing_keys import KEPT_SIMULATION_REASON, KEPT_SOLVE_REASON
+from pricing_demo.domain.pricing_versions import AlreadyRun
 from pricing_demo.domain.run_recovery import STAGE_ERROR
 from pricing_demo.domain.runs import RunState, StepName, StepState
+from pricing_demo.domain.system_status import ComponentName, ComponentStatus
 from pricing_demo.domain.traveller_simulation import (
     CHECK_CONSERVATION,
     BalancedScore,
@@ -18,7 +21,15 @@ from pricing_demo.domain.traveller_simulation import (
     SimulationOutputs,
 )
 from pricing_demo.infrastructure.fakes.simulations import InMemorySimulations
-from tests.support.pricing_runs import PricingRig, model_step, simulation_step, slot_id_of
+from tests.support.builds import MANIFEST
+from tests.support.pricing_runs import (
+    SLOT,
+    PricingRig,
+    model_step,
+    simulation_step,
+    slot_id_of,
+)
+from tests.support.runs import T0
 
 
 @pytest.fixture
@@ -215,14 +226,25 @@ def test_a_broken_check_fails_the_step_keeps_the_solve_and_writes_no_simulation(
 def test_run_again_after_a_broken_check_keeps_the_solve_and_simulates(rig: PricingRig) -> None:
     rig.use_rule(BrokenRule())
     version = rig.version()
-    rig.run(version)
+    failed = rig.run(version)
     rig.use_rule(BalancedScore())
+    # A slot re-run needs the trip planner reported and the day run's manifest hash (story
+    # h2-4 criterion 1); the rig's worker records no hash at the claim.
+    rig.rig.reports.write(ComponentStatus.ready(ComponentName.TRIP_PLANNER), "w-1", T0)
+    rig.rig.runs.update(
+        failed.id, lambda run: replace(run, graph_manifest_sha256=graph_manifest_sha256(MANIFEST))
+    )
 
-    run = rig.run(version)
+    queued = rig.rig.run_pricing_slot.execute(version, SLOT)
+    assert rig.process.execute() is True
+    run = rig.stored(queued.id)
 
     assert run.state is RunState.SUCCEEDED
     assert [item.state for item in run.steps] == [StepState.KEPT] * 3 + [StepState.DONE]
     assert set(links(rig, version)) == {"model_prices", "flat"}
+    # The day ran once: running it again is refused (story h2-4 criterion 2).
+    with pytest.raises(AlreadyRun):
+        rig.rig.run_pricing.execute(version)
 
 
 def test_a_solve_that_failed_leaves_the_simulation_step_unrun(rig: PricingRig) -> None:

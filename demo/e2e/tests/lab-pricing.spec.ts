@@ -354,7 +354,7 @@ test.describe('Pricing · run', () => {
     });
   });
 
-  test('L-2 · cancelling a run, running it again and a failed step name what happened and keep the way on', async ({
+  test('L-2 · cancelling a run and a failed step name what happened and keep the way on', async ({
     page,
     request,
     control,
@@ -384,25 +384,31 @@ test.describe('Pricing · run', () => {
         /^Run cancelled during Pricing model on \d{1,2} [A-Z][a-z]{2} \d{4}\. Steps before it are kept\.$/,
       ),
     ).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole('button', { name: 'Run again', exact: true })).toBeVisible();
+    // The run had started: its day is completed slot by slot, never run again (story h2-4).
+    await expect(page.getByRole('button', { name: 'Run again', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Duplicate' })).toBeVisible();
 
     // "Duplicate" starts a draft based on it and opens its L-2.
     await page.getByRole('button', { name: 'Duplicate' }).click();
     await expect(page).toHaveURL(new RegExp(`#/lab/${escaped(built.version)}/pricing/B$`));
     await expect(page.getByRole('heading', { name: 'Pricing goals' })).toBeVisible();
 
-    // "Run again" queues the version again; this time the pricing model fails.
+    // The draft runs; this time the pricing model fails.
     await control.setPricingModel({
       fail_at: { step: 'pricing_model', code: 'solver_no_solution' },
     });
-    await page.goto(`/#/lab/${built.version}/pricing/A`);
-    await page.getByRole('button', { name: 'Run again', exact: true }).click();
+    const draft = (await (
+      await request.get(`/api/v1/pricing-versions/${built.version}.B`)
+    ).json()) as { id: string };
+    expect((await runPricingVersion(request, draft.id)).status()).toBe(202);
+    // The page is already on Version B's L-2: it is read again with its run.
+    await page.reload();
     await expect(
       page.getByText(
         'Pricing model failed: the solver ended without a solution (no set of prices meets every constraint). Steps before it are kept.',
       ),
     ).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole('button', { name: 'Run again from Pricing model' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Run again from Pricing model' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Duplicate' })).toBeVisible();
     expect(await page.content()).not.toMatch(/time limit/i);
   });

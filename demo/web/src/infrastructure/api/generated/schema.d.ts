@@ -343,7 +343,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Seal a draft and queue its pricing run, or queue the run again after a failure */
+        /** Seal a draft and queue its day run (a slot runs again alone, through its slot's runs) */
         post: operations["runPricingVersion"];
         delete?: never;
         options?: never;
@@ -363,6 +363,40 @@ export interface paths {
         put?: never;
         /** Queue a simulation run: the stored solve, simulated again with the current rule */
         post: operations["simulatePricingVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pricing-versions/{pricing_version_id}/slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every slot of a version with its state merged across its pricing runs, and the version's state */
+        get: operations["listPricingVersionSlots"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pricing-versions/{pricing_version_id}/slots/{slot}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue a run of one slot of a version whose day run has ended */
+        post: operations["runPricingVersionSlot"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1689,6 +1723,11 @@ export interface components {
              * @enum {string}
              */
             origin: "one_period" | "day";
+            /**
+             * Queue Position
+             * @description The day run's place in the queue, 1 first; set only when `queued`.
+             */
+            queue_position: number | null;
             /** Rules */
             rules: components["schemas"]["PricingRuleResultResource"][];
             /**
@@ -1704,8 +1743,23 @@ export interface components {
              */
             slots: components["schemas"]["PricingSlotResource"][];
             /**
+             * Slots Ended
+             * @description How many slots of the running day run have ended; set only when `running`.
+             */
+            slots_ended: number | null;
+            /**
+             * Slots Priced
+             * @description How many slots are priced.
+             */
+            slots_priced: number;
+            /**
+             * Slots Total
+             * @description How many slots the version's day has.
+             */
+            slots_total: number;
+            /**
              * State
-             * @description Derived from the status and the version's last run.
+             * @description Derived from the day run, the slots and the active run (version_state).
              * @enum {string}
              */
             state: "draft" | "queued" | "running" | "failed" | "cancelled" | "result";
@@ -1755,6 +1809,65 @@ export interface components {
              * @description The slot's time, `HHMM`.
              */
             slot: string;
+        };
+        /** PricingVersionSlotList */
+        PricingVersionSlotList: {
+            /** Queue Position */
+            queue_position: number | null;
+            /**
+             * Slots
+             * @description In slot order.
+             */
+            slots: components["schemas"]["PricingVersionSlotResource"][];
+            /** Slots Ended */
+            slots_ended: number | null;
+            /** Slots Priced */
+            slots_priced: number;
+            /** Slots Total */
+            slots_total: number;
+            /**
+             * State
+             * @description The version's state, as on the version (version_state).
+             * @enum {string}
+             */
+            state: "draft" | "queued" | "running" | "failed" | "cancelled" | "result";
+        };
+        /**
+         * PricingVersionSlotResource
+         * @description One slot of a pricing version, its state merged across the version's pricing runs.
+         */
+        PricingVersionSlotResource: {
+            /** @description The step the slot is in while it is running; null in every other state. */
+            current_step: components["schemas"]["StepName"] | null;
+            failure: components["schemas"]["RunSlotFailureResource"] | null;
+            /** Is Last */
+            is_last: boolean;
+            /**
+             * Level
+             * @description The slot's demand level, in percent of the baseline.
+             */
+            level: number;
+            /**
+             * Priced
+             * @description True when the slot has a solve with a solution and both simulations under one same rule.
+             */
+            priced: boolean;
+            /**
+             * Run Id
+             * @description The run the state comes from; null for a slot no run touched.
+             */
+            run_id: string | null;
+            /**
+             * Slot
+             * @description The slot's time, `HHMM`.
+             */
+            slot: string;
+            /**
+             * State
+             * @description Its state in the active pricing run that planned it; else `done` when priced; else `failed` or `not_run` from the latest ended run that touched it.
+             * @enum {string}
+             */
+            state: "waiting" | "running" | "done" | "failed" | "not_run";
         };
         /**
          * ProblemDetails
@@ -4049,7 +4162,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description `rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its goal and value), `date_not_set` (the version's day has no date), `run_active` (`run_id` is the run), `already_run` or `bike_feed_live` (the trip planner the worker reports reads a live bike feed) */
+            /** @description `rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its goal and value), `date_not_set` (the version's day has no date), `run_active` (`run_id` is the run), `already_run` (the version has a day run, or was priced as one period) or `bike_feed_live` (the trip planner the worker reports reads a live bike feed) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4195,6 +4308,125 @@ export interface operations {
                 };
             };
             /** @description `component_unavailable`: no worker runs, or storage is down; `reasons` names each */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listPricingVersionSlots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pricing_version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PricingVersionSlotList"];
+                };
+            };
+            /** @description No pricing version has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request is not valid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    runPricingVersionSlot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pricing_version_id: string;
+                slot: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The slot's run is queued (scope `slot`); the body is the run */
+            202: {
+                headers: {
+                    /** @description The run */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunResource"];
+                };
+            };
+            /** @description No pricing version has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The first in this order: `no_day_run` (a draft, or no ended day run), `date_not_served` (the day run failed: the trip planner does not serve its date), `run_active` (`run_id` is the run), `slot_priced`, `graph_changed` (the trip planner's graph is not the one the day run used, or none is known) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description `slot_unknown`: `slot` names no slot of the version */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description `component_unavailable`: the worker has not reported the trip planner (before `graph_changed`), or a component a pricing run needs is not available; `reasons` names each */
             503: {
                 headers: {
                     [name: string]: unknown;

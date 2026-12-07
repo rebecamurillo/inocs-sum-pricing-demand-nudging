@@ -21,6 +21,7 @@ const PACED_DISTANCE_M = 961;
 // artefact is kept.
 const FAILING_DISTANCE_M = 950;
 const FAILED_SLOT_DISTANCE_M = 962;
+const RERUN_SLOT_DISTANCE_M = 963;
 const RUN_TIMEOUT_MS = 60_000;
 
 /** Three slots, 08:00, 09:00 and 10:00, on a date the fake trip planner serves. */
@@ -42,6 +43,17 @@ interface SlotFailureAnswer {
     failure: { step: string; code: string; reason: string; hub_pairs: number | null } | null;
   }[];
 }
+
+/** `GET /pricing-versions/{id}/slots` (story h2-4). */
+interface VersionSlotsAnswer {
+  slots: { slot: string; state: string; priced: boolean; run_id: string | null }[];
+  state: string;
+  slots_priced: number;
+  slots_total: number;
+}
+
+const slotsOf = async (request: APIRequestContext, id: string): Promise<VersionSlotsAnswer> =>
+  (await (await request.get(`/api/v1/pricing-versions/${id}/slots`)).json()) as VersionSlotsAnswer;
 
 const runOf = async (request: APIRequestContext, id: string): Promise<PricingRunAnswer> =>
   (await (await request.get(`/api/v1/runs/${id}`)).json()) as PricingRunAnswer;
@@ -329,5 +341,89 @@ test.describe('Day run · API', () => {
       ['traveller_simulation', 'cancelled', null],
     ]);
     expect(answer.slots[0]?.failure).toBeNull();
+  });
+
+  test('Day run · a failed slot runs again alone; the version stays a result and becomes whole', async ({
+    request,
+    control,
+  }) => {
+    const built = await buildFakeInstance(request, control, RERUN_SLOT_DISTANCE_M);
+    await control.setPricingModel({
+      fail_at: { step: 'pricing_model', code: 'solver_no_solution', slot: '0900' },
+    });
+    const version = await createPricingVersion(request, built.version, { day: THREE_SLOT_DAY });
+    const queued = await request.post(`/api/v1/pricing-versions/${version.id}/runs`);
+    expect(queued.status()).toBe(202);
+    await waitForRun(request, ((await queued.json()) as PricingRunAnswer).id, 'succeeded');
+
+    const failed = await slotsOf(request, version.id);
+    expect(failed.slots.map((slot) => [slot.slot, slot.state, slot.priced])).toEqual([
+      ['0800', 'done', true],
+      ['0900', 'failed', false],
+      ['1000', 'done', true],
+    ]);
+    expect([failed.state, failed.slots_priced, failed.slots_total]).toEqual(['result', 2, 3]);
+
+    // The slot runs again alone, held at its pricing model so it is seen running.
+    await control.setPricingModel({ hold_at: 'pricing_model', hold_slot: '0900' });
+    const rerun = await request.post(`/api/v1/pricing-versions/${version.id}/slots/0900/runs`);
+    expect(rerun.status()).toBe(202);
+    const rerunRun = (await rerun.json()) as PricingRunAnswer;
+    expect(rerun.headers().location).toBe(`/api/v1/runs/${rerunRun.id}`);
+    expect(rerunRun).toMatchObject({ kind: 'pricing', scope: 'slot', slot: '0900' });
+    expect(rerunRun.steps.map((step) => [step.step, step.slot])).toEqual(
+      SLOT_STEPS.map((step) => [step, '0900']),
+    );
+    await expect
+      .poll(
+        async () => {
+          const answer = await slotsOf(request, version.id);
+          return [
+            answer.slots.map((slot) => [slot.slot, slot.state]),
+            answer.state,
+            answer.slots_priced,
+            answer.slots_total,
+          ];
+        },
+        { timeout: RUN_TIMEOUT_MS, message: 'the 09:00 slot runs again, the version a result' },
+      )
+      .toEqual([
+        [
+          ['0800', 'done'],
+          ['0900', 'running'],
+          ['1000', 'done'],
+        ],
+        'result',
+        2,
+        3,
+      ]);
+    await control.releaseRun(rerunRun.id);
+    await waitForRun(request, rerunRun.id, 'succeeded');
+
+    const whole = await slotsOf(request, version.id);
+    expect(whole.slots.map((slot) => [slot.slot, slot.state, slot.priced])).toEqual([
+      ['0800', 'done', true],
+      ['0900', 'done', true],
+      ['1000', 'done', true],
+    ]);
+    expect([whole.state, whole.slots_priced, whole.slots_total]).toEqual(['result', 3, 3]);
+    const read = (await (await request.get(`/api/v1/pricing-versions/${version.id}`)).json()) as {
+      state: string;
+      slots_priced: number;
+      slots_total: number;
+    };
+    expect([read.state, read.slots_priced, read.slots_total]).toEqual(['result', 3, 3]);
+
+    // The day never runs again, and a priced slot does not either.
+    const day = await request.post(`/api/v1/pricing-versions/${version.id}/runs`);
+    expect([day.status(), ((await day.json()) as { code: string }).code]).toEqual([
+      409,
+      'already_run',
+    ]);
+    const priced = await request.post(`/api/v1/pricing-versions/${version.id}/slots/0900/runs`);
+    expect([priced.status(), ((await priced.json()) as { code: string }).code]).toEqual([
+      409,
+      'slot_priced',
+    ]);
   });
 });

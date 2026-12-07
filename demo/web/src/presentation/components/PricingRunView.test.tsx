@@ -369,8 +369,7 @@ describe('PricingRunView failed', () => {
       failure: { step, code, reason },
     });
 
-  it('names the step, the reason in words and offers to run again from it', async () => {
-    const user = userEvent.setup();
+  it('names the step and the reason in words and offers no run again of the day', async () => {
     const { pricing } = mount({
       version: versionC({ state: 'failed' }),
       runs: [failedRun('solver_no_solution', 'the solver found no solution (status INFEASIBLE)')],
@@ -384,16 +383,15 @@ describe('PricingRunView failed', () => {
     expect(screen.queryByText(/time limit/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Open the run's log")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Run again from Pricing model' }));
-
-    await waitFor(() => {
-      expect(pricing.versions().find((version) => version.id === 'geneva-3km.v1.C')?.state).toBe(
-        'queued',
-      );
-    });
+    // A failed day is completed slot by slot: no "Run again from {Step}" (story h2-4).
+    expect(screen.queryByRole('button', { name: /^Run again/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Duplicate' })).toBeVisible();
+    expect(pricing.versions().find((version) => version.id === 'geneva-3km.v1.C')?.state).toBe(
+      'failed',
+    );
   });
 
-  it('offers to run again from the traveller simulation when it broke its check', async () => {
+  it('offers no run again from the traveller simulation when it broke its check', async () => {
     mount({
       version: versionC({ state: 'failed' }),
       runs: [
@@ -405,9 +403,10 @@ describe('PricingRunView failed', () => {
       ],
     });
 
+    expect(await screen.findByRole('button', { name: 'Duplicate' })).toBeVisible();
     expect(
-      await screen.findByRole('button', { name: 'Run again from Traveller simulation' }),
-    ).toBeVisible();
+      screen.queryByRole('button', { name: 'Run again from Traveller simulation' }),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByText(
         "Traveller simulation failed: the traveller simulation broke its check (the travellers of a pair do not add up); nothing was stored. The pricing model's result is kept. Steps before it are kept.",
@@ -469,7 +468,7 @@ describe('PricingRunView failed', () => {
 });
 
 describe('PricingRunView cancelled', () => {
-  it('writes where the run stopped and offers "Run again" and "Duplicate"', async () => {
+  it('writes where a claimed run stopped and offers "Duplicate", not "Run again"', async () => {
     mount({
       version: versionC({ state: 'cancelled' }),
       runs: [
@@ -489,10 +488,40 @@ describe('PricingRunView cancelled', () => {
         'Run cancelled during Pricing model on 27 Nov 2026. Steps before it are kept.',
       ),
     ).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Run again' })).toBeVisible();
+    // The run started: its day is completed slot by slot (story h2-4).
+    expect(screen.queryByRole('button', { name: 'Run again' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Duplicate' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Delete…' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Running…' })).not.toBeInTheDocument();
+  });
+
+  it('offers "Run again" for a run cancelled while queued and never claimed, and sends it', async () => {
+    const user = userEvent.setup();
+    const { pricing } = mount({
+      // A version whose origin is a day (the sample's is the one period, which never runs again).
+      version: versionC({ state: 'cancelled', origin: 'day' }),
+      runs: [
+        pricingRun({
+          state: 'cancelled',
+          attempt: 1,
+          startedAt: null,
+          finishedAt: new Date('2026-11-27T10:00:00Z'),
+          steps: [
+            sampleStep({ step: 'pricing_model', number: 5, state: 'cancelled', startedAt: null }),
+            sampleStep({ step: 'traveller_simulation', number: 6 }),
+          ],
+        }),
+      ],
+    });
+
+    expect(await screen.findByRole('button', { name: 'Duplicate' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Run again' }));
+
+    await waitFor(() => {
+      expect(pricing.versions().find((version) => version.id === 'geneva-3km.v1.C')?.state).toBe(
+        'queued',
+      );
+    });
   });
 
   it('names the step the cancel stopped and writes its line as cancelled', async () => {

@@ -3,7 +3,7 @@ import { groupThousands } from './l1-text';
 import { ALL_FIELDS, goalText } from './pricing-goals-text';
 import type { PricingVersion } from './pricing-version';
 import type { StepName } from './city-instance';
-import type { RunStep } from './run';
+import type { Run, RunStep } from './run';
 import { failureReason, formatDuration, STEP_NAMES } from './run-text';
 
 export const PRICING_RUN_BRIEF =
@@ -184,8 +184,18 @@ export function pricingFailureReason(code: string, stored: string): string {
   }
 }
 
-export function runAgainLabel(failedStep: 'pricing_model' | 'traveller_simulation'): string {
-  return `Run again from ${STEP_NAMES[failedStep]}`;
+/**
+ * Whether a pricing version's cancelled card offers "Run again": only for a day run cancelled
+ * while queued and never claimed (no start, first attempt), of a version whose origin is a day.
+ * Every other day run is completed slot by slot; a migrated version never runs again.
+ */
+export function offersRunAgain(run: Run, version: PricingVersion): boolean {
+  return (
+    run.state === 'cancelled' &&
+    run.startedAt === null &&
+    run.attempt === 1 &&
+    version.origin === 'day'
+  );
 }
 
 /** "✓ Version C: result ready", the run line when a pricing run ended while another view was open. */

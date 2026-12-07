@@ -1,4 +1,5 @@
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -6,6 +7,7 @@ import pytest
 from pricing_demo.application.ports.artifacts import Artifact
 from pricing_demo.application.ports.pricing_solver import PricingSolver, SolveOutcome, SolveRequest
 from pricing_demo.application.ports.step_executor import StopSignal
+from pricing_demo.domain.build_plan import graph_manifest_sha256
 from pricing_demo.domain.day_runs import slot_failure_code
 from pricing_demo.domain.derived_result import DERIVATION_VERSION
 from pricing_demo.domain.failure_codes import (
@@ -13,15 +15,22 @@ from pricing_demo.domain.failure_codes import (
     SOLVER_SIZE_LIMITED,
 )
 from pricing_demo.domain.pricing_keys import KEPT_SOLVE_REASON
-from pricing_demo.domain.pricing_versions import new_draft_goals
+from pricing_demo.domain.pricing_versions import AlreadyRun, new_draft_goals
 from pricing_demo.domain.run_recovery import STAGE_ERROR
 from pricing_demo.domain.runs import RunKind, RunState, StepName, StepState
 from pricing_demo.domain.solves import Solve
-from pricing_demo.domain.system_status import ComponentName, ComponentState
+from pricing_demo.domain.system_status import ComponentName, ComponentState, ComponentStatus
 from pricing_demo.infrastructure.fakes.solves import InMemorySolves
-from tests.support.pricing_runs import PricingRig, model_step, simulation_step, slot_id_of
+from tests.support.builds import MANIFEST
+from tests.support.pricing_runs import (
+    SLOT,
+    PricingRig,
+    model_step,
+    simulation_step,
+    slot_id_of,
+)
 from tests.support.pricing_versions import ONE_SLOT_DAY
-from tests.support.runs import make_run, step
+from tests.support.runs import T0, make_run, step
 
 
 @pytest.fixture
@@ -167,8 +176,16 @@ def test_run_again_after_a_failure_solves_and_the_run_succeeds(rig: PricingRig) 
     version = rig.version()
     failed = rig.run(version)
     rig.settings.set_pricing_model(None)
+    # A slot re-run needs the trip planner reported and the day run's manifest hash (story
+    # h2-4 criterion 1); the rig's worker records no hash at the claim.
+    rig.rig.reports.write(ComponentStatus.ready(ComponentName.TRIP_PLANNER), "w-1", T0)
+    rig.rig.runs.update(
+        failed.id, lambda run: replace(run, graph_manifest_sha256=graph_manifest_sha256(MANIFEST))
+    )
 
-    again = rig.run(version)
+    queued = rig.rig.run_pricing_slot.execute(version, SLOT)
+    assert rig.process.execute() is True
+    again = rig.stored(queued.id)
 
     assert (failed.state, again.state) == (RunState.FAILED, RunState.SUCCEEDED)
     assert [item.state for item in again.steps] == [
@@ -177,6 +194,9 @@ def test_run_again_after_a_failure_solves_and_the_run_succeeds(rig: PricingRig) 
         StepState.DONE,
         StepState.DONE,
     ]
+    # The day ran once: running it again is refused (story h2-4 criterion 2).
+    with pytest.raises(AlreadyRun):
+        rig.rig.run_pricing.execute(version)
 
 
 def test_a_stopped_step_writes_nothing_and_leaves_no_working_directory(

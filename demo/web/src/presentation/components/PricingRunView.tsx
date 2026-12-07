@@ -11,8 +11,8 @@ import {
   openMeanwhileLabel,
   previousFinished,
   pricingFailureReason,
+  offersRunAgain,
   pricingModelLine,
-  runAgainLabel,
   simulationLine,
   stoppedStep,
   type PricingStepLine,
@@ -238,14 +238,6 @@ function Card({
       <div className={styles.actions}>
         <button
           type="button"
-          className={styles.primary}
-          disabled={pricing.run.isPending}
-          onClick={runAgain}
-        >
-          {runAgainLabel(failedKey)}
-        </button>
-        <button
-          type="button"
           className={styles.secondary}
           disabled={pricing.duplicate.isPending}
           onClick={duplicate}
@@ -264,14 +256,16 @@ function Card({
   } else if (run.state === 'cancelled') {
     bar = (
       <div className={styles.actions}>
-        <button
-          type="button"
-          className={styles.primary}
-          disabled={pricing.run.isPending}
-          onClick={runAgain}
-        >
-          {RUN_AGAIN}
-        </button>
+        {offersRunAgain(run, version) && (
+          <button
+            type="button"
+            className={styles.primary}
+            disabled={pricing.run.isPending}
+            onClick={runAgain}
+          >
+            {RUN_AGAIN}
+          </button>
+        )}
         <button
           type="button"
           className={styles.secondary}

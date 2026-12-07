@@ -92,7 +92,17 @@ Every error body is a problem document (RFC 9457, `application/problem+json`):
   `component_unavailable`
   (each missing component with its reason) and `pricing_version_ids` on `has_pricing_versions`
   (the pricing versions that block a deletion, in letter order). `already_run` (409) has no
-  extension member: the version's result exists. `no_result` (409: the version has no succeeded
+  extension member: the version has its day run (a claimed or still queued day run, whatever
+  its end, or the version was priced as one period); a failed slot runs again alone through
+  `POST /pricing-versions/{id}/slots/{HHMM}/runs`, which answers, the first that holds,
+  `404 pricing_version_not_found`, `422 slot_unknown`, `409 no_day_run` (a draft, or no ended
+  day run), `409 date_not_served` (on this route only: the day run failed because the trip
+  planner does not serve its date), `409 run_active`, `409 slot_priced` (the slot already has a
+  solve with a solution and both simulations), `503 component_unavailable` (the worker has not
+  reported the trip planner), `409 graph_changed` (no graph manifest known, none recorded by the
+  day run, or another one) and `503 component_unavailable` (a component a pricing run needs).
+  None of `no_day_run`, `date_not_served`, `slot_priced` and `graph_changed` has an extension
+  member. `no_result` (409: the version has no succeeded
   pricing run to simulate again) and `simulation_current` (409: both schemes already have a
   simulation under the current rule) have none either. `no_result` is also a 404, on the three
   result routes (`/result`, `/hub-pair-results`, `/hub-results`): the version's latest pricing run

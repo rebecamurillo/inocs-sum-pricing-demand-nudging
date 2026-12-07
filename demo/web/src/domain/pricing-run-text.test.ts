@@ -10,15 +10,15 @@ import {
   openMeanwhileLabel,
   previousFinished,
   pricingFailureReason,
+  offersRunAgain,
   pricingModelLine,
-  runAgainLabel,
   runLineResultReady,
   simulationLine,
   statusInWords,
   stoppedStep,
 } from './pricing-run-text';
 import type { PricingGoals, PricingVersion } from './pricing-version';
-import type { RunStep } from './run';
+import type { Run, RunStep } from './run';
 import { cancelQuestion, queuedSentence, subjectName } from './run-text';
 
 const GOALS: PricingGoals = {
@@ -254,9 +254,33 @@ describe('failures', () => {
     expect(checkOf('broke its check: a b.')).toBe('a b');
   });
 
-  it('names the step to run again from', () => {
-    expect(runAgainLabel('pricing_model')).toBe('Run again from Pricing model');
-    expect(runAgainLabel('traveller_simulation')).toBe('Run again from Traveller simulation');
+  it('offers "Run again" only for a never-claimed cancelled day run of a day version', () => {
+    const AT = new Date('2026-12-07T10:00:00Z');
+    const run = (overrides: Partial<Run>): Run => ({
+      id: 'run-1',
+      kind: 'pricing',
+      subject: { type: 'pricing_version', id: 'geneva-3km.v1.D' },
+      state: 'cancelled',
+      attempt: 1,
+      queuedAt: AT,
+      startedAt: null,
+      finishedAt: AT,
+      serverTime: AT,
+      queuePosition: null,
+      runner: { alive: true, lastHeartbeatAt: AT },
+      steps: [],
+      failure: null,
+      ...overrides,
+    });
+    const day = samplePricingDraft({ origin: 'day' });
+    const migrated = samplePricingDraft({ origin: 'one_period' });
+
+    expect(offersRunAgain(run({ state: 'failed', startedAt: AT }), day)).toBe(false);
+    expect(offersRunAgain(run({ startedAt: AT }), day)).toBe(false);
+    // Queued again after a restart, then cancelled: it was claimed.
+    expect(offersRunAgain(run({ attempt: 2 }), day)).toBe(false);
+    expect(offersRunAgain(run({}), migrated)).toBe(false);
+    expect(offersRunAgain(run({}), day)).toBe(true);
   });
 });
 

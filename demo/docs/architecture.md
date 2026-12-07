@@ -358,8 +358,18 @@ or `is_last`, or a delete of a sealed version's slot while the version row exist
 version still removes its slots by the cascade). `PATCH` answers the rule results of
 `domain/pricing_rules.py` (every amount 0 or more, options shown at least 1), each failure
 naming its value. The state of a
-version (`draft`, `queued`, `running`, `failed`, `cancelled`, `result`) is derived from its
-status and its last run. `runs.pricing_version_id` is a foreign key to `pricing_versions.id`.
+version (`draft`, `queued`, `running`, `failed`, `cancelled`, `result`) is `version_state`
+(`domain/pricing_versions.py`), the first rule that holds: `draft` when not sealed; `queued`
+(with `queue_position`) or `running` (with `slots_ended`) while its day run is; `result` once a
+slot is priced (`slots_priced` of `slots_total`); `cancelled` when it has no day run or its day
+run was cancelled before a slot ended; `failed` otherwise. Its day run is its latest `pricing`
+run of scope `day` that a worker claimed (`was_claimed`) or that is still queued; a slot re-run
+never moves a `failed` or `cancelled` version except to `result` when it prices its slot. A
+slot is priced (`is_priced`, `domain/slot_states.py`) when it has a solve with a solution and
+both simulations under one same rule, of any rule version. `GET
+/pricing-versions/{id}/slots` (`ListPricingVersionSlots`) answers each slot merged across the
+pricing runs by `merged_slot_state` (its state in the active run, else `done` when priced,
+else from the latest ended run that touched it) and the same state fields. `runs.pricing_version_id` is a foreign key to `pricing_versions.id`.
 Deleting a pricing version removes its slots (with the `slot_steps` rows of its slots), finished
 runs and their steps in one transaction (`run_active` while a run of it is queued or running). `DELETE` of an instance
 version or of a city instance answers 409 `has_pricing_versions` (with `pricing_version_ids`)
@@ -370,8 +380,9 @@ while pricing versions exist, unless `?including_pricing_versions=true` is sent.
 `POST /api/v1/pricing-versions/{id}/runs` (`RunPricingVersion`) checks, in this order, that the
 version exists (`pricing_version_not_found`), that a draft breaks no rule (`rule_broken`, whose
 problem document carries `pricing_failures`), that its day has a date (`date_not_set`), that no
-run of it is queued or running (`run_active`), that its last run has not succeeded
-(`already_run`) and that `can_run_pricing` holds (`component_unavailable`: storage, the runner,
+run of it is queued or running (`run_active`), that a sealed version has no day run and was
+not priced as one period (`already_run`), that the trip planner the worker reports reads the
+frozen bike feed (`bike_feed_live`) and that `can_run_pricing` holds (`component_unavailable`: storage, the runner,
 the package and the solver; the trip planner is not needed: each slot's routes step fails on its
 own while it is down). It then, in one transaction (`PricingVersions.queue_run`, under the
 version's row lock), seals the draft when its goals are still the ones checked and inserts a
@@ -394,7 +405,16 @@ same date and slot time, or an earlier run). Either way the slot's `slot_steps` 
 (`Artifacts.link_slot`, an upsert) before the step's end is recorded; a day run never links an
 artefact to the instance version, and the slot's pricing model and simulation read its instance
 through that row.
-"Run again" is the same request on a sealed version whose last run failed or was cancelled.
+A day never runs again once it has a day run, whatever its end: a failed slot runs again alone
+through `POST /api/v1/pricing-versions/{id}/slots/{HHMM}/runs` (`RunPricingSlot`), a `pricing`
+run of scope `slot` with that slot's four steps (`plan_day_run` of the one slot; steps whose
+artefact is stored come back `kept`) that carries the day run's `graph_manifest_sha256`, so its
+routes step fails `graph_changed` on another graph. Its refusals, in order:
+`pricing_version_not_found`, `slot_unknown`, `no_day_run`, `date_not_served`, `run_active`,
+`slot_priced`, `component_unavailable` when the worker has not reported the trip planner,
+`graph_changed` (no manifest, none recorded by the day run, or another hash) and
+`component_unavailable` by `can_run_pricing`. "Run again" (the same request as the first run)
+stays only for a day run cancelled while queued and never claimed, which is no day run.
 
 The worker registers two executors (`worker/main.py`, `register_pricing_steps`); each is also the
 step's keeper.
@@ -850,7 +870,9 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   by `StepDurations` (API, `application/step_durations.py`) from the same data set and radius as
   the version's own. Every sentence is built in `domain/pricing-run-text.ts` (the failure
   reasons map the API's codes: the status of `solver_no_solution` is read from the stored
-  reason). "Duplicate" posts `based_on`; "Run again" posts the run again. When the followed run
+  reason). "Duplicate" posts `based_on`; the failed card offers no run again (a failed slot runs
+  again alone); the cancelled card's "Run again" posts the run again only when
+  `offersRunAgain(run, version)` holds (cancelled while queued and never claimed, `origin` `day`). When the followed run
   succeeds the view navigates once to `#/lab/{instance version}/result/{letter}`; elsewhere
   `useEndedRun` (the generalised `useEndedBuild`) makes `RunLine` write "✓ Version {letter}:
   result ready · Open". The fake pricing model holds `pricing_model` through `hold_at` like a

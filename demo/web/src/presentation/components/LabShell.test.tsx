@@ -1284,7 +1284,10 @@ describe('LabShell · pricing versions', () => {
         "Pricing model failed: Gurobi's size-limited licence cannot solve this instance. Steps before it are kept.",
       ),
     ).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Run again from Pricing model' })).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: 'Run again from Pricing model' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Duplicate' })).toBeVisible();
     cleanup();
 
     render('#/lab/geneva-3km.v1/pricing/E');
