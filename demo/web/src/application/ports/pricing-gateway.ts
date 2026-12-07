@@ -6,6 +6,7 @@ import type {
 } from '../../domain/pricing-result';
 import type { Showcase } from '../../domain/showcase';
 import type { Comparison } from '../../domain/comparison';
+import type { Day } from '../../domain/day';
 import type {
   PricingChanges,
   PricingVersion,
@@ -59,6 +60,12 @@ export interface PricingGateway {
    * choice to the API); null when no slot has one (the API's 404 `no_result`).
    */
   result(id: string, period?: string | null): Promise<PricingResult | null>;
+  /**
+   * The day of a version whose day run has started (`GET …/day`), for Results for full day; null
+   * when the API has no version by this id (404) or the version has no day to show yet (409
+   * `no_result`).
+   */
+  day(id: string): Promise<Day | null>;
   /** The result marked for the home page; null when none is marked (the API's 404, either code). */
   getShowcase(): Promise<Showcase | null>;
   /** Makes the version's result for the slot (`HHMM`) the home page's showcase; rejects on no answer or any error status. */

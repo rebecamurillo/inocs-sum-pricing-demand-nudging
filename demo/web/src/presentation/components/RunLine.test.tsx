@@ -72,7 +72,7 @@ function mount(
   openPricingId: string | null = null,
   pricing: PricingGateway = fakePricingGateway(),
 ) {
-  const onOpenResult = vi.fn();
+  const onOpenDay = vi.fn();
   const gateways: Gateways = {
     systemStatus: { load: () => Promise.reject(new Error('not called')) },
     layoutPreferences: { load: vi.fn(), save: vi.fn() },
@@ -92,7 +92,7 @@ function mount(
           openVersionId={open}
           openPricingId={openPricingId}
           onOpen={onOpen}
-          onOpenResult={onOpenResult}
+          onOpenDay={onOpenDay}
         />
       </GatewaysProvider>
     </QueryClientProvider>
@@ -101,7 +101,7 @@ function mount(
   return {
     runs,
     onOpen,
-    onOpenResult,
+    onOpenDay,
     client,
     rerender: (open: string | null) => {
       rendered.rerender(view(open));
@@ -309,10 +309,10 @@ describe('RunLine · a pricing run', () => {
     expect(await screen.findByText('● Version C · the runner is not answering')).toBeVisible();
   });
 
-  it('says the day is ready when the run ended elsewhere, and "Open" opens its first priced slot', async () => {
+  it('says the day is ready when the run ended elsewhere, and "Open" opens its Results for full day', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const { runs, onOpenResult } = mount(fakeRunGateway([pricing()]), null, vi.fn(), null, ended());
+    const { runs, onOpenDay } = mount(fakeRunGateway([pricing()]), null, vi.fn(), null, ended());
     await screen.findByText(/^● Version C · slot 2 of 3/);
 
     runs.put(pricing({ state: 'succeeded' }));
@@ -323,7 +323,7 @@ describe('RunLine · a pricing run', () => {
     expect(await screen.findByText(/^✓ Version C: day ready · 2 of 3 slots ·/)).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Open' }));
 
-    expect(onOpenResult).toHaveBeenCalledWith('geneva-3km', 1, 'C', '0930');
+    expect(onOpenDay).toHaveBeenCalledWith('geneva-3km', 1, 'C');
     expect(screen.getByText('No run in progress')).toBeVisible();
   });
 

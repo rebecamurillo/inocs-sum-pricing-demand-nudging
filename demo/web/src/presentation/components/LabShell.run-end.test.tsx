@@ -1,10 +1,12 @@
 import { emptyTrips } from '../../application/ports/fake-trip-gateway';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fakeCityInstances } from '../../application/ports/fake-city-instance-gateway';
 import {
   fakePricingGateway,
+  sampleDayOf,
   sampleSealedPricing,
   sampleVersionSlots,
 } from '../../application/ports/fake-pricing-gateway';
@@ -50,6 +52,7 @@ describe('LabShell · the end of a pricing run on its own L-2', () => {
       list: () => Promise.resolve([version]),
       get: () => Promise.resolve(version),
       slots: () => Promise.resolve(sampleVersionSlots(version)),
+      day: () => Promise.resolve(sampleDayOf(version)),
     };
     const runs = fakeRunGateway([runningA]);
     const gateways: Gateways = {
@@ -97,5 +100,12 @@ describe('LabShell · the end of a pricing run on its own L-2', () => {
     expect(screen.getByRole('button', { name: 'Open the results for full day' })).toBeVisible();
     // S-2 stays on its ended state: the end of a run never navigates by itself.
     expect(window.location.hash).toBe('#/lab/geneva-3km.v1/pricing/A');
+
+    // Its way on is "Open the results for full day": Results for full day of the version.
+    await userEvent.click(screen.getByRole('button', { name: 'Open the results for full day' }));
+    expect(window.location.hash).toBe('#/lab/geneva-3km.v1/day/A');
+    expect(
+      await screen.findByRole('heading', { name: 'Results for full day · Version A · Version A' }),
+    ).toBeVisible();
   });
 });

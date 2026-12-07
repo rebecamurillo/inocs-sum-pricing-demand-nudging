@@ -1,11 +1,5 @@
 import type { InstanceMenuEntry } from '../../domain/city-instance';
-import {
-  currentSlot,
-  firstPricedSlot,
-  runLineDay,
-  runLineDayReady,
-  runStartedAt,
-} from '../../domain/day-run-text';
+import { currentSlot, runLineDay, runLineDayReady, runStartedAt } from '../../domain/day-run-text';
 import { runLineResultReady } from '../../domain/pricing-run-text';
 import type { Run } from '../../domain/run';
 import {
@@ -37,7 +31,7 @@ export function RunLine({
   openVersionId,
   openPricingId = null,
   onOpen,
-  onOpenResult,
+  onOpenDay,
   className,
   tracker,
 }: {
@@ -47,13 +41,8 @@ export function RunLine({
   /** The id of the pricing version whose L-2 or result is the open view; null for any other view. */
   openPricingId?: string | null;
   onOpen: (instanceId: string, number: number) => void;
-  /** "Open" on a pricing run that ended: the result route of the version at its first priced slot. */
-  onOpenResult?: (
-    instanceId: string,
-    number: number,
-    letter: string,
-    period: string | null,
-  ) => void;
+  /** "Open" on a pricing run that ended: the version's Results for full day. */
+  onOpenDay?: (instanceId: string, number: number, letter: string) => void;
   className?: string;
   /** The ended run, remembered by a component that stays mounted while the menu is closed. */
   tracker?: EndedRunTracker;
@@ -62,7 +51,7 @@ export function RunLine({
   // Without a tracker from a component that stays mounted, the line remembers on its own.
   const own = useEndedRun([openVersionId, openPricingId], tracker === undefined);
   const { ended, clear } = tracker ?? own;
-  // A day run or a slot re-run that ended: its day's slots give the counts and the first priced slot.
+  // A day run or a slot re-run that ended: its day's slots give the counts.
   const endedDay = ended?.kind === 'pricing' ? ended.subject.id : null;
   const daySlots = usePricingSlots(endedDay, false).data ?? null;
 
@@ -78,7 +67,6 @@ export function RunLine({
     readonly number: number;
     readonly letter: string | null;
   } | null = null;
-  let period: string | null = null;
   if (head !== null) {
     const name = subjectName(head, entries);
     const elapsed = elapsedSeconds(
@@ -109,7 +97,6 @@ export function RunLine({
         : ended.kind === 'pricing' && daySlots !== null
           ? runLineDayReady(letterOf(ended), daySlots.slotsPriced, daySlots.slotsTotal)
           : runLineResultReady(subjectName(ended, entries));
-    period = ended.kind === 'pricing' && daySlots !== null ? firstPricedSlot(daySlots.slots) : null;
     for (const entry of entries) {
       for (const version of entry.versions) {
         if (ended.subject.type === 'instance_version' && version.id === ended.subject.id) {
@@ -140,7 +127,7 @@ export function RunLine({
             onClick={() => {
               clear();
               if (open.letter === null) onOpen(open.instanceId, open.number);
-              else onOpenResult?.(open.instanceId, open.number, open.letter, period);
+              else onOpenDay?.(open.instanceId, open.number, open.letter);
             }}
           >
             Open

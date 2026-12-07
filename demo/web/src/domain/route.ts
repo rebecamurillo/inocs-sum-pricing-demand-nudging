@@ -14,6 +14,7 @@ export type LabRoute = WithPeriod &
     | { readonly kind: 'instance'; readonly instance: InstanceVersionRef }
     | { readonly kind: 'pricing'; readonly instance: InstanceVersionRef; readonly letter: string }
     | { readonly kind: 'result'; readonly instance: InstanceVersionRef; readonly letter: string }
+    | { readonly kind: 'day'; readonly instance: InstanceVersionRef; readonly letter: string }
     | {
         readonly kind: 'compare';
         readonly instance: InstanceVersionRef;
@@ -83,7 +84,7 @@ function parsePath(
     const letters = parseLetters(third);
     return letters === null ? unparsable : { kind: 'compare', instance, letters, period };
   }
-  if ((second === 'pricing' || second === 'result') && LETTER.test(third)) {
+  if ((second === 'pricing' || second === 'result' || second === 'day') && LETTER.test(third)) {
     return { kind: second, instance, letter: third, period };
   }
   return unparsable;
@@ -121,6 +122,15 @@ export function compareRoute(
   return { kind: 'compare', instance, letters: [...new Set(letters)].sort(), period };
 }
 
+/** Results for full day (S-3) of one pricing version; `period` names the selected slot. */
+export function dayRoute(
+  instance: InstanceVersionRef,
+  letter: string,
+  period: string | null,
+): LabRoute {
+  return { kind: 'day', instance, letter, period };
+}
+
 /** L-5 for one finished pricing version; `period` null leaves the choice to the version. */
 export function travellerRoute(
   instance: InstanceVersionRef,
@@ -144,6 +154,8 @@ function serialisePath(route: LabRoute): string {
       return `/${serialiseInstance(route.instance)}/pricing/${route.letter}`;
     case 'result':
       return `/${serialiseInstance(route.instance)}/result/${route.letter}`;
+    case 'day':
+      return `/${serialiseInstance(route.instance)}/day/${route.letter}`;
     case 'compare':
       return `/${serialiseInstance(route.instance)}/compare/${route.letters.join(',')}`;
     case 'traveller':

@@ -284,6 +284,19 @@ describe('DayRunView ended with a slot not priced', () => {
     expect(cell('09:30').getByRole('button', { name: 'Run this slot again' })).toBeVisible();
   });
 
+  it('opens Results for full day from "Open the results for full day"', async () => {
+    const user = userEvent.setup();
+    const { onNavigate } = mount({ version: result, runs: [ended], slots: slotsOf(result, ended) });
+
+    await user.click(await screen.findByRole('button', { name: 'Open the results for full day' }));
+    expect(onNavigate).toHaveBeenCalledWith({
+      kind: 'day',
+      instance: { instanceId: 'geneva-3km', version: 1 },
+      letter: 'A',
+      period: null,
+    });
+  });
+
   it('leaves the duration out of the note on a first run', async () => {
     mount({
       version: result,

@@ -76,3 +76,14 @@
   color: var(--ink-2);
   font-size: 0.78em;
 }
+
+/* The two children of the open version with a result, indented under its row. */
+.children {
+  padding-left: 1.375rem;
+}
+
+.childItem {
+  padding-top: 0.3rem;
+  padding-bottom: 0.3rem;
+  font-size: 0.92em;
+}

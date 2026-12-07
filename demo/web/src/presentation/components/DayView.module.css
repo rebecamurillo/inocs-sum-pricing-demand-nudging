@@ -1,0 +1,520 @@
+/* Results for full day (S-3): no map, the card takes the full width. */
+.view {
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.brief {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  margin: 0 0 0.375rem;
+}
+
+.rhythm {
+  margin: 0;
+  font-size: 0.75em;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--green-ink);
+  font-weight: 700;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1.375em;
+}
+
+.scope {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+}
+
+.note {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--blue-tint);
+  border-radius: 8px;
+}
+
+.insight {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1.25em;
+  line-height: 1.25;
+}
+
+.caption {
+  margin: 0.25rem 0 0;
+  color: var(--ink-2);
+  font-size: 0.875em;
+}
+
+.priced {
+  margin: 0.75rem 0 0;
+  color: var(--ink-2);
+  font-size: 0.875em;
+}
+
+.priced b {
+  color: var(--ink);
+}
+
+.error {
+  color: var(--red-ink);
+}
+
+/* ---- the tiles ---- */
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.625rem;
+  margin: 0.5rem 0 0;
+}
+
+.tiles[data-count='2'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: 0.625rem 0.75rem;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+}
+
+.tileTitle {
+  font-size: 0.875em;
+  font-weight: 600;
+}
+
+.figure {
+  font-family: var(--font-heading);
+  font-size: 1.5em;
+  font-weight: 700;
+}
+
+.figure small {
+  font-size: 0.6em;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.line {
+  font-size: 0.875em;
+}
+
+.source {
+  font-size: 0.8125em;
+  color: var(--ink-2);
+}
+
+/* A change in the operator's favour: green ink; against, or none: the ink colour. */
+[data-ink='favour'] {
+  color: var(--green-ink);
+}
+
+[data-ink='ink'] {
+  color: var(--ink);
+}
+
+/* ---- the chart panels ---- */
+
+.panel {
+  margin: 1rem 0 0;
+  padding: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+}
+
+.panelHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+}
+
+.panelTitle {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1.125em;
+}
+
+.panelAside {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tableButton {
+  padding: 0.125rem 0.625rem;
+  font: inherit;
+  font-size: 0.875em;
+  color: var(--blue);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tableButton[aria-pressed='true'] {
+  background: var(--blue-tint);
+}
+
+.tableBox {
+  margin: 0.5rem 0 0;
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86em;
+}
+
+.table th,
+.table td {
+  padding: 0.25rem 0.5rem;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.table th {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875em;
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.keyMean,
+.keyBand,
+.keyFlat,
+.keyGap,
+.keyDemand,
+.keyPale,
+.keyFull {
+  display: inline-block;
+  width: 1rem;
+  height: 0.75rem;
+}
+
+.keyMean {
+  height: 0;
+  border-top: 3px solid var(--blue);
+}
+
+.keyBand {
+  background: var(--blue-tint);
+}
+
+.keyFlat {
+  height: 0;
+  border-top: 2px dashed var(--ink);
+}
+
+.keyGap {
+  border: 1px dashed var(--ink-2);
+}
+
+.keyDemand {
+  background: var(--green);
+}
+
+.keyPale {
+  background: var(--ink-2);
+  opacity: 0.4;
+}
+
+.keyFull {
+  background: var(--ink-2);
+}
+
+/* The axis, the columns (one per slot) and the flat price's name on the right. */
+.chart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 0.375rem;
+}
+
+.axis {
+  display: grid;
+  grid-template-rows: 12em 1.5em 1.5em 3em;
+  font-size: 0.75em;
+  color: var(--ink-2);
+}
+
+.axisPlot {
+  position: relative;
+  display: block;
+  min-width: 2.5em;
+}
+
+.tick {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+
+.rowName {
+  align-self: center;
+  text-align: right;
+}
+
+.flatName {
+  position: absolute;
+  left: 0;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+/* One line of columns: 13 fit at 1024 px; 25 and more scroll sideways. */
+.columns {
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(3.6em, 1fr));
+  overflow-x: auto;
+  padding: 0 0 0.25rem;
+}
+
+.column {
+  position: relative;
+  display: grid;
+  grid-template-rows: 12em 1.5em 1.5em 3em;
+  min-width: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 0.75em;
+  color: inherit;
+  text-align: center;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.column:disabled {
+  cursor: default;
+}
+
+.column:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+.plot {
+  position: relative;
+  display: block;
+  border-left: 1px solid var(--line-2);
+  transition: background-color 0.15s;
+}
+
+.column[data-selected='true'] .plot {
+  background: var(--green-tint);
+}
+
+.band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: var(--blue);
+  opacity: 0.12;
+}
+
+.whisker {
+  position: absolute;
+  left: -3px;
+  width: 6px;
+  background: var(--blue);
+  opacity: 0.35;
+}
+
+.flat {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 2px dashed var(--ink);
+}
+
+.step {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 3px solid var(--blue);
+  transform: translateY(-1.5px);
+}
+
+.riser {
+  position: absolute;
+  left: -1.5px;
+  width: 0;
+  border-left: 3px solid var(--blue);
+}
+
+.dot {
+  position: absolute;
+  left: 0;
+  width: 0.75em;
+  height: 0.75em;
+  background: var(--blue);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.only {
+  position: absolute;
+  left: 0.625em;
+  right: 0;
+  transform: translateY(-120%);
+  text-align: left;
+  color: var(--ink-2);
+}
+
+/* A gap is an empty column with its word, never a zero; a slot not priced is dashed. */
+.gapLabel {
+  position: absolute;
+  inset: 0.25em 0.125em auto;
+  color: var(--ink-2);
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+
+.plot[data-kind='not_priced'],
+.pair[data-kind='not_priced'] {
+  border: 1px dashed var(--ink-2);
+}
+
+.plot[data-kind='not_priced'] .gapLabel,
+.pair[data-kind='not_priced'] .gapLabel {
+  color: var(--red-ink);
+}
+
+.plot[data-kind='waiting'],
+.plot[data-kind='running'],
+.plot[data-kind='not_computed'] {
+  border: 1px solid var(--line-2);
+}
+
+.time {
+  align-self: center;
+}
+
+.mean {
+  align-self: center;
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.demand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.demandBar {
+  display: block;
+  width: 40%;
+  max-height: 1.5em;
+  background: var(--green);
+  border-radius: 2px;
+}
+
+.detail {
+  margin: 0.5rem 0 0;
+  font-size: 0.875em;
+}
+
+/* ---- the modal split per slot ---- */
+
+.modalLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0.5rem 0;
+  font-size: 0.875em;
+}
+
+.barKeys {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+
+.barKeys > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.modalColumn {
+  display: grid;
+  grid-template-rows: 9em 1.5em 1.5em;
+  min-width: 0;
+  font-size: 0.75em;
+  text-align: center;
+}
+
+.pair {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 0.125em;
+}
+
+.bar {
+  display: flex;
+  flex-direction: column;
+  width: 40%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 2px;
+}
+
+.bar[data-pale='true'] {
+  opacity: 0.45;
+}
+
+.segment {
+  display: block;
+  width: 100%;
+}
+
+.change {
+  align-self: center;
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view * {
+    animation: none;
+    transition: none;
+  }
+}

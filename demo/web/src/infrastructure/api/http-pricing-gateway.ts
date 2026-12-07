@@ -38,6 +38,15 @@ import {
   type PricingVersion,
   type PricingVersionSlots,
 } from '../../domain/pricing-version';
+import type {
+  Day,
+  DayComparison,
+  DayFigures,
+  DayNumber,
+  DayOption,
+  DaySlot,
+  OptionalNumber,
+} from '../../domain/day';
 import type { GeoPoint, MapHub } from '../../domain/map';
 import type { Showcase } from '../../domain/showcase';
 import type { components } from './generated/schema';
@@ -451,6 +460,121 @@ function periodQuery(period: string | null): string {
   return period === null ? '' : `?${new URLSearchParams({ period }).toString()}`;
 }
 
+function toOptional(wire: Schemas['OptionalNumberResource']): OptionalNumber {
+  return { value: wire.value, unit: wire.unit, source: wire.source, group: wire.group };
+}
+
+function toDayNumber(wire: Schemas['DayNumberResource']): DayNumber {
+  return { ...toOptional(wire), runs: wire.runs };
+}
+
+function toDayOption(wire: Schemas['SlotOptionResource'] | null): DayOption | null {
+  if (wire === null) return null;
+  return {
+    arcId: wire.arc_id,
+    originHub: wire.origin_hub,
+    destinationHub: wire.destination_hub,
+    originName: wire.origin_name,
+    destinationName: wire.destination_name,
+    bikePrice: toOptional(wire.bike_price),
+    legs: wire.legs.map((leg) => ({
+      mode: leg.mode,
+      line: leg.line,
+      distance: toOptional(leg.distance),
+    })),
+    bikeLegDistance: toOptional(wire.bike_leg_distance),
+    tripDistance: toOptional(wire.trip_distance),
+    duration: toOptional(wire.duration),
+    bikeLegs: toOptional(wire.bike_legs),
+    optionsAtPrice: toOptional(wire.options_at_price),
+  };
+}
+
+function toDaySlot(wire: Schemas['DaySlotResource']): DaySlot {
+  return {
+    slot: wire.slot,
+    level: wire.level,
+    isLast: wire.is_last,
+    state: wire.state,
+    failure: toSlotFailure(wire.failure),
+    summary:
+      wire.summary === null
+        ? null
+        : {
+            numbers: Object.fromEntries(
+              Object.entries(wire.summary.numbers).map(([name, item]) => [name, toOptional(item)]),
+            ),
+            lowestOption: toDayOption(wire.summary.lowest_option),
+            highestOption: toDayOption(wire.summary.highest_option),
+          },
+  };
+}
+
+function toDayComparison(wire: Schemas['DayComparisonResource']): DayComparison {
+  return {
+    model: toDayNumber(wire.model),
+    flat: toDayNumber(wire.flat),
+    change: toDayNumber(wire.change),
+  };
+}
+
+function toDayFigures(wire: Schemas['DayFiguresResource']): DayFigures {
+  const floor = wire.lowest.floor;
+  const others = wire.highest.other_options_at_price;
+  return {
+    runs: wire.runs,
+    ruleName: wire.rule_name,
+    meanBikePrice: toDayNumber(wire.mean_bike_price),
+    meanBikeLegDistance: toDayNumber(wire.mean_bike_leg_distance),
+    meanTripDistance: toDayNumber(wire.mean_trip_distance),
+    lowest: {
+      price: toDayNumber(wire.lowest.price),
+      slot: wire.lowest.slot,
+      atLowestAllowed: wire.lowest.at_lowest_allowed,
+      option: toDayOption(wire.lowest.option),
+      floor:
+        floor === null
+          ? null
+          : {
+              options: toDayNumber(floor.options),
+              bikeLegDistanceMin: toDayNumber(floor.bike_leg_distance_min),
+              bikeLegDistanceMax: toDayNumber(floor.bike_leg_distance_max),
+              bikeLegDistanceMedian: toDayNumber(floor.bike_leg_distance_median),
+              tripDistanceMedian: toDayNumber(floor.trip_distance_median),
+            },
+    },
+    highest: {
+      price: toDayNumber(wire.highest.price),
+      slot: wire.highest.slot,
+      option: toDayOption(wire.highest.option),
+      otherOptionsAtPrice: others === null ? null : toDayNumber(others),
+    },
+    carShareChange: toDayNumber(wire.car_share_change),
+    modalSplitModel: { carShare: toDayNumber(wire.modal_split_model.car_share) },
+    modalSplitFlat: { carShare: toDayNumber(wire.modal_split_flat.car_share) },
+    profit: toDayComparison(wire.profit),
+    slots: wire.slots.map((item) => ({
+      slot: item.slot,
+      carShareChange: toOptional(item.car_share_change),
+    })),
+  };
+}
+
+function toDay(wire: Schemas['DayResource']): Day {
+  return {
+    pricingVersionId: wire.pricing_version_id,
+    letter: wire.letter,
+    name: wire.name,
+    origin: wire.origin,
+    day: { date: wire.day.date, from: wire.day.from, to: wire.day.to, every: wire.day.every },
+    flatPrice: wire.flat_price,
+    lowestPriceAllowed: wire.lowest_price_allowed,
+    slots: wire.slots.map(toDaySlot),
+    dayFigures: wire.day_figures === null ? null : toDayFigures(wire.day_figures),
+    computeTime: wire.compute_time,
+  };
+}
+
 function problemOf(body: unknown): Schemas['ProblemDetails'] | null {
   if (typeof body !== 'object' || body === null) return null;
   const candidate = body as Partial<Schemas['ProblemDetails']>;
@@ -517,6 +641,15 @@ export class HttpPricingGateway implements PricingGateway {
     if (answer.status === 404) return null;
     if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
     return toResult(answer.body as Schemas['PricingResultResponse']);
+  }
+
+  async day(id: string): Promise<Day | null> {
+    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/day`;
+    const answer = await this.call('GET', path, undefined);
+    if (answer.status === 404) return null;
+    if (answer.status === 409 && problemOf(answer.body)?.code === 'no_result') return null;
+    if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
+    return toDay(answer.body as Schemas['DayResource']);
   }
 
   async hubPairResults(id: string, period: string | null = null): Promise<HubPairResult[] | null> {

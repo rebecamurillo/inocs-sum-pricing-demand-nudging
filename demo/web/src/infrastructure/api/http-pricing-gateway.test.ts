@@ -1118,4 +1118,241 @@ describe('HttpPricingGateway', () => {
       });
     });
   });
+
+  describe('day', () => {
+    const opt = (value: number | null, unit: string, source = 'derived') => ({
+      value,
+      unit,
+      source,
+      group: 'headline',
+    });
+    const dayNumber = (value: number | null, unit: string, runs = 2, source = 'derived') => ({
+      ...opt(value, unit, source),
+      runs,
+    });
+    const option = {
+      arc_id: 'arc-1',
+      origin_hub: 'H12',
+      destination_hub: 'H31',
+      origin_name: 'Cornavin',
+      destination_name: 'Carouge',
+      bike_price: opt(2.3, 'chf_per_bike_leg', 'model'),
+      legs: [
+        { mode: 'TRAM', line: '12', distance: opt(4400, 'm', 'trip_planner') },
+        { mode: 'BICYCLE', line: null, distance: opt(2400, 'm', 'trip_planner') },
+      ],
+      bike_leg_distance: opt(2400, 'm', 'trip_planner'),
+      trip_distance: opt(6800, 'm', 'trip_planner'),
+      duration: opt(1440, 's', 'trip_planner'),
+      bike_legs: opt(1, 'bike_legs', 'trip_planner'),
+      options_at_price: opt(1, 'options'),
+    };
+    const comparison = (model: number, flat: number) => ({
+      model: dayNumber(model, 'chf', 2, 'simulation'),
+      flat: dayNumber(flat, 'chf', 2, 'simulation'),
+      change: dayNumber(model - flat, 'chf', 2, 'simulation'),
+    });
+    const split = (car: number) => ({
+      car_share: dayNumber(car, 'share', 2, 'simulation'),
+      travellers: { car: dayNumber(10, 'travellers', 2, 'simulation') },
+    });
+    const body = {
+      pricing_version_id: 'geneva-3km.v1.C',
+      letter: 'C',
+      name: 'Day, incentive',
+      origin: 'day',
+      day: { date: '2025-03-11', from: '0800', to: '1000', every: 60 },
+      flat_price: 1,
+      lowest_price_allowed: 0.6,
+      compute_time: { rows: [], totals: { total_s: 12 }, instance_build: null },
+      slots: [
+        {
+          slot: '0800',
+          level: 150,
+          is_last: false,
+          state: 'summarised',
+          failure: null,
+          summary: {
+            derivation_version: 1,
+            rule_id: 'balanced-score',
+            rule_version: 1,
+            solver_status_name: 'OPTIMAL',
+            numbers: { mean_bike_price: opt(1.21, 'chf_per_bike_leg') },
+            lowest_option: null,
+            highest_option: option,
+            floor_options: [],
+          },
+        },
+        {
+          slot: '0900',
+          level: 100,
+          is_last: false,
+          state: 'not_priced',
+          failure: {
+            step: 'pricing_model',
+            code: 'solver_no_solution',
+            reason: 'the pricing model found no solution',
+            hub_pairs: null,
+          },
+          summary: null,
+        },
+        {
+          slot: '1000',
+          level: 100,
+          is_last: true,
+          state: 'running_again',
+          failure: null,
+          summary: null,
+        },
+      ],
+      day_figures: {
+        runs: 2,
+        rule_name: 'balanced-score v1',
+        mean_bike_price: dayNumber(1.02, 'chf_per_bike_leg'),
+        bike_price_min: dayNumber(0.6, 'chf_per_bike_leg', 2, 'model'),
+        bike_price_max: dayNumber(2.3, 'chf_per_bike_leg', 2, 'model'),
+        mean_bike_leg_distance: dayNumber(1600, 'm', 2, 'trip_planner'),
+        mean_trip_distance: dayNumber(5300, 'm', 2, 'trip_planner'),
+        lowest: {
+          price: dayNumber(0.6, 'chf_per_bike_leg', 2, 'model'),
+          slot: '0800',
+          at_lowest_allowed: true,
+          option,
+          floor: {
+            options: dayNumber(2140, 'options'),
+            bike_leg_distance_min: dayNumber(400, 'm', 2, 'trip_planner'),
+            bike_leg_distance_max: dayNumber(1900, 'm', 2, 'trip_planner'),
+            bike_leg_distance_median: dayNumber(800, 'm', 2, 'trip_planner'),
+            trip_distance_median: dayNumber(3400, 'm', 2, 'trip_planner'),
+          },
+        },
+        highest: {
+          price: dayNumber(2.3, 'chf_per_bike_leg', 2, 'model'),
+          slot: '0800',
+          option,
+          other_options_at_price: null,
+        },
+        car_share_change: dayNumber(-3.5, 'points', 2, 'simulation'),
+        modal_split_model: split(0.375),
+        modal_split_flat: split(0.41),
+        profit: comparison(41820, 38950),
+        ridership: comparison(100, 90),
+        mean_price_paid: comparison(1.02, 1),
+        slots: [
+          {
+            slot: '0800',
+            bike_price_min: opt(0.6, 'chf_per_bike_leg', 'model'),
+            bike_price_max: opt(2.3, 'chf_per_bike_leg', 'model'),
+            car_share_flat: opt(0.41, 'share', 'simulation'),
+            car_share_model: opt(0.375, 'share', 'simulation'),
+            car_share_change: opt(-3.5, 'points', 'simulation'),
+            stations_empty_flat: opt(1, 'stations', 'simulation'),
+            stations_empty_model: opt(1, 'stations', 'simulation'),
+            stations_full_flat: opt(1, 'stations', 'simulation'),
+            stations_full_model: opt(1, 'stations', 'simulation'),
+          },
+        ],
+      },
+    };
+
+    it('reads the day route and maps the slots, their summaries and the day figures', async () => {
+      const fetchImpl = answering(200, body);
+      const day = await new HttpPricingGateway(fetchImpl).day('geneva-3km.v1.C');
+
+      expect(fetchImpl.mock.calls[0]?.[0]).toBe('/api/v1/pricing-versions/geneva-3km.v1.C/day');
+      expect(day).toMatchObject({
+        pricingVersionId: 'geneva-3km.v1.C',
+        letter: 'C',
+        name: 'Day, incentive',
+        origin: 'day',
+        day: { date: '2025-03-11', from: '0800', to: '1000', every: 60 },
+        flatPrice: 1,
+        lowestPriceAllowed: 0.6,
+        computeTime: body.compute_time,
+      });
+      expect(day?.slots.map((item) => [item.slot, item.level, item.isLast, item.state])).toEqual([
+        ['0800', 150, false, 'summarised'],
+        ['0900', 100, false, 'not_priced'],
+        ['1000', 100, true, 'running_again'],
+      ]);
+      expect(day?.slots[1]?.failure).toEqual({
+        step: 'pricing_model',
+        code: 'solver_no_solution',
+        reason: 'the pricing model found no solution',
+        hubPairs: null,
+      });
+      const summary = day?.slots[0]?.summary;
+      expect(summary?.numbers.mean_bike_price?.value).toBe(1.21);
+      expect(summary?.lowestOption).toBeNull();
+      expect(summary?.highestOption).toMatchObject({
+        arcId: 'arc-1',
+        originHub: 'H12',
+        destinationHub: 'H31',
+        originName: 'Cornavin',
+        destinationName: 'Carouge',
+        legs: [
+          { mode: 'TRAM', line: '12', distance: { value: 4400, unit: 'm' } },
+          { mode: 'BICYCLE', line: null, distance: { value: 2400, unit: 'm' } },
+        ],
+        bikeLegDistance: { value: 2400 },
+        tripDistance: { value: 6800 },
+        duration: { value: 1440, unit: 's' },
+        bikeLegs: { value: 1 },
+        optionsAtPrice: { value: 1 },
+      });
+      const figures = day?.dayFigures;
+      expect(figures).toMatchObject({
+        runs: 2,
+        ruleName: 'balanced-score v1',
+        meanBikePrice: { value: 1.02, runs: 2, source: 'derived' },
+        meanBikeLegDistance: { value: 1600 },
+        meanTripDistance: { value: 5300 },
+        carShareChange: { value: -3.5, unit: 'points' },
+        modalSplitModel: { carShare: { value: 0.375 } },
+        modalSplitFlat: { carShare: { value: 0.41 } },
+        profit: { model: { value: 41820 }, flat: { value: 38950 }, change: { value: 2870 } },
+        slots: [{ slot: '0800', carShareChange: { value: -3.5 } }],
+      });
+      expect(figures?.lowest).toMatchObject({
+        price: { value: 0.6 },
+        slot: '0800',
+        atLowestAllowed: true,
+        floor: {
+          options: { value: 2140 },
+          bikeLegDistanceMin: { value: 400 },
+          bikeLegDistanceMax: { value: 1900 },
+          bikeLegDistanceMedian: { value: 800 },
+          tripDistanceMedian: { value: 3400 },
+        },
+      });
+      expect(figures?.highest).toMatchObject({
+        price: { value: 2.3 },
+        slot: '0800',
+        option: { arcId: 'arc-1' },
+        otherOptionsAtPrice: null,
+      });
+    });
+
+    it('maps a day with no summarised slot to null day figures', async () => {
+      const day = await new HttpPricingGateway(answering(200, { ...body, day_figures: null })).day(
+        'geneva-3km.v1.C',
+      );
+      expect(day?.dayFigures).toBeNull();
+    });
+
+    it('answers null for a 404 and for a 409 no_result, and throws for another status', async () => {
+      const unknown = answering(404, { code: 'not_found', title: 'Not found', detail: 'x' });
+      expect(await new HttpPricingGateway(unknown).day('x.v1.B')).toBeNull();
+      const none = answering(409, { code: 'no_result', title: 'No result', detail: 'x' });
+      expect(await new HttpPricingGateway(none).day('x.v1.B')).toBeNull();
+      const other = answering(409, { code: 'run_active', title: 'Run active', detail: 'x' });
+      await expect(new HttpPricingGateway(other).day('x.v1.B')).rejects.toMatchObject({
+        code: 'run_active',
+      });
+      const broken = answering(500, { code: 'boom', title: 'Boom', detail: 'It broke.' });
+      await expect(new HttpPricingGateway(broken).day('x.v1.B')).rejects.toMatchObject({
+        code: 'boom',
+      });
+    });
+  });
 });

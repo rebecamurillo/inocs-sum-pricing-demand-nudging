@@ -15,7 +15,6 @@ import {
   endedLine,
   endedSlots,
   failedStepCode,
-  firstPricedSlot,
   menuDayLine,
   offersSlotRerun,
   panelHeading,
@@ -135,12 +134,12 @@ export function DayRunView(props: DayRunViewProps) {
   const reasonOf = (item: PricingVersionSlot) =>
     slotFailureReason(item.failure, failedStepCode(runOf(item), item.slot, item.failure));
   const failedSlots = slots.filter((item) => item.state === 'failed');
-  const resultRoute = (period: string | null): LabRoute => ({
-    kind: 'result',
+  const dayRoute: LabRoute = {
+    kind: 'day',
     instance: { instanceId, version: number },
     letter: version.letter,
-    period,
-  });
+    period: null,
+  };
 
   // ---- the parts every state shares --------------------------------------------------------
 
@@ -394,7 +393,6 @@ export function DayRunView(props: DayRunViewProps) {
         ? null
         : seconds(dayStarted, dayRun.finishedAt);
     const earliest = slots.find((item) => item.state === 'failed' || item.state === 'not_run');
-    const firstPriced = firstPricedSlot(slots);
     const withRerun = rerunOffered && earliest !== undefined;
     return (
       <div className={styles.view}>
@@ -414,7 +412,7 @@ export function DayRunView(props: DayRunViewProps) {
             type="button"
             className={styles.primary}
             onClick={() => {
-              onNavigate(resultRoute(firstPriced));
+              onNavigate(dayRoute);
             }}
           >
             {OPEN_FULL_DAY}

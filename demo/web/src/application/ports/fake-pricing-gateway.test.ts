@@ -14,6 +14,12 @@ import {
   sampleStoredSimulations,
   sampleDayPricing,
   sampleVersionSlots,
+  SAMPLE_DAY,
+  sampleDayOf,
+  sampleDayRunningAgain,
+  sampleDayNotComputed,
+  sampleOnePeriodDay,
+  sampleHalfHourDay,
 } from './fake-pricing-gateway';
 
 describe('the in-memory pricing gateway', () => {
@@ -313,6 +319,51 @@ describe('the in-memory slots', () => {
       runId: null,
     });
     expect(slotRuns()).toEqual([]);
+  });
+});
+
+describe('the in-memory day', () => {
+  it('answers the day of a finished version, none for the others, or the day it was given', async () => {
+    const finished = sampleDayPricing();
+    const draft = samplePricingDraft();
+    const { gateway } = fakePricing(
+      [finished, draft],
+      {},
+      { days: { 'geneva-3km.v1.C': SAMPLE_DAY } },
+    );
+
+    const day = await gateway.day(finished.id);
+    expect(day?.letter).toBe('A');
+    expect(day?.slots.map((item) => [item.slot, item.state])).toEqual([
+      ['0830', 'summarised'],
+      ['0930', 'summarised'],
+      ['1030', 'summarised'],
+    ]);
+    expect(day?.dayFigures?.runs).toBe(3);
+    expect(await gateway.day(draft.id)).toBeNull();
+    expect(await gateway.day('geneva-3km.v1.Z')).toBeNull();
+    expect(await gateway.day('geneva-3km.v1.C')).toBe(SAMPLE_DAY);
+    expect(sampleDayOf(finished)).toEqual(day);
+  });
+
+  it('samples a day of 13 slots with 09:00 failed, its re-run, one with nothing summarised, a migrated one and one of 25 slots', () => {
+    expect(SAMPLE_DAY.slots).toHaveLength(13);
+    expect(SAMPLE_DAY.slots.find((item) => item.slot === '0900')).toMatchObject({
+      state: 'not_priced',
+      summary: null,
+      failure: { code: 'solver_no_solution' },
+    });
+    expect(SAMPLE_DAY.slots.filter((item) => item.state === 'summarised')).toHaveLength(12);
+    expect(SAMPLE_DAY.dayFigures?.runs).toBe(12);
+    for (const state of ['waiting_again', 'running_again'] as const) {
+      const again = sampleDayRunningAgain(state);
+      expect(again.slots.find((item) => item.slot === '0900')?.state).toBe(state);
+    }
+    const none = sampleDayNotComputed();
+    expect(none.dayFigures).toBeNull();
+    expect(none.slots.filter((item) => item.state === 'not_summarised')).toHaveLength(12);
+    expect(sampleOnePeriodDay()).toMatchObject({ origin: 'one_period', slots: [{ slot: '0830' }] });
+    expect(sampleHalfHourDay().slots).toHaveLength(25);
   });
 });
 

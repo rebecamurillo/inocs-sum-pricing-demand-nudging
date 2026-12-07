@@ -44,7 +44,12 @@ const versions: PricingVersion[] = [
   samplePricingDraft({ id: 'geneva-3km.v1.K', letter: 'K', name: 'Version K' }),
 ];
 
-function mount() {
+function mount(
+  current: { letter: string | null; kind: 'pricing' | 'day' | 'result' | null } = {
+    letter: null,
+    kind: null,
+  },
+) {
   const gap = versions[1];
   const pricing = fakePricing(
     versions,
@@ -78,6 +83,8 @@ function mount() {
           entries={sampleMenu}
           open={{ instanceId: 'geneva-3km', versionId: 'geneva-3km.v1' }}
           setupCurrent={false}
+          currentLetter={current.letter}
+          currentKind={current.kind}
           queued={new Map([['geneva-3km.v1.G', 2]])}
           simulating={new Set()}
           onOpenVersion={vi.fn()}
@@ -90,7 +97,11 @@ function mount() {
   return { onNavigate };
 }
 
-const route = (kind: 'pricing' | 'result', letter: string, period: string | null = null) => ({
+const route = (
+  kind: 'pricing' | 'result' | 'day',
+  letter: string,
+  period: string | null = null,
+) => ({
   kind,
   instance: { instanceId: 'geneva-3km', version: 1 },
   letter,
@@ -117,17 +128,15 @@ describe('InstanceMenu · pricing rows', () => {
     );
   });
 
-  it('opens a result at its first priced slot, and a running, failed or cancelled version at L-2', async () => {
+  it('opens Results for full day of a result, also with a slot not priced, and a running, failed or cancelled version at L-2', async () => {
     const user = userEvent.setup();
     const { onNavigate } = mount();
 
     await user.click(await screen.findByRole('button', { name: 'Version A ✓ result' }));
-    expect(onNavigate).toHaveBeenLastCalledWith(route('result', 'A', '0830'));
+    expect(onNavigate).toHaveBeenLastCalledWith(route('day', 'A'));
 
     await user.click(screen.getByRole('button', { name: 'Version B ✓ result · 2 of 3' }));
-    await waitFor(() => {
-      expect(onNavigate).toHaveBeenLastCalledWith(route('result', 'B', '0930'));
-    });
+    expect(onNavigate).toHaveBeenLastCalledWith(route('day', 'B'));
 
     for (const [name, letter] of [
       ['Version C ● running · 1 of 3', 'C'],
@@ -137,5 +146,69 @@ describe('InstanceMenu · pricing rows', () => {
       await user.click(screen.getByRole('button', { name }));
       expect(onNavigate).toHaveBeenLastCalledWith(route('pricing', letter));
     }
+  });
+});
+
+describe('InstanceMenu · the children of the open version with a result', () => {
+  const children = () =>
+    screen
+      .getAllByRole('button')
+      .filter((item) => /^Results (for full day|per time slot)$/.test(item.textContent));
+
+  it('lists "Results for full day" and "Results per time slot" under the open version, in this order, the day view marked current', async () => {
+    const user = userEvent.setup();
+    const { onNavigate } = mount({ letter: 'B', kind: 'day' });
+
+    const day = await screen.findByRole('button', { name: 'Results for full day' });
+    const slot = screen.getByRole('button', { name: 'Results per time slot' });
+    expect(children()).toEqual([day, slot]);
+    const row = screen.getByRole('button', { name: 'Version B ✓ result · 2 of 3' });
+    expect(row.compareDocumentPosition(day) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(day).toHaveAttribute('aria-current', 'page');
+    expect(slot).not.toHaveAttribute('aria-current');
+    expect(row).not.toHaveAttribute('aria-current');
+    expect(day).toHaveAttribute('data-menu-item');
+
+    await user.click(day);
+    expect(onNavigate).toHaveBeenLastCalledWith(route('day', 'B'));
+    // 08:30 failed: Results per time slot opens at the first priced slot.
+    await user.click(slot);
+    await waitFor(() => {
+      expect(onNavigate).toHaveBeenLastCalledWith(route('result', 'B', '0930'));
+    });
+  });
+
+  it('marks "Results per time slot" on the result route, and the row on its L-2 route', async () => {
+    mount({ letter: 'A', kind: 'result' });
+    const slot = await screen.findByRole('button', { name: 'Results per time slot' });
+    expect(slot).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'Results for full day' })).not.toHaveAttribute(
+      'aria-current',
+    );
+    expect(screen.getByRole('button', { name: 'Version A ✓ result' })).not.toHaveAttribute(
+      'aria-current',
+    );
+  });
+
+  it('marks the row while its L-2 route is open, with its children unmarked', async () => {
+    const user = userEvent.setup();
+    const { onNavigate } = mount({ letter: 'A', kind: 'pricing' });
+    expect(await screen.findByRole('button', { name: 'Version A ✓ result' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(children()).toHaveLength(2);
+    for (const item of children()) expect(item).not.toHaveAttribute('aria-current');
+    // Every slot priced: Results per time slot opens at the first slot.
+    await user.click(screen.getByRole('button', { name: 'Results per time slot' }));
+    expect(onNavigate).toHaveBeenLastCalledWith(route('result', 'A', '0830'));
+  });
+
+  it('has no child under a version without a result, nor under a version that is not open', async () => {
+    mount({ letter: 'C', kind: 'pricing' });
+    expect(
+      await screen.findByRole('button', { name: 'Version C ● running · 1 of 3' }),
+    ).toHaveAttribute('aria-current', 'page');
+    expect(children()).toHaveLength(0);
   });
 });

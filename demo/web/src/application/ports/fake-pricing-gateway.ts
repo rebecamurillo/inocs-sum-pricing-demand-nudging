@@ -31,6 +31,15 @@ import {
   type PricingVersionSlots,
   type SlotTravellers,
 } from '../../domain/pricing-version';
+import type {
+  Day,
+  DayFigures,
+  DayNumber,
+  DayOption,
+  DaySlot,
+  DaySlotState,
+  OptionalNumber,
+} from '../../domain/day';
 import type { Showcase } from '../../domain/showcase';
 import type { PricingGateway, PricingSlotRunQueued } from './pricing-gateway';
 
@@ -857,6 +866,287 @@ export function fakeComparison(
   };
 }
 
+// ---- the day of Results for full day ---------------------------------------------------------
+
+const optional = (
+  value: number | null,
+  unit: string,
+  source: OptionalNumber['source'] = 'derived',
+): OptionalNumber => ({ value, unit, source, group: 'headline' });
+
+const dayNumber = (
+  value: number | null,
+  unit: string,
+  runs: number,
+  source: OptionalNumber['source'] = 'derived',
+): DayNumber => ({ ...optional(value, unit, source), runs });
+
+/** "Tram 12, then bike 2.4 km": the sample's highest-priced option, from hub H12 to hub H31. */
+export function sampleDayOption(price: number, overrides: Partial<DayOption> = {}): DayOption {
+  return {
+    arcId: 'arc-H12-H31-1',
+    originHub: 'H12',
+    destinationHub: 'H31',
+    originName: 'Cornavin',
+    destinationName: 'Carouge',
+    bikePrice: optional(price, 'chf_per_bike_leg', 'model'),
+    legs: [
+      { mode: 'WALK', line: null, distance: optional(120, 'm', 'trip_planner') },
+      { mode: 'TRAM', line: '12', distance: optional(4400, 'm', 'trip_planner') },
+      { mode: 'BICYCLE', line: null, distance: optional(2400, 'm', 'trip_planner') },
+    ],
+    bikeLegDistance: optional(2400, 'm', 'trip_planner'),
+    tripDistance: optional(6800, 'm', 'trip_planner'),
+    duration: optional(1440, 's', 'trip_planner'),
+    bikeLegs: optional(1, 'bike_legs', 'trip_planner'),
+    optionsAtPrice: optional(1, 'options'),
+    ...overrides,
+  };
+}
+
+/** The lowest-priced option of a sample slot: hub H4 to hub H9, bike 0.8 km. */
+export function sampleLowOption(price: number): DayOption {
+  return sampleDayOption(price, {
+    arcId: 'arc-H4-H9-1',
+    originHub: 'H4',
+    destinationHub: 'H9',
+    originName: 'Bel-Air',
+    destinationName: 'Plainpalais',
+    legs: [
+      { mode: 'BUS', line: '3', distance: optional(2600, 'm', 'trip_planner') },
+      { mode: 'BICYCLE', line: null, distance: optional(800, 'm', 'trip_planner') },
+    ],
+    bikeLegDistance: optional(800, 'm', 'trip_planner'),
+    tripDistance: optional(3400, 'm', 'trip_planner'),
+    duration: optional(900, 's', 'trip_planner'),
+    optionsAtPrice: optional(160, 'options'),
+  });
+}
+
+const MODE_KEYS = ['pt_bike', 'pt_only', 'car'] as const;
+
+/**
+ * A summarised slot's stored numbers: its mean, lowest and highest bike price, and its travellers
+ * per mode out of 1 000 with the model's prices (car `carModel`) and with the flat price (`carFlat`).
+ */
+export function sampleSlotSummary(
+  mean: number | null,
+  low: number,
+  high: number,
+  carModel = 375,
+  carFlat = 410,
+): NonNullable<DaySlot['summary']> {
+  const travellers = (car: number) => ({ pt_bike: 625 - car, pt_only: 375, car });
+  const model = travellers(carModel);
+  const flat = travellers(carFlat);
+  const numbers: Record<string, OptionalNumber> = {
+    mean_bike_price: optional(mean, 'chf_per_bike_leg'),
+    bike_price_min: optional(mean === null ? null : low, 'chf_per_bike_leg', 'model'),
+    bike_price_max: optional(mean === null ? null : high, 'chf_per_bike_leg', 'model'),
+    mean_bike_leg_distance: optional(mean === null ? null : 1600, 'm', 'trip_planner'),
+    mean_trip_distance: optional(mean === null ? null : 5300, 'm', 'trip_planner'),
+  };
+  for (const mode of MODE_KEYS) {
+    numbers[`model_prices_travellers_${mode}`] = optional(model[mode], 'travellers', 'simulation');
+    numbers[`flat_travellers_${mode}`] = optional(flat[mode], 'travellers', 'simulation');
+  }
+  return {
+    numbers,
+    lowestOption: mean === null ? null : sampleLowOption(low),
+    highestOption: mean === null ? null : sampleDayOption(high),
+  };
+}
+
+/** The sample day's figures over `runs` summarised slots, with the car-share change of each. */
+export function sampleDayFigures(
+  runs: number,
+  slots: readonly DaySlot[],
+  overrides: Partial<DayFigures> = {},
+): DayFigures {
+  const chf = (model: number, flat: number) => ({
+    model: dayNumber(model, 'chf', runs, 'simulation'),
+    flat: dayNumber(flat, 'chf', runs, 'simulation'),
+    change: dayNumber(model - flat, 'chf', runs, 'simulation'),
+  });
+  const share = (scheme: string, item: DaySlot): number | null => {
+    const numbers = item.summary?.numbers ?? {};
+    const counts = MODE_KEYS.map((mode) => numbers[`${scheme}_travellers_${mode}`]?.value ?? 0);
+    const total = counts.reduce((sum, count) => sum + count, 0);
+    return total === 0 ? null : (numbers[`${scheme}_travellers_car`]?.value ?? 0) / total;
+  };
+  return {
+    runs,
+    ruleName: 'balanced-score v1',
+    meanBikePrice: dayNumber(1.02, 'chf_per_bike_leg', runs),
+    meanBikeLegDistance: dayNumber(1600, 'm', runs, 'trip_planner'),
+    meanTripDistance: dayNumber(5300, 'm', runs, 'trip_planner'),
+    lowest: {
+      price: dayNumber(0.6, 'chf_per_bike_leg', runs, 'model'),
+      slot: slots[0]?.slot ?? null,
+      atLowestAllowed: true,
+      option: sampleLowOption(0.6),
+      floor: {
+        options: dayNumber(2140, 'options', runs),
+        bikeLegDistanceMin: dayNumber(400, 'm', runs, 'trip_planner'),
+        bikeLegDistanceMax: dayNumber(1900, 'm', runs, 'trip_planner'),
+        bikeLegDistanceMedian: dayNumber(800, 'm', runs, 'trip_planner'),
+        tripDistanceMedian: dayNumber(3400, 'm', runs, 'trip_planner'),
+      },
+    },
+    highest: {
+      price: dayNumber(2.3, 'chf_per_bike_leg', runs, 'model'),
+      slot: slots.find((item) => item.slot === '0800')?.slot ?? slots[0]?.slot ?? null,
+      option: sampleDayOption(2.3),
+      otherOptionsAtPrice: null,
+    },
+    carShareChange: dayNumber(-3.5, 'points', runs, 'simulation'),
+    modalSplitModel: { carShare: dayNumber(0.375, 'share', runs, 'simulation') },
+    modalSplitFlat: { carShare: dayNumber(0.41, 'share', runs, 'simulation') },
+    profit: chf(41820, 38950),
+    slots: slots
+      .filter((item) => item.state === 'summarised')
+      .map((item) => {
+        const model = share('model_prices', item);
+        const flat = share('flat', item);
+        return {
+          slot: item.slot,
+          carShareChange: optional(
+            model === null || flat === null ? null : (model - flat) * 100,
+            'points',
+            'simulation',
+          ),
+        };
+      }),
+    ...overrides,
+  };
+}
+
+/** The 09:00 slot the sample day failed. */
+export const SAMPLE_SLOT_FAILURE = {
+  step: 'pricing_model',
+  code: 'solver_no_solution',
+  reason: 'the pricing model found no solution',
+  hubPairs: null,
+} as const;
+
+/** Every mean of the sample day by `HHMM`; 09:00 failed. */
+const SAMPLE_MEANS: Readonly<Record<string, number>> = {
+  '0600': 0.88,
+  '0700': 1.12,
+  '0800': 1.21,
+  '1000': 0.97,
+  '1100': 0.92,
+  '1200': 0.95,
+  '1300': 0.99,
+  '1400': 0.94,
+  '1500': 0.9,
+  '1600': 1.03,
+  '1700': 1.16,
+  '1800': 0.86,
+};
+
+/** A day built from its grid: each slot in the state `stateAt` gives it, summarised slots with sample numbers. */
+export function sampleDay(
+  grid: Pick<PricingDay, 'from' | 'to' | 'every'> & { readonly date?: string },
+  stateAt: (time: string) => DaySlotState = () => 'summarised',
+  overrides: Partial<Day> = {},
+): Day {
+  const levelAt = (time: string) => (time >= '0700' && time <= '0900' ? 150 : 100);
+  const slots: DaySlot[] = sampleDaySlots(grid, levelAt).map((item, index) => {
+    const state = stateAt(item.slot);
+    const mean = SAMPLE_MEANS[item.slot] ?? 1 + (index % 5) * 0.05;
+    return {
+      slot: item.slot,
+      level: item.level,
+      isLast: item.isLast,
+      state,
+      failure: state === 'not_priced' ? SAMPLE_SLOT_FAILURE : null,
+      summary:
+        state === 'summarised'
+          ? sampleSlotSummary(mean, 0.6, mean + 0.9, 375 - (index % 3) * 10, 410)
+          : null,
+    };
+  });
+  const runs = slots.filter((item) => item.state === 'summarised').length;
+  return {
+    pricingVersionId: 'geneva-3km.v1.C',
+    letter: 'C',
+    name: 'Day, incentive',
+    origin: 'day',
+    day: { date: grid.date ?? '2025-03-11', from: grid.from, to: grid.to, every: grid.every },
+    flatPrice: 1,
+    lowestPriceAllowed: 0.6,
+    slots,
+    dayFigures: runs === 0 ? null : sampleDayFigures(runs, slots),
+    computeTime: { rows: [], totals: null, instance_build: null },
+    ...overrides,
+  };
+}
+
+const THIRTEEN_SLOTS = { from: '0600', to: '1800', every: 60 } as const;
+
+/** Version C's day: 13 slots, 06:00 to 18:00 every 1 h, 09:00 not priced (no solution). */
+export const SAMPLE_DAY: Day = sampleDay(THIRTEEN_SLOTS, (time) =>
+  time === '0900' ? 'not_priced' : 'summarised',
+);
+
+/** The sample day while its 09:00 runs again: queued (`waiting_again`) or running (`running_again`). */
+export function sampleDayRunningAgain(state: 'waiting_again' | 'running_again'): Day {
+  return sampleDay(THIRTEEN_SLOTS, (time) => (time === '0900' ? state : 'summarised'));
+}
+
+/** The sample day with no slot summarised (the simulation rule changed): no day figures. */
+export function sampleDayNotComputed(): Day {
+  return sampleDay(THIRTEEN_SLOTS, (time) => (time === '0900' ? 'not_priced' : 'not_summarised'));
+}
+
+/** A version priced as the one period before days, migrated to a one-slot day at 08:30. */
+export function sampleOnePeriodDay(): Day {
+  return sampleDay(
+    { from: '0830', to: '0830', every: 60, date: '2025-03-10' },
+    () => 'summarised',
+    {
+      pricingVersionId: 'geneva-3km.v1.A',
+      letter: 'A',
+      name: 'Version A',
+      origin: 'one_period',
+    },
+  );
+}
+
+/** 25 slots, 06:00 to 18:00 every 30 min, every one summarised. */
+export function sampleHalfHourDay(): Day {
+  return sampleDay({ from: '0600', to: '1800', every: 30 });
+}
+
+/** The day `GET …/day` answers for a finished version: each of its slots summarised. */
+export function sampleDayOf(version: PricingVersion): Day {
+  const base = sampleDay({ ...version.day, date: version.day.date ?? '2025-03-10' });
+  const slots = version.slots.map((item, index) => {
+    const at = base.slots[index];
+    return {
+      slot: item.slot,
+      level: item.level,
+      isLast: item.isLast,
+      state: 'summarised' as const,
+      failure: null,
+      summary: at?.summary ?? sampleSlotSummary(1.2, 0.6, 2.1),
+    };
+  });
+  return {
+    ...base,
+    pricingVersionId: version.id,
+    letter: version.letter,
+    name: version.name,
+    origin: version.origin,
+    day: version.day,
+    flatPrice: version.goals.flat_price_per_ride_chf,
+    lowestPriceAllowed: version.goals.lowest_price_chf,
+    slots,
+    dayFigures: sampleDayFigures(slots.length, slots),
+  };
+}
+
 export interface FakePricing {
   readonly gateway: PricingGateway;
   /** The versions as stored, in creation order. */
@@ -895,6 +1185,8 @@ export function fakePricing(
      * `rule_broken`, `run_active`, 503 `component_unavailable`); none: the fake's own rules.
      */
     readonly runRefusal?: { readonly code: string; readonly detail: string };
+    /** The `GET …/day` answer per version id; by default `sampleDayOf` a finished version. */
+    readonly days?: Readonly<Record<string, Day | null>>;
     /** The `GET …/slots` answer per version id; by default `sampleVersionSlots` of the version. */
     readonly slots?: Readonly<Record<string, PricingVersionSlots>>;
     /** The refusal the API answers to a slot run, by the slot's `HHMM`; none: it is queued. */
@@ -953,6 +1245,13 @@ export function fakePricing(
       return Promise.resolve(
         found?.state === 'result' ? samplePricingResult({ pricingVersionId: id }) : null,
       );
+    },
+    day: (id) => {
+      if (details.days !== undefined && id in details.days) {
+        return Promise.resolve(details.days[id] ?? null);
+      }
+      const found = stored.find((version) => version.id === id);
+      return Promise.resolve(found?.state === 'result' ? sampleDayOf(found) : null);
     },
     hubPairResults: (id, period = null) => {
       resultCalls.push({ kind: 'hub-pairs', id, period });

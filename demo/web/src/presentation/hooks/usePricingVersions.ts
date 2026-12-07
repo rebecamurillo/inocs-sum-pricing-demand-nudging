@@ -30,6 +30,28 @@ export const comparisonKey = (
 ) => ['comparison', instanceVersionId, letters.join(','), period] as const;
 export const pricingVersionKey = (id: string | null) => ['pricing-version', id] as const;
 export const pricingSlotsKey = (id: string | null) => ['pricing-slots', id] as const;
+export const pricingDayKey = (id: string | null) => ['pricing-day', id] as const;
+
+/**
+ * The day of a version (`GET …/day`) for Results for full day; data is null when the API has none.
+ * Read again every `RUN_POLL_MS` while a slot runs again (`waiting_again`, `running_again`), so
+ * that the slot joins every figure on the next read once its run has ended.
+ */
+export function usePricingDay(id: string | null) {
+  const { pricing } = useGateways();
+  return useQuery({
+    queryKey: pricingDayKey(id),
+    queryFn: () => pricing.day(id ?? ''),
+    enabled: id !== null,
+    refetchInterval: (query) =>
+      query.state.data?.slots.some(
+        (item) => item.state === 'waiting_again' || item.state === 'running_again',
+      ) === true
+        ? RUN_POLL_MS
+        : false,
+    retry: false,
+  });
+}
 
 /**
  * The slots of a version (`GET …/slots`), read again every `RUN_POLL_MS` while `active` (a run of
@@ -71,6 +93,7 @@ export function usePricingList(instanceVersionId: string | null) {
     void client.invalidateQueries({ queryKey: ['pricing-list'] });
     void client.invalidateQueries({ queryKey: ['pricing-version'] });
     void client.invalidateQueries({ queryKey: ['pricing-slots'] });
+    void client.invalidateQueries({ queryKey: ['pricing-day'] });
     void client.invalidateQueries({ queryKey: ['pricing-result'] });
     void client.invalidateQueries({ queryKey: ['pricing-hub-pairs'] });
     void client.invalidateQueries({ queryKey: ['pricing-hubs'] });

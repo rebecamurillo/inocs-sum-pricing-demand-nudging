@@ -12,6 +12,7 @@ import {
 import { NEW_INSTANCE_ACTION, NO_CITY_DATA } from '../../domain/draft-text';
 import { compareBreadcrumb } from '../../domain/comparison-text';
 import { breadcrumb } from '../../domain/l1-text';
+import { dayBreadcrumb } from '../../domain/day-view-text';
 import { pricingBreadcrumb, pricingVersionName } from '../../domain/pricing-goals-text';
 import { pricingVersionId, type PricingVersionState } from '../../domain/pricing-version';
 import { travellerRoute, type LabRoute } from '../../domain/route';
@@ -39,6 +40,7 @@ import { MapProvider } from '../map/MapContext';
 import { LoadingCard } from './LoadingCard';
 import { Footer } from './Footer';
 import { CompareView } from './CompareView';
+import { DayView } from './DayView';
 import { InstanceMenu } from './InstanceMenu';
 import { DraftForm } from './DraftForm';
 import { InstanceView, type OpenedDraft } from './InstanceView';
@@ -174,6 +176,7 @@ export function LabShell() {
     route.kind === 'instance' ||
     route.kind === 'pricing' ||
     route.kind === 'result' ||
+    route.kind === 'day' ||
     route.kind === 'compare' ||
     route.kind === 'traveller'
       ? route
@@ -186,9 +189,10 @@ export function LabShell() {
     linkedRoute === null
       ? undefined
       : linkedEntry?.versions.find((version) => version.number === linkedRoute.instance.version);
-  // L-2, and L-3 of a version without a result, have no map: the pane and its grip go, the
+  // L-2, S-3, and L-3 of a version without a result, have no map: the pane and its grip go, the
   // stored preference stays.
-  const pricingRoute = route.kind === 'pricing' || route.kind === 'result' ? route : null;
+  const pricingRoute =
+    route.kind === 'pricing' || route.kind === 'result' || route.kind === 'day' ? route : null;
   const pricingOpen = usePricingVersion(
     pricingRoute !== null && linkedVersion !== undefined
       ? pricingVersionId(linkedVersion.id, pricingRoute.letter)
@@ -310,20 +314,10 @@ export function LabShell() {
       : null;
   const endedRun = useEndedRun([openVersion?.versionId ?? null, openPricingId]);
 
-  const openResult = (
-    instanceId: string,
-    number: number,
-    letter: string,
-    period: string | null = null,
-  ) => {
+  const openDay = (instanceId: string, number: number, letter: string) => {
     setCreating(false);
     setCompareFor(null);
-    navigate({
-      kind: 'result',
-      instance: { instanceId, version: number },
-      letter,
-      period,
-    });
+    navigate({ kind: 'day', instance: { instanceId, version: number }, letter, period: null });
   };
 
   const openVersionRow = (instanceId: string, number: number) => {
@@ -369,7 +363,10 @@ export function LabShell() {
   const openTraveller = (finished: readonly VersionChoice[]) => {
     // The version of the current link when it is finished, else the first finished one.
     const sameVersion =
-      route.kind === 'pricing' || route.kind === 'result' || route.kind === 'traveller'
+      route.kind === 'pricing' ||
+      route.kind === 'result' ||
+      route.kind === 'day' ||
+      route.kind === 'traveller'
         ? finished.find(
             (item) =>
               item.instanceId === route.instance.instanceId &&
@@ -489,6 +486,7 @@ export function LabShell() {
                       openVersion !== null && route.kind === 'instance' && !compareShown
                     }
                     currentLetter={compareShown ? null : (pricingRoute?.letter ?? null)}
+                    currentKind={compareShown ? null : (pricingRoute?.kind ?? null)}
                     queued={queuedPlaces}
                     simulating={simulatingIds}
                     onOpenVersion={openVersionRow}
@@ -536,7 +534,7 @@ export function LabShell() {
                   openVersionId={openVersion?.versionId ?? null}
                   openPricingId={openPricingId}
                   onOpen={openVersionRow}
-                  onOpenResult={openResult}
+                  onOpenDay={openDay}
                   tracker={endedRun}
                 />
               </div>
@@ -561,7 +559,7 @@ export function LabShell() {
                   ? compareBreadcrumb(linkedEntry.name, linkedVersion.number)
                   : pricingRoute === null
                     ? breadcrumb(linkedEntry.name, linkedVersion.number)
-                    : pricingBreadcrumb(
+                    : (pricingRoute.kind === 'day' ? dayBreadcrumb : pricingBreadcrumb)(
                         linkedEntry.name,
                         linkedVersion.number,
                         pricingOpen === undefined || pricingOpen === null
@@ -639,7 +637,19 @@ export function LabShell() {
                       onNavigate={navigate}
                     />
                   )
-                ) : pricingOpen?.state === 'result' ? (
+                ) : pricingRoute.kind === 'day' && pricingOpen?.state === 'result' ? (
+                  <DayView
+                    key={`${openVersion.versionId}.${pricingRoute.letter}`}
+                    instanceVersionId={openVersion.versionId}
+                    instanceId={openVersion.instanceId}
+                    number={linkedVersion.number}
+                    letter={pricingRoute.letter}
+                    advancedView={advancedView}
+                    period={route.period}
+                    onNavigate={navigate}
+                    onReplace={replace}
+                  />
+                ) : pricingRoute.kind === 'result' && pricingOpen?.state === 'result' ? (
                   <PricingResultView
                     key={`${openVersion.versionId}.${pricingRoute.letter}`}
                     instanceVersionId={openVersion.versionId}

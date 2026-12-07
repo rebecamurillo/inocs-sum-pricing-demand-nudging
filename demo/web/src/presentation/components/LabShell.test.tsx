@@ -1168,7 +1168,7 @@ describe('LabShell · pricing versions', () => {
     expect(screen.getByRole('button', { name: 'Version A ✓ result' })).toBeVisible();
   }, 10000);
 
-  it('opens a draft or a queued version at its L-2 route and a result at its result route', async () => {
+  it('opens a draft or a queued version at its L-2 route and a result at its Results for full day', async () => {
     open('#/lab/geneva-3km.v1');
     const user = userEvent.setup();
 
@@ -1178,15 +1178,37 @@ describe('LabShell · pricing versions', () => {
     await user.click(screen.getByRole('button', { name: /^Balance first B/ }));
     expect(window.location.hash).toBe('#/lab/geneva-3km.v1/pricing/B');
 
-    // A version with a result opens Results per time slot at its first priced slot; the row's
-    // day line is its description, not part of its name.
+    // A version with a result opens Results for full day; the row's day line is its
+    // description, not part of its name.
     const rowA = screen.getByRole('button', { name: 'Version A ✓ result' });
     expect(rowA).toHaveAccessibleDescription('Earlier one-period result · Mon 10 Mar 2025');
     await user.click(rowA);
-    expect(window.location.hash).toBe('#/lab/geneva-3km.v1/result/A?period=0830');
-    expect(screen.getByRole('button', { name: 'Version A ✓ result' })).toHaveAttribute(
+    expect(window.location.hash).toBe('#/lab/geneva-3km.v1/day/A');
+    expect(
+      await screen.findByRole('heading', { name: 'Results for full day · Version A · Version A' }),
+    ).toBeVisible();
+    expect(screen.getByLabelText('Breadcrumb')).toHaveTextContent(
+      'Geneva 3 km v1 › Pricing versions › Version A › Results for full day',
+    );
+    // The open version's two children, in this order; the day route marks the first.
+    const menu = screen.getByRole('complementary', { name: 'Menu' });
+    const day = within(menu).getByRole('button', { name: 'Results for full day' });
+    const slot = within(menu).getByRole('button', { name: 'Results per time slot' });
+    expect(day.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(day).toHaveAttribute('aria-current', 'page');
+    expect(slot).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('button', { name: 'Version A ✓ result' })).not.toHaveAttribute(
       'aria-current',
-      'page',
+    );
+
+    // Results per time slot opens at the first priced slot and is marked current there.
+    await user.click(slot);
+    expect(window.location.hash).toBe('#/lab/geneva-3km.v1/result/A?period=0830');
+    expect(
+      await within(menu).findByRole('button', { name: 'Results per time slot' }),
+    ).toHaveAttribute('aria-current', 'page');
+    expect(within(menu).getByRole('button', { name: 'Results for full day' })).not.toHaveAttribute(
+      'aria-current',
     );
   });
 
