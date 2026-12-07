@@ -5,6 +5,7 @@ from typing import Protocol
 
 from pricing_demo.application.ports.artifacts import Artifact
 from pricing_demo.domain.derived_result import ResultNumbers
+from pricing_demo.domain.slot_states import SlotSimulation
 from pricing_demo.domain.solves import Solve, SolveProvenance, SolveQuality, SolveRow
 
 
@@ -39,6 +40,16 @@ class SolveRef:
     pricing_version_id: str
     slot_id: str
     key: str
+
+
+@dataclass(frozen=True)
+class SlotPricedInputs:
+    """What `is_priced` reads of one slot of a version: whether its solve has a solution, and
+    the scheme and rule of each of its simulation links, by `(price_scheme, rule_id,
+    rule_version)`."""
+
+    has_solution: bool
+    simulations: tuple[SlotSimulation, ...]
 
 
 class Solves(Protocol):
@@ -92,6 +103,11 @@ class Solves(Protocol):
 
     def solve_of(self, pricing_version_id: str, slot_id: str) -> SolveRecord | None:
         """The version's `solves` row for the slot."""
+        ...
+
+    def priced_inputs_of(self, pricing_version_id: str) -> Mapping[str, SlotPricedInputs]:
+        """For each slot of the version with a `solves` row, by slot id, what `is_priced`
+        reads; a slot with no solve is absent. Two reads at most, whatever the slot count."""
         ...
 
     def find(self, solve_id: str) -> SolveRef | None:

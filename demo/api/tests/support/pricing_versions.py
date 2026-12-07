@@ -1,5 +1,8 @@
 """Pricing versions for the tests: stored rows in PostgreSQL, a built version in memory."""
 
+import math
+from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, datetime
 
 from sqlalchemy import Engine, insert, select, update
@@ -18,10 +21,14 @@ from pricing_demo.domain.runs import RunKind, RunState, StepName
 from pricing_demo.domain.solves import Solve, SolveProvenance, SolveQuality, SolveRow
 from pricing_demo.domain.traveller_simulation import BalancedScore
 from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPRINT
+from pricing_demo.infrastructure.persistence.package_fingerprints import (
+    PostgresPackageFingerprints,
+)
 from pricing_demo.infrastructure.persistence.pricing_versions import (
     pricing_version_values,
     slot_values,
 )
+from pricing_demo.infrastructure.persistence.solves import PostgresSolves
 from pricing_demo.infrastructure.persistence.tables import (
     pricing_version_slots,
     pricing_versions,
@@ -70,6 +77,50 @@ def insert_pricing_version(
     return version.id
 
 
+def insert_day_version(
+    engine: Engine, instance_version_id: str, letter: str, times: Sequence[str], pairs: int
+) -> str:
+    """Store a sealed pricing version whose day has one slot at each of `times` (every 60 min),
+    each slot pointing to one shared solve with a solution over `pairs` hub pairs (one offered
+    PT + bike option each); returns its id. Its slots are `{id}.{time}`."""
+    ensure_instance_versions(engine, [instance_version_id])
+    version = PricingVersion(
+        id=pricing_version_id(instance_version_id, letter),
+        instance_version_id=instance_version_id,
+        letter=letter,
+        name=f"Version {letter}",
+        status="draft",
+        based_on_id=None,
+        goals=new_draft_goals(None),
+        created_at=T0,
+        day=VersionDay(date(2025, 3, 10), times[0], times[-1], 60),
+    )
+    slots = [DraftSlot(time, 100, time == times[-1]) for time in times]
+    with engine.begin() as connection:
+        connection.execute(insert(pricing_versions).values(pricing_version_values(version)))
+        connection.execute(insert(pricing_version_slots), slot_values(version.id, slots))
+        connection.execute(
+            update(pricing_versions)
+            .where(pricing_versions.c.id == version.id)
+            .values(status="sealed", sealed_at=T0)
+        )
+    PostgresPackageFingerprints(engine).record(FAKE_FINGERPRINT, T0)
+    solves = PostgresSolves(engine)
+    key = f"day-solve-{version.id}"
+    hubs = math.ceil(math.sqrt(pairs)) + 1
+    ends = [(a, b) for a in range(hubs) for b in range(hubs) if a != b][:pairs]
+    rows = tuple(
+        SolveRow(f"b{index}", f"H{a}", f"H{b}", "PT+Bike", 0.0, 1.0, 0.8, 0.8, 0.0, 0.0)
+        for index, (a, b) in enumerate(ends)
+    )
+    solve = Solve(_a_solution().quality, _a_solution().provenance, rows, ())
+    first, *others = [f"{version.id}.{time}" for time in times]
+    solves.store(_solve_artifact(key), solve, version.id, first, T0)
+    for slot in others:
+        solves.link_stored(key, version.id, slot, T0)
+    return version.id
+
+
 def ensure_pricing_version(engine: Engine, pricing_version: str) -> None:
     """Store the pricing version an id `{instance version}.{letter}` names, if it is not."""
     instance_version, letter = pricing_version.rsplit(".", 1)
@@ -111,9 +162,32 @@ def sealed_pricing_version(
     if not priced:
         return
     for slot in rig.pricing.slot_ids(version_id):
-        key = f"solve-{slot}"
-        rig.solves.store(_solve_artifact(key), _a_solution(), version_id, slot, T0)
-        simulate_under(rig.simulations, version_id, slot, BalancedScore())
+        price_slot(rig, version_id, slot)
+
+
+def price_slot(
+    rig: MemoryBuilds,
+    version_id: str,
+    slot_id: str,
+    rule: BalancedScore | None = None,
+    schemes: tuple[str, ...] = ("model_prices", "flat"),
+    solution: bool = True,
+    rows: Sequence[SolveRow] | None = None,
+) -> None:
+    """Give one slot of a version of the rig a solve (with a solution unless `solution` is
+    false, with `rows` when given) and a simulation of each scheme named under `rule`
+    (`balanced-score` v1)."""
+    key = f"solve-{slot_id}"
+    solve = _a_solution()
+    solve = Solve(
+        replace(solve.quality, sol_count=solve.quality.sol_count if solution else 0),
+        solve.provenance,
+        solve.rows if rows is None else tuple(rows),
+        (),
+    )
+    rig.solves.store(_solve_artifact(key), solve, version_id, slot_id, T0)
+    if schemes:
+        simulate_under(rig.simulations, version_id, slot_id, rule or BalancedScore(), schemes)
 
 
 def _solve_artifact(key: str) -> Artifact:

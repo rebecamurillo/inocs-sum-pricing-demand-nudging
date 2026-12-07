@@ -3,7 +3,7 @@ from collections.abc import Callable, Collection
 from dataclasses import replace
 from datetime import datetime
 
-from pricing_demo.domain.runs import Run, RunNotFound, RunState, start
+from pricing_demo.domain.runs import Run, RunNotFound, RunState, SubjectType, start
 
 
 class InMemoryRunRepository:
@@ -30,6 +30,16 @@ class InMemoryRunRepository:
     def list_by_states(self, states: Collection[RunState]) -> list[Run]:
         with self._lock:
             found = [run for run in self._runs.values() if run.state in states]
+        return sorted(found, key=lambda run: (run.queued_at, run.id))
+
+    def runs_of_pricing_version(self, pricing_version_id: str) -> list[Run]:
+        with self._lock:
+            found = [
+                run
+                for run in self._runs.values()
+                if run.subject.type is SubjectType.PRICING_VERSION
+                and run.subject.id == pricing_version_id
+            ]
         return sorted(found, key=lambda run: (run.queued_at, run.id))
 
     def remove(self, run_id: str) -> None:

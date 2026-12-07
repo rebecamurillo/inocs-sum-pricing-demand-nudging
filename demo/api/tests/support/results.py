@@ -7,9 +7,11 @@ from pathlib import Path
 
 from pricing_demo.application.result_lookup import ResultLookup
 from pricing_demo.application.use_cases.compare_pricing_versions import ComparePricingVersions
+from pricing_demo.application.use_cases.get_day import GetDay
 from pricing_demo.application.use_cases.get_pricing_result import GetPricingResult
 from pricing_demo.application.use_cases.get_showcase import GetShowcase
 from pricing_demo.application.use_cases.list_hub_pair_results import ListHubPairResults
+from pricing_demo.application.use_cases.list_hub_pair_slot_prices import ListHubPairSlotPrices
 from pricing_demo.application.use_cases.list_hub_results import ListHubResults
 from pricing_demo.application.use_cases.list_place_names import ListPlaceNames
 from pricing_demo.application.use_cases.list_route_options import ListRouteOptions
@@ -56,6 +58,18 @@ class ResultRig(PricingRig):
             self.lookup, base.solves, base.artifacts, base.read_model
         )
         self.hubs = ListHubResults(self.lookup, base.artifacts, base.read_model)
+        # The day of a version, under the rule `current_rule` sets.
+        self.day = GetDay(
+            base.pricing, base.status, base.slot_summaries, base.runs, base.solves, base.builds
+        )
+        self.hub_pair_slot_prices = ListHubPairSlotPrices(
+            base.pricing,
+            base.runs,
+            base.solves,
+            base.artifacts,
+            base.read_model,
+            base.pair_constants,
+        )
         self.trips = InMemoryTripReads(
             base.instances,
             base.datasets,

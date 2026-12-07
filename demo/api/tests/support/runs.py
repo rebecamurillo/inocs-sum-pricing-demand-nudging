@@ -2,8 +2,11 @@
 
 import threading
 import time
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import Engine
 
 from pricing_demo.application.ports.step_executor import StepOutcome, StopSignal
 from pricing_demo.domain.runs import (
@@ -17,6 +20,7 @@ from pricing_demo.domain.runs import (
     Subject,
     SubjectType,
 )
+from pricing_demo.infrastructure.persistence.run_repository import PostgresRunRepository
 
 T0 = datetime(2026, 11, 26, 10, 0, 0, tzinfo=UTC)
 
@@ -128,3 +132,91 @@ class GatedExecutor:
     def execute(self, run: Run, step: RunStep, stop: StopSignal) -> StepOutcome:
         self.release.wait(10)
         return StepOutcome.done({})
+
+
+def insert_day_runs(
+    engine: Engine, version_id: str, instance_version_id: str, slot_ids: Sequence[str]
+) -> None:
+    """The runs of a stored version: its day run, succeeded, with the four steps of every slot
+    done; its first slot run again, cancelled at its pricing model; a simulation run of every
+    slot, succeeded; and the instance version's build run, succeeded."""
+    repository = PostgresRunRepository(engine)
+    day_steps = (
+        StepName.ROUTES,
+        StepName.TRAVELLERS_AND_BIKES,
+        StepName.PRICING_MODEL,
+        StepName.TRAVELLER_SIMULATION,
+    )
+
+    def done(position: int, name: StepName, slot: str | None, at: float) -> RunStep:
+        return step(
+            position,
+            name,
+            StepState.DONE,
+            slot=slot,
+            started_at=later(at),
+            finished_at=later(at + 10),
+        )
+
+    repository.add(
+        make_run(
+            f"build-{version_id}",
+            subject_id=instance_version_id,
+            state=RunState.SUCCEEDED,
+            started_at=later(0),
+            finished_at=later(40),
+            steps=tuple(done(n, name, None, 10 * n) for n, name in enumerate(BUILD_STEPS, 1)),
+        )
+    )
+    repository.add(
+        make_run(
+            f"day-{version_id}",
+            kind=RunKind.PRICING,
+            subject_id=version_id,
+            state=RunState.SUCCEEDED,
+            queued_at=later(100),
+            started_at=later(100),
+            finished_at=later(100 + 40 * len(slot_ids)),
+            steps=tuple(
+                done(4 * index + offset, name, slot, 100 + 40 * index + 10 * offset)
+                for index, slot in enumerate(slot_ids)
+                for offset, name in enumerate(day_steps, 1)
+            ),
+        )
+    )
+    first = slot_ids[0]
+    repository.add(
+        make_run(
+            f"again-{version_id}",
+            kind=RunKind.PRICING,
+            subject_id=version_id,
+            state=RunState.CANCELLED,
+            queued_at=later(5000),
+            started_at=later(5000),
+            finished_at=later(5020),
+            scope=RunScope.SLOT,
+            slot=first,
+            steps=(
+                step(1, StepName.ROUTES, StepState.KEPT, slot=first),
+                step(2, StepName.TRAVELLERS_AND_BIKES, StepState.KEPT, slot=first),
+                step(3, StepName.PRICING_MODEL, StepState.FAILED, slot=first,
+                     finished_at=later(5020), failure_code="run_cancelled"),
+                step(4, StepName.TRAVELLER_SIMULATION, StepState.CANCELLED, slot=first),
+            ),
+        )
+    )  # fmt: skip
+    repository.add(
+        make_run(
+            f"simulation-{version_id}",
+            kind=RunKind.SIMULATION,
+            subject_id=version_id,
+            state=RunState.SUCCEEDED,
+            queued_at=later(6000),
+            started_at=later(6000),
+            finished_at=later(6000 + 10 * len(slot_ids)),
+            steps=tuple(
+                done(n, StepName.TRAVELLER_SIMULATION, slot, 6000 + 10 * n)
+                for n, slot in enumerate(slot_ids, 1)
+            ),
+        )
+    )

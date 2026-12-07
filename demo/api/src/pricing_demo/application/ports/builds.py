@@ -14,6 +14,10 @@ class Builds(Protocol):
         """The version's most recently queued build run."""
         ...
 
+    def latest_succeeded_build_run(self, version_id: str) -> Run | None:
+        """The version's most recently queued build run that succeeded, with its steps."""
+        ...
+
     def latest_build_states(self, version_ids: Collection[str]) -> Mapping[str, RunState]:
         """The state of each version's latest build run; a version without one is absent."""
         ...

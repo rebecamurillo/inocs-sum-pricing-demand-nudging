@@ -508,3 +508,21 @@ def test_an_instance_with_pricing_versions_needs_the_flag_too(env: Env) -> None:
 
     assert env.instances.get_instance("geneva-3km") is None
     assert env.pricing.get(ids[0]) is None
+
+
+def test_the_latest_succeeded_build_run_comes_with_its_steps_and_skips_other_states(
+    env: Env,
+) -> None:
+    version = env.version()
+    other = env.version("lyon")
+    assert env.builds.latest_succeeded_build_run(version) is None
+    env.build_run("r1", version, state=RunState.SUCCEEDED, queued_at=later(1))
+    env.build_run("r2", version, state=RunState.SUCCEEDED, queued_at=later(2))
+    env.build_run("r3", version, state=RunState.FAILED, queued_at=later(3))
+    env.build_run("r4", other, state=RunState.SUCCEEDED, queued_at=later(4))
+
+    found = env.builds.latest_succeeded_build_run(version)
+
+    assert found is not None
+    assert (found.id, found.state, len(found.steps)) == ("r2", RunState.SUCCEEDED, 4)
+    assert env.builds.latest_succeeded_build_run("paris.v1") is None

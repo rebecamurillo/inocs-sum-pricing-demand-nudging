@@ -59,6 +59,8 @@ class FakePricingVersions:
         self._showcase = showcase
         self._artifacts = artifacts
         self._summaries = summaries
+        if solves is not None and simulations is not None:
+            solves.read_links_from(simulations)
         self._versions: dict[str, PricingVersion] = {}
         self._slots: dict[str, list[Slot]] = {}
         self._next_index: dict[str, int] = {}

@@ -48,6 +48,10 @@ class InMemoryBuilds:
         builds = self._builds_of(version_id)
         return max(builds, key=lambda run: (run.queued_at, run.id), default=None)
 
+    def latest_succeeded_build_run(self, version_id: str) -> Run | None:
+        builds = [run for run in self._builds_of(version_id) if run.state is RunState.SUCCEEDED]
+        return max(builds, key=lambda run: (run.queued_at, run.id), default=None)
+
     def latest_build_states(self, version_ids: Collection[str]) -> Mapping[str, RunState]:
         found = {version: self.latest_build_run(version) for version in version_ids}
         return {version: run.state for version, run in found.items() if run is not None}

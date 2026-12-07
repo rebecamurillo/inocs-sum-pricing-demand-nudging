@@ -14,6 +14,7 @@ from pricing_demo.application.use_cases.create_pricing_version import CreatePric
 from pricing_demo.application.use_cases.delete_city_instance import DeleteCityInstance
 from pricing_demo.application.use_cases.delete_instance_version import DeleteInstanceVersion
 from pricing_demo.application.use_cases.delete_pricing_version import DeletePricingVersion
+from pricing_demo.application.use_cases.get_day import GetDay
 from pricing_demo.application.use_cases.get_instance_version import GetInstanceVersion
 from pricing_demo.application.use_cases.get_pricing_result import GetPricingResult
 from pricing_demo.application.use_cases.get_pricing_version import GetPricingVersion
@@ -24,6 +25,7 @@ from pricing_demo.application.use_cases.get_system_status import GetSystemStatus
 from pricing_demo.application.use_cases.list_city_datasets import ListCityDatasets
 from pricing_demo.application.use_cases.list_city_instances import ListCityInstances
 from pricing_demo.application.use_cases.list_hub_pair_results import ListHubPairResults
+from pricing_demo.application.use_cases.list_hub_pair_slot_prices import ListHubPairSlotPrices
 from pricing_demo.application.use_cases.list_hub_pairs import ListHubPairs
 from pricing_demo.application.use_cases.list_hub_results import ListHubResults
 from pricing_demo.application.use_cases.list_hubs import ListHubs
@@ -361,6 +363,22 @@ class CityInstancesApp:
                         ListHubResults(lookup, self.rig.artifacts, self.rig.read_model),
                         ListPricingVersionSlots(self.rig.pricing, self.rig.solves),
                         self.rig.run_pricing_slot,
+                        GetDay(
+                            self.rig.pricing,
+                            self.rig.status,
+                            self.rig.slot_summaries,
+                            self.runs,
+                            self.rig.solves,
+                            self.rig.builds,
+                        ),
+                        ListHubPairSlotPrices(
+                            self.rig.pricing,
+                            self.runs,
+                            self.rig.solves,
+                            self.rig.artifacts,
+                            self.rig.read_model,
+                            self.rig.pair_constants,
+                        ),
                     ),
                     build_showcase_router(
                         MarkShowcase(lookup, self.rig.showcase, self.clock),
@@ -426,6 +444,8 @@ class ResultsApp:
                         self.results.hubs,
                         ListPricingVersionSlots(rig.pricing, rig.solves),
                         rig.run_pricing_slot,
+                        self.results.day,
+                        self.results.hub_pair_slot_prices,
                     ),
                     build_comparisons_router(self.results.compare),
                     build_showcase_router(self.results.mark, self.results.get_showcase),

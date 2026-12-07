@@ -46,12 +46,19 @@ class PostgresBuilds:
         self._engine = engine
 
     def latest_build_run(self, version_id: str) -> Run | None:
-        query = (
-            select(runs)
-            .where(runs.c.kind == RunKind.BUILD.value, runs.c.instance_version_id == version_id)
-            .order_by(runs.c.queued_at.desc(), runs.c.id.desc())
-            .limit(1)
+        return self._latest(version_id)
+
+    def latest_succeeded_build_run(self, version_id: str) -> Run | None:
+        return self._latest(version_id, RunState.SUCCEEDED)
+
+    def _latest(self, version_id: str, state: RunState | None = None) -> Run | None:
+        """Two statements: the run, then its steps."""
+        query = select(runs).where(
+            runs.c.kind == RunKind.BUILD.value, runs.c.instance_version_id == version_id
         )
+        if state is not None:
+            query = query.where(runs.c.state == state.value)
+        query = query.order_by(runs.c.queued_at.desc(), runs.c.id.desc()).limit(1)
         with self._engine.connect() as connection:
             row = connection.execute(query).mappings().first()
             if row is None:

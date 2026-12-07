@@ -18,6 +18,7 @@ from pricing_demo.application.use_cases.compare_pricing_versions import (
     ComparedVersionView,
     Comparison,
 )
+from pricing_demo.application.use_cases.get_day import DaySlot, DayView
 from pricing_demo.application.use_cases.get_pricing_result import (
     GoalComparison,
     PricingResult,
@@ -28,6 +29,11 @@ from pricing_demo.application.use_cases.get_pricing_result import (
 from pricing_demo.application.use_cases.get_showcase import ShowcasePoint, ShowcaseView
 from pricing_demo.application.use_cases.list_city_instances import InstanceMenuEntry
 from pricing_demo.application.use_cases.list_hub_pair_results import HubPairResult, OptionResult
+from pricing_demo.application.use_cases.list_hub_pair_slot_prices import (
+    HubPairSlotPrices,
+    HubRef,
+    PairSlotPrices,
+)
 from pricing_demo.application.use_cases.list_hub_results import HubResult
 from pricing_demo.application.use_cases.list_pricing_version_simulations import (
     VersionSimulation,
@@ -58,6 +64,18 @@ from pricing_demo.domain.comparison import (
     HubDifference,
     PairDifference,
 )
+from pricing_demo.domain.compute_time import ComputeCell, ComputeRow, ComputeTime
+from pricing_demo.domain.day_figures import (
+    DayComparison,
+    DayFigures,
+    DayHighest,
+    DayLowest,
+    DayModalSplit,
+    DayNumber,
+    DaySlotState,
+    FloorGroup,
+    SlotFigures,
+)
 from pricing_demo.domain.day_runs import (
     SlotFailure,
     SlotStateName,
@@ -68,6 +86,7 @@ from pricing_demo.domain.day_runs import (
 from pricing_demo.domain.failure_codes import FAILURE_CODES
 from pricing_demo.domain.instance_rules import RuleResult, RuleValue
 from pricing_demo.domain.numbers import Number as DomainNumber
+from pricing_demo.domain.numbers import OptionalNumber
 from pricing_demo.domain.place_names import PlaceLine
 from pricing_demo.domain.pricing_rules import PricingRuleResult
 from pricing_demo.domain.pricing_versions import GOAL_NAMES, VersionDay
@@ -92,6 +111,7 @@ from pricing_demo.domain.runs import (
     StepState,
     SubjectType,
 )
+from pricing_demo.domain.slot_summary import FloorOption, SlotOption, SlotSummary
 from pricing_demo.domain.slots import ResolvedSlot, slot_time
 from pricing_demo.domain.system_status import (
     BlockingReason,
@@ -848,6 +868,41 @@ class NumberResource(BaseModel):
         return cls(value=number.value, unit=number.unit, source=number.source, group=number.group)
 
 
+class OptionalNumberResource(BaseModel):
+    """A number that may be absent, with the unit and the source it has when present: a mean
+    over no ride or a price with no offered option is null, never 0."""
+
+    value: float | None
+    unit: str
+    source: Literal["model", "package_summary", "input", "trip_planner", "derived", "simulation"]
+    group: Literal["headline", "advanced"]
+
+    @classmethod
+    def from_domain(cls, number: OptionalNumber) -> "OptionalNumberResource":
+        return cls(value=number.value, unit=number.unit, source=number.source, group=number.group)
+
+
+class DayNumberResource(BaseModel):
+    """A day figure, computed by the demonstrator from `runs` independent runs (the slots in
+    the figure); null when no slot in it has the value."""
+
+    value: float | None
+    unit: str
+    source: Literal["model", "package_summary", "input", "trip_planner", "derived", "simulation"]
+    group: Literal["headline", "advanced"]
+    runs: int = Field(description="n: the number of priced slots in the figure.")
+
+    @classmethod
+    def from_domain(cls, number: DayNumber) -> "DayNumberResource":
+        return cls(
+            value=number.value,
+            unit=number.unit,
+            source=number.source,
+            group=number.group,
+            runs=number.runs,
+        )
+
+
 class InstanceCountsJson(TypedDict):
     """The JSON of `InstanceCounts`: a count the version does not have is left out."""
 
@@ -1477,6 +1532,484 @@ class PricingVersionSlotList(BaseModel):
             slots_ended=view.state.slots_ended,
             slots_priced=view.state.slots_priced,
             slots_total=view.state.slots_total,
+        )
+
+
+def _optional(item: OptionalNumber) -> OptionalNumberResource:
+    return OptionalNumberResource.from_domain(item)
+
+
+def _day_number(item: DayNumber) -> DayNumberResource:
+    return DayNumberResource.from_domain(item)
+
+
+class SlotOptionLegResource(BaseModel):
+    mode: str
+    line: str | None
+    distance: OptionalNumberResource
+
+
+class SlotOptionResource(BaseModel):
+    """An offered PT + bike option of a slot: its lowest- or its highest-priced one."""
+
+    arc_id: str
+    origin_hub: str
+    destination_hub: str
+    origin_name: str
+    destination_name: str
+    bike_price: OptionalNumberResource
+    legs: list[SlotOptionLegResource]
+    bike_leg_distance: OptionalNumberResource
+    trip_distance: OptionalNumberResource
+    duration: OptionalNumberResource
+    bike_legs: OptionalNumberResource
+    options_at_price: OptionalNumberResource
+
+    @classmethod
+    def of(cls, option: SlotOption | None) -> "SlotOptionResource | None":
+        if option is None:
+            return None
+        return cls(
+            arc_id=option.arc_id,
+            origin_hub=option.origin_hub,
+            destination_hub=option.destination_hub,
+            origin_name=option.origin_name,
+            destination_name=option.destination_name,
+            bike_price=_optional(option.bike_price),
+            legs=[
+                SlotOptionLegResource(
+                    mode=leg.mode, line=leg.line, distance=_optional(leg.distance)
+                )
+                for leg in option.legs
+            ],
+            bike_leg_distance=_optional(option.bike_leg_distance),
+            trip_distance=_optional(option.trip_distance),
+            duration=_optional(option.duration),
+            bike_legs=_optional(option.bike_legs),
+            options_at_price=_optional(option.options_at_price),
+        )
+
+
+class FloorOptionResource(BaseModel):
+    arc_id: str
+    origin_hub: str
+    destination_hub: str
+    bike_leg_distance: OptionalNumberResource
+    trip_distance: OptionalNumberResource
+
+    @classmethod
+    def from_domain(cls, option: FloorOption) -> "FloorOptionResource":
+        return cls(
+            arc_id=option.arc_id,
+            origin_hub=option.origin_hub,
+            destination_hub=option.destination_hub,
+            bike_leg_distance=_optional(option.bike_leg_distance),
+            trip_distance=_optional(option.trip_distance),
+        )
+
+
+class SlotSummaryResource(BaseModel):
+    """A slot's stored numbers for the current derivation and simulation rule."""
+
+    rule_id: str
+    rule_version: int
+    derivation_version: int
+    numbers: dict[str, OptionalNumberResource]
+    lowest_option: SlotOptionResource | None
+    highest_option: SlotOptionResource | None
+    floor_options: list[FloorOptionResource] = Field(
+        description="The options offered at the slot's lowest price, with their distances."
+    )
+    solver_status_name: str
+
+    @classmethod
+    def from_domain(cls, summary: SlotSummary) -> "SlotSummaryResource":
+        return cls(
+            rule_id=summary.rule_id,
+            rule_version=summary.rule_version,
+            derivation_version=summary.derivation_version,
+            numbers={name: _optional(item) for name, item in summary.numbers.items()},
+            lowest_option=SlotOptionResource.of(summary.lowest_option),
+            highest_option=SlotOptionResource.of(summary.highest_option),
+            floor_options=[FloorOptionResource.from_domain(item) for item in summary.floor_options],
+            solver_status_name=summary.solver_status_name,
+        )
+
+
+class DaySlotResource(BaseModel):
+    slot: str = Field(description="The slot's time, `HHMM`.")
+    level: int = Field(description="The slot's demand level, in percent of the baseline.")
+    is_last: bool
+    state: DaySlotState = Field(
+        description="`waiting_again` while a run of scope `slot` on the slot is queued, "
+        "`running_again` while it runs; else `summarised` (priced, with a summary for the "
+        "current derivation and rule), `not_summarised` (priced, without one) or `not_priced`."
+    )
+    failure: RunSlotFailureResource | None = Field(
+        description="Why the latest run that touched the slot failed it; null otherwise."
+    )
+    summary: SlotSummaryResource | None = Field(
+        description="The slot's current summary; null without one."
+    )
+
+    @classmethod
+    def from_domain(cls, item: DaySlot) -> "DaySlotResource":
+        return cls(
+            slot=item.slot.time,
+            level=item.slot.level,
+            is_last=item.slot.is_last,
+            state=item.state,
+            failure=None
+            if item.failure is None
+            else RunSlotFailureResource.from_domain(item.failure),
+            summary=None if item.summary is None else SlotSummaryResource.from_domain(item.summary),
+        )
+
+
+class DayFloorGroupResource(BaseModel):
+    """The options at the day's lowest price over the slots whose lowest price it is."""
+
+    options: DayNumberResource
+    bike_leg_distance_min: DayNumberResource
+    bike_leg_distance_max: DayNumberResource
+    bike_leg_distance_median: DayNumberResource
+    trip_distance_median: DayNumberResource
+
+    @classmethod
+    def from_domain(cls, group: FloorGroup) -> "DayFloorGroupResource":
+        return cls(
+            options=_day_number(group.options),
+            bike_leg_distance_min=_day_number(group.bike_leg_distance_min),
+            bike_leg_distance_max=_day_number(group.bike_leg_distance_max),
+            bike_leg_distance_median=_day_number(group.bike_leg_distance_median),
+            trip_distance_median=_day_number(group.trip_distance_median),
+        )
+
+
+class DayLowestResource(BaseModel):
+    price: DayNumberResource
+    slot: str | None = Field(description="The earliest slot at that price, `HHMM`.")
+    option: SlotOptionResource | None
+    at_lowest_allowed: bool | None = Field(
+        description="True when the price equals the lowest price allowed (within 1e-9); null "
+        "with the price."
+    )
+    floor: DayFloorGroupResource | None
+
+    @classmethod
+    def from_domain(cls, lowest: DayLowest) -> "DayLowestResource":
+        return cls(
+            price=_day_number(lowest.price),
+            slot=None if lowest.slot_id is None else slot_time(lowest.slot_id),
+            option=SlotOptionResource.of(lowest.option),
+            at_lowest_allowed=lowest.at_lowest_allowed,
+            floor=None if lowest.floor is None else DayFloorGroupResource.from_domain(lowest.floor),
+        )
+
+
+class DayHighestResource(BaseModel):
+    price: DayNumberResource
+    slot: str | None = Field(description="The earliest slot at that price, `HHMM`.")
+    option: SlotOptionResource | None
+    other_options_at_price: DayNumberResource | None
+
+    @classmethod
+    def from_domain(cls, highest: DayHighest) -> "DayHighestResource":
+        return cls(
+            price=_day_number(highest.price),
+            slot=None if highest.slot_id is None else slot_time(highest.slot_id),
+            option=SlotOptionResource.of(highest.option),
+            other_options_at_price=None
+            if highest.other_options_at_price is None
+            else _day_number(highest.other_options_at_price),
+        )
+
+
+class DayModalSplitResource(BaseModel):
+    travellers: dict[str, DayNumberResource] = Field(
+        description="Per mode (`pt_bike`, `pt_only`, `car`), summed over the slots."
+    )
+    car_share: DayNumberResource
+
+    @classmethod
+    def from_domain(cls, split: DayModalSplit) -> "DayModalSplitResource":
+        return cls(
+            travellers={mode: _day_number(item) for mode, item in split.travellers.items()},
+            car_share=_day_number(split.car_share),
+        )
+
+
+class DayComparisonResource(BaseModel):
+    model: DayNumberResource = Field(description="With the model's prices.")
+    flat: DayNumberResource = Field(description="With the flat price.")
+    change: DayNumberResource = Field(description="The model's figure minus the flat figure.")
+
+    @classmethod
+    def from_domain(cls, comparison: DayComparison) -> "DayComparisonResource":
+        return cls(
+            model=_day_number(comparison.model),
+            flat=_day_number(comparison.flat),
+            change=_day_number(comparison.change),
+        )
+
+
+class DaySlotFiguresResource(BaseModel):
+    """A summarised slot's figures for the charts; stations empty or full exist only here."""
+
+    slot: str = Field(description="The slot's time, `HHMM`.")
+    bike_price_min: OptionalNumberResource
+    bike_price_max: OptionalNumberResource
+    car_share_flat: OptionalNumberResource
+    car_share_model: OptionalNumberResource
+    car_share_change: OptionalNumberResource = Field(
+        description="The model's car share minus the flat one, in points."
+    )
+    stations_empty_model: OptionalNumberResource
+    stations_full_model: OptionalNumberResource
+    stations_empty_flat: OptionalNumberResource
+    stations_full_flat: OptionalNumberResource
+
+    @classmethod
+    def from_domain(cls, item: SlotFigures) -> "DaySlotFiguresResource":
+        return cls(
+            slot=slot_time(item.slot_id),
+            bike_price_min=_optional(item.bike_price_min),
+            bike_price_max=_optional(item.bike_price_max),
+            car_share_flat=_optional(item.car_share_flat),
+            car_share_model=_optional(item.car_share_model),
+            car_share_change=_optional(item.car_share_change),
+            stations_empty_model=_optional(item.stations_empty_model),
+            stations_full_model=_optional(item.stations_full_model),
+            stations_empty_flat=_optional(item.stations_empty_flat),
+            stations_full_flat=_optional(item.stations_full_flat),
+        )
+
+
+class DayFiguresResource(BaseModel):
+    """The day's figures, computed by the demonstrator from the summarised slots only, each
+    mean weighted by the model's bike rides; no day figure of stations empty or full."""
+
+    runs: int = Field(description="The summarised slots.")
+    mean_bike_price: DayNumberResource
+    mean_bike_leg_distance: DayNumberResource
+    mean_trip_distance: DayNumberResource
+    lowest: DayLowestResource
+    highest: DayHighestResource
+    bike_price_min: DayNumberResource
+    bike_price_max: DayNumberResource
+    modal_split_flat: DayModalSplitResource
+    modal_split_model: DayModalSplitResource
+    car_share_change: DayNumberResource = Field(
+        description="The model's car share minus the flat one over the day, in points."
+    )
+    rule_name: str = Field(description="The simulation rule, `{rule id} v{rule version}`.")
+    profit: DayComparisonResource
+    ridership: DayComparisonResource
+    mean_price_paid: DayComparisonResource
+    slots: list[DaySlotFiguresResource] = Field(description="The summarised slots, in order.")
+
+    @classmethod
+    def from_domain(cls, figures: DayFigures) -> "DayFiguresResource":
+        return cls(
+            runs=figures.runs,
+            mean_bike_price=_day_number(figures.mean_bike_price),
+            mean_bike_leg_distance=_day_number(figures.mean_bike_leg_distance),
+            mean_trip_distance=_day_number(figures.mean_trip_distance),
+            lowest=DayLowestResource.from_domain(figures.lowest),
+            highest=DayHighestResource.from_domain(figures.highest),
+            bike_price_min=_day_number(figures.bike_price_min),
+            bike_price_max=_day_number(figures.bike_price_max),
+            modal_split_flat=DayModalSplitResource.from_domain(figures.modal_split_flat),
+            modal_split_model=DayModalSplitResource.from_domain(figures.modal_split_model),
+            car_share_change=_day_number(figures.car_share_change),
+            rule_name=figures.rule_name,
+            profit=DayComparisonResource.from_domain(figures.profit),
+            ridership=DayComparisonResource.from_domain(figures.ridership),
+            mean_price_paid=DayComparisonResource.from_domain(figures.mean_price_paid),
+            slots=[DaySlotFiguresResource.from_domain(item) for item in figures.slots],
+        )
+
+
+class ComputeCellResource(BaseModel):
+    state: Literal["done", "reused", "failed", "none"] = Field(
+        description="`reused`: the step was kept; `none`: cancelled, pending or not run."
+    )
+    seconds: float
+
+    @classmethod
+    def from_domain(cls, cell: ComputeCell) -> "ComputeCellResource":
+        return cls(state=cell.state, seconds=cell.seconds)
+
+
+class ComputeCellsResource(BaseModel):
+    routes: ComputeCellResource
+    travellers_and_bikes: ComputeCellResource
+    pricing_model: ComputeCellResource
+    traveller_simulation: ComputeCellResource
+
+
+class ComputeSecondsResource(BaseModel):
+    routes: float
+    travellers_and_bikes: float
+    pricing_model: float
+    traveller_simulation: float
+
+
+class ComputeRowResource(BaseModel):
+    slot: str = Field(description="The slot's time, `HHMM`.")
+    run_id: str
+    cells: ComputeCellsResource
+    instance_building: float = Field(description="Routes + travellers and bikes, seconds.")
+    total: float = Field(description="Instance building + pricing model + simulation, seconds.")
+
+    @classmethod
+    def from_domain(cls, row: ComputeRow) -> "ComputeRowResource":
+        return cls(
+            slot=slot_time(row.slot_id),
+            run_id=row.run_id,
+            cells=ComputeCellsResource(
+                **{
+                    name.value: ComputeCellResource.from_domain(cell)
+                    for name, cell in row.cells.items()
+                }
+            ),
+            instance_building=row.instance_building,
+            total=row.total,
+        )
+
+
+class ComputeTotalsResource(BaseModel):
+    cells: ComputeSecondsResource
+    instance_building: float
+    total: float
+    runs: int = Field(description="The number of rows.")
+
+
+class InstanceBuildResource(BaseModel):
+    finished_on: date
+    seconds: float
+
+
+class ComputeTimeResource(BaseModel):
+    """One row per (slot, ended run) in which a step of the slot started; the instance
+    version's build is outside every total."""
+
+    rows: list[ComputeRowResource] = Field(description="By slot, then by the run's queue time.")
+    totals: ComputeTotalsResource
+    instance_build: InstanceBuildResource | None = Field(
+        description="The latest succeeded build run of the instance version; null without one."
+    )
+
+    @classmethod
+    def from_domain(cls, time: ComputeTime) -> "ComputeTimeResource":
+        build = time.instance_build
+        return cls(
+            rows=[ComputeRowResource.from_domain(row) for row in time.rows],
+            totals=ComputeTotalsResource(
+                cells=ComputeSecondsResource(
+                    **{name.value: seconds for name, seconds in time.totals.cells.items()}
+                ),
+                instance_building=time.totals.instance_building,
+                total=time.totals.total,
+                runs=time.totals.runs,
+            ),
+            instance_build=None
+            if build is None
+            else InstanceBuildResource(finished_on=build.finished_on, seconds=build.seconds),
+        )
+
+
+class DayResource(BaseModel):
+    """The day of a version whose day run has started."""
+
+    pricing_version_id: str
+    letter: str
+    name: str
+    origin: Literal["one_period", "day"]
+    day: PricingDayResource
+    flat_price: float = Field(description="The flat price per ride, CHF.")
+    lowest_price_allowed: float = Field(description="The goal of the lowest price, CHF.")
+    slots: list[DaySlotResource] = Field(description="In slot order.")
+    day_figures: DayFiguresResource | None = Field(description="Null when no slot is summarised.")
+    compute_time: ComputeTimeResource
+
+    @classmethod
+    def from_view(cls, view: DayView) -> "DayResource":
+        version = view.version
+        day = version.day
+        return cls(
+            pricing_version_id=version.id,
+            letter=version.letter,
+            name=version.name,
+            origin=version.origin,
+            day=PricingDayResource(
+                date=None if day is None else day.date,
+                from_="" if day is None else day.from_,
+                to="" if day is None else day.to,
+                every=0 if day is None else day.every,
+            ),
+            flat_price=float(version.goals.flat_price_per_ride_chf),
+            lowest_price_allowed=float(version.goals.lowest_price_chf),
+            slots=[DaySlotResource.from_domain(item) for item in view.slots],
+            day_figures=None
+            if view.figures is None
+            else DayFiguresResource.from_domain(view.figures),
+            compute_time=ComputeTimeResource.from_domain(view.compute_time),
+        )
+
+
+class HubRefResource(BaseModel):
+    id: str
+    name: str
+
+    @classmethod
+    def from_domain(cls, hub: HubRef) -> "HubRefResource":
+        return cls(id=hub.id, name=hub.name)
+
+
+class HubPairSlotPriceCell(BaseModel):
+    slot: str = Field(description="The slot's time, `HHMM`.")
+    state: Literal["priced", "no_bike_option", "not_priced"]
+    mean_bike_price: OptionalNumberResource | None = Field(
+        description="At a `priced` cell, the pair's mean bike price (null over no ride); null "
+        "at the others."
+    )
+
+
+class HubPairSlotPriceRow(BaseModel):
+    origin_hub: HubRefResource
+    destination_hub: HubRefResource
+    cells: list[HubPairSlotPriceCell] = Field(description="One per slot, in slot order.")
+
+    @classmethod
+    def from_domain(cls, pair: PairSlotPrices) -> "HubPairSlotPriceRow":
+        return cls(
+            origin_hub=HubRefResource.from_domain(pair.origin),
+            destination_hub=HubRefResource.from_domain(pair.destination),
+            cells=[
+                HubPairSlotPriceCell(
+                    slot=slot_time(cell.slot_id),
+                    state=cell.state,
+                    mean_bike_price=None
+                    if cell.mean_bike_price is None
+                    else _optional(cell.mean_bike_price),
+                )
+                for cell in pair.cells
+            ],
+        )
+
+
+class HubPairSlotPriceList(BaseModel):
+    slots: list[str] = Field(description="Every slot of the version, `HHMM`, in order.")
+    pairs: list[HubPairSlotPriceRow] = Field(
+        description="One per candidate hub pair of the instance version."
+    )
+
+    @classmethod
+    def from_domain(cls, found: HubPairSlotPrices) -> "HubPairSlotPriceList":
+        return cls(
+            slots=[item.time for item in found.slots],
+            pairs=[HubPairSlotPriceRow.from_domain(pair) for pair in found.pairs],
         )
 
 

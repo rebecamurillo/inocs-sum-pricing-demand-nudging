@@ -108,7 +108,10 @@ Every error body is a problem document (RFC 9457, `application/problem+json`):
   result routes (`/result`, `/hub-pair-results`, `/hub-results`): the version has no priced slot
   (`is_priced`), or its solve, its summary or one of its two simulations is missing. The
   version's latest pricing run never decides it: a slot run again, queued, running, failed or
-  cancelled, leaves every priced slot its result.
+  cancelled, leaves every priced slot its result. The two day routes (`/day`,
+  `/hub-pair-slot-prices`) answer `no_result` as a 409, never a 404: the version is a draft,
+  its day run is queued and no worker has claimed it, or it has no day run (every day run it had
+  was cancelled while queued); an unknown version is `404 pricing_version_not_found`.
   `is_showcase` (409) refuses the deletion of the showcased pricing version, of its instance version and of its city instance (before `run_active` and `has_pricing_versions`); `no_showcase` (404)
   answers `GET /showcase` when none is marked. Neither has an extension member.
   `GET /comparisons` answers `409 different_instances` (the versions belong to different instance

@@ -336,3 +336,40 @@ def test_running_runs_lists_only_running_runs_in_queue_order(store: Store) -> No
     store.repository.add(make_run("q", subject_id="q.v1"))
 
     assert [run.id for run in store.repository.running_runs()] == ["a", "b"]
+
+
+def test_the_runs_of_a_pricing_version_come_with_their_steps_in_queue_order(
+    store: Store,
+) -> None:
+    slot = "geneva-3km.v1.A.0830"
+    day = make_run(
+        "day",
+        kind=RunKind.PRICING,
+        state=RunState.SUCCEEDED,
+        queued_at=later(10),
+        steps=(step(1, StepName.ROUTES, StepState.DONE, slot=slot),),
+    )
+    # Queued at the same time as `day`: the id orders them.
+    again = make_run(
+        "again",
+        kind=RunKind.PRICING,
+        state=RunState.CANCELLED,
+        queued_at=later(10),
+        steps=(step(1, StepName.ROUTES, StepState.CANCELLED, slot=slot),),
+    )
+    simulation = make_run(
+        "sim",
+        kind=RunKind.SIMULATION,
+        state=RunState.RUNNING,
+        queued_at=later(30),
+        steps=(step(1, StepName.TRAVELLER_SIMULATION, StepState.RUNNING, slot=slot),),
+    )
+    for item in (simulation, day, again):
+        store.repository.add(item)
+    store.repository.add(make_run("other", kind=RunKind.PRICING, subject_id="geneva-3km.v1.B"))
+    store.repository.add(make_run("build", subject_id="geneva-3km.v1"))
+
+    found = store.repository.runs_of_pricing_version("geneva-3km.v1.A")
+
+    assert found == [again, day, simulation]
+    assert store.repository.runs_of_pricing_version("geneva-3km.v1.Z") == []

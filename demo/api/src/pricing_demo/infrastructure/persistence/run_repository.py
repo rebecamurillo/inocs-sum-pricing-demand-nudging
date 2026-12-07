@@ -59,6 +59,23 @@ class PostgresRunRepository:
             )
         return [run_of(row, steps.get(row["id"], ())) for row in rows]
 
+    def runs_of_pricing_version(self, pricing_version_id: str) -> list[Run]:
+        """Two statements: the runs, then their steps."""
+        with self._engine.connect() as connection:
+            rows = (
+                connection.execute(
+                    select(runs)
+                    .where(runs.c.pricing_version_id == pricing_version_id)
+                    .order_by(runs.c.queued_at, runs.c.id)
+                )
+                .mappings()
+                .all()
+            )
+            steps = steps_of(
+                connection.execute(steps_query([row["id"] for row in rows])).mappings()
+            )
+        return [run_of(row, steps.get(row["id"], ())) for row in rows]
+
     def latest_worker_heartbeat(self) -> datetime | None:
         with self._engine.connect() as connection:
             latest: datetime | None = connection.execute(

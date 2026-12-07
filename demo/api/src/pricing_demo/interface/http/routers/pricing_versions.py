@@ -4,10 +4,12 @@ from fastapi import APIRouter, Query, Response
 
 from pricing_demo.application.use_cases.create_pricing_version import CreatePricingVersion
 from pricing_demo.application.use_cases.delete_pricing_version import DeletePricingVersion
+from pricing_demo.application.use_cases.get_day import GetDay
 from pricing_demo.application.use_cases.get_pricing_result import GetPricingResult
 from pricing_demo.application.use_cases.get_pricing_version import GetPricingVersion
 from pricing_demo.application.use_cases.get_run import GetRun
 from pricing_demo.application.use_cases.list_hub_pair_results import ListHubPairResults
+from pricing_demo.application.use_cases.list_hub_pair_slot_prices import ListHubPairSlotPrices
 from pricing_demo.application.use_cases.list_hub_results import ListHubResults
 from pricing_demo.application.use_cases.list_pricing_version_simulations import (
     ListPricingVersionSimulations,
@@ -20,8 +22,10 @@ from pricing_demo.application.use_cases.simulate_pricing_version import Simulate
 from pricing_demo.application.use_cases.update_pricing_version import UpdatePricingVersion
 from pricing_demo.interface.http.schemas import (
     CreatePricingVersionRequest,
+    DayResource,
     HubPairResultList,
     HubPairResultResource,
+    HubPairSlotPriceList,
     HubResultList,
     HubResultResource,
     PricingResultResponse,
@@ -65,6 +69,13 @@ NO_RESULT: Responses = {
     ),
     422: _problem("`slot_unknown`: `period` names no slot of the version"),
 }
+# The 409 of the day routes, distinct from the result routes' 404 `no_result` (`NO_RESULT`).
+DAY_NO_RESULT: Responses = {
+    409: _problem(
+        "`no_result`: the version is a draft, its day run is queued and has not started a slot, "
+        "or it has no day run (every day run it had was cancelled while queued)"
+    )
+}
 Period = Annotated[
     str | None,
     Query(
@@ -92,6 +103,8 @@ def build_pricing_versions_router(
     list_hub_results: ListHubResults,
     list_slots: ListPricingVersionSlots,
     run_slot: RunPricingSlot,
+    get_day: GetDay,
+    hub_pair_slot_prices: ListHubPairSlotPrices,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1", tags=["pricing-versions"])
 
@@ -366,5 +379,26 @@ def build_pricing_versions_router(
             **slot_selection(found.slot, found.version.day.date if found.version.day else None),
             items=[HubResultResource.from_domain(item) for item in items],
         )
+
+    @router.get(
+        "/pricing-versions/{pricing_version_id}/day",
+        operation_id="getPricingVersionDay",
+        summary="The day of a version: every slot with its state and summary, the day's figures "
+        "computed from the summarised slots, and the compute time of every run",
+        response_model=DayResource,
+        responses={**NOT_FOUND, **DAY_NO_RESULT, **UNEXPECTED},
+    )
+    def day_route(pricing_version_id: str) -> DayResource:
+        return DayResource.from_view(get_day.execute(pricing_version_id))
+
+    @router.get(
+        "/pricing-versions/{pricing_version_id}/hub-pair-slot-prices",
+        operation_id="listHubPairSlotPrices",
+        summary="The mean bike price of every candidate hub pair at every slot",
+        response_model=HubPairSlotPriceList,
+        responses={**NOT_FOUND, **DAY_NO_RESULT, **UNEXPECTED},
+    )
+    def hub_pair_slot_prices_route(pricing_version_id: str) -> HubPairSlotPriceList:
+        return HubPairSlotPriceList.from_domain(hub_pair_slot_prices.execute(pricing_version_id))
 
     return router

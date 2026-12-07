@@ -25,6 +25,7 @@ from pricing_demo.application.use_cases.create_pricing_version import CreatePric
 from pricing_demo.application.use_cases.delete_city_instance import DeleteCityInstance
 from pricing_demo.application.use_cases.delete_instance_version import DeleteInstanceVersion
 from pricing_demo.application.use_cases.delete_pricing_version import DeletePricingVersion
+from pricing_demo.application.use_cases.get_day import GetDay
 from pricing_demo.application.use_cases.get_instance_version import GetInstanceVersion
 from pricing_demo.application.use_cases.get_pricing_result import GetPricingResult
 from pricing_demo.application.use_cases.get_pricing_version import GetPricingVersion
@@ -35,6 +36,7 @@ from pricing_demo.application.use_cases.get_system_status import GetSystemStatus
 from pricing_demo.application.use_cases.list_city_datasets import ListCityDatasets
 from pricing_demo.application.use_cases.list_city_instances import ListCityInstances
 from pricing_demo.application.use_cases.list_hub_pair_results import ListHubPairResults
+from pricing_demo.application.use_cases.list_hub_pair_slot_prices import ListHubPairSlotPrices
 from pricing_demo.application.use_cases.list_hub_pairs import ListHubPairs
 from pricing_demo.application.use_cases.list_hub_results import ListHubResults
 from pricing_demo.application.use_cases.list_hubs import ListHubs
@@ -89,6 +91,7 @@ from pricing_demo.infrastructure.persistence.route_failures import PostgresRoute
 from pricing_demo.infrastructure.persistence.run_repository import PostgresRunRepository
 from pricing_demo.infrastructure.persistence.showcase import PostgresShowcase
 from pricing_demo.infrastructure.persistence.simulations import PostgresSimulations
+from pricing_demo.infrastructure.persistence.slot_summaries import PostgresSlotSummaries
 from pricing_demo.infrastructure.persistence.solves import PostgresSolves
 from pricing_demo.infrastructure.persistence.storage_probe import StorageProbe
 from pricing_demo.infrastructure.persistence.trip_reads import PostgresTripReads
@@ -312,6 +315,17 @@ def create_application(settings: Settings) -> FastAPI:
                     get_system_status.execute,
                     UuidV7Source(),
                     clock,
+                ),
+                GetDay(
+                    pricing_versions,
+                    get_system_status.execute,
+                    PostgresSlotSummaries(engine),
+                    run_repository,
+                    solves,
+                    builds,
+                ),
+                ListHubPairSlotPrices(
+                    pricing_versions, run_repository, solves, artifacts, read_model, pair_constants
                 ),
             ),
             build_comparisons_router(

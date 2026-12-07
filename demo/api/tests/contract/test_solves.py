@@ -3,7 +3,7 @@ what a stored solve means for the artefacts (never collected while referenced) a
 deletion of a pricing version."""
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 import pytest
@@ -12,11 +12,18 @@ from sqlalchemy.exc import IntegrityError
 
 from pricing_demo.application.ports.artifacts import Artifact, Artifacts, StoredFile
 from pricing_demo.application.ports.pricing_versions import PricingVersions
-from pricing_demo.application.ports.solves import SolveRef, Solves, StoredResultSummary
+from pricing_demo.application.ports.simulations import Simulations
+from pricing_demo.application.ports.solves import (
+    SlotPricedInputs,
+    SolveRef,
+    Solves,
+    StoredResultSummary,
+)
 from pricing_demo.domain.derived_result import DERIVATION_VERSION, ResultNumbers
 from pricing_demo.domain.numbers import Number
 from pricing_demo.domain.pricing_versions import new_draft_goals
 from pricing_demo.domain.runs import StepName
+from pricing_demo.domain.slot_states import SlotSimulation
 from pricing_demo.domain.solves import (
     Solve,
     SolveOd,
@@ -24,13 +31,16 @@ from pricing_demo.domain.solves import (
     SolveQuality,
     SolveRow,
 )
+from pricing_demo.domain.traveller_simulation import BalancedScore
 from pricing_demo.infrastructure.fakes.artifacts import InMemoryArtifacts
 from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPRINT
 from pricing_demo.infrastructure.fakes.pricing_versions import FakePricingVersions
 from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
+from pricing_demo.infrastructure.fakes.simulations import InMemorySimulations
 from pricing_demo.infrastructure.fakes.solves import InMemorySolves
 from tests.support.pricing_versions import ONE_SLOT_DAY
 from tests.support.runs import T0, later
+from tests.support.simulations import simulate_under
 
 VERSION = "geneva-3km.v1"
 KEY = "k" * 64
@@ -47,6 +57,7 @@ class Env:
     artifacts: Artifacts
     pricing: PricingVersions
     new_version: Callable[[str], str]
+    simulations: Simulations
 
     def store(
         self,
@@ -103,20 +114,22 @@ def env(request: pytest.FixtureRequest) -> Iterator[Env]:
         runs = InMemoryRunRepository()
         artifacts = InMemoryArtifacts()
         solves = InMemorySolves(artifacts)
-        pricing = FakePricingVersions(runs, solves=solves)
+        simulations = InMemorySimulations()
+        pricing = FakePricingVersions(runs, solves=solves, simulations=simulations)
 
         def new_fake_version(letter: str) -> str:
             return pricing.create_draft(
                 VERSION, None, new_draft_goals(None), ONE_SLOT_DAY, None, T0
             ).id
 
-        yield Env(solves, artifacts, pricing, new_fake_version)
+        yield Env(solves, artifacts, pricing, new_fake_version, simulations)
         return
     from pricing_demo.infrastructure.persistence.artifacts import PostgresArtifacts
     from pricing_demo.infrastructure.persistence.package_fingerprints import (
         PostgresPackageFingerprints,
     )
     from pricing_demo.infrastructure.persistence.pricing_versions import PostgresPricingVersions
+    from pricing_demo.infrastructure.persistence.simulations import PostgresSimulations
     from pricing_demo.infrastructure.persistence.solves import PostgresSolves
     from tests.support.pricing_versions import insert_pricing_version
 
@@ -128,7 +141,7 @@ def env(request: pytest.FixtureRequest) -> Iterator[Env]:
 
     yield Env(
         PostgresSolves(engine), PostgresArtifacts(engine), PostgresPricingVersions(engine),
-        new_stored_version,
+        new_stored_version, PostgresSimulations(engine),
     )  # fmt: skip
 
 
@@ -328,3 +341,29 @@ def test_the_package_summary_comes_from_any_derivation_version_of_the_key(env: E
     assert env.solves.package_summary_of(KEY) == {"Obj Value": 12.5}
     env.solves.store_summary(a_summary(version=DERIVATION_VERSION + 1, package=None))
     assert env.solves.package_summary_of(KEY) == {"Obj Value": 12.5}
+
+
+def test_the_priced_inputs_of_a_version_give_each_solved_slot_and_its_simulations(
+    env: Env,
+) -> None:
+    priced, half, unsolved, none = (env.new_version(letter) for letter in "ABCD")
+    env.store(priced)
+    simulate_under(env.simulations, priced, slot_of(priced), BalancedScore())
+    env.store(half)
+    simulate_under(env.simulations, half, slot_of(half), BalancedScore(), ("flat",))
+    no_solution = Solve(replace(a_solve().quality, sol_count=0), a_solve().provenance, ())
+    env.store(unsolved, key="u" * 64, solve=no_solution)
+    simulate_under(env.simulations, none, slot_of(none), BalancedScore())
+
+    rule = ("balanced-score", 1)
+    assert env.solves.priced_inputs_of(priced) == {
+        slot_of(priced): SlotPricedInputs(
+            True, (SlotSimulation("flat", *rule), SlotSimulation("model_prices", *rule))
+        )
+    }
+    assert env.solves.priced_inputs_of(half) == {
+        slot_of(half): SlotPricedInputs(True, (SlotSimulation("flat", *rule),))
+    }
+    assert env.solves.priced_inputs_of(unsolved) == {slot_of(unsolved): SlotPricedInputs(False, ())}
+    # A slot with simulations and no solve is absent: the caller reads it as not solved.
+    assert env.solves.priced_inputs_of(none) == {}

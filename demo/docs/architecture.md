@@ -397,6 +397,33 @@ worker's start before its first claim (`RunWorker`'s `backfill_slot_summaries`; 
 slot is logged and skipped) and in `pricing-demo-worker backfill-slot-summaries` (exit 1 when a
 slot was skipped, each on stderr with its id). The Alembic revision writes no row.
 
+### The day of a version
+
+`GET /api/v1/pricing-versions/{id}/day` (`GetDay`) answers a version whose day run has started:
+every slot with its level, its state (`waiting_again` or `running_again` while a run of scope
+`slot` on it is queued or running, else `slot_reading` over `is_priced`), the failure of the
+latest run that touched it (`merged_slot_state`) and its current summary; the day's figures;
+and the compute time. `GET /api/v1/pricing-versions/{id}/hub-pair-slot-prices`
+(`ListHubPairSlotPrices`) answers the mean bike price of every candidate hub pair
+(`pair_constants`) at every slot (`priced`, from the slot's solve rows and route options by
+`offered_rides` and `derived_pair_bike_rides`; `no_bike_option`; `not_priced`). Both share the
+guard of `application/day_guard.py`: 404 `pricing_version_not_found`, 409 `no_result` for a
+draft, a day run queued and never claimed, or no day run. `domain/day_figures.py` computes the
+day's figures from the `summarised` slots only, each a `DayNumber` (`OptionalNumber` with
+`runs`, the slots in the figure): the means weighted by each slot's model bike rides (never a
+mean of slot means; null over no ride), the lowest and highest price with their slot, option
+and floor group (prices equal within 1e-9, the earliest slot on a tie), the modal split and the
+car-share change in points, profit, ridership and mean price paid with the model's prices and
+the flat price and their difference (model minus flat); stations empty or full per slot only.
+`domain/compute_time.py` gives one row per (slot, ended run) in which a step of the slot
+started (`kept` reads `reused`; no duration from a null time), the totals, and the instance
+build, outside every total. The day reads at most 15 statements whatever the slot count:
+`PricingVersions.get` and `slots_of`, the system status, `SlotSummaries.current` once for every
+slot, `RunRepository.runs_of_pricing_version` (the runs, then their steps),
+`Solves.priced_inputs_of` (the solves, then the simulation links: what `is_priced` reads) and
+`Builds.latest_succeeded_build_run`; never a solve row or a simulation row
+(`tests/integration/test_day_load.py`).
+
 ### Pricing runs: a day run, four steps per slot
 
 `POST /api/v1/pricing-versions/{id}/runs` (`RunPricingVersion`) checks, in this order, that the

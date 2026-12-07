@@ -16,6 +16,11 @@ class RunRepository(Protocol):
         """The runs in any of the states, oldest queue time first."""
         ...
 
+    def runs_of_pricing_version(self, pricing_version_id: str) -> list[Run]:
+        """Every run whose subject is the pricing version (pricing and simulation, any state),
+        each with its steps, by `(queued_at, id)`."""
+        ...
+
     def latest_worker_heartbeat(self) -> datetime | None:
         """The most recent report of any worker, or None when no worker has ever reported."""
         ...

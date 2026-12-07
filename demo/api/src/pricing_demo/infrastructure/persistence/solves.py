@@ -6,12 +6,19 @@ from sqlalchemy import Engine, null, select
 from sqlalchemy.dialects.postgresql import insert
 
 from pricing_demo.application.ports.artifacts import Artifact
-from pricing_demo.application.ports.solves import SolveRecord, SolveRef, StoredResultSummary
+from pricing_demo.application.ports.solves import (
+    SlotPricedInputs,
+    SolveRecord,
+    SolveRef,
+    StoredResultSummary,
+)
 from pricing_demo.domain.derived_result import ResultNumbers
+from pricing_demo.domain.slot_states import SlotSimulation
 from pricing_demo.domain.solves import Solve, SolveProvenance, SolveQuality, SolveRow
 from pricing_demo.infrastructure.persistence.artifacts import PostgresArtifacts
 from pricing_demo.infrastructure.persistence.tables import (
     artifacts,
+    pricing_version_simulations,
     result_summaries,
     solve_ods,
     solve_rows,
@@ -207,6 +214,34 @@ class PostgresSolves:
         with self._engine.connect() as connection:
             row = connection.execute(query).first()
         return None if row is None else _record(row)
+
+    def priced_inputs_of(self, pricing_version_id: str) -> Mapping[str, SlotPricedInputs]:
+        """Two statements: the version's solves, then its simulation links."""
+        links = pricing_version_simulations.c
+        with self._engine.connect() as connection:
+            solved = {
+                slot_id: count > 0
+                for slot_id, count in connection.execute(
+                    select(solves.c.slot_id, solves.c.sol_count).where(
+                        solves.c.pricing_version_id == pricing_version_id
+                    )
+                )
+            }
+            if not solved:
+                return {}
+            simulated: dict[str, list[SlotSimulation]] = {}
+            for slot_id, scheme, rule_id, rule_version in connection.execute(
+                select(links.slot_id, links.price_scheme, links.rule_id, links.rule_version)
+                .where(links.pricing_version_id == pricing_version_id)
+                .order_by(links.slot_id, links.price_scheme, links.rule_id, links.rule_version)
+            ):
+                simulated.setdefault(slot_id, []).append(
+                    SlotSimulation(scheme, rule_id, rule_version)
+                )
+        return {
+            slot_id: SlotPricedInputs(has_solution, tuple(simulated.get(slot_id, ())))
+            for slot_id, has_solution in solved.items()
+        }
 
     def find(self, solve_id: str) -> SolveRef | None:
         query = select(solves.c.pricing_version_id, solves.c.slot_id, solves.c.input_key).where(
