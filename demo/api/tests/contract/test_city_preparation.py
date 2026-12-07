@@ -26,7 +26,7 @@ from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPR
 from pricing_demo.infrastructure.waiter import SystemWaiter
 from tests.characterisation.otp_stub import OtpStub
 from tests.characterisation.rig import FIXTURES, make_city
-from tests.support.city_files import SLOT, moment_of
+from tests.support.city_files import SLOT, moment_of, slot_inputs
 from tests.support.runs import T0
 
 DATASET = fake_city_dataset("geneva-2026-11-26", T0)
@@ -42,9 +42,13 @@ class Rig:
 
     def request(self, folder: Path, step: StepName, **changes: Any) -> PreparationRequest:
         folder.mkdir(parents=True, exist_ok=True)
-        return PreparationRequest(
-            "run-1", step, folder, replace(PARAMETERS, **changes), DATASET, moment_of(step)
-        )
+        parameters = replace(PARAMETERS, **changes)
+        request = PreparationRequest("run-1", step, folder, parameters, DATASET, moment_of(step))
+        if step is not StepName.TRAVELLERS_AND_BIKES:
+            return request
+        # The slot's travellers and parking times for every pair of the fake routes.
+        demand, parking = slot_inputs(parameters, SLOT.level)
+        return replace(request, slot_demand=demand, parking=parking)
 
     def prepare(
         self, folder: Path, step: StepName, stop: threading.Event | None = None, **changes: Any
@@ -192,6 +196,60 @@ def test_the_same_request_writes_the_same_files_and_the_seed_changes_the_travell
 
     assert (first / "Instance_1.json").read_bytes() == (second / "Instance_1.json").read_bytes()
     assert (first / "Instance_1.json").read_bytes() != (other / "Instance_1.json").read_bytes()
+
+
+def test_the_travellers_step_writes_the_slots_travellers_and_parking_times(
+    rig: Rig, tmp_path: Path
+) -> None:
+    run_all(rig, tmp_path)
+    request = rig.request(tmp_path, StepName.TRAVELLERS_AND_BIKES)
+
+    instance = read(tmp_path, "Instance_1.json")
+
+    assert {
+        f"{item['origin']}_{item['destination']}": item["demand"] for item in instance["OD_pairs"]
+    } == request.slot_demand
+    assert instance["info"]["total_demand"] == sum(request.slot_demand.values())
+    for key, arcs in instance["car_paths"].items():
+        assert arcs
+        for arc in arcs:
+            assert arc["parking_time_min"] == request.parking[key]
+            assert arc["total_travel_and_parking_time_min"] == (
+                request.parking[key] + arc["total_travel_time_min"]
+            )
+
+
+def test_a_pair_of_the_routes_without_travellers_fails_baseline_missing_and_writes_nothing(
+    rig: Rig, tmp_path: Path
+) -> None:
+    rig.prepare(tmp_path, StepName.ROUTES)
+    request = rig.request(tmp_path, StepName.TRAVELLERS_AND_BIKES)
+    demand = dict(request.slot_demand)
+    del demand["H1_H2"], demand["H2_H1"]
+
+    outcome = rig.port.prepare(
+        replace(request, slot_demand=demand), lambda done, total: None, threading.Event()
+    )
+
+    assert outcome.failure_code == "baseline_missing"
+    assert outcome.failure_reason == "the city instance has no baseline for 2 hub pairs"
+    assert not (tmp_path / "Instance_1.json").exists()
+    assert not (tmp_path / "option_bike_legs.json").exists()
+
+
+def test_a_travellers_request_without_the_slots_travellers_fails_baseline_missing(
+    rig: Rig, tmp_path: Path
+) -> None:
+    rig.prepare(tmp_path, StepName.ROUTES)
+    request = rig.request(tmp_path, StepName.TRAVELLERS_AND_BIKES)
+
+    outcome = rig.port.prepare(
+        replace(request, slot_demand={}, parking={}), lambda done, total: None, threading.Event()
+    )
+
+    assert outcome.failure_code == "baseline_missing"
+    assert outcome.failure_reason == "the city instance has no baseline for 24 hub pairs"
+    assert not (tmp_path / "Instance_1.json").exists()
 
 
 @pytest.mark.parametrize("code", FAILURE_CODES)

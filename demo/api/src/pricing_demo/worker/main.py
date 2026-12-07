@@ -254,6 +254,7 @@ def register_build_steps(
         read_model,
         route_failures,
         PostgresPricingVersions(engine),
+        PostgresPairConstants(engine),
     )
     # The same executor runs a build's steps and each slot's routes and travellers steps.
     for step in BUILD_STEPS + SLOT_STEPS:

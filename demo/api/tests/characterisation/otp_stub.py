@@ -97,7 +97,14 @@ class OtpStub:
             ):
                 status = rule["status"]
             self.requests.append(Request(pair, query, time.monotonic(), status))
-            self.queried_at.append({"date": variables["date"], "time": variables["time"]})
+            self.queried_at.append(
+                {
+                    "query": query,
+                    "date": variables["date"],
+                    "time": variables["time"],
+                    "arriveBy": variables.get("arriveBy"),
+                }
+            )
         if status != 200:
             return status, {"errors": [{"message": "scripted failure"}]}
         itineraries = self._answers["pairs"][pair][query]["itineraries"]

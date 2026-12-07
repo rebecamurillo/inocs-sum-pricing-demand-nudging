@@ -32,6 +32,9 @@ PARAMETERS = replace(parameters_from_defaults(FAKE_FINGERPRINT.defaults, DATASET
 OTP_URL = "http://otp.test/otp/gtfs/v1"
 # A slot of a day run: its date and its departure time are what the routes are asked on.
 SLOT = SlotMoment("geneva-3km.v1.A.0915", date(2025, 3, 12), "0915", 120)
+# The slot's travellers and parking times the travellers step writes into its instance.
+SLOT_DEMAND = {"H1_H2": 18, "H2_H1": 6}
+PARKING = {"H1_H2": 3.5, "H2_H1": 8.25}
 
 
 def moment_of(step: StepName) -> SlotMoment | None:
@@ -55,6 +58,8 @@ def prepare(step: StepName, tmp_path: Path) -> tuple[StepOutcome, Recording]:
     request = PreparationRequest(
         "run-1", step, tmp_path / "w", PARAMETERS, DATASET, moment_of(step)
     )
+    if step is StepName.TRAVELLERS_AND_BIKES:
+        request = replace(request, slot_demand=SLOT_DEMAND, parking=PARKING)
     return port.prepare(request, lambda done, total: None, threading.Event()), child
 
 
@@ -101,6 +106,8 @@ def test_the_travellers_step_gets_the_seed_and_the_instance_parameters(tmp_path:
         "min_park_time": PARAMETERS.min_park_time_min,
         "max_park_time": PARAMETERS.max_park_time_min,
     }
+    assert spec.slot_demand == SLOT_DEMAND
+    assert spec.parking == PARKING
 
 
 def test_the_routes_step_gets_the_timestamp_the_url_the_workers_and_the_retry_settings(
@@ -131,7 +138,11 @@ def test_the_routes_step_gets_the_timestamp_the_url_the_workers_and_the_retry_se
         "retries": 5,
         "retry_wait_s": 0.5,
         "routing_date": SLOT.date.isoformat(),
+        "direction": "depart_at",
+        "override": "depart-at v1",
     }
+    assert spec.slot_demand == {}
+    assert spec.parking == {}
     assert moment is not None
 
 

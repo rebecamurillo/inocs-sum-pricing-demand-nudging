@@ -16,6 +16,7 @@ from pricing_demo.application.ports.city_preparation import (
     SlotMoment,
 )
 from pricing_demo.application.ports.clock import Clock
+from pricing_demo.application.ports.pair_constants import PairConstantsStore
 from pricing_demo.application.ports.pricing_versions import PricingVersions
 from pricing_demo.application.ports.read_model import ReadModel
 from pricing_demo.application.ports.route_failures import RouteFailures
@@ -32,6 +33,7 @@ from pricing_demo.domain.build_plan import (
 from pricing_demo.domain.city_datasets import CityDataset
 from pricing_demo.domain.city_instances import InstanceVersion, InstanceVersionNotFound
 from pricing_demo.domain.failure_codes import TIMETABLE_MISMATCH, failure_reason
+from pricing_demo.domain.pair_constants import slot_travellers
 from pricing_demo.domain.pricing_versions import PricingVersionNotFound
 from pricing_demo.domain.run_recovery import STAGE_ERROR
 from pricing_demo.domain.runs import Run, RunKind, RunStep, StepName
@@ -71,7 +73,10 @@ class BuildStepExecutor:
     travellers links, which only a build made before the day runs had. A slot step's key comes
     from `slot_step_inputs`, its upstream keys from the instance version's stored area and hubs
     links and its own slot's routes step; its artefact is linked to the slot
-    (`Artifacts.link_slot`), never to the instance version.
+    (`Artifacts.link_slot`), never to the instance version. A slot's travellers step is given
+    each hub pair's travellers at the slot's level and its parking time, from the instance
+    version's pair constants (rule `baseline-per-pair v1`); a version without them gives none,
+    and the step fails `baseline_missing`.
     """
 
     def __init__(
@@ -88,6 +93,7 @@ class BuildStepExecutor:
         read_model: ReadModel,
         route_failures: RouteFailures,
         pricing: PricingVersions,
+        pair_constants: PairConstantsStore,
     ) -> None:
         self._preparation = preparation
         self._files = files
@@ -101,6 +107,7 @@ class BuildStepExecutor:
         self._read_model = read_model
         self._route_failures = route_failures
         self._pricing = pricing
+        self._pair_constants = pair_constants
 
     def keep(self, run: Run, step: RunStep) -> bool:
         self._unlink_slot_steps_of_a_build(run)
@@ -139,10 +146,13 @@ class BuildStepExecutor:
             upstream_key = plan.upstream_keys.get(upstream)
             assert upstream_key is not None  # a key exists only when its upstream keys do
             self._files.copy_upstream(upstream, upstream_key, names, working)
+        request = PreparationRequest(
+            run.id, step.step, working, plan.version.parameters, dataset, plan.slot
+        )
+        if step.step is StepName.TRAVELLERS_AND_BIKES and plan.slot is not None:
+            request = self._with_slot_travellers(request, plan.version.id, plan.slot.level)
         outcome = self._preparation.prepare(
-            PreparationRequest(
-                run.id, step.step, working, plan.version.parameters, dataset, plan.slot
-            ),
+            request,
             lambda done, total: self._progress(run.id, step, done, total),
             stop,
             lambda failure: self._route_failures.add(
@@ -182,6 +192,24 @@ class BuildStepExecutor:
         stored_artifact = self._artifacts.get(key) or artifact
         return self._ingest(
             run, step, stored_artifact, plan, outcome.log_excerpt, outcome.peak_rss_bytes
+        )
+
+    def _with_slot_travellers(
+        self, request: PreparationRequest, version_id: str, level: int
+    ) -> PreparationRequest:
+        """Each pair's travellers at the slot's level and its car parking time, keyed
+        `{origin}_{destination}` as the package keys a pair. No default: a pair without a row
+        is left out, and the step fails `baseline_missing`."""
+        constants = self._pair_constants.of_version(version_id)
+        return replace(
+            request,
+            slot_demand={
+                f"{item.origin}_{item.destination}": slot_travellers(item.baseline, level)
+                for item in constants
+            },
+            parking={
+                f"{item.origin}_{item.destination}": item.parking_time_min for item in constants
+            },
         )
 
     def _ingest(

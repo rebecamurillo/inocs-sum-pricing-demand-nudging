@@ -18,6 +18,7 @@ from pricing_demo.application.ports.city_preparation import (
     ignore_route_failure,
 )
 from pricing_demo.application.ports.step_executor import StepOutcome, StopSignal
+from pricing_demo.domain.build_plan import DEPART_AT_OVERRIDE
 from pricing_demo.domain.city_instances import otp_timestamp
 from pricing_demo.domain.runs import StepName
 from pricing_demo.infrastructure.pricing_model.routes_progress import ProgressFile, RoutesProgress
@@ -147,7 +148,18 @@ class PackageCityPreparation:
                 "retries": self._retries,
                 "retry_wait_s": self._retry_wait_s,
                 "routing_date": moment.date.isoformat(),
+                # The slot's time is a departure time (BR-6): the child asks the trip planner
+                # for departures (model-notes, input overrides).
+                "direction": "depart_at",
+                "override": DEPART_AT_OVERRIDE,
             }
         return StageSpec(
-            stage, str(request.working_dir.absolute()), os.getpid(), pipeline, instance, routes
+            stage,
+            str(request.working_dir.absolute()),
+            os.getpid(),
+            pipeline,
+            instance,
+            routes,
+            slot_demand=dict(request.slot_demand),
+            parking=dict(request.parking),
         )

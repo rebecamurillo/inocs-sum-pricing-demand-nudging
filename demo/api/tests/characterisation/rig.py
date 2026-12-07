@@ -1,10 +1,12 @@
 """What the characterisation tests share: the committed synthetic city, packed the way a city
 data set is stored, and the real `CityPreparation` on it."""
 
+import json
 import shutil
 import threading
 import zipfile
-from dataclasses import dataclass, replace
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +35,31 @@ GBFS_FIXTURE = (
     / "src/pricing_demo/infrastructure/fakes/fixtures/gbfs_station_information.json"
 )
 
+# The file the package's `generate_instance` writes in `build` (seed 1), copied unchanged: the
+# unit tests of the rewrite read it, and `test_stages.py` checks the rig still writes it.
+PACKAGE_INSTANCE = (
+    Path(__file__).resolve().parents[1]
+    / "unit/infrastructure/pricing_model/fixtures/Instance_1.json"
+)
+
+
+def _package_draws() -> tuple[dict[str, int], dict[str, float]]:
+    """The demand and the car parking time the package draws for each pair of the committed
+    routes with seed 1. A slot carrying exactly these leaves the package's file as it wrote it,
+    so the solves pinned on the tiny instance stay the package's own."""
+    instance = json.loads(PACKAGE_INSTANCE.read_text(encoding="utf-8"))
+    demand = {
+        f"{item['origin']}_{item['destination']}": int(item["demand"])
+        for item in instance["OD_pairs"]
+    }
+    parking = {
+        key: float(arcs[0]["parking_time_min"]) for key, arcs in instance["car_paths"].items()
+    }
+    return demand, parking
+
+
+PACKAGE_DEMAND, PACKAGE_PARKING = _package_draws()
+
 
 def zip_feed(folder: Path, target: Path) -> None:
     with zipfile.ZipFile(target, "w") as archive:
@@ -47,10 +74,15 @@ class City:
     data_dir: Path
     dataset: CityDataset
     port: PackageCityPreparation
+    # What a travellers request carries for the slot, keyed `{origin}_{destination}`; by default
+    # the package's own draws for the committed routes. `replace` the city to change them.
+    slot_demand: Mapping[str, int] = field(default_factory=lambda: dict(PACKAGE_DEMAND))
+    parking: Mapping[str, float] = field(default_factory=lambda: dict(PACKAGE_PARKING))
 
     def request(self, folder: Path, step: StepName, **changes: float) -> PreparationRequest:
         folder.mkdir(parents=True, exist_ok=True)
         parameters = parameters_from_defaults(FAKE_FINGERPRINT.defaults, self.dataset.preset)
+        travellers = step is StepName.TRAVELLERS_AND_BIKES
         return PreparationRequest(
             "run-1",
             step,
@@ -58,6 +90,8 @@ class City:
             replace(parameters, **changes),
             self.dataset,
             self.slot if step in SLOT_STEPS else None,
+            dict(self.slot_demand) if travellers else {},
+            dict(self.parking) if travellers else {},
         )
 
     @property

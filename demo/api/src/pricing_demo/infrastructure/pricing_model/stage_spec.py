@@ -50,6 +50,10 @@ class StageSpec:
     routes: Mapping[str, Any] = field(default_factory=dict)
     # The pricing-model step's `OptimizerParams` fields.
     optimizer: Mapping[str, Any] = field(default_factory=dict)
+    # The travellers step's slot: each pair's travellers and car parking time in minutes, keyed
+    # `{origin}_{destination}` (the package's pair key), written into `Instance_1.json`.
+    slot_demand: Mapping[str, int] = field(default_factory=dict)
+    parking: Mapping[str, float] = field(default_factory=dict)
 
     def to_json(self) -> str:
         return json.dumps(
@@ -61,6 +65,8 @@ class StageSpec:
                 "instance": dict(self.instance),
                 "routes": dict(self.routes),
                 "optimizer": dict(self.optimizer),
+                "slot_demand": dict(self.slot_demand),
+                "parking": dict(self.parking),
             },
             sort_keys=True,
             indent=2,
@@ -80,4 +86,6 @@ class StageSpec:
             dict(data.get("instance", {})),
             dict(data.get("routes", {})),
             dict(data.get("optimizer", {})),
+            {str(key): int(value) for key, value in data.get("slot_demand", {}).items()},
+            {str(key): float(value) for key, value in data.get("parking", {}).items()},
         )

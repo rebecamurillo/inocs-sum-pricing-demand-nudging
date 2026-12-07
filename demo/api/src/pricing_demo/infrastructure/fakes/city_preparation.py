@@ -28,10 +28,14 @@ from pricing_demo.application.ports.city_preparation import (
 from pricing_demo.application.ports.step_executor import StepOutcome, StopSignal
 from pricing_demo.application.ports.waiter import Waiter
 from pricing_demo.domain.city_datasets import GENEVA_PRESET
-from pricing_demo.domain.failure_codes import failure_reason
+from pricing_demo.domain.failure_codes import BASELINE_MISSING, failure_reason
 from pricing_demo.domain.read_model import RouteFailure
 from pricing_demo.domain.runs import StepName
 from pricing_demo.infrastructure.fakes.hold import acts_on_slot, hold_until_released
+from pricing_demo.infrastructure.pricing_model.slot_instance import (
+    BaselineMissing,
+    rewrite_slot_instance,
+)
 
 METRES_PER_DEGREE_LATITUDE = 111_320.0
 
@@ -347,12 +351,17 @@ def _without_failed(
 
 
 def _with_car_costs(arc: Mapping[str, Any], parameters: Any) -> dict[str, Any]:
-    """The two fields the package writes on a car arc of an instance (`generator.py:156-161`),
+    """The fields the package writes on a car arc of an instance (`generator.py:156-161`),
     here from a fixed formula that draws nothing from the seeded generator: the parking time is
-    the middle of the park-time range, the cost 0.2 CHF a kilometre plus 1 CHF."""
+    the middle of the park-time range (replaced by the slot's, as the real adapter does), the
+    cost 0.2 CHF a kilometre plus 1 CHF."""
+    parking = (parameters.min_park_time_min + parameters.max_park_time_min) / 2
+    travel_min = arc["total_travel_time_s"] / 60
     return {
         **arc,
-        "parking_time_min": (parameters.min_park_time_min + parameters.max_park_time_min) / 2,
+        "total_travel_time_min": travel_min,
+        "parking_time_min": parking,
+        "total_travel_and_parking_time_min": parking + travel_min,
         "total_travel_cost": arc["total_distance_m"] / 1000 * 0.2 + 1.0,
     }
 
@@ -382,6 +391,8 @@ def _instance(
     public_by_pair: dict[str, Any] = {}
     car_by_pair: dict[str, Any] = {}
     for result in routes["od_results"]:
+        # The package's own draw, replaced below by the slot's travellers as the real adapter
+        # replaces it (`slot_instance.py`).
         demand = rng.randint(int(parameters.min_demand), int(parameters.max_demand))
         pairs.append(
             {
@@ -421,6 +432,7 @@ def _instance(
             arc["arc_id"]: {bike_ids[i % len(bike_ids)]: -1} for i, arc in enumerate(bike_arcs)
         },
     }
+    instance = rewrite_slot_instance(instance, request.slot_demand, request.parking)
     counts = {
         "hub_pairs": len(pairs),
         "travellers": instance["info"]["total_demand"],
@@ -506,7 +518,13 @@ class FakeCityPreparation:
         routes = (
             json.loads(stored.read_text(encoding="utf-8")) if stored.is_file() else _routes()[0]
         )
-        instance, counts = _instance(request, routes)
+        try:
+            instance, counts = _instance(request, routes)
+        except BaselineMissing as missing:
+            # No default demand: the step fails and writes nothing (rule `baseline-per-pair v1`).
+            return StepOutcome.failed(
+                BASELINE_MISSING, failure_reason(BASELINE_MISSING, n=missing.n)
+            )
         _write(request.working_dir, "Instance_1.json", instance)
         # What the package's parser counts: BICYCLE legs of a pt_bike arc, 0 for the others.
         bike_legs = {

@@ -22,6 +22,7 @@ from pricing_demo.infrastructure.pricing_model.city_preparation import PackageCi
 from pricing_demo.infrastructure.pricing_model.package_fingerprint import PackageFingerprintReader
 from pricing_demo.infrastructure.pricing_model.pricing_solver import PackagePricingSolver
 from pricing_demo.infrastructure.pricing_model.stage_child import StageChild
+from tests.support.city_files import routed_pairs, slot_inputs
 
 pytestmark = pytest.mark.live
 
@@ -55,6 +56,11 @@ def test_a_500_m_instance_solves_end_to_end_under_a_full_licence(tmp_path: Path)
     ):
         moment = slot if step in SLOT_STEPS else None
         request = PreparationRequest("live", step, tmp_path, parameters, dataset, moment)
+        if step is StepName.TRAVELLERS_AND_BIKES:
+            # The slot's travellers and parking times of the routed pairs, as a build records
+            # them and the slot executor gives them.
+            demand, parking = slot_inputs(parameters, slot.level, routed_pairs(tmp_path))
+            request = replace(request, slot_demand=demand, parking=parking)
         built = port.prepare(request, lambda done, total: None, threading.Event())
         assert built.failure_code is None, (step, built.failure_reason)
     goals = {name: new_draft_goals(None).as_dict()[name] for name in SOLVER_GOALS}

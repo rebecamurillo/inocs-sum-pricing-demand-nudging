@@ -57,6 +57,11 @@ from pricing_demo.domain.run_recovery import STAGE_ERROR
             {"n": 9},
             "the process was stopped by the system (signal 9); the machine may be out of memory",
         ),
+        (
+            "baseline_missing",
+            {"n": 3},
+            "the city instance has no baseline for 3 hub pairs",
+        ),
     ],
 )
 def test_each_code_has_the_reason_of_the_architecture(
@@ -65,9 +70,10 @@ def test_each_code_has_the_reason_of_the_architecture(
     assert failure_reason(code, **values) == reason
 
 
-def test_the_codes_are_the_nine_a_step_can_fail_with() -> None:
-    assert len(FAILURE_CODES) == 9
+def test_the_codes_are_the_ten_a_step_can_fail_with() -> None:
+    assert len(FAILURE_CODES) == 10
     assert STAGE_ERROR in FAILURE_CODES
+    assert "baseline_missing" in FAILURE_CODES
 
 
 def test_a_code_that_is_not_one_of_them_raises() -> None:

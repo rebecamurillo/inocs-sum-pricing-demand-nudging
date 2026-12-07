@@ -11,7 +11,8 @@ from pricing_demo.application.use_cases.list_route_pairs import ListRoutePairs
 from pricing_demo.application.use_cases.run_build_step import NO_KEY_REASON, BuildStepExecutor
 from pricing_demo.domain.build_plan import STEP_OUTPUTS, PlannedStep
 from pricing_demo.domain.city_instances import InstanceVersion, first_period
-from pricing_demo.domain.pricing_versions import new_draft_goals
+from pricing_demo.domain.pair_constants import BASELINE_RULE_ID, PairConstant
+from pricing_demo.domain.pricing_versions import DraftDay, DraftSlot, new_draft_goals
 from pricing_demo.domain.read_model import RouteFailure
 from pricing_demo.domain.runs import Run, RunState, RunStep, StepName
 from pricing_demo.infrastructure.artifact_store.local import LocalArtifactStore
@@ -82,6 +83,8 @@ def built(rig: Rig) -> Run:
         outcome = rig.run_step(build, step)
         assert outcome is None or outcome.failure_code is None
     rig.builds.runs.update(build.id, lambda run: replace(run, state=RunState.SUCCEEDED))
+    # The worker records the version's pair constants at the build's end (story h1-2).
+    rig.builds.record_pair_constants(VERSION)
     return build
 
 
@@ -154,6 +157,72 @@ def test_the_step_gets_its_parameters_the_data_set_and_the_period() -> None:
     assert request.parameters == rig.version().parameters
     assert request.dataset.id == "geneva-2026-11-26"
     assert request.slot == SlotMoment(slot_of(run), date(2025, 3, 10), "0830", 100)
+
+
+def test_the_travellers_request_carries_the_slots_travellers_and_parking_of_every_pair() -> None:
+    rig = Rig()
+    build = queued(rig)
+    for step in (AREA, HUBS):
+        rig.run_step(build, step)
+    rig.builds.pair_constants.add(
+        VERSION,
+        [PairConstant("H1", "H2", 15, 3.5), PairConstant("H2", "H1", 40, 12.25)],
+        BASELINE_RULE_ID,
+    )
+    day = DraftDay(date(2025, 3, 10), "0830", "0830", 60, (DraftSlot("0830", 110, True),))
+    version = rig.builds.pricing.create_draft(VERSION, None, new_draft_goals(None), day, None, T0)
+    run = rig.builds.run_pricing.execute(version.id)
+    n = len(rig.preparation.requests)
+
+    rig.execute(run, ROUTES)
+    rig.execute(run, TRAVELLERS)
+
+    routes, travellers = rig.preparation.requests[n:]
+    assert (routes.slot_demand, routes.parking) == ({}, {})
+    assert travellers.step is TRAVELLERS
+    # 15 travellers at 110 % are 16.5, rounded half up (`slot_travellers`).
+    assert travellers.slot_demand == {"H1_H2": 17, "H2_H1": 44}
+    assert travellers.parking == {"H1_H2": 3.5, "H2_H1": 12.25}
+
+
+def test_a_version_without_pair_constants_gives_the_travellers_step_no_travellers() -> None:
+    rig = Rig()
+    build = queued(rig)
+    for step in (AREA, HUBS):
+        rig.run_step(build, step)
+    run = queue_day(rig)
+    n = len(rig.preparation.requests)
+
+    rig.execute(run, ROUTES)
+    rig.execute(run, TRAVELLERS)
+
+    travellers = rig.preparation.requests[-1]
+    assert len(rig.preparation.requests) == n + 2
+    assert (travellers.step, travellers.slot_demand, travellers.parking) == (TRAVELLERS, {}, {})
+
+
+def test_the_fake_travellers_step_of_a_version_without_pair_constants_fails_baseline_missing(
+    tmp_path: Path,
+) -> None:
+    rig = Rig()
+    files = LocalArtifactStore(tmp_path)
+    rig.files = files  # type: ignore[assignment]
+    rig.executor = rig.builds.executor(
+        FakeCityPreparation(InMemoryFakeSettings(), rig.builds.waiter),
+        files,
+        rig.builds.ingestion(files),
+    )
+    build = queued(rig)
+    for step in (AREA, HUBS):
+        rig.run_step(build, step)
+    run = queue_day(rig)
+    assert rig.execute(run, ROUTES).failure_code is None
+
+    outcome = rig.execute(run, TRAVELLERS)
+
+    assert outcome.failure_code == "baseline_missing"
+    assert outcome.failure_reason == "the city instance has no baseline for 24 hub pairs"
+    assert TRAVELLERS not in rig.builds.artifacts.links_of_slot(slot_of(run))
 
 
 def test_the_upstream_artefacts_are_copied_in_by_file_name() -> None:

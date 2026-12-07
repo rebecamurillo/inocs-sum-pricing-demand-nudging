@@ -22,6 +22,7 @@ from pricing_demo.application.use_cases.collect_unreferenced import CollectUnref
 from pricing_demo.application.use_cases.delete_city_instance import DeleteCityInstance
 from pricing_demo.application.use_cases.delete_instance_version import DeleteInstanceVersion
 from pricing_demo.application.use_cases.process_next_run import ProcessNextRun
+from pricing_demo.application.use_cases.record_pair_constants import RecordPairConstants
 from pricing_demo.application.use_cases.run_build_step import BuildStepExecutor
 from pricing_demo.application.use_cases.run_pricing_step import PricingModelStepExecutor
 from pricing_demo.application.use_cases.run_pricing_version import RunPricingVersion
@@ -42,6 +43,7 @@ from pricing_demo.domain.runs import Run, RunState, RunStep, StepName, StepState
 from pricing_demo.domain.system_status import ComponentName, ComponentStatus, SystemStatus
 from pricing_demo.domain.traveller_simulation import SimulationRule
 from pricing_demo.infrastructure.artifact_store.local import LocalArtifactStore
+from pricing_demo.infrastructure.fakes.candidate_pairs import FakeCandidatePairs
 from pricing_demo.infrastructure.fakes.city_datasets import fake_city_dataset
 from pricing_demo.infrastructure.fakes.city_preparation import FakeCityPreparation
 from pricing_demo.infrastructure.fakes.clock import FixedClock
@@ -66,6 +68,7 @@ from pricing_demo.infrastructure.persistence.fake_settings import PostgresFakeSe
 from pricing_demo.infrastructure.persistence.package_fingerprints import (
     PostgresPackageFingerprints,
 )
+from pricing_demo.infrastructure.persistence.pair_constants import PostgresPairConstants
 from pricing_demo.infrastructure.persistence.pricing_versions import PostgresPricingVersions
 from pricing_demo.infrastructure.persistence.read_model import PostgresReadModel
 from pricing_demo.infrastructure.persistence.route_failures import PostgresRouteFailures
@@ -200,6 +203,8 @@ def rig(migrated_database: Engine, tmp_path: Path) -> Rig:
     files = LocalArtifactStore(tmp_path)
     sources = WorkerBuildSources(lambda: FINGERPRINT, FakeGraphFingerprints(tmp_path / "graph"))
     preparation = SpyPreparation(FakeCityPreparation(settings, waiter))
+    # The per-pair constants the worker records at a build's end and a slot's travellers read.
+    pair_constants = PostgresPairConstants(engine)
     build_executor = BuildStepExecutor(
         preparation,
         files,
@@ -213,6 +218,7 @@ def rig(migrated_database: Engine, tmp_path: Path) -> Rig:
         read_model,
         route_failures,
         pricing,
+        pair_constants,
     )
     model = PricingModelStepExecutor(
         FakePricingSolver(settings, FakeWaiter(FixedClock(T0))),
@@ -247,7 +253,15 @@ def rig(migrated_database: Engine, tmp_path: Path) -> Rig:
     registry.register(StepName.PRICING_MODEL, model, model)
     registry.register(StepName.TRAVELLER_SIMULATION, simulation, simulation)
     process = ProcessNextRun(
-        runs, registry, workers, WorkerIdentity("w-1", "host", 1, T0), clock, waiter
+        runs,
+        registry,
+        workers,
+        WorkerIdentity("w-1", "host", 1, T0),
+        clock,
+        waiter,
+        record_pair_constants=RecordPairConstants(
+            instances, artifacts, FakeCandidatePairs(), pair_constants
+        ),
     )
     planning = BuildPlanning(
         instances, datasets, artifacts, PostgresBuildSources(engine), builds, all_available

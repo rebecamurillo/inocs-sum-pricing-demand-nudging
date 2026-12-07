@@ -23,6 +23,7 @@ from pricing_demo.infrastructure.pricing_model.city_preparation import PackageCi
 from pricing_demo.infrastructure.pricing_model.package_fingerprint import PackageFingerprintReader
 from pricing_demo.infrastructure.pricing_model.stage_child import StageChild
 from pricing_demo.infrastructure.trip_planner.graph_fingerprints import FileGraphFingerprints
+from tests.support.city_files import routed_pairs, slot_inputs
 
 pytestmark = pytest.mark.live
 
@@ -123,5 +124,10 @@ def test_a_500_m_instance_builds_steps_1_to_4_on_the_real_adapters(tmp_path: Pat
     ):
         moment = slot if step in SLOT_STEPS else None
         request = PreparationRequest("live", step, tmp_path, parameters, dataset, moment)
+        if step is StepName.TRAVELLERS_AND_BIKES:
+            # The slot's travellers and parking times of the routed pairs, as a build records
+            # them and the slot executor gives them.
+            demand, parking = slot_inputs(parameters, slot.level, routed_pairs(tmp_path))
+            request = replace(request, slot_demand=demand, parking=parking)
         outcome = port.prepare(request, lambda done, total: None, threading.Event())
         assert outcome.failure_code is None, (step, outcome.failure_reason)

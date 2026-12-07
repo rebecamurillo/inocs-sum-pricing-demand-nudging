@@ -64,6 +64,7 @@ from pricing_demo.infrastructure.persistence.fake_settings import PostgresFakeSe
 from pricing_demo.infrastructure.persistence.package_fingerprints import (
     PostgresPackageFingerprints,
 )
+from pricing_demo.infrastructure.persistence.pair_constants import PostgresPairConstants
 from pricing_demo.infrastructure.persistence.pricing_versions import PostgresPricingVersions
 from pricing_demo.infrastructure.persistence.read_model import PostgresReadModel
 from pricing_demo.infrastructure.persistence.route_failures import PostgresRouteFailures
@@ -205,6 +206,7 @@ def rig(migrated_database: Engine, tmp_path: Path) -> Rig:
         read_model,
         route_failures,
         PostgresPricingVersions(engine),
+        PostgresPairConstants(engine),
     )
     # A build's steps only: the slot steps of a day run are `test_pricing_runs.py`'s.
     registry = StepRegistry()

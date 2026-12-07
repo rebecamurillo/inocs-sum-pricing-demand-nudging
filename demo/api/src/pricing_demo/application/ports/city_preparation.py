@@ -1,5 +1,5 @@
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Protocol
@@ -40,6 +40,11 @@ class PreparationRequest:
     dataset: CityDataset
     # None for the build steps, area and hubs, which read no moment.
     slot: SlotMoment | None
+    # A slot's travellers step only: each hub pair's travellers at the slot's level and its car
+    # parking time in minutes, keyed `{origin}_{destination}`. A pair of the routes without an
+    # entry fails the step `baseline_missing`; no default is used.
+    slot_demand: Mapping[str, int] = field(default_factory=dict)
+    parking: Mapping[str, float] = field(default_factory=dict)
 
 
 class CityPreparation(Protocol):

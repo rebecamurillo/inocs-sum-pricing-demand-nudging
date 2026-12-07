@@ -21,6 +21,11 @@ from typing import Any
 
 from pricing_demo.infrastructure.pricing_model.retry_policy import mounted_on_otp_clients
 from pricing_demo.infrastructure.pricing_model.routes_file import sorted_routes
+from pricing_demo.infrastructure.pricing_model.slot_instance import (
+    BaselineMissing,
+    rewrite_slot_instance,
+    write_instance,
+)
 from pricing_demo.infrastructure.pricing_model.stage_spec import (
     CANDIDATE_PAIRS_FILE,
     OUTCOME_FILE,
@@ -149,10 +154,41 @@ def run(spec: StageSpec) -> dict[str, Any]:
         target = folder / INSTANCE_FILE
         if written != target:
             os.replace(written, target)
+        failed = rewrite_with_slot(spec, target)
+        if failed is not None:
+            return failed
         parsed = parse_json_instance(target)
         bike_legs = {str(arc_id): legs for (_, _, arc_id), legs in parsed["k_bike_legs"].items()}
         (folder / BIKE_LEGS_FILE).write_text(json.dumps(bike_legs, sort_keys=True), "utf-8")
     return {"status": "done", "counts": {}}
+
+
+def rewrite_with_slot(spec: StageSpec, target: Path) -> dict[str, Any] | None:
+    """Input override `baseline-per-pair v1` (model-notes, input overrides of the adapter): the
+    package's drawn demand per pair (`instance/generator.py:110-115`) and parking time per car
+    arc (`:159-161`) are replaced by the slot's, before anything reads the file. A pair without
+    an entry leaves no instance file and fails the step `baseline_missing`; no default is used.
+    Returns the failed outcome, or None once the file is rewritten."""
+    instance = json.loads(target.read_text(encoding="utf-8"))
+    try:
+        rewritten = rewrite_slot_instance(instance, spec.slot_demand, spec.parking)
+    except BaselineMissing as missing:
+        target.unlink()
+        return {"status": "failed", "failure_code": "baseline_missing", "values": {"n": missing.n}}
+    write_instance(target, rewritten)
+    return None
+
+
+def ask_as_departures() -> None:
+    """Input override `depart-at v1` (model-notes, input overrides of the adapter): the package
+    asks the trip planner for arrivals (`utils/constants.py:9` and `:22`); a slot's time
+    is a departure time. The keys are set on the package's own dicts, never by rebinding the
+    names, because `routing/route_builder.py:264` imports the dicts when it runs and passes them
+    to each query (`:317-318`). The child is its own process: nothing else sees the change."""
+    import sum_nsm_dynamic_pricing.utils.constants as constants
+
+    constants.DEFAULT_OTP_PARAMS["arriveBy"] = False
+    constants.DEFAULT_CAR_OTP_PARAMS["arriveBy"] = False
 
 
 def run_candidate_pairs(spec: StageSpec, folder: Path) -> dict[str, Any]:
@@ -219,7 +255,8 @@ def run_pricing_model(pipeline: Any, spec: StageSpec, folder: Path) -> dict[str,
 
 def run_routes(pipeline: Any, spec: StageSpec, folder: Path) -> dict[str, Any]:
     """Step 3: the package's route building with the demonstrator's retry policy on its client,
-    no cache of an earlier run (model-notes entries 6, 10, 11, 12, 20), and the pairs sorted."""
+    no cache of an earlier run (model-notes entries 6, 10, 11, 12, 20), the pairs sorted, and
+    the slot's time asked as a departure when the spec says `depart_at`."""
     from sum_nsm_dynamic_pricing.routing.otp_client import OTPClient, OTPUnavailableError
 
     logging.getLogger(ROUTE_BUILDER_LOGGER).setLevel(logging.DEBUG)
@@ -230,6 +267,8 @@ def run_routes(pipeline: Any, spec: StageSpec, folder: Path) -> dict[str, Any]:
     cache.unlink(missing_ok=True)
     retries = int(spec.routes["retries"])
     wait_s = float(spec.routes["retry_wait_s"])
+    if spec.routes.get("direction") == "depart_at":
+        ask_as_departures()
     try:
         with mounted_on_otp_clients(OTPClient, retries, wait_s):
             routes = pipeline.compute_routes()

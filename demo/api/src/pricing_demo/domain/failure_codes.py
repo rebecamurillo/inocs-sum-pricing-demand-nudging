@@ -17,6 +17,7 @@ SOLVER_SIZE_LIMITED = "solver_size_limited"
 SOLVER_NO_SOLUTION = "solver_no_solution"
 SIMULATION_CHECK_FAILED = "simulation_check_failed"
 KILLED = "killed"
+BASELINE_MISSING = "baseline_missing"
 
 # The pattern of each code; `{name}` marks a value the failure supplies.
 REASON_PATTERNS: Mapping[str, str] = {
@@ -34,6 +35,7 @@ REASON_PATTERNS: Mapping[str, str] = {
     KILLED: (
         "the process was stopped by the system (signal {n}); the machine may be out of memory"
     ),
+    BASELINE_MISSING: "the city instance has no baseline for {n} hub pairs",
 }
 
 FAILURE_CODES = tuple(REASON_PATTERNS)

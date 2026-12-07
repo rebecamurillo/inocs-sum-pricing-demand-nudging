@@ -26,6 +26,7 @@ from pricing_demo.application.use_cases.build_instance_version import BuildInsta
 from pricing_demo.application.use_cases.list_pricing_version_simulations import (
     ListPricingVersionSimulations,
 )
+from pricing_demo.application.use_cases.record_pair_constants import RecordPairConstants
 from pricing_demo.application.use_cases.run_build_step import BuildStepExecutor
 from pricing_demo.application.use_cases.run_pricing_version import RunPricingVersion
 from pricing_demo.application.use_cases.simulate_pricing_version import SimulatePricingVersion
@@ -44,6 +45,7 @@ from pricing_demo.infrastructure.artifact_store.local import LocalArtifactStore
 from pricing_demo.infrastructure.fakes.artifacts import InMemoryArtifacts
 from pricing_demo.infrastructure.fakes.build_sources import InMemoryBuildSources
 from pricing_demo.infrastructure.fakes.builds import InMemoryBuilds
+from pricing_demo.infrastructure.fakes.candidate_pairs import FakeCandidatePairs
 from pricing_demo.infrastructure.fakes.city_datasets import InMemoryCityDatasets, fake_city_dataset
 from pricing_demo.infrastructure.fakes.city_instances import InMemoryCityInstances
 from pricing_demo.infrastructure.fakes.city_preparation import FakeCityPreparation
@@ -51,6 +53,7 @@ from pricing_demo.infrastructure.fakes.clock import FixedClock
 from pricing_demo.infrastructure.fakes.fake_settings import InMemoryFakeSettings
 from pricing_demo.infrastructure.fakes.feed_shapes import FakeFeedShapes
 from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPRINT
+from pricing_demo.infrastructure.fakes.pair_constants import InMemoryPairConstants
 from pricing_demo.infrastructure.fakes.pricing_versions import FakePricingVersions
 from pricing_demo.infrastructure.fakes.read_model import InMemoryReadModel
 from pricing_demo.infrastructure.fakes.route_failures import InMemoryRouteFailures
@@ -140,6 +143,8 @@ class MemoryBuilds:
             self.runs, self.instances, self.artifacts, self.route_failures, self.pricing
         )
         self.sources = InMemoryBuildSources(fingerprint, MANIFEST if manifest else None)
+        # The per-pair constants a build records at its end and the slot executor reads.
+        self.pair_constants = InMemoryPairConstants()
         self.status = Status()
         self.ids = SequentialIds()
         self.waiter = FakeWaiter(self.clock)
@@ -192,7 +197,15 @@ class MemoryBuilds:
             self.read_model,
             self.route_failures,
             self.pricing,
+            self.pair_constants,
         )
+
+    def record_pair_constants(self, version_id: str) -> None:
+        """What the worker does at a build's end (story h1-2): the constants of the fake hub
+        pairs, the pairs the fake routes step routes."""
+        RecordPairConstants(
+            self.instances, self.artifacts, FakeCandidatePairs(), self.pair_constants
+        ).execute(version_id)
 
     def ingestion(self, files: ArtifactFiles) -> StepIngestion:
         """The real ingestion, reading the files `files` serves."""
@@ -232,6 +245,7 @@ def build_fake_city(
         if not executor.keep(stored, item):
             outcome = executor.execute(stored, item, threading.Event())
             assert outcome.failure_code is None, outcome.failure_reason
+    rig.record_pair_constants(f"{SLUG}.v1")
     return run.id
 
 
