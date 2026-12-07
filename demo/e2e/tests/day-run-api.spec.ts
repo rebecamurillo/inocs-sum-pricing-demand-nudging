@@ -7,7 +7,9 @@ import {
   finishVersion,
   must,
   runPricingVersion,
+  simulatePricingVersion,
   waitForRun,
+  waitForSimulationRule,
   type PricingDay,
   type PricingRunAnswer,
 } from '../support/pricing';
@@ -22,6 +24,8 @@ const PACED_DISTANCE_M = 961;
 const FAILING_DISTANCE_M = 950;
 const FAILED_SLOT_DISTANCE_M = 962;
 const RERUN_SLOT_DISTANCE_M = 963;
+const REFUSED_DISTANCE_M = 964;
+const SIMULATED_DISTANCE_M = 966;
 const RUN_TIMEOUT_MS = 60_000;
 
 /** Three slots, 08:00, 09:00 and 10:00, on a date the fake trip planner serves. */
@@ -447,6 +451,143 @@ test.describe('Day run · API', () => {
     expect([priced.status(), ((await priced.json()) as { code: string }).code]).toEqual([
       409,
       'slot_priced',
+    ]);
+  });
+
+  test('Day run · the day and its slots are refused in order: an unknown version, a day with no date, a slot not on the day, no ended day run, a run already active', async ({
+    request,
+    control,
+  }) => {
+    const refusal = async (answer: Awaited<ReturnType<APIRequestContext['post']>>) => {
+      const body = (await answer.json()) as { code: string; run_id?: string | null };
+      return [answer.status(), body.code];
+    };
+
+    // An unknown version: the day and a slot are 404.
+    expect(await refusal(await request.post('/api/v1/pricing-versions/nowhere.v1.A/runs'))).toEqual(
+      [404, 'pricing_version_not_found'],
+    );
+    expect(
+      await refusal(await request.post('/api/v1/pricing-versions/nowhere.v1.A/slots/0800/runs')),
+    ).toEqual([404, 'pricing_version_not_found']);
+
+    // A draft created without a day has the default day and no date: its run is refused and
+    // nothing is queued.
+    const built = await buildFakeInstance(request, control, REFUSED_DISTANCE_M);
+    const draft = await createPricingVersion(request, built.version);
+    expect(await refusal(await request.post(`/api/v1/pricing-versions/${draft.id}/runs`))).toEqual([
+      409,
+      'date_not_set',
+    ]);
+    expect(await control.activeRunIds()).toEqual([]);
+
+    // A time not on the day is 422 before anything else; a slot of a day never run is 409.
+    const set = await request.patch(`/api/v1/pricing-versions/${draft.id}`, {
+      data: { day: THREE_SLOT_DAY },
+    });
+    expect(set.status()).toBe(200);
+    expect(
+      await refusal(await request.post(`/api/v1/pricing-versions/${draft.id}/slots/1100/runs`)),
+    ).toEqual([422, 'slot_unknown']);
+    expect(
+      await refusal(await request.post(`/api/v1/pricing-versions/${draft.id}/slots/0900/runs`)),
+    ).toEqual([409, 'no_day_run']);
+
+    // While the day runs: the day again is 409 run_active naming the run; a slot is 409
+    // no_day_run, the day run not having ended.
+    await control.setPricingModel({ hold_at: 'pricing_model', hold_slot: '0800' });
+    const queued = await request.post(`/api/v1/pricing-versions/${draft.id}/runs`);
+    expect(queued.status()).toBe(202);
+    const run = (await queued.json()) as PricingRunAnswer;
+    const again = await request.post(`/api/v1/pricing-versions/${draft.id}/runs`);
+    const body = (await again.json()) as { code: string; run_id: string | null };
+    expect([again.status(), body.code, body.run_id]).toEqual([409, 'run_active', run.id]);
+    expect(
+      await refusal(await request.post(`/api/v1/pricing-versions/${draft.id}/slots/0900/runs`)),
+    ).toEqual([409, 'no_day_run']);
+    expect(await control.activeRunIds()).toEqual([run.id]);
+
+    await control.releaseRun(run.id);
+    await waitForRun(request, run.id, 'succeeded');
+  });
+
+  test('Day run · simulating a day again under a new rule queues one simulation step per priced slot, never the failed one, and keeps the older simulations', async ({
+    request,
+    control,
+  }) => {
+    const built = await buildFakeInstance(request, control, SIMULATED_DISTANCE_M);
+    await control.setPricingModel({
+      fail_at: { step: 'pricing_model', code: 'solver_no_solution', slot: '0900' },
+    });
+    const version = await createPricingVersion(request, built.version, { day: THREE_SLOT_DAY });
+    const queued = await request.post(`/api/v1/pricing-versions/${version.id}/runs`);
+    expect(queued.status()).toBe(202);
+    await waitForRun(request, ((await queued.json()) as PricingRunAnswer).id, 'succeeded');
+    await waitForSimulationRule(request, 1);
+
+    const simulationsOf = async () =>
+      (
+        (await (
+          await request.get(`/api/v1/pricing-versions/${version.id}/simulations`)
+        ).json()) as {
+          items: { slot: string; price_scheme: string; rule_version: number }[];
+        }
+      ).items
+        .map((item) => [item.slot, item.price_scheme, item.rule_version])
+        .sort();
+    const v1 = [
+      ['0800', 'flat', 1],
+      ['0800', 'model_prices', 1],
+      ['1000', 'flat', 1],
+      ['1000', 'model_prices', 1],
+    ];
+    expect(await simulationsOf()).toEqual(v1);
+
+    // Every priced slot is simulated under the current rule: nothing to simulate.
+    const current = await simulatePricingVersion(request, version.id);
+    expect([current.status(), ((await current.json()) as { code: string }).code]).toEqual([
+      409,
+      'simulation_current',
+    ]);
+
+    // A new rule: the priced slots, in slot order; the failed 09:00 is never a target.
+    await control.setPricingModel({
+      simulation_rule: { version: 2, price_weight: 0.6, time_weight: 0.4 },
+    });
+    await waitForSimulationRule(request, 2);
+    const simulate = await simulatePricingVersion(request, version.id);
+    expect(simulate.status()).toBe(202);
+    const run = (await simulate.json()) as PricingRunAnswer;
+    expect(simulate.headers().location).toBe(`/api/v1/runs/${run.id}`);
+    expect(run).toMatchObject({ kind: 'simulation', scope: 'day' });
+    expect(run.steps.map((step) => [step.step, step.slot])).toEqual([
+      ['traveller_simulation', '0800'],
+      ['traveller_simulation', '1000'],
+    ]);
+    await waitForRun(request, run.id, 'succeeded');
+
+    // The new simulations sit beside the older ones; the version's slots are unchanged.
+    expect(await simulationsOf()).toEqual(
+      [
+        ...v1,
+        ['0800', 'flat', 2],
+        ['0800', 'model_prices', 2],
+        ['1000', 'flat', 2],
+        ['1000', 'model_prices', 2],
+      ].sort(),
+    );
+    const slots = await slotsOf(request, version.id);
+    expect(slots.slots.map((slot) => [slot.slot, slot.state, slot.priced])).toEqual([
+      ['0800', 'done', true],
+      ['0900', 'failed', false],
+      ['1000', 'done', true],
+    ]);
+    expect([slots.state, slots.slots_priced, slots.slots_total]).toEqual(['result', 2, 3]);
+
+    const again = await simulatePricingVersion(request, version.id);
+    expect([again.status(), ((await again.json()) as { code: string }).code]).toEqual([
+      409,
+      'simulation_current',
     ]);
   });
 });
