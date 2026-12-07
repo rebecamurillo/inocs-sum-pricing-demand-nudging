@@ -67,6 +67,11 @@ class Artifacts(Protocol):
         """The key linked to each step of the slot; empty for a slot with none."""
         ...
 
+    def links_of_slots(self, slot_ids: Collection[str], step: StepName) -> Mapping[str, str]:
+        """By slot id, the key each named slot links for `step`; a slot without one is absent.
+        One read, whatever the slot count."""
+        ...
+
     def unreferenced(self) -> Sequence[Artifact]:
         """The artefacts no instance version, slot or solve links to any more."""
         ...

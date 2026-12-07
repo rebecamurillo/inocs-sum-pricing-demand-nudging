@@ -2,23 +2,32 @@ import { describe, expect, it } from 'vitest';
 import type { InstanceMenuEntry } from './city-instance';
 import type { PricingVersion } from './pricing-version';
 import {
+  CHOOSE_A_TRIP,
   OPTION_CARDS,
+  ROW_TITLES,
   cardPrices,
   fieldForClick,
   finishedVersionChoices,
   firstFinished,
   instanceSentence,
+  leaveAtRows,
+  leaveAtSentence,
   nextPrevious,
   noHubMessage,
   placeLine,
   pointFieldText,
   priceText,
-  scopeLine,
-  timeSlots,
+  slotScope,
+  struckPrice,
+  travellerCrumb,
+  tripPriceSentence,
+  type DaySlotQuote,
   type QuotedPoint,
   type QuotedOption,
+  type TripDayQuote,
   type TripQuote,
 } from './traveller';
+import * as traveller from './traveller';
 
 const blankOption: QuotedOption = {
   mode: 'car',
@@ -101,6 +110,8 @@ const pricing = (
     name,
     state,
     origin,
+    goals: { pt_fare_chf: 2 },
+    day: { date: '2025-03-10', from: '0830', to: '0830', every: 60 },
     slots: [{ slot: '0830', level: 100, isLast: true }],
   }) as unknown as PricingVersion;
 
@@ -121,9 +132,9 @@ describe('finishedVersionChoices', () => {
   it('lists the finished versions only, named with their instance, in the menu order', () => {
     const choices = finishedVersionChoices(menu, byVersion);
     expect(choices.map((choice) => choice.label)).toEqual([
-      'Geneva 3 km v1 · Version B · Incentive',
-      'Geneva 3 km v1 · Version G · Version G',
-      'Geneva 2 km v1 · Version A · Version A',
+      'Geneva 3 km v1 · Version B · Incentive · Mon 10 Mar 2025',
+      'Geneva 3 km v1 · Version G · Version G · Mon 10 Mar 2025',
+      'Geneva 2 km v1 · Version A · Version A · Mon 10 Mar 2025',
     ]);
     expect(choices[0]).toMatchObject({
       id: 'geneva-3km.v1.B',
@@ -132,6 +143,10 @@ describe('finishedVersionChoices', () => {
       instanceVersionName: 'Geneva 3 km v1',
       number: 1,
       letter: 'B',
+      date: '2025-03-10',
+      origin: 'one_period',
+      day: { every: 60, from: '0830', to: '0830' },
+      fare: 2,
     });
   });
 
@@ -145,14 +160,18 @@ describe('finishedVersionChoices', () => {
     expect(choices.map((choice) => choice.letter)).toEqual(['A', 'C']);
   });
 
-  it('does not offer a version set up as a day', () => {
+  it('offers the versions set up as a day beside the migrated ones', () => {
     const choices = finishedVersionChoices(menu, {
       'geneva-3km.v1': [
         pricing('geneva-3km.v1', 'A', 'result', 'Day', 'day'),
         pricing('geneva-3km.v1', 'B', 'result'),
       ],
     });
-    expect(choices.map((choice) => choice.letter)).toEqual(['B']);
+    expect(choices.map((choice) => [choice.letter, choice.origin])).toEqual([
+      ['A', 'day'],
+      ['B', 'one_period'],
+    ]);
+    expect(choices[0]?.label).toBe('Geneva 3 km v1 · Version A · Day · Mon 10 Mar 2025');
   });
 
   it('offers nothing without a finished version', () => {
@@ -167,38 +186,188 @@ describe('finishedVersionChoices', () => {
   });
 });
 
-describe('the instance sentence and the time slots', () => {
+describe('the instance sentence, the top bar and row 3', () => {
   it('writes the counts of the instance version', () => {
     expect(instanceSentence(14, 22)).toBe(
       'Gives the city instance (its 14 hubs and 22 bike stations, on the map) and the time slots that have prices.',
     );
   });
 
-  it('lists the 17 hours from 06:00 to 23:00 with the priced ones selectable', () => {
-    // Slot 0830 prices the cell of hour 08, which keeps its key mon-08.
-    const slots = timeSlots([
-      {
-        slot: '0830',
-        level: 100,
-        isLast: true,
-        travellers: { perPairLow: 10, perPairHigh: 70, total: 72240 },
-      },
+  it('titles row 3 "Leave at" and has no fixed day or hour cells', () => {
+    expect(ROW_TITLES.slot).toBe('Leave at');
+    for (const name of [
+      'DAY_NAME',
+      'timeSlots',
+      'scopeLine',
+      'NEXT_VERSION_TAG',
+      'NEXT_VERSION_TEXT',
+    ]) {
+      expect(name in traveller).toBe(false);
+    }
+  });
+
+  it('names the version and its date in the top bar', () => {
+    expect(travellerCrumb('C', '2025-03-11')).toBe('Traveller view › Version C · Tue 11 Mar 2025');
+    expect(travellerCrumb('C', null)).toBe('Traveller view › Version C');
+  });
+
+  it('opens row 3 of a day with its date in full, its step and its first and last slot', () => {
+    expect(
+      leaveAtSentence({
+        date: '2025-03-11',
+        origin: 'day',
+        day: { every: 60 },
+        slots: [
+          { slot: '0600', isLast: false },
+          { slot: '1800', isLast: true },
+        ],
+      }),
+    ).toBe(
+      'Tuesday 11 March 2025 · every 1 h from 06:00 to 18:00. Price of the trip by public transport + shared bike at each time:',
+    );
+    expect(
+      leaveAtSentence({
+        date: '2025-03-15',
+        origin: 'day',
+        day: { every: 30 },
+        slots: [
+          { slot: '0700', isLast: false },
+          { slot: '1200', isLast: true },
+        ],
+      }),
+    ).toBe(
+      'Saturday 15 March 2025 · every 30 min from 07:00 to 12:00. Price of the trip by public transport + shared bike at each time:',
+    );
+  });
+
+  it('opens row 3 of a migrated version with the earlier one-period line', () => {
+    expect(
+      leaveAtSentence({
+        date: '2025-03-10',
+        origin: 'one_period',
+        day: { every: 60 },
+        slots: [{ slot: '0830', isLast: true }],
+      }),
+    ).toBe(
+      'Earlier one-period result · routes asked as arriving by 08:30 · travellers drawn by the package. Price of the trip by public transport + shared bike at each time:',
+    );
+  });
+
+  it('writes the trip price sentence with the version fare', () => {
+    expect(tripPriceSentence(2)).toBe(
+      "Trip price = public transport fare 2.00 + the pricing model's bike price for the cheapest public transport + bike option, computed by the demonstrator.",
+    );
+    expect(CHOOSE_A_TRIP).toBe('Choose a trip to see its price at each time.');
+  });
+});
+
+describe('the Leave at rows', () => {
+  const slots = [
+    { slot: '0600', isLast: false },
+    { slot: '0700', isLast: false },
+    { slot: '0900', isLast: false },
+    { slot: '1200', isLast: false },
+    { slot: '1500', isLast: false },
+    { slot: '1800', isLast: true },
+  ];
+  const priced = new Set(['0600', '0700', '1200', '1500', '1800']);
+  const at = (
+    slot: string,
+    state: DaySlotQuote['state'],
+    price: number | null,
+    cheapest = false,
+  ): DaySlotQuote => ({ slot, isLast: slot === '1800', state, price, cheapest });
+  const day: TripDayQuote = {
+    status: 'hub_pair',
+    date: '2025-03-11',
+    fromPoint: null,
+    toPoint: null,
+    originHub: { hubId: 'H4', hubName: 'Plainpalais' },
+    destinationHub: { hubId: 'H18', hubName: 'Eaux-Vives' },
+    minTripDistanceM: null,
+    slots: [
+      at('0600', 'priced', 2.7),
+      at('0700', 'priced', 3.1),
+      at('0900', 'not_priced', null),
+      at('1200', 'no_bike_option', null),
+      at('1500', 'priced', 2.6, true),
+      at('1800', 'priced', 2.6, true),
+    ],
+  };
+
+  it('shows each slot with its price, a bar on one scale and every cheapest slot', () => {
+    const rows = leaveAtRows(slots, priced, day, 'day');
+    expect(rows.map((row) => [row.time, row.priceText, row.cheapest])).toEqual([
+      ['06:00', '2.70 CHF', false],
+      ['07:00', '3.10 CHF', false],
+      ['09:00', null, false],
+      ['12:00', '—', false],
+      ['15:00', '2.60 CHF', true],
+      ['18:00', '2.60 CHF', true],
     ]);
-    expect(slots).toHaveLength(17);
-    expect(slots[0]).toEqual({
-      key: 'mon-06',
-      label: '06:00–07:00 · no prices in this version',
-      range: '06:00–07:00',
-      priced: false,
+    expect(rows[1]?.barShare).toBe(1);
+    expect(rows[0]?.barShare).toBeCloseTo(2.7 / 3.1);
+    expect(rows[4]?.barShare).toBeCloseTo(2.6 / 3.1);
+    expect(rows[2]?.barShare).toBeNull();
+    expect(rows[3]?.barShare).toBeNull();
+  });
+
+  it('writes the slot without a bike option and keeps it choosable, never cheapest', () => {
+    const row = leaveAtRows(slots, priced, day, 'day')[3];
+    expect(row).toMatchObject({
+      slot: '1200',
+      state: 'no_bike_option',
+      note: 'no bike option at this time',
+      choosable: true,
+      cheapest: false,
     });
-    expect(slots[2]).toEqual({
-      key: 'mon-08',
-      label: '08:00–09:00',
-      range: '08:00–09:00',
-      priced: true,
-    });
-    expect(slots[16]?.range).toBe('22:00–23:00');
-    expect(slots.filter((slot) => slot.priced)).toHaveLength(1);
+  });
+
+  it('writes the slot not priced and disables it, before and after a trip', () => {
+    const before = leaveAtRows(slots, priced, null, 'day')[2];
+    const after = leaveAtRows(slots, priced, day, 'day')[2];
+    for (const row of [before, after]) {
+      expect(row).toMatchObject({
+        state: 'not_priced',
+        note: 'not priced in this version',
+        choosable: false,
+      });
+    }
+  });
+
+  it('shows the times only before a trip or without a hub pair', () => {
+    for (const quote of [null, { ...day, status: 'same_hub' as const, slots: [] }]) {
+      const rows = leaveAtRows(slots, priced, quote, 'day');
+      expect(rows.map((row) => row.priceText)).toEqual([null, null, null, null, null, null]);
+      expect(rows.some((row) => row.cheapest || row.barShare !== null)).toBe(false);
+      expect(rows.map((row) => row.choosable)).toEqual([true, true, false, true, true, true]);
+    }
+  });
+
+  it('reads "departures at 18:00 only" under the last slot, none on a migrated version', () => {
+    expect(leaveAtRows(slots, priced, day, 'day').map((row) => row.lastNote)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+      'departures at 18:00 only',
+    ]);
+    expect(
+      leaveAtRows([{ slot: '0830', isLast: true }], new Set(['0830']), null, 'one_period')[0]
+        ?.lastNote,
+    ).toBeNull();
+  });
+
+  it('chooses no row while the priced slots are not read', () => {
+    expect(leaveAtRows(slots, null, null, 'day').map((row) => row.choosable)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 });
 
@@ -264,9 +433,21 @@ describe('prices', () => {
     options,
   });
 
-  it('writes the scope line and the price', () => {
-    expect(scopeLine('08:00–09:00', 'C')).toBe('Monday 08:00–09:00 · Version C');
+  it('writes the scope of a slot, of the last slot and of a migrated version, and the price', () => {
+    expect(slotScope('2025-03-11', '0700', 'C', '0800', false, 'day')).toBe(
+      'Tue 11 Mar 2025 · 07:00 · Version C · prices hold until 08:00',
+    );
+    expect(slotScope('2025-03-11', '1800', 'C', null, true, 'day')).toBe(
+      'Tue 11 Mar 2025 · 18:00 · Version C · departures at 18:00 only',
+    );
+    expect(slotScope('2025-03-10', '0830', 'B', null, true, 'one_period')).toBe(
+      'Mon 10 Mar 2025 · 08:30 · Version B',
+    );
     expect(priceText(2.5)).toBe('2.50 CHF');
+  });
+
+  it('writes the struck price of the previous slot with its time', () => {
+    expect(struckPrice('0600', 2.7)).toBe('06:00: 2.70');
   });
 
   it('orders the cards car, public transport + shared bike, public transport', () => {
@@ -298,10 +479,12 @@ describe('the struck-through previous quote', () => {
     instanceVersionId: string,
     points = 'p1',
     price = 2,
+    slot: string | null = '0700',
   ) => ({
     pricingVersionId,
     instanceVersionId,
     points,
+    slot,
     quote: {
       ...blankQuote,
       status: 'priced' as const,
@@ -325,5 +508,12 @@ describe('the struck-through previous quote', () => {
     expect(nextPrevious(b, null, shown('v1.B', 'v1', 'p2'))).toBeNull();
     expect(nextPrevious(c, b, shown('v1.C', 'v1'))).toBe(b);
     expect(nextPrevious(null, null, c)).toBeNull();
+  });
+
+  it('keeps the quote of the previous slot of the same version and the same points', () => {
+    const six = shown('v1.B', 'v1', 'p1', 2, '0600');
+    const seven = shown('v1.B', 'v1', 'p1', 3, '0700');
+    expect(nextPrevious(six, null, seven)).toBe(six);
+    expect(nextPrevious(six, null, shown('v1.B', 'v1', 'p2', 3, '0700'))).toBeNull();
   });
 });

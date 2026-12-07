@@ -54,6 +54,7 @@ from pricing_demo.application.use_cases.list_service_dates import ListServiceDat
 from pricing_demo.application.use_cases.list_stations import ListStations
 from pricing_demo.application.use_cases.mark_showcase import MarkShowcase
 from pricing_demo.application.use_cases.quote_trip import QuoteTrip
+from pricing_demo.application.use_cases.quote_trip_day import QuoteTripDay
 from pricing_demo.application.use_cases.run_pricing_slot import RunPricingSlot
 from pricing_demo.application.use_cases.run_pricing_version import RunPricingVersion
 from pricing_demo.application.use_cases.simulate_pricing_version import SimulatePricingVersion
@@ -335,7 +336,10 @@ def create_application(settings: Settings) -> FastAPI:
                     pricing_versions, get_result, solves, instances, lookup, get_day
                 )
             ),
-            build_trip_quotes_router(QuoteTrip(lookup, pricing_versions, solves, trips)),
+            build_trip_quotes_router(
+                QuoteTrip(lookup, pricing_versions, solves, trips),
+                QuoteTripDay(lookup, pricing_versions, solves, trips),
+            ),
             build_place_names_router(ListPlaceNames(instances, trips)),
             build_route_options_router(ListRouteOptions(lookup, trips)),
             build_showcase_router(

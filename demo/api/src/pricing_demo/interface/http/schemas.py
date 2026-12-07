@@ -50,6 +50,7 @@ from pricing_demo.application.use_cases.quote_trip import (
     QuotedPoint,
     TripQuote,
 )
+from pricing_demo.application.use_cases.quote_trip_day import TripDayQuote
 from pricing_demo.domain.build_plan import BUILD_STEPS, SLOT_STEPS, BuildPlan, Cause, PlannedStep
 from pricing_demo.domain.city_datasets import CityDataset
 from pricing_demo.domain.city_instances import (
@@ -3002,6 +3003,80 @@ class TripQuoteResponse(SlotSelection):
             min_trip_distance_m=_number(item.min_trip_distance_m),
             no_car_option=item.no_car_option,
             options=[QuotedOptionResource.from_domain(option) for option in item.options],
+        )
+
+
+class DaySlotQuoteResponse(BaseModel):
+    slot: str = Field(description="The slot's time, `HHMM`.")
+    is_last: bool = Field(description="True for the last slot of the day.")
+    state: Literal["priced", "no_bike_option", "not_priced"] = Field(
+        description="`not_priced`: the slot is not priced; `no_bike_option`: it is priced and "
+        "the pair has no offered PT + bike option at it (no route at that slot, removed by the "
+        "quality check, or none offered by the solve); else `priced`."
+    )
+    price: NumberResource | None = Field(
+        description="On `priced`: the trip price of the cheapest offered PT + bike option (bike "
+        "legs x the model's bike price + the version's fare), from the price function of "
+        "`/trip-quotes`; null otherwise."
+    )
+    cheapest: bool = Field(
+        description="True on every `priced` slot whose price, rounded to 0.01 CHF, equals the "
+        "lowest of the row."
+    )
+
+
+class TripDayQuoteResponse(BaseModel):
+    date: OptionalDate = Field(description="The pricing version's date; null when it has none.")
+    status: Literal[
+        "one_point",
+        "outside_zone",
+        "no_hub_here",
+        "same_hub",
+        "under_minimum_distance",
+        "hub_pair",
+    ] = Field(
+        description="The first slot-independent status of `/trip-quotes` that applies, or "
+        "`hub_pair` when both points match two hubs at or above the minimum trip distance."
+    )
+    from_point: QuotedPointResource | None = Field(description="Point A; null when not given.")
+    to_point: QuotedPointResource | None = Field(description="Point B; null when not given.")
+    origin_hub: QuotedHubResource | None
+    destination_hub: QuotedHubResource | None
+    min_trip_distance_m: NumberResource | None = Field(
+        description="Set on `under_minimum_distance`."
+    )
+    slots: list[DaySlotQuoteResponse] = Field(
+        description="On `hub_pair`: every slot of the version in time order; empty otherwise."
+    )
+
+    @classmethod
+    def from_domain(cls, item: TripDayQuote) -> "TripDayQuoteResponse":
+        return cls(
+            date=item.date,
+            status=item.status,
+            from_point=None
+            if item.from_point is None
+            else QuotedPointResource.from_domain(item.from_point),
+            to_point=None
+            if item.to_point is None
+            else QuotedPointResource.from_domain(item.to_point),
+            origin_hub=None
+            if item.origin_hub is None
+            else QuotedHubResource.from_domain(item.origin_hub),
+            destination_hub=None
+            if item.destination_hub is None
+            else QuotedHubResource.from_domain(item.destination_hub),
+            min_trip_distance_m=_number(item.min_trip_distance_m),
+            slots=[
+                DaySlotQuoteResponse(
+                    slot=slot.slot,
+                    is_last=slot.is_last,
+                    state=slot.state,
+                    price=_number(slot.price),
+                    cheapest=slot.cheapest,
+                )
+                for slot in item.slots
+            ],
         )
 
 

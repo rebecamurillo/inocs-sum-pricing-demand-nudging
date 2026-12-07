@@ -4,6 +4,7 @@ import {
   loadRouteOptions,
   loadTravellerChoices,
   quoteTrip,
+  quoteTripDay,
   searchPlaces,
 } from '../../application/use-cases/quote-trip';
 import type { GeoPoint } from '../../domain/map';
@@ -59,8 +60,12 @@ const pointKey = (point: GeoPoint | null) =>
 export const tripKey = (period: string | null, a: GeoPoint | null, b: GeoPoint | null) =>
   `${period ?? '-'}|${pointKey(a)}|${pointKey(b)}`;
 
+/** The key of the points alone: a quote of another slot for the same trip has the same one. */
+export const pointsKey = (a: GeoPoint | null, b: GeoPoint | null) =>
+  `${pointKey(a)}|${pointKey(b)}`;
+
 /**
- * The quote of the points set for a version; it keeps the previous answer while the next one is
+ * The quote of the points set for a version at a slot; it keeps the previous answer while the next one is
  * read (`isPlaceholderData`), so the cards can show the old price struck through.
  */
 export function useTripQuote(
@@ -73,8 +78,23 @@ export function useTripQuote(
   return useQuery({
     queryKey: ['trip-quote', pricingVersionId, tripKey(period, a, b)],
     queryFn: () => quoteTrip({ trips }, pricingVersionId, period, a, b),
-    enabled: a !== null || b !== null,
+    // A slot is quoted only once it is chosen: without one the API would choose for the view.
+    enabled: period !== null && (a !== null || b !== null),
     placeholderData: keepPreviousData,
+    retry: false,
+  });
+}
+
+/**
+ * The trip's price at every slot of a version (`/trip-quotes/day`), keyed by the version and the
+ * points only: choosing another slot reads nothing again.
+ */
+export function useTripDayQuote(pricingVersionId: string, a: GeoPoint | null, b: GeoPoint | null) {
+  const { trips } = useGateways();
+  return useQuery({
+    queryKey: ['trip-day-quote', pricingVersionId, pointsKey(a, b)],
+    queryFn: () => quoteTripDay({ trips }, pricingVersionId, a, b),
+    enabled: a !== null || b !== null,
     retry: false,
   });
 }

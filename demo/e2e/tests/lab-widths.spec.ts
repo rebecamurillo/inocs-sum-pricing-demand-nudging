@@ -2,7 +2,13 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { awaitPackageDefaults, buildFakeInstance, queueFakeInstance } from '../support/build';
 import { expect, test } from '../support/fixtures';
 import type { TestControl } from '../support/test-control';
-import { pairWithOtherBikeOptions, pricedPair, sameHubPair } from '../support/trips';
+import {
+  noBikePair,
+  pairWithOtherBikeOptions,
+  pricedPair,
+  sameHubPair,
+  type PlaceLine,
+} from '../support/trips';
 import {
   createPricingVersion,
   finishVersion,
@@ -13,7 +19,7 @@ import {
   runDayWithFailedSlot,
   runToResult,
   seedOnePeriodVersion,
-  setOnePeriodOrigin,
+  THIRTEEN_SLOT_DAY,
   waitForRun,
   waitForSimulationRule,
 } from '../support/pricing';
@@ -65,31 +71,90 @@ async function holdsAtEverySize(
   }
 }
 
-/** L-5's data: an instance with a baseline version (A) and an incentive version (B), both finished. */
+/** S-6's data: an instance with two finished day versions of 13 slots, 06:00 to 18:00, A's 09:00 failed. */
 async function twoTravellerVersions(
   request: APIRequestContext,
   control: TestControl,
 ): Promise<string> {
   const { version } = await buildFakeInstance(request, control, 912);
-  await finishVersion(request, version, 'Baseline');
-  await finishVersion(request, version, 'Incentive', {
-    pt_fare_chf: 3,
-    lowest_price_chf: 0.8,
-  });
-  // The traveller view offers versions priced as one period only, until it prices a day.
-  await setOnePeriodOrigin(request, `${version}.A`);
-  await setOnePeriodOrigin(request, `${version}.B`);
+  await runDayWithFailedSlot(request, control, version, { name: 'Baseline' });
+  await finishVersionOn(request, version, THIRTEEN_SLOT_DAY, 'Incentive');
   return version;
 }
 
-/** L-5 opened on version A, then version B chosen in the form. */
-async function openTravellerOnVersionB(page: Page, version: string): Promise<void> {
-  const versionField = page.getByRole('main').getByRole('combobox', { name: 'Pricing version' });
-  await page.goto(`/#/lab/traveller/${version}/A`);
-  await page.reload();
-  await expect(versionField).toHaveValue(`${version}.A`);
-  await versionField.selectOption(`${version}.B`);
-  await expect(versionField).toHaveValue(`${version}.B`);
+/** Sets the two points of the traveller view by typing their stop names. */
+async function chooseTrip(page: Page, from: PlaceLine, to: PlaceLine): Promise<void> {
+  const main = page.getByRole('main');
+  await main.getByRole('combobox', { name: 'Point A' }).fill(from.name);
+  await main.getByRole('listbox').getByRole('option').first().click();
+  await main.getByRole('combobox', { name: 'Point B' }).fill(to.name);
+  await main.getByRole('listbox').getByRole('option').first().click();
+}
+
+/**
+ * S-6 at 1440 px, 1024 px and 1024 px with Aa: no page scroll; the footer, the run line, Aa, the
+ * map and the "Leave at" list in view; the selected row (if any) within its list, which scrolls to
+ * it. With a trip chosen, the five-second test at 1024 px (without Aa): the rows with their prices
+ * and "Cheapest" in the viewport without scrolling the column.
+ */
+async function s6Holds(page: Page, fiveSecond: boolean) {
+  const aa = page.getByRole('button', { name: 'Larger text for a projector' });
+  const main = page.getByRole('main');
+  const list = main.getByRole('list', { name: 'Leave at' });
+  const holds = async (large: boolean, wide: boolean) => {
+    await expect(aa).toHaveAttribute('aria-pressed', String(large));
+    const size = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      scrollHeight: document.documentElement.scrollHeight,
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+    }));
+    expect(size.scrollWidth).toBeLessThanOrEqual(size.innerWidth);
+    expect(size.scrollHeight).toBeLessThanOrEqual(size.innerHeight);
+    await expect(page.getByRole('contentinfo')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText('No run in progress')).toBeInViewport({ ratio: 1 });
+    await expect(aa).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('region', { name: 'Map' })).toBeInViewport({ ratio: 1 });
+    await expect(list).toBeInViewport();
+    await expect
+      .poll(() =>
+        list.evaluate((element) => {
+          const selected = element.querySelector('[aria-pressed="true"]');
+          if (selected === null) return true;
+          const outer = element.getBoundingClientRect();
+          const inner = selected.getBoundingClientRect();
+          return inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
+        }),
+      )
+      .toBe(true);
+    if (fiveSecond && !wide && !large) {
+      const inView = await list.evaluate((element) => {
+        let column: HTMLElement | null = element.parentElement;
+        while (column !== null && !/(auto|scroll)/.test(getComputedStyle(column).overflowY)) {
+          column = column.parentElement;
+        }
+        const box = element.getBoundingClientRect();
+        return {
+          columnScrolled: column === null ? 0 : column.scrollTop,
+          top: box.top >= 0,
+          bottom: box.bottom <= window.innerHeight,
+        };
+      });
+      expect(inView).toEqual({ columnScrolled: 0, top: true, bottom: true });
+      await expect(list.getByText(/ CHF$/).first()).toBeInViewport({ ratio: 1 });
+      await expect(list.getByText('Cheapest', { exact: true }).first()).toBeInViewport({
+        ratio: 1,
+      });
+    }
+  };
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await holds(false, true);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await holds(false, false);
+  await aa.click();
+  await holds(true, false);
+  await aa.click();
+  await expect(aa).toHaveAttribute('aria-pressed', 'false');
 }
 
 /** S-3's held view: `holds` checks the sizes and the charts, as `holdsAtS3Sizes` below says. */
@@ -659,67 +724,76 @@ test.describe('Lab', () => {
     expect(tops).toBeGreaterThan(1);
   });
 
-  // L-5's five states hold in three scenarios (one held them all and passed the 30 s test
-  // timeout on CI): pick and switched; options and route drawn; no price. Each starts from the
-  // same two finished versions, and the last two from version B chosen in the form, as when
-  // they followed the switch.
-  test('Lab · L-5 pick and switched hold at 1440, 1280 and 1280 × 720 with Aa', async ({
+  // S-6's states hold in four scenarios (one would pass the 30 s test timeout on CI): before a
+  // trip, 07:00 chosen after 06:00 and a version switched; the options and the route drawn; 12:00
+  // with no bike option and no price; a 25-slot version.
+  test('Lab · every S-6 state holds at 1440, 1024 and 1024 with Aa · before a trip, 07:00 chosen after 06:00 and switched', async ({
     page,
     request,
     control,
   }) => {
     const version = await twoTravellerVersions(request, control);
     const main = page.getByRole('main');
+    const rows = main.getByRole('list', { name: 'Leave at' }).getByRole('button');
 
-    // Pick: the form, no prices yet.
+    // Before a trip: the times only.
     await page.goto(`/#/lab/traveller/${version}/A`);
     await page.reload();
     await expect(main.getByRole('combobox', { name: 'Pricing version' })).toHaveValue(
       `${version}.A`,
     );
-    await expect(main.getByRole('combobox', { name: 'Point A' })).toBeVisible();
-    await holdsAtEverySize(page, main);
+    await expect(main.getByText('Choose a trip to see its price at each time.')).toBeVisible();
+    await expect(rows).toHaveCount(13);
+    await s6Holds(page, false);
 
-    // Switched: two points priced by version A, then version B with the previous prices struck
-    // through. The points are the first two stops of different hubs the API prices.
+    // A trip chosen: every slot's price and the cheapest marked; the five-second test.
     const [from, to] = await pricedPair(request, version, `${version}.A`);
-    const fieldA = main.getByRole('combobox', { name: 'Point A' });
-    const fieldB = main.getByRole('combobox', { name: 'Point B' });
-    await fieldA.fill(from.name);
-    await main.getByRole('listbox').getByRole('option').first().click();
-    await fieldB.fill(to.name);
-    await main.getByRole('listbox').getByRole('option').first().click();
-    await expect(main.getByText('Monday 08:00–09:00 · Version A')).toBeVisible();
+    await chooseTrip(page, from, to);
+    await expect(rows.first()).toContainText(' CHF');
+    await s6Holds(page, true);
+
+    // 07:00 chosen after 06:00: the cards strike 06:00's prices through.
+    await rows.first().click();
+    await expect(
+      main.getByText('Mon 10 Mar 2025 · 06:00 · Version A · prices hold until 07:00'),
+    ).toBeVisible();
+    await rows.nth(1).click();
+    await expect(
+      main.getByText('Mon 10 Mar 2025 · 07:00 · Version A · prices hold until 08:00'),
+    ).toBeVisible();
+    await expect(main.getByRole('deletion').first()).toHaveText(/^06:00: /);
+    await s6Holds(page, false);
+
+    // Switched: version B at 07:00, version A's prices struck through.
     await main.getByRole('combobox', { name: 'Pricing version' }).selectOption(`${version}.B`);
-    await expect(main.getByText('Monday 08:00–09:00 · Version B')).toBeVisible();
+    await expect(
+      main.getByText('Mon 10 Mar 2025 · 07:00 · Version B · prices hold until 08:00'),
+    ).toBeVisible();
     await expect(main.getByRole('deletion').first()).toBeVisible();
-    await holdsAtEverySize(page, main);
+    await s6Holds(page, false);
   });
 
-  test('Lab · L-5 options and route drawn hold at 1440, 1280 and 1280 × 720 with Aa', async ({
+  test('Lab · every S-6 state holds at 1440, 1024 and 1024 with Aa · the options and the route drawn', async ({
     page,
     request,
     control,
   }) => {
-    const version = await twoTravellerVersions(request, control);
+    const { version } = await buildFakeInstance(request, control, 912);
+    const day = await finishVersionOn(request, version, THIRTEEN_SLOT_DAY, 'Baseline');
     const main = page.getByRole('main');
-    const fieldA = main.getByRole('combobox', { name: 'Point A' });
-    const fieldB = main.getByRole('combobox', { name: 'Point B' });
-    await openTravellerOnVersionB(page, version);
+    await page.goto(`/#/lab/traveller/${version}/${day.letter}?period=0700`);
+    await page.reload();
 
     // Options: the three cards and the notes under them, on the pair the fake city gives three
     // PT + bike options, with the list of the other two open.
-    const [otherFrom, otherTo] = await pairWithOtherBikeOptions(request, version, `${version}.B`);
-    await fieldA.fill(otherFrom.name);
-    await main.getByRole('listbox').getByRole('option').first().click();
-    await fieldB.fill(otherTo.name);
-    await main.getByRole('listbox').getByRole('option').first().click();
+    const [otherFrom, otherTo] = await pairWithOtherBikeOptions(request, version, day.id);
+    await chooseTrip(page, otherFrom, otherTo);
     await expect(main.getByText(/^Durations and legs are those of the hub pair/)).toBeVisible();
     await main.getByRole('button', { name: '+ 2 other bike options offered' }).click();
     await expect(
       main.getByRole('button', { name: '+ 2 other bike options offered' }),
     ).toHaveAttribute('aria-expanded', 'true');
-    await holdsAtEverySize(page, main);
+    await s6Holds(page, false);
 
     // Route drawn: the PT + bike card is pressed, its legs are listed and the legend shows.
     const bikeCard = main.getByTestId('card-pt_bike');
@@ -728,28 +802,61 @@ test.describe('Lab', () => {
     await expect(page.getByRole('list', { name: 'Map legend' })).toContainText(
       'straight lines between stops.',
     );
-    await holdsAtEverySize(page, main);
+    await s6Holds(page, false);
   });
 
-  test('Lab · L-5 no price holds at 1440, 1280 and 1280 × 720 with Aa', async ({
+  test('Lab · every S-6 state holds at 1440, 1024 and 1024 with Aa · 12:00 with no bike option and no price', async ({
     page,
     request,
     control,
   }) => {
-    const version = await twoTravellerVersions(request, control);
+    const { version } = await buildFakeInstance(request, control, 912);
+    const day = await finishVersionOn(request, version, THIRTEEN_SLOT_DAY, 'Baseline');
     const main = page.getByRole('main');
-    const fieldA = main.getByRole('combobox', { name: 'Point A' });
-    const fieldB = main.getByRole('combobox', { name: 'Point B' });
-    await openTravellerOnVersionB(page, version);
+    await page.goto(`/#/lab/traveller/${version}/${day.letter}?period=1200`);
+    await page.reload();
+
+    // 12:00 with no bike option: the row says so, the bike card's place too.
+    const [noBikeFrom, noBikeTo] = await noBikePair(request, version, day.id);
+    await chooseTrip(page, noBikeFrom, noBikeTo);
+    await expect(
+      main.getByText(
+        `No bike option at this time: the pricing model offers none on this hub pair at 12:00 in Version ${day.letter}.`,
+      ),
+    ).toBeVisible();
+    await expect(main.getByText('no bike option at this time').first()).toBeVisible();
+    await s6Holds(page, false);
 
     // No price: two stops of one hub.
     const [sameA, sameB] = await sameHubPair(request, version);
-    await fieldA.fill(sameA.name);
-    await main.getByRole('listbox').getByRole('option').first().click();
-    await fieldB.fill(sameB.name);
-    await main.getByRole('listbox').getByRole('option').first().click();
+    await chooseTrip(page, sameA, sameB);
     await expect(main.getByRole('status')).toContainText('both points are in hub');
-    await holdsAtEverySize(page, main);
+    await s6Holds(page, false);
+  });
+
+  test('Lab · every S-6 state holds at 1440, 1024 and 1024 with Aa · a 25-slot version', async ({
+    page,
+    request,
+    control,
+  }) => {
+    const { version } = await buildFakeInstance(request, control, 912);
+    const many = await finishVersionOn(
+      request,
+      version,
+      { date: '2025-03-10', from: '0600', to: '1800', every: 30 },
+      'Every 30 min',
+    );
+    const main = page.getByRole('main');
+    const rows = main.getByRole('list', { name: 'Leave at' }).getByRole('button');
+    // The last slot selected by the link: the list scrolls to it.
+    await page.goto(`/#/lab/traveller/${version}/${many.letter}?period=1800`);
+    await page.reload();
+    await expect(rows).toHaveCount(25);
+    const [from, to] = await pricedPair(request, version, many.id);
+    await chooseTrip(page, from, to);
+    await expect(rows.last()).toHaveAttribute('aria-pressed', 'true');
+    await expect(rows.last()).toContainText(' CHF');
+    await s6Holds(page, false);
   });
 
   test('Lab · every L-2 run state holds at 1440, 1280 and 1280 × 720 with Aa', async ({
@@ -1750,12 +1857,19 @@ test.describe('Lab', () => {
     const [simulationRun] = await control.activeRunIds();
     await control.releaseRun(simulationRun ?? '');
     await waitForRun(request, simulationRun ?? '', 'succeeded');
-    // The traveller view offers versions priced as one period only, until it prices a day.
-    await setOnePeriodOrigin(request, `${version}.A`);
     // L-5: the form and its prices have no transition or animation either.
     await page.goto(`/#/lab/traveller/${version}/A`);
     await page.reload();
     await expect(page.getByRole('combobox', { name: 'Point A' })).toBeVisible();
+    await noTime();
+    // S-6: a trip's price at every slot, a row chosen and its cards, without a transition.
+    const [from, to] = await pricedPair(request, version, `${version}.A`);
+    await chooseTrip(page, from, to);
+    const leaveAt = page.getByRole('list', { name: 'Leave at' }).getByRole('button');
+    await expect(leaveAt.first()).toContainText(' CHF');
+    await leaveAt.first().click();
+    await expect(leaveAt.first()).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('card-pt_bike')).toBeVisible();
     await noTime();
     // S-5: Compare at a slot, its day lines and their Table view, without a transition.
     await finishVersion(request, version, 'Second');

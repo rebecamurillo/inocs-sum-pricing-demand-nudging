@@ -33,6 +33,7 @@ import { travellerRoute, type LabRoute } from '../../domain/route';
 import {
   RUN_A_PRICING_VERSION_FIRST,
   firstFinished,
+  travellerCrumb,
   type VersionChoice,
 } from '../../domain/traveller';
 import { PRICING_VERSIONS_OFF } from '../../domain/run-text';
@@ -716,7 +717,9 @@ export function LabShell() {
                           ? `Version ${pricingRoute.letter}`
                           : pricingVersionName(pricingOpen),
                       )
-                : choiceLabels[current ?? 'instances']}
+                : travellerChoice !== undefined
+                  ? travellerCrumb(travellerChoice.letter, travellerChoice.date)
+                  : choiceLabels[current ?? 'instances']}
             </nav>
             {slotSelector}
             <span className={styles.spacer} />

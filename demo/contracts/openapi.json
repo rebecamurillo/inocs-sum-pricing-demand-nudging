@@ -1563,6 +1563,55 @@
         "title": "DaySlotFiguresResource",
         "type": "object"
       },
+      "DaySlotQuoteResponse": {
+        "properties": {
+          "cheapest": {
+            "description": "True on every `priced` slot whose price, rounded to 0.01 CHF, equals the lowest of the row.",
+            "title": "Cheapest",
+            "type": "boolean"
+          },
+          "is_last": {
+            "description": "True for the last slot of the day.",
+            "title": "Is Last",
+            "type": "boolean"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NumberResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On `priced`: the trip price of the cheapest offered PT + bike option (bike legs x the model's bike price + the version's fare), from the price function of `/trip-quotes`; null otherwise."
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "state": {
+            "description": "`not_priced`: the slot is not priced; `no_bike_option`: it is priced and the pair has no offered PT + bike option at it (no route at that slot, removed by the quality check, or none offered by the solve); else `priced`.",
+            "enum": [
+              "priced",
+              "no_bike_option",
+              "not_priced"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot",
+          "is_last",
+          "state",
+          "price",
+          "cheapest"
+        ],
+        "title": "DaySlotQuoteResponse",
+        "type": "object"
+      },
       "DaySlotResource": {
         "properties": {
           "failure": {
@@ -7037,6 +7086,109 @@
         "title": "SystemStatusResponse",
         "type": "object"
       },
+      "TripDayQuoteResponse": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pricing version's date; null when it has none.",
+            "title": "Date"
+          },
+          "destination_hub": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuotedHubResource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "from_point": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuotedPointResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Point A; null when not given."
+          },
+          "min_trip_distance_m": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NumberResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on `under_minimum_distance`."
+          },
+          "origin_hub": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuotedHubResource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slots": {
+            "description": "On `hub_pair`: every slot of the version in time order; empty otherwise.",
+            "items": {
+              "$ref": "#/components/schemas/DaySlotQuoteResponse"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "status": {
+            "description": "The first slot-independent status of `/trip-quotes` that applies, or `hub_pair` when both points match two hubs at or above the minimum trip distance.",
+            "enum": [
+              "one_point",
+              "outside_zone",
+              "no_hub_here",
+              "same_hub",
+              "under_minimum_distance",
+              "hub_pair"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "to_point": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuotedPointResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Point B; null when not given."
+          }
+        },
+        "required": [
+          "date",
+          "status",
+          "from_point",
+          "to_point",
+          "origin_hub",
+          "destination_hub",
+          "min_trip_distance_m",
+          "slots"
+        ],
+        "title": "TripDayQuoteResponse",
+        "type": "object"
+      },
       "TripQuoteResponse": {
         "properties": {
           "date": {
@@ -10146,6 +10298,107 @@
           }
         },
         "summary": "A trip between two points, quoted hub to hub from stored data",
+        "tags": [
+          "trip-quotes"
+        ]
+      }
+    },
+    "/api/v1/trip-quotes/day": {
+      "get": {
+        "description": "Reads the stored day only: no trip planner is called. One row per slot of the version, in time order, with the cheapest PT + bike trip price of the hub pair at that slot. Without a hub pair the answer is 200 with the reason in `status` and no slot.",
+        "operationId": "quoteTripDay",
+        "parameters": [
+          {
+            "description": "The pricing version's id.",
+            "in": "query",
+            "name": "pricing_version",
+            "required": true,
+            "schema": {
+              "description": "The pricing version's id.",
+              "title": "Pricing Version",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Point A as `lat,lon`.",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Point A as `lat,lon`.",
+              "title": "From"
+            }
+          },
+          {
+            "description": "Point B as `lat,lon`.",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Point B as `lat,lon`.",
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripDayQuoteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "`pricing_version_not_found`, or `no_result`: no slot of the version has a result"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "`no_point`, `malformed_point`, or the request is not valid"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "A trip between two points, priced at every slot of a pricing version",
         "tags": [
           "trip-quotes"
         ]

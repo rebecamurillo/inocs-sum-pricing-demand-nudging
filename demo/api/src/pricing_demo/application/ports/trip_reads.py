@@ -1,4 +1,4 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -38,6 +38,14 @@ class TripReads(Protocol):
     ) -> list[RouteOptionRow]:
         """The options of the hub pair in the slot's `travellers_and_bikes` artefact, ordered
         by arc id; empty without one."""
+        ...
+
+    def pair_options_by_slot(
+        self, slot_ids: Collection[str], origin_hub: str, destination_hub: str
+    ) -> Mapping[str, list[RouteOptionRow]]:
+        """By slot id, the options of the hub pair in each slot's `travellers_and_bikes`
+        artefact (through `slot_steps`), ordered by arc id; a slot without one, or without an
+        option of the pair, is absent. A fixed number of reads, whatever the slot count."""
         ...
 
     def pair_failures(

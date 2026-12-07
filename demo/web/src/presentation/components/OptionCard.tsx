@@ -15,8 +15,11 @@ interface OptionCardProps {
   readonly option: QuotedOption;
   /** The other offered PT + bike options; empty on the other cards. */
   readonly others: readonly QuotedOption[];
-  /** The price this card showed for the version before, struck through. */
-  readonly before: number | undefined;
+  /**
+   * What this card showed before, struck through: its price for the version before ("3.00 CHF"),
+   * or for the slot before ("06:00: 2.70").
+   */
+  readonly before: string | undefined;
   /** The card whose legs are listed and whose route is drawn. */
   readonly selected: boolean;
   readonly onSelect: () => void;
@@ -34,7 +37,7 @@ export function OptionCard({ card, option, others, before, selected, onSelect }:
         <span>{card.label}</span>
         <span className={styles.price} data-testid={`price-${card.mode}`}>
           {priceText(option.price)}
-          {before !== undefined && <del>{priceText(before)}</del>}
+          {before !== undefined && <del>{before}</del>}
         </span>
       </button>
       {selected && (

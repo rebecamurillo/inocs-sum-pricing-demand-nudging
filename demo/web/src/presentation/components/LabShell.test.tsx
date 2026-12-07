@@ -1695,7 +1695,9 @@ describe('LabShell · trip options and prices (L-5)', () => {
       'aria-current',
       'page',
     );
-    expect(screen.getByLabelText('Breadcrumb')).toHaveTextContent('Trip options and prices');
+    expect(screen.getByLabelText('Breadcrumb')).toHaveTextContent(
+      'Traveller view › Version A · Mon 10 Mar 2025',
+    );
     expect(grip()).toHaveAttribute('aria-valuenow', '44');
   });
 
@@ -1949,7 +1951,9 @@ describe('LabShell · the slot selector (S-4)', () => {
 
     open('#/lab/traveller/geneva-3km.v1/C');
     await waitFor(() => {
-      expect(screen.getByLabelText('Breadcrumb')).toHaveTextContent('Trip options and prices');
+      expect(screen.getByLabelText('Breadcrumb')).toHaveTextContent(
+        'Traveller view › Version C · Tue 11 Mar 2025',
+      );
     });
     expect(screen.queryByRole('group', { name: 'Time slot' })).toBeNull();
     cleanup();

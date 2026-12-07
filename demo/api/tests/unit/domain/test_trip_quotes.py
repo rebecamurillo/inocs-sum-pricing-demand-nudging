@@ -6,8 +6,11 @@ from pricing_demo.domain.read_model import HubRow, RouteLeg, RouteOptionRow, Sta
 from pricing_demo.domain.solves import SolveRow
 from pricing_demo.domain.trip_quotes import (
     NO_HUB_MARGIN_M,
+    DaySlotQuote,
     MalformedPoint,
     PointMatch,
+    cheapest_bike_option_price,
+    day_row,
     distance_to_outline_m,
     has_car_option,
     haversine_m,
@@ -16,6 +19,7 @@ from pricing_demo.domain.trip_quotes import (
     leg_line_string,
     match_point,
     nearest_stop_name,
+    pair_status,
     parse_point,
     quote_status,
     quoted_options,
@@ -413,3 +417,105 @@ def test_the_geometry_of_a_leg_is_found_by_its_index() -> None:
     assert leg_geometry(stored, 1) == [[3, 4]]
     assert leg_geometry(stored, 2) is None
     assert leg_geometry([], 0) is None
+
+
+def test_the_pair_status_of_two_points_in_two_distant_hubs_is_hub_pair() -> None:
+    assert pair_status(A, B, 1000, 500) == "hub_pair"
+
+
+@pytest.mark.parametrize(
+    ("origin", "destination", "distance", "expected"),
+    [
+        (A, None, None, "one_point"),
+        (None, B, None, "one_point"),
+        (PointMatch("no_hub_here"), PointMatch("outside_zone"), None, "outside_zone"),
+        (A, PointMatch("no_hub_here"), None, "no_hub_here"),
+        (A, PointMatch("matched", "H1"), 1000, "same_hub"),
+        (A, B, 300, "under_minimum_distance"),
+    ],
+)
+def test_the_pair_status_names_the_slot_independent_case(
+    origin: PointMatch | None, destination: PointMatch | None, distance: float | None, expected: str
+) -> None:
+    assert pair_status(origin, destination, distance, 500) == expected
+    assert status(origin, destination, distance) == expected
+
+
+def test_the_cheapest_bike_option_price_is_the_lowest_offered_pt_bike_price() -> None:
+    options = [
+        option("1b", "pt_bike", bike_legs=1),
+        option("2b", "pt_bike", bike_legs=2),
+        option("3b", "pt_bike", bike_legs=1),
+        option("1p", "pt_only"),
+    ]
+    rows = {
+        "1b": row("1b", "PT+Bike", 1, 2.0),
+        "2b": row("2b", "PT+Bike", 1, 0.5),
+        "3b": row("3b", "PT-Only", 1, 0.1),
+        "1p": row("1p", "PT-Only", 1),
+    }
+    # 2b: 2 x 0.5 + 3.0 = 4.0 beats 1b: 2.0 + 3.0; 3b is not offered by the model.
+    assert cheapest_bike_option_price(options, rows, 3.0) == pytest.approx(4.0)
+    assert cheapest_bike_option_price(options, rows, 3.0) == quoted(options, rows)["2b"].price.value
+
+
+def test_a_pair_without_an_offered_bike_option_has_no_cheapest_price() -> None:
+    assert cheapest_bike_option_price([option("1p", "pt_only")], {}, 3.0) is None
+
+
+SLOTS = [("0600", False), ("0700", False), ("0800", False), ("0900", False), ("1000", True)]
+
+
+def test_the_day_row_lists_every_slot_in_order_with_its_state() -> None:
+    quotes = day_row(
+        SLOTS,
+        {"0600", "0700", "0800", "1000"},
+        {"0600": 2.7, "0700": 3.1, "0800": None, "1000": 2.9},
+    )
+    assert [(item.slot, item.state) for item in quotes] == [
+        ("0600", "priced"),
+        ("0700", "priced"),
+        ("0800", "no_bike_option"),
+        ("0900", "not_priced"),
+        ("1000", "priced"),
+    ]
+    assert [item.is_last for item in quotes] == [False, False, False, False, True]
+
+
+def test_a_priced_slot_carries_its_price_as_a_derived_chf_number() -> None:
+    first = day_row(SLOTS[:1], {"0600"}, {"0600": 2.7})[0]
+    assert first == DaySlotQuote("0600", False, "priced", first.price, True)
+    assert first.price is not None
+    assert (first.price.value, first.price.unit, first.price.source) == (2.7, "chf", "derived")
+
+
+def test_only_the_slots_at_the_lowest_price_are_cheapest() -> None:
+    quotes = day_row(SLOTS[:3], {"0600", "0700", "0800"}, {"0600": 2.7, "0700": 2.6, "0800": 3.0})
+    assert [item.cheapest for item in quotes] == [False, True, False]
+
+
+def test_slots_tied_within_a_centime_are_all_cheapest() -> None:
+    quotes = day_row(
+        SLOTS[:3], {"0600", "0700", "0800"}, {"0600": 2.6, "0700": 2.6000001, "0800": 2.62}
+    )
+    assert [item.cheapest for item in quotes] == [True, True, False]
+
+
+def test_a_slot_without_a_bike_option_is_never_cheapest_and_has_no_price() -> None:
+    quotes = day_row(SLOTS[:2], {"0600", "0700"}, {"0600": None, "0700": 3.0})
+    assert (quotes[0].state, quotes[0].price, quotes[0].cheapest) == ("no_bike_option", None, False)
+    assert quotes[1].cheapest
+
+
+def test_a_slot_not_priced_has_no_price_and_is_never_cheapest() -> None:
+    quotes = day_row(SLOTS[:2], {"0700"}, {"0600": 1.0, "0700": 3.0})
+    assert (quotes[0].state, quotes[0].price, quotes[0].cheapest) == ("not_priced", None, False)
+    assert quotes[1].cheapest
+
+
+def test_a_day_with_no_bike_option_marks_no_slot_cheapest() -> None:
+    quotes = day_row(SLOTS[:2], {"0600"}, {})
+    assert [(item.state, item.cheapest) for item in quotes] == [
+        ("no_bike_option", False),
+        ("not_priced", False),
+    ]

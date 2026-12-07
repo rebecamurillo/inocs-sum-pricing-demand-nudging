@@ -58,11 +58,11 @@ class TripQuote:
     options: tuple[QuotedOption, ...]
 
 
-def _metres(value: float, source: NumberSource) -> Number:
+def metres(value: float, source: NumberSource) -> Number:
     return Number(value, "m", source, "headline")
 
 
-def _quoted_point(match: PointMatch) -> QuotedPoint:
+def quoted_point(match: PointMatch) -> QuotedPoint:
     return QuotedPoint(
         match.status,
         match.hub_id,
@@ -70,15 +70,15 @@ def _quoted_point(match: PointMatch) -> QuotedPoint:
         match.nearest_stop_name,
         None
         if match.distance_to_hub_centre_m is None
-        else _metres(match.distance_to_hub_centre_m, "derived"),
+        else metres(match.distance_to_hub_centre_m, "derived"),
         match.nearest_hub_id,
         None
         if match.distance_from_outline_m is None
-        else _metres(match.distance_from_outline_m, "derived"),
+        else metres(match.distance_from_outline_m, "derived"),
     )
 
 
-def _hub(match: PointMatch | None) -> QuotedHub | None:
+def quoted_hub(match: PointMatch | None) -> QuotedHub | None:
     if match is None or match.hub_id is None or match.hub_name is None:
         return None
     return QuotedHub(match.hub_id, match.hub_name)
@@ -158,16 +158,16 @@ class QuoteTrip:
             )
             no_car_option = pair.car_failed or not has_car_option(pair.options)
         minimum = (
-            _metres(area.min_od_distance_m, "input") if status == "under_minimum_distance" else None
+            metres(area.min_od_distance_m, "input") if status == "under_minimum_distance" else None
         )
         return TripQuote(
             found.slot,
             None if version.day is None else version.day.date,
             status,
-            None if origin_match is None else _quoted_point(origin_match),
-            None if destination_match is None else _quoted_point(destination_match),
-            _hub(origin_match),
-            _hub(destination_match),
+            None if origin_match is None else quoted_point(origin_match),
+            None if destination_match is None else quoted_point(destination_match),
+            quoted_hub(origin_match),
+            quoted_hub(destination_match),
             minimum,
             no_car_option,
             options,

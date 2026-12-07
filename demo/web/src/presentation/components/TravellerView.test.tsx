@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fakeCityInstances } from '../../application/ports/fake-city-instance-gateway';
-import { fakePricingGateway } from '../../application/ports/fake-pricing-gateway';
+import { fakePricing, sampleVersionSlots } from '../../application/ports/fake-pricing-gateway';
 import { fakeRunGateway } from '../../application/ports/fake-run-gateway';
 import {
   fakeTrips,
@@ -14,7 +14,13 @@ import {
 import type { Gateways } from '../../application/ports/gateways';
 import type { MapHub } from '../../domain/map';
 import type { LabRoute } from '../../domain/route';
-import { finishedVersionChoices, type TripQuote, type VersionChoice } from '../../domain/traveller';
+import {
+  finishedVersionChoices,
+  type DaySlotQuote,
+  type TripDayQuote,
+  type TripQuote,
+  type VersionChoice,
+} from '../../domain/traveller';
 import type { PricingVersion } from '../../domain/pricing-version';
 import { GatewaysProvider } from '../hooks/gateways';
 import { fakeMapFactory, installBrowserStubs } from '../map/fake-map';
@@ -22,18 +28,65 @@ import { MapFactoryProvider, MapProvider } from '../map/MapContext';
 import { MapPane } from '../map/MapPane';
 import { TravellerView } from './TravellerView';
 
-// A version priced as the one period: its slot 0830 prices the hour cell mon-08.
-const slots = [{ slot: '0830', level: 100, isLast: true }];
-const sealed = (instanceVersionId: string, letter: string, name: string): PricingVersion =>
+// Day versions of Tue 11 Mar 2025, 06:00 to 10:00 every hour, whose 09:00 slot failed; Version
+// D of geneva-3km.v1 is a migrated one-period version, its one slot 08:30.
+const TIMES = ['0600', '0700', '0800', '0900', '1000'];
+const sealed = (
+  instanceVersionId: string,
+  letter: string,
+  name: string,
+  origin: 'day' | 'one_period' = 'day',
+): PricingVersion =>
   ({
     id: `${instanceVersionId}.${letter}`,
     instanceVersionId,
     letter,
     name,
+    status: 'sealed',
     state: 'result',
-    origin: 'one_period',
-    slots,
+    origin,
+    runId: null,
+    slotsEnded: null,
+    slotsPriced: origin === 'day' ? 4 : 1,
+    slotsTotal: origin === 'day' ? 5 : 1,
+    goals: { pt_fare_chf: 2 },
+    day:
+      origin === 'day'
+        ? { date: '2025-03-11', from: '0600', to: '1000', every: 60 }
+        : { date: '2025-03-10', from: '0830', to: '0830', every: 60 },
+    slots:
+      origin === 'day'
+        ? TIMES.map((slot, at) => ({ slot, level: 100, isLast: at === TIMES.length - 1 }))
+        : [{ slot: '0830', level: 100, isLast: true }],
   }) as unknown as PricingVersion;
+const versions = [
+  sealed('geneva-3km.v1', 'A', 'Flat'),
+  sealed('geneva-3km.v1', 'B', 'Incentive'),
+  sealed('geneva-3km.v1', 'C', 'Steeper'),
+  sealed('geneva-3km.v1', 'D', 'Earlier', 'one_period'),
+  sealed('geneva-2km.v1', 'A', 'Small'),
+];
+// `GET …/slots`: every slot priced but 09:00.
+const versionSlots = Object.fromEntries(
+  versions.map((version) => [
+    version.id,
+    sampleVersionSlots(version, { '0900': { priced: false, state: 'failed' } }),
+  ]),
+);
+const at = (
+  slot: string,
+  state: DaySlotQuote['state'],
+  price: number | null,
+  cheapest = false,
+): DaySlotQuote => ({ slot, isLast: slot === '1000', state, price, cheapest });
+// The trip's day row: 08:00 has no bike option, 09:00 is not priced, 10:00 is the cheapest.
+const DAY_ROW = [
+  at('0600', 'priced', 2.7),
+  at('0700', 'priced', 3),
+  at('0800', 'no_bike_option', null),
+  at('0900', 'not_priced', null),
+  at('1000', 'priced', 2.6, true),
+];
 
 const menu = [
   {
@@ -46,8 +99,8 @@ const menu = [
         number: 1,
         status: 'sealed' as const,
         state: 'ready',
-        pricingVersionCount: 3,
-        pricingVersionLetters: ['A', 'B', 'C'],
+        pricingVersionCount: 4,
+        pricingVersionLetters: ['A', 'B', 'C', 'D'],
       },
     ],
   },
@@ -68,12 +121,8 @@ const menu = [
   },
 ];
 const choices = finishedVersionChoices(menu, {
-  'geneva-3km.v1': [
-    sealed('geneva-3km.v1', 'A', 'Flat'),
-    sealed('geneva-3km.v1', 'B', 'Incentive'),
-    sealed('geneva-3km.v1', 'C', 'Steeper'),
-  ],
-  'geneva-2km.v1': [sealed('geneva-2km.v1', 'A', 'Small')],
+  'geneva-3km.v1': versions.filter((item) => item.instanceVersionId === 'geneva-3km.v1'),
+  'geneva-2km.v1': versions.filter((item) => item.instanceVersionId === 'geneva-2km.v1'),
 });
 
 const PLAINPALAIS = { lat: 46.199, lon: 6.14 };
@@ -82,14 +131,16 @@ const NOWHERE = { lat: 46.25, lon: 6.3 };
 
 function Harness({
   initial,
+  initialPeriod,
   onRoute,
 }: {
   initial: VersionChoice;
+  initialPeriod: string | null;
   onRoute: (route: LabRoute) => void;
 }) {
   const [route, setRoute] = useState<{ id: string; period: string | null }>({
     id: initial.id,
-    period: null,
+    period: initialPeriod,
   });
   const choice = choices.find((item) => item.id === route.id) ?? initial;
   return (
@@ -122,9 +173,20 @@ function mount(
   initialLetter = 'B',
   answer: Partial<TripQuote> | null = null,
   hubs: MapHub[] | null = null,
+  {
+    period = '0700',
+    instanceVersionId = 'geneva-3km.v1',
+    day = null,
+  }: {
+    period?: string | null;
+    instanceVersionId?: string;
+    day?: Partial<TripDayQuote> | null;
+  } = {},
 ) {
   const trips: FakeTrips = fakeTrips();
   trips.answer(answer);
+  trips.daySlots(DAY_ROW);
+  trips.answerDay(day);
   const gateways: Gateways = {
     systemStatus: { load: () => Promise.reject(new Error('not called')) },
     layoutPreferences: { load: () => ({}) as never, save: () => undefined },
@@ -138,12 +200,15 @@ function mount(
             hubs: () => Promise.resolve(hubs.map((hub) => ({ ...hub, label: `Hub ${hub.id}` }))),
           },
     runs: fakeRunGateway(),
-    pricing: fakePricingGateway(),
+    pricing: fakePricing(versions, {}, { slots: versionSlots }).gateway,
     trips: trips.gateway,
   };
   const { factory, maps } = fakeMapFactory();
   const routes: LabRoute[] = [];
-  const initial = choices.find((item) => item.letter === initialLetter) ?? choices[0];
+  const initial =
+    choices.find(
+      (item) => item.letter === initialLetter && item.instanceVersionId === instanceVersionId,
+    ) ?? choices[0];
   if (initial === undefined) throw new Error('no choice');
   render(
     <QueryClientProvider
@@ -155,6 +220,7 @@ function mount(
             <MapPane shown datasetId={null} />
             <Harness
               initial={initial}
+              initialPeriod={period}
               onRoute={(route) => {
                 routes.push(route);
               }}
@@ -194,7 +260,7 @@ describe('TravellerView · the three rows', () => {
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
       'Pricing version',
       'Trip',
-      'Time slot',
+      'Leave at',
     ]);
     const select = screen.getByRole('combobox', { name: 'Pricing version' });
     expect(
@@ -202,10 +268,11 @@ describe('TravellerView · the three rows', () => {
         .getAllByRole('option')
         .map((o) => o.textContent),
     ).toEqual([
-      'Geneva 3 km v1 · Version A · Flat',
-      'Geneva 3 km v1 · Version B · Incentive',
-      'Geneva 3 km v1 · Version C · Steeper',
-      'Geneva 2 km v1 · Version A · Small',
+      'Geneva 3 km v1 · Version A · Flat · Tue 11 Mar 2025',
+      'Geneva 3 km v1 · Version B · Incentive · Tue 11 Mar 2025',
+      'Geneva 3 km v1 · Version C · Steeper · Tue 11 Mar 2025',
+      'Geneva 3 km v1 · Version D · Earlier · Mon 10 Mar 2025',
+      'Geneva 2 km v1 · Version A · Small · Tue 11 Mar 2025',
     ]);
     expect(select).toHaveValue('geneva-3km.v1.B');
     expect(
@@ -217,20 +284,111 @@ describe('TravellerView · the three rows', () => {
     expect(screen.getByRole('button', { name: 'Swap A and B' })).toBeInTheDocument();
   });
 
-  it('offers the day Monday and 17 hours, only the priced one selectable', () => {
+  it('lists one row per slot under the day sentence, the times only before a trip', async () => {
     mount();
 
+    expect(screen.queryByRole('combobox', { name: 'Day' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Period' })).toBeNull();
+    expect(screen.queryByText('NEXT VERSION')).toBeNull();
+    expect(screen.queryByText('every hour the version has priced.')).toBeNull();
     expect(
-      within(screen.getByRole('combobox', { name: 'Day' })).getAllByRole('option'),
-    ).toHaveLength(1);
-    const options = within(screen.getByRole('combobox', { name: 'Period' })).getAllByRole('option');
-    expect(options).toHaveLength(17);
-    expect(options[0]).toHaveTextContent('06:00–07:00 · no prices in this version');
-    expect(options[0]).toBeDisabled();
-    expect(options[2]).toHaveTextContent(/^08:00–09:00$/);
-    expect(options[2]).toBeEnabled();
-    expect(screen.getByText('NEXT VERSION')).toBeInTheDocument();
-    expect(screen.getByText('every hour the version has priced.')).toBeInTheDocument();
+      screen.getByText(
+        'Tuesday 11 March 2025 · every 1 h from 06:00 to 10:00. Price of the trip by public transport + shared bike at each time:',
+      ),
+    ).toBeVisible();
+    expect(screen.getByText('Choose a trip to see its price at each time.')).toBeVisible();
+    const rows = () =>
+      within(screen.getByRole('list', { name: 'Leave at' })).getAllByRole('button');
+    await waitFor(() => {
+      expect(rows()[0]).toBeEnabled();
+    });
+    expect(rows().map((row) => row.textContent)).toEqual([
+      '06:00',
+      '07:00',
+      '08:00',
+      '09:00not priced in this version',
+      '10:00departures at 10:00 only',
+    ]);
+    expect(rows().filter((row) => row.hasAttribute('disabled'))).toHaveLength(1);
+    expect(screen.queryByText(/CHF/)).toBeNull();
+    expect(screen.queryByText('Cheapest')).toBeNull();
+  });
+
+  it('prices the trip at every slot, marks the cheapest and says how a trip price is made', async () => {
+    const { map } = mount();
+    act(() => {
+      map.click(PLAINPALAIS);
+    });
+    act(() => {
+      map.click(CORNAVIN);
+    });
+
+    const rows = () =>
+      within(screen.getByRole('list', { name: 'Leave at' })).getAllByRole('button');
+    await waitFor(() => {
+      expect(rows()[0]).toHaveTextContent('2.70 CHF');
+    });
+    expect(rows().map((row) => row.textContent)).toEqual([
+      '06:002.70 CHF',
+      '07:003.00 CHF',
+      '08:00no bike option at this time—',
+      '09:00not priced in this version',
+      '10:00departures at 10:00 only2.60 CHFCheapest',
+    ]);
+    expect(rows()[2]).toBeEnabled();
+    expect(rows()[3]).toBeDisabled();
+    const bars = rows().map((row) => row.querySelector('i')?.style.width ?? null);
+    expect(bars).toEqual(['90%', '100%', null, null, '87%']);
+    expect(
+      screen.getByText(
+        "Trip price = public transport fare 2.00 + the pricing model's bike price for the cheapest public transport + bike option, computed by the demonstrator.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText('Choose a trip to see its price at each time.')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/because/i);
+  });
+
+  it('selects the row of the link, and writes the slot of a row chosen to the link', async () => {
+    const { user, routes } = mount();
+    const row = (name: RegExp) =>
+      within(screen.getByRole('list', { name: 'Leave at' })).getByRole('button', { name });
+    await waitFor(() => {
+      expect(row(/^07:00/)).toHaveAttribute('aria-pressed', 'true');
+    });
+    expect(row(/^06:00/)).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(row(/^08:00/));
+
+    expect(routes.at(-1)).toEqual({
+      kind: 'traveller',
+      instance: { instanceId: 'geneva-3km', version: 1 },
+      letter: 'B',
+      period: '0800',
+    });
+    await waitFor(() => {
+      expect(row(/^08:00/)).toHaveAttribute('aria-pressed', 'true');
+    });
+  });
+
+  it('selects no row without a slot in the link, nor for a slot not priced or not of the version', async () => {
+    for (const period of [null, '0900', '1230', 'mon-08']) {
+      const { trips, map } = mount('B', null, null, { period });
+      act(() => {
+        map.click(PLAINPALAIS);
+      });
+      act(() => {
+        map.click(CORNAVIN);
+      });
+      const rows = () =>
+        within(screen.getByRole('list', { name: 'Leave at' })).getAllByRole('button');
+      await waitFor(() => {
+        expect(rows()[0]).toHaveTextContent('2.70 CHF');
+      });
+      expect(rows().filter((row) => row.getAttribute('aria-pressed') === 'true')).toEqual([]);
+      expect(screen.queryByRole('region', { name: 'Options and prices' })).toBeNull();
+      expect(trips.quoteCalls).toEqual([]);
+      cleanup();
+    }
   });
 
   it('declares the map layers of the instance version and a click handler', async () => {
@@ -289,7 +447,9 @@ describe('TravellerView · the trip', () => {
       expect(pointB()).toHaveValue('hub H1 · Cornavin');
     });
     expect(pointA()).toHaveValue('hub H4 · Plainpalais');
-    expect(await screen.findByText('Monday 08:00–09:00 · Version B')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Tue 11 Mar 2025 · 07:00 · Version B · prices hold until 08:00'),
+    ).toBeInTheDocument();
     const cards = screen.getAllByRole('listitem').filter((item) => item.dataset.mode !== undefined);
     expect(cards.map((item) => item.dataset.mode)).toEqual(['car', 'pt_bike', 'pt_only']);
     expect(card('Car')).toHaveTextContent('🚗');
@@ -404,7 +564,7 @@ describe('TravellerView · switching the version', () => {
     act(() => {
       rig.map.click(CORNAVIN);
     });
-    await screen.findByText('Monday 08:00–09:00 · Version B');
+    await screen.findByText('Tue 11 Mar 2025 · 07:00 · Version B · prices hold until 08:00');
     return rig;
   }
 
@@ -421,9 +581,11 @@ describe('TravellerView · switching the version', () => {
       kind: 'traveller',
       instance: { instanceId: 'geneva-3km', version: 1 },
       letter: 'C',
-      period: null,
+      period: '0700',
     });
-    expect(await screen.findByText('Monday 08:00–09:00 · Version C')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Tue 11 Mar 2025 · 07:00 · Version C · prices hold until 08:00'),
+    ).toBeInTheDocument();
     await waitFor(() => {
       expect(card('Public transport + shared bike')?.querySelector('del')).toHaveTextContent(
         '3.00 CHF',
@@ -445,7 +607,9 @@ describe('TravellerView · switching the version', () => {
       'geneva-2km.v1.A',
     );
 
-    expect(await screen.findByText('Monday 08:00–09:00 · Version A')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Tue 11 Mar 2025 · 07:00 · Version A · prices hold until 08:00'),
+    ).toBeInTheDocument();
     expect(document.querySelector('del')).toBeNull();
   });
 });
@@ -462,20 +626,23 @@ describe('TravellerView · the options of a trip', () => {
     return rig;
   }
 
-  it('heads the cards with both hubs and their names beside the scope line', async () => {
+  it('heads the cards with both hubs and the chosen slot beside the scope line', async () => {
     pricedWith();
 
     expect(
       await screen.findByRole('heading', {
-        name: 'Priced between hub H4 (Plainpalais) and hub H1 (Cornavin)',
+        name: 'Options for hub H4 → hub H1 · leaving at 07:00',
       }),
     ).toBeInTheDocument();
-    expect(screen.getByText('Monday 08:00–09:00 · Version B')).toBeInTheDocument();
+    expect(screen.queryByText(/Priced between hub/)).toBeNull();
+    expect(
+      screen.getByText('Tue 11 Mar 2025 · 07:00 · Version B · prices hold until 08:00'),
+    ).toBeInTheDocument();
   });
 
   it('shows the most taken option of each card with its duration line and make-up', async () => {
     pricedWith();
-    await screen.findByText('Monday 08:00–09:00 · Version B');
+    await screen.findByText('Tue 11 Mar 2025 · 07:00 · Version B · prices hold until 08:00');
 
     const bike = card('Public transport + shared bike');
     expect(bike).toHaveTextContent('3.00 CHF');
@@ -494,7 +661,7 @@ describe('TravellerView · the options of a trip', () => {
 
   it('lists the other bike options on a click, the highest flow first', async () => {
     const { user } = pricedWith();
-    await screen.findByText('Monday 08:00–09:00 · Version B');
+    await screen.findByText('Tue 11 Mar 2025 · 07:00 · Version B · prices hold until 08:00');
     expect(screen.queryByText('Tram 15 → Rive · bike Rive → Cornavin')).not.toBeInTheDocument();
 
     const button = screen.getByRole('button', { name: '+ 2 other bike options offered' });
@@ -516,7 +683,7 @@ describe('TravellerView · the options of a trip', () => {
 
   it('closes the list of the other bike options when the trip changes', async () => {
     const { user, map } = pricedWith();
-    await screen.findByText('Monday 08:00–09:00 · Version B');
+    await screen.findByText('Tue 11 Mar 2025 · 07:00 · Version B · prices hold until 08:00');
     await user.click(screen.getByRole('button', { name: '+ 2 other bike options offered' }));
     expect(screen.getByText('Tram 15 → Rive · bike Rive → Cornavin')).toBeInTheDocument();
 
@@ -536,7 +703,7 @@ describe('TravellerView · the options of a trip', () => {
     pricedWith({
       options: fakeTripsOptions().filter((option) => option.mode !== 'pt_bike' || option.mostTaken),
     });
-    await screen.findByText('Monday 08:00–09:00 · Version B');
+    await screen.findByText('Tue 11 Mar 2025 · 07:00 · Version B · prices hold until 08:00');
 
     expect(screen.queryByRole('button', { name: /other bike options/ })).not.toBeInTheDocument();
   });
@@ -549,7 +716,7 @@ describe('TravellerView · the options of a trip', () => {
           : option,
       ),
     });
-    await screen.findByText('Monday 08:00–09:00 · Version B');
+    await screen.findByText('Tue 11 Mar 2025 · 07:00 · Version B · prices hold until 08:00');
 
     expect(card('Public transport + shared bike')).toHaveTextContent(
       'Fare 2.00 + 2 bike rides × 0.90',
@@ -558,10 +725,10 @@ describe('TravellerView · the options of a trip', () => {
 
   it('puts the three notes under the cards, in order, and nothing on recommendation', async () => {
     pricedWith();
-    await screen.findByText('Monday 08:00–09:00 · Version B');
+    await screen.findByText('Tue 11 Mar 2025 · 07:00 · Version B · prices hold until 08:00');
 
     const notes = [
-      "The bike price is the pricing model's price for this option, per bike ride, added to the public transport fare. Durations and legs: trip planner, between the two hubs.",
+      "The bike price is the pricing model's price for this option, per bike ride, added to the public transport fare. Durations and legs: trip planner, between the two hubs, at 07:00.",
       'The pricing model prices a shared bike only together with a public transport trip: a trip by shared bike alone has no option here.',
       'Durations and legs are those of the hub pair: the walk from your point to the hub is not included.',
     ].map((text) => screen.getByText(text));
@@ -581,7 +748,7 @@ describe('TravellerView · the options of a trip', () => {
 
     expect(
       await screen.findByText(
-        'No bike option offered: the pricing model offers none on this hub pair in Version B.',
+        'No bike option at this time: the pricing model offers none on this hub pair at 07:00 in Version B.',
       ),
     ).toBeInTheDocument();
     const cards = screen.getAllByRole('listitem').filter((item) => item.dataset.mode !== undefined);
@@ -597,7 +764,7 @@ describe('TravellerView · the options of a trip', () => {
 
     expect(
       await screen.findByText(
-        "No car route: the trip planner's car query failed for this hub pair when the instance was built.",
+        "No car route: the trip planner's car query failed for this hub pair.",
       ),
     ).toBeInTheDocument();
     const cards = screen.getAllByRole('listitem').filter((item) => item.dataset.mode !== undefined);
@@ -605,12 +772,173 @@ describe('TravellerView · the options of a trip', () => {
   });
 });
 
+describe('TravellerView · a slot without a bike option, a route or its pair (criterion 4a)', () => {
+  const none = (status: TripQuote['status']) =>
+    ({ status, options: [], noCarOption: null }) satisfies Partial<TripQuote>;
+
+  async function at1200(answer: Partial<TripQuote>) {
+    const rig = mount('B', null, null, { period: '0800' });
+    rig.trips.answerAt('0800', answer);
+    act(() => {
+      rig.map.click(PLAINPALAIS);
+    });
+    act(() => {
+      rig.map.click(CORNAVIN);
+    });
+    await screen.findByText('Tue 11 Mar 2025 · 08:00 · Version B · prices hold until 09:00');
+    return rig;
+  }
+
+  for (const status of ['removed_by_quality_check', 'no_route'] as const) {
+    it(`reads the options of a slot whose quote is ${status} as with no bike option`, async () => {
+      const { trips } = await at1200(none(status));
+
+      expect(
+        screen.getByRole('heading', { name: 'Options for hub H4 → hub H1 · leaving at 08:00' }),
+      ).toBeVisible();
+      expect(
+        screen.getByText(
+          'No bike option at this time: the pricing model offers none on this hub pair at 08:00 in Version B.',
+        ),
+      ).toBeVisible();
+      expect(screen.queryByTestId('card-car')).toBeNull();
+      expect(screen.queryByRole('status')).toBeNull();
+      expect(document.body.textContent).not.toMatch(
+        /when the instance was built|when the instance's routes were checked|No model price/,
+      );
+      expect(
+        screen.getByText(
+          "The bike price is the pricing model's price for this option, per bike ride, added to the public transport fare. Durations and legs: trip planner, between the two hubs, at 08:00.",
+        ),
+      ).toBeVisible();
+      await act(() => Promise.resolve());
+      expect(trips.routeCalls).toEqual([]);
+    });
+  }
+
+  it('asks the route options at a priced slot', async () => {
+    const { trips } = await at1200({});
+
+    await waitFor(() => {
+      expect(trips.routeCalls).toEqual([
+        {
+          pricingVersionId: 'geneva-3km.v1.B',
+          period: '0800',
+          originHubId: 'H4',
+          destinationHubId: 'H1',
+        },
+      ]);
+    });
+  });
+});
+
+describe('TravellerView · choosing another slot', () => {
+  it('strikes the previous slot’s prices through with its time after 07:00 is chosen after 06:00', async () => {
+    const { map, trips, user } = mount('B', null, null, { period: '0600' });
+    const options = sampleOptions('geneva-3km.v1.B').map((option) =>
+      option.mode === 'pt_bike' && option.mostTaken ? { ...option, price: 2.7 } : option,
+    );
+    trips.answerAt('0600', { options });
+    act(() => {
+      map.click(PLAINPALAIS);
+    });
+    act(() => {
+      map.click(CORNAVIN);
+    });
+    await screen.findByText('Tue 11 Mar 2025 · 06:00 · Version B · prices hold until 07:00');
+    expect(document.querySelector('del')).toBeNull();
+
+    await user.click(
+      within(screen.getByRole('list', { name: 'Leave at' })).getByRole('button', {
+        name: /^07:00/,
+      }),
+    );
+
+    await screen.findByText('Tue 11 Mar 2025 · 07:00 · Version B · prices hold until 08:00');
+    await waitFor(() => {
+      expect(card('Public transport + shared bike')?.querySelector('del')).toHaveTextContent(
+        '06:00: 2.70',
+      );
+    });
+    expect(card('Public transport + shared bike')).toHaveTextContent('3.00 CHF');
+    expect(card('Public transport')?.querySelector('del')).toHaveTextContent('06:00: 2.00');
+    expect(card('Car')?.querySelector('del')).toHaveTextContent('06:00: 4.50');
+    expect(trips.quoteCalls.map((call) => call.period)).toEqual(['0600', '0700']);
+  });
+
+  it('reads the scope of the last slot with its departures', async () => {
+    const { map } = mount('B', null, null, { period: '1000' });
+    act(() => {
+      map.click(PLAINPALAIS);
+    });
+    act(() => {
+      map.click(CORNAVIN);
+    });
+
+    expect(
+      await screen.findByText('Tue 11 Mar 2025 · 10:00 · Version B · departures at 10:00 only'),
+    ).toBeVisible();
+  });
+});
+
+describe('TravellerView · a migrated version', () => {
+  it('opens row 3 with the earlier one-period line and names the slot as arriving by', async () => {
+    const { map, trips } = mount('D', null, null, { period: '0830' });
+    trips.daySlots([{ slot: '0830', isLast: true, state: 'priced', price: 3, cheapest: true }]);
+    expect(
+      screen.getByText(
+        'Earlier one-period result · routes asked as arriving by 08:30 · travellers drawn by the package. Price of the trip by public transport + shared bike at each time:',
+      ),
+    ).toBeVisible();
+    act(() => {
+      map.click(PLAINPALAIS);
+    });
+    act(() => {
+      map.click(CORNAVIN);
+    });
+
+    expect(await screen.findByText('Mon 10 Mar 2025 · 08:30 · Version D')).toBeVisible();
+    expect(
+      screen.getByRole('heading', { name: 'Options for hub H4 → hub H1 · arriving by 08:30' }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "The bike price is the pricing model's price for this option, per bike ride, added to the public transport fare. Durations and legs: trip planner, between the two hubs, arriving by 08:30.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/ only$/)).toBeNull();
+    expect(screen.queryByText(/departures at/)).toBeNull();
+  });
+});
+
 describe('TravellerView · the no-price messages', () => {
   const none = (status: TripQuote['status'], patch: Partial<TripQuote> = {}) =>
     ({ status, options: [], noCarOption: null, ...patch }) satisfies Partial<TripQuote>;
 
+  const dayStatus = (status: TripQuote['status'] | undefined): TripDayQuote['status'] => {
+    switch (status) {
+      case 'one_point':
+      case 'outside_zone':
+      case 'no_hub_here':
+      case 'same_hub':
+      case 'under_minimum_distance':
+        return status;
+      default:
+        return 'hub_pair';
+    }
+  };
+
+  // The points' messages come from the day row: it answers the same status as the slot's quote.
   async function expectOnly(answer: Partial<TripQuote>, message: string) {
-    const rig = mount('B', answer);
+    const { status, fromPoint, toPoint, minTripDistanceM } = answer;
+    const day: Partial<TripDayQuote> = {
+      status: dayStatus(status),
+      slots: [],
+      ...(fromPoint === undefined ? null : { fromPoint }),
+      ...(toPoint === undefined ? null : { toPoint }),
+      ...(minTripDistanceM === undefined ? null : { minTripDistanceM }),
+    };
+    const rig = mount('B', answer, null, { day });
     act(() => {
       rig.map.click(PLAINPALAIS);
     });
@@ -642,20 +970,6 @@ describe('TravellerView · the no-price messages', () => {
     await expectOnly(
       none('under_minimum_distance', { minTripDistanceM: 500 }),
       "No model price: hubs H4 and H1 are closer than this instance's minimum trip distance (500 m).",
-    );
-  });
-
-  it('says why a pair removed by the check has no price', async () => {
-    await expectOnly(
-      none('removed_by_quality_check'),
-      "No model price: the routes of H4 → H1 were removed when the instance's routes were checked.",
-    );
-  });
-
-  it('says why a pair with no route has no price', async () => {
-    await expectOnly(
-      none('no_route'),
-      'No model price: the trip planner found no public transport route for H4 → H1 when the instance was built.',
     );
   });
 
@@ -731,7 +1045,7 @@ describe('TravellerView · the route of the selected option', () => {
 
   it('presses the PT + bike card first and lists its legs, the others show none', async () => {
     priced();
-    await screen.findByText('Monday 08:00–09:00 · Version B');
+    await screen.findByText('Tue 11 Mar 2025 · 07:00 · Version B · prices hold until 08:00');
 
     expect(toggle(BIKE_CARD)).toHaveAttribute('aria-pressed', 'true');
     expect(toggle('Public transport')).toHaveAttribute('aria-pressed', 'false');
@@ -750,7 +1064,7 @@ describe('TravellerView · the route of the selected option', () => {
       status: 'no_bike_option',
       options: sampleOptions('geneva-3km.v1.B').filter((option) => option.mode !== 'pt_bike'),
     });
-    await screen.findByText('Monday 08:00–09:00 · Version B');
+    await screen.findByText('Tue 11 Mar 2025 · 07:00 · Version B · prices hold until 08:00');
 
     expect(toggle('Public transport')).toHaveAttribute('aria-pressed', 'true');
     expect(legsOf('Public transport')).toEqual(['Tram 12 · Plainpalais → Cornavin · 25 min']);
@@ -758,7 +1072,7 @@ describe('TravellerView · the route of the selected option', () => {
 
   it('moves the selection and the leg list on a click, and on Enter and Space', async () => {
     const { user } = priced();
-    await screen.findByText('Monday 08:00–09:00 · Version B');
+    await screen.findByText('Tue 11 Mar 2025 · 07:00 · Version B · prices hold until 08:00');
 
     await user.click(toggle('Car'));
     expect(toggle('Car')).toHaveAttribute('aria-pressed', 'true');
@@ -779,7 +1093,7 @@ describe('TravellerView · the route of the selected option', () => {
 
   it('presses the default card again when a new trip shows', async () => {
     const { user, map } = priced();
-    await screen.findByText('Monday 08:00–09:00 · Version B');
+    await screen.findByText('Tue 11 Mar 2025 · 07:00 · Version B · prices hold until 08:00');
     await user.click(toggle('Car'));
 
     act(() => {
@@ -792,13 +1106,13 @@ describe('TravellerView · the route of the selected option', () => {
 
   it('asks for the route options of the pricing version, the hub pair and the period', async () => {
     const { trips } = priced();
-    await screen.findByText('Monday 08:00–09:00 · Version B');
+    await screen.findByText('Tue 11 Mar 2025 · 07:00 · Version B · prices hold until 08:00');
 
     await waitFor(() => {
       expect(trips.routeCalls).toEqual([
         {
           pricingVersionId: 'geneva-3km.v1.B',
-          period: 'mon-08',
+          period: '0700',
           originHubId: 'H4',
           destinationHubId: 'H1',
         },

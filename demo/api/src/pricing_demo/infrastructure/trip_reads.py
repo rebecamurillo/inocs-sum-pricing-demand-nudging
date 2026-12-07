@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
 from pricing_demo.application.ports.artifacts import Artifacts
@@ -82,6 +82,15 @@ class StoredTripReads:
         if key is None:
             return []
         return self._read_model.route_options_of_pair(key, origin_hub, destination_hub)
+
+    def pair_options_by_slot(
+        self, slot_ids: Collection[str], origin_hub: str, destination_hub: str
+    ) -> Mapping[str, list[RouteOptionRow]]:
+        keys = self._artifacts.links_of_slots(slot_ids, StepName.TRAVELLERS_AND_BIKES)
+        options = self._read_model.route_options_of_pair_in(
+            set(keys.values()), origin_hub, destination_hub
+        )
+        return {slot_id: options[key] for slot_id, key in keys.items() if key in options}
 
     def pair_failures(
         self, slot_id: str, origin_hub: str, destination_hub: str

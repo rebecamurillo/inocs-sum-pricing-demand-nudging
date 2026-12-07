@@ -110,6 +110,14 @@ class Solves(Protocol):
         reads; a slot with no solve is absent. Two reads at most, whatever the slot count."""
         ...
 
+    def pair_rows_by_slot(
+        self, pricing_version_id: str, origin_hub: str, destination_hub: str
+    ) -> Mapping[str, list[SolveRow]]:
+        """By slot id, the rows of the version's solve of each slot for that hub pair, ordered
+        by arc id; a slot without a solve or without a row of the pair is absent. One read,
+        whatever the slot count."""
+        ...
+
     def find(self, solve_id: str) -> SolveRef | None:
         """The version and slot a `solves.id` names, and the key it points to."""
         ...

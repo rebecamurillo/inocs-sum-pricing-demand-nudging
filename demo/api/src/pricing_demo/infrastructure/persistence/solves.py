@@ -56,6 +56,21 @@ def _record(row: Any) -> SolveRecord:
     )
 
 
+def _solve_row(row: Any) -> SolveRow:
+    return SolveRow(
+        row.arc_id,
+        row.origin_hub,
+        row.destination_hub,
+        row.type,
+        row.nu,
+        row.flow,
+        row.bike_price,
+        row.total_price,
+        row.z_value,
+        row.relaxation_difference,
+    )
+
+
 class PostgresSolves:
     """The solves. A solve is stored in one transaction: its artefact, its rows and the
     version's `solves` row, or none of them."""
@@ -187,21 +202,7 @@ class PostgresSolves:
             select(solve_rows).where(solve_rows.c.solve_key == key).order_by(solve_rows.c.arc_id)
         )
         with self._engine.connect() as connection:
-            return [
-                SolveRow(
-                    row.arc_id,
-                    row.origin_hub,
-                    row.destination_hub,
-                    row.type,
-                    row.nu,
-                    row.flow,
-                    row.bike_price,
-                    row.total_price,
-                    row.z_value,
-                    row.relaxation_difference,
-                )
-                for row in connection.execute(query)
-            ]
+            return [_solve_row(row) for row in connection.execute(query)]
 
     def solve_key_of(self, pricing_version_id: str, slot_id: str) -> str | None:
         record = self.solve_of(pricing_version_id, slot_id)
@@ -242,6 +243,26 @@ class PostgresSolves:
             slot_id: SlotPricedInputs(has_solution, tuple(simulated.get(slot_id, ())))
             for slot_id, has_solution in solved.items()
         }
+
+    def pair_rows_by_slot(
+        self, pricing_version_id: str, origin_hub: str, destination_hub: str
+    ) -> Mapping[str, list[SolveRow]]:
+        """One statement: the version's solves joined to their rows of the pair."""
+        query = (
+            select(solves.c.slot_id, solve_rows)
+            .join(solve_rows, solve_rows.c.solve_key == solves.c.input_key)
+            .where(
+                solves.c.pricing_version_id == pricing_version_id,
+                solve_rows.c.origin_hub == origin_hub,
+                solve_rows.c.destination_hub == destination_hub,
+            )
+            .order_by(solves.c.slot_id, solve_rows.c.arc_id)
+        )
+        found: dict[str, list[SolveRow]] = {}
+        with self._engine.connect() as connection:
+            for row in connection.execute(query):
+                found.setdefault(row.slot_id, []).append(_solve_row(row))
+        return found
 
     def find(self, solve_id: str) -> SolveRef | None:
         query = select(solves.c.pricing_version_id, solves.c.slot_id, solves.c.input_key).where(

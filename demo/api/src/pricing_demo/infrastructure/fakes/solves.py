@@ -129,6 +129,30 @@ class InMemorySolves:
             for slot_id, has_solution in solved.items()
         }
 
+    def pair_rows_by_slot(
+        self, pricing_version_id: str, origin_hub: str, destination_hub: str
+    ) -> Mapping[str, list[SolveRow]]:
+        with self._lock:
+            keys = {
+                slot_id: record.key
+                for (version_id, slot_id), record in self._versions.items()
+                if version_id == pricing_version_id
+            }
+            stored = {key: self._rows[key][0] for key in set(keys.values()) if key in self._rows}
+        found: dict[str, list[SolveRow]] = {}
+        for slot_id in sorted(keys):
+            rows = sorted(
+                (
+                    row
+                    for row in stored.get(keys[slot_id], ())
+                    if (row.origin_hub, row.destination_hub) == (origin_hub, destination_hub)
+                ),
+                key=lambda row: row.arc_id,
+            )
+            if rows:
+                found[slot_id] = rows
+        return found
+
     def find(self, solve: str) -> SolveRef | None:
         with self._lock:
             for (version_id, slot_id), record in self._versions.items():

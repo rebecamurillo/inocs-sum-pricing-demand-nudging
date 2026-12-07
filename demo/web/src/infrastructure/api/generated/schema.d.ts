@@ -600,6 +600,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/trip-quotes/day": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A trip between two points, priced at every slot of a pricing version
+         * @description Reads the stored day only: no trip planner is called. One row per slot of the version, in time order, with the cheapest PT + bike trip price of the hub pair at that slot. Without a hub pair the answer is 200 with the reason in `status` and no slot.
+         */
+        get: operations["quoteTripDay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1262,6 +1282,32 @@ export interface components {
             stations_empty_model: components["schemas"]["OptionalNumberResource"];
             stations_full_flat: components["schemas"]["OptionalNumberResource"];
             stations_full_model: components["schemas"]["OptionalNumberResource"];
+        };
+        /** DaySlotQuoteResponse */
+        DaySlotQuoteResponse: {
+            /**
+             * Cheapest
+             * @description True on every `priced` slot whose price, rounded to 0.01 CHF, equals the lowest of the row.
+             */
+            cheapest: boolean;
+            /**
+             * Is Last
+             * @description True for the last slot of the day.
+             */
+            is_last: boolean;
+            /** @description On `priced`: the trip price of the cheapest offered PT + bike option (bike legs x the model's bike price + the version's fare), from the price function of `/trip-quotes`; null otherwise. */
+            price: components["schemas"]["NumberResource"] | null;
+            /**
+             * Slot
+             * @description The slot's time, `HHMM`.
+             */
+            slot: string;
+            /**
+             * State
+             * @description `not_priced`: the slot is not priced; `no_bike_option`: it is priced and the pair has no offered PT + bike option at it (no route at that slot, removed by the quality check, or none offered by the solve); else `priced`.
+             * @enum {string}
+             */
+            state: "priced" | "no_bike_option" | "not_priced";
         };
         /** DaySlotResource */
         DaySlotResource: {
@@ -3344,6 +3390,33 @@ export interface components {
             components: components["schemas"]["ComponentStatusResponse"][];
             /** @description The traveller simulation rule of the worker with the latest live heartbeat; null when no worker is live. */
             simulation_rule: components["schemas"]["SimulationRuleResource"] | null;
+        };
+        /** TripDayQuoteResponse */
+        TripDayQuoteResponse: {
+            /**
+             * Date
+             * @description The pricing version's date; null when it has none.
+             */
+            date: string | null;
+            destination_hub: components["schemas"]["QuotedHubResource"] | null;
+            /** @description Point A; null when not given. */
+            from_point: components["schemas"]["QuotedPointResource"] | null;
+            /** @description Set on `under_minimum_distance`. */
+            min_trip_distance_m: components["schemas"]["NumberResource"] | null;
+            origin_hub: components["schemas"]["QuotedHubResource"] | null;
+            /**
+             * Slots
+             * @description On `hub_pair`: every slot of the version in time order; empty otherwise.
+             */
+            slots: components["schemas"]["DaySlotQuoteResponse"][];
+            /**
+             * Status
+             * @description The first slot-independent status of `/trip-quotes` that applies, or `hub_pair` when both points match two hubs at or above the minimum trip distance.
+             * @enum {string}
+             */
+            status: "one_point" | "outside_zone" | "no_hub_here" | "same_hub" | "under_minimum_distance" | "hub_pair";
+            /** @description Point B; null when not given. */
+            to_point: components["schemas"]["QuotedPointResource"] | null;
         };
         /** TripQuoteResponse */
         TripQuoteResponse: {
@@ -5586,6 +5659,60 @@ export interface operations {
                 };
             };
             /** @description `no_point`, `malformed_point`, `slot_unknown`, or the request is not valid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    quoteTripDay: {
+        parameters: {
+            query: {
+                /** @description The pricing version's id. */
+                pricing_version: string;
+                /** @description Point A as `lat,lon`. */
+                from?: string | null;
+                /** @description Point B as `lat,lon`. */
+                to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripDayQuoteResponse"];
+                };
+            };
+            /** @description `pricing_version_not_found`, or `no_result`: no slot of the version has a result */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description `no_point`, `malformed_point`, or the request is not valid */
             422: {
                 headers: {
                     [name: string]: unknown;

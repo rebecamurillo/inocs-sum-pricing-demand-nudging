@@ -66,4 +66,46 @@ describe('fakeTrips', () => {
       noBus.items.flatMap((item) => item.legs).some((l) => l.lineKind === 'timetable_shape'),
     ).toBe(false);
   });
+
+  it('answers the day row of two matched points with the slots set, and records the call', async () => {
+    const { gateway, dayCalls, daySlots, answerDay } = fakeTrips();
+    const a = { lat: 46.199, lon: 6.14 };
+    const b = { lat: 46.2102, lon: 6.1424 };
+    const slots = [
+      { slot: '0600', isLast: false, state: 'priced' as const, price: 2.7, cheapest: true },
+      {
+        slot: '0700',
+        isLast: true,
+        state: 'no_bike_option' as const,
+        price: null,
+        cheapest: false,
+      },
+    ];
+    daySlots(slots);
+    const day = await gateway.quoteDay('geneva-3km.v1.B', a, b);
+    expect(day.status).toBe('hub_pair');
+    expect(day.slots).toEqual(slots);
+    expect(day.originHub).toEqual({ hubId: 'H4', hubName: 'Plainpalais' });
+    const one = await gateway.quoteDay('geneva-3km.v1.B', a, null);
+    expect([one.status, one.slots]).toEqual(['one_point', []]);
+    expect((await gateway.quoteDay('geneva-3km.v1.B', a, a)).status).toBe('same_hub');
+    answerDay({ status: 'under_minimum_distance', minTripDistanceM: 500, slots: [] });
+    expect((await gateway.quoteDay('geneva-3km.v1.B', a, b)).status).toBe('under_minimum_distance');
+    answerDay(null);
+    expect(dayCalls).toEqual([
+      { pricingVersionId: 'geneva-3km.v1.B', from: a, to: b },
+      { pricingVersionId: 'geneva-3km.v1.B', from: a, to: null },
+      { pricingVersionId: 'geneva-3km.v1.B', from: a, to: a },
+      { pricingVersionId: 'geneva-3km.v1.B', from: a, to: b },
+    ]);
+  });
+
+  it('answers a slot of its own on the quotes asked for that slot', async () => {
+    const { gateway, answerAt } = fakeTrips();
+    const a = { lat: 46.199, lon: 6.14 };
+    const b = { lat: 46.2102, lon: 6.1424 };
+    answerAt('1200', { status: 'no_bike_option' });
+    expect((await gateway.quote('geneva-3km.v1.B', '1200', a, b)).status).toBe('no_bike_option');
+    expect((await gateway.quote('geneva-3km.v1.B', '0700', a, b)).status).toBe('priced');
+  });
 });

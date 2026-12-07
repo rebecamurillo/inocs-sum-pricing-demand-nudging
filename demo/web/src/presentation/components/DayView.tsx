@@ -80,7 +80,8 @@ import { pricingVersionId } from '../../domain/pricing-version';
 import { NO_STORED_RESULT, formatAmount } from '../../domain/result-text';
 import { initialLetters } from '../../domain/comparison';
 import { COMPARE_VERSIONS } from '../../domain/comparison-text';
-import { compareRoute, type LabRoute } from '../../domain/route';
+import { compareRoute, travellerRoute, type LabRoute } from '../../domain/route';
+import { OPEN_IN_TRAVELLER_VIEW } from '../../domain/traveller';
 import { useInstanceView } from '../hooks/useCityInstances';
 import { useHubPairSlotPrices, usePricingDay, usePricingList } from '../hooks/usePricingVersions';
 import { HubPairSlotTable, type HubPairSlotState } from './HubPairSlotTable';
@@ -922,6 +923,15 @@ function DayCard({
             }}
           >
             {COMPARE_VERSIONS}
+          </button>
+          <button
+            type="button"
+            className={styles.secondary}
+            onClick={() => {
+              props.onNavigate(travellerRoute(instance, props.letter, selected));
+            }}
+          >
+            {OPEN_IN_TRAVELLER_VIEW}
           </button>
         </div>
       )}

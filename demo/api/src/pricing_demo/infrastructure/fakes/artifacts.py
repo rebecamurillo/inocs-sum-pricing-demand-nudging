@@ -71,6 +71,14 @@ class InMemoryArtifacts:
         with self._lock:
             return {step: key for (slot, step), key in self._slot_links.items() if slot == slot_id}
 
+    def links_of_slots(self, slot_ids: Collection[str], step: StepName) -> Mapping[str, str]:
+        with self._lock:
+            return {
+                slot: key
+                for (slot, linked), key in self._slot_links.items()
+                if slot in slot_ids and linked == step
+            }
+
     def drop_slot_links(self, slot_ids: Collection[str]) -> None:
         """What a deletion of pricing versions does to the `slot_steps` rows of their slots."""
         with self._lock:

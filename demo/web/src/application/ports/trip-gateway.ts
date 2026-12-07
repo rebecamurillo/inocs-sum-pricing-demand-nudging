@@ -1,5 +1,5 @@
 import type { GeoPoint } from '../../domain/map';
-import type { PlaceLine, RouteOptionList, TripQuote } from '../../domain/traveller';
+import type { PlaceLine, RouteOptionList, TripDayQuote, TripQuote } from '../../domain/traveller';
 
 export interface TripGateway {
   /** The stop and bike-station names of an instance version that match `text`, at most 10. */
@@ -14,6 +14,15 @@ export interface TripGateway {
     from: GeoPoint | null,
     to: GeoPoint | null,
   ): Promise<TripQuote>;
+  /**
+   * The trip's price at every slot of a pricing version, read from stored data in one request
+   * (`/trip-quotes/day`). At least one point must be set.
+   */
+  quoteDay(
+    pricingVersionId: string,
+    from: GeoPoint | null,
+    to: GeoPoint | null,
+  ): Promise<TripDayQuote>;
   /** The stored options of one hub pair of a pricing version's slot, with their legs and geometry. */
   routeOptions(
     pricingVersionId: string,

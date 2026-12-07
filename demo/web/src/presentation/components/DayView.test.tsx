@@ -666,11 +666,25 @@ describe('DayView · the action', () => {
     const open = screen.getByRole('button', { name: 'Open 08:00 · results per time slot' });
     const compare = screen.getByRole('button', { name: 'Compare versions →' });
     expect(open.compareDocumentPosition(compare) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(open.parentElement?.querySelectorAll('button')).toHaveLength(2);
-    expect(screen.queryByText('Open in the traveller view')).toBeNull();
+    const traveller = screen.getByRole('button', { name: 'Open in the traveller view' });
+    expect(
+      compare.compareDocumentPosition(traveller) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(open.parentElement?.querySelectorAll('button')).toHaveLength(3);
 
     await user.click(open);
     expect(window.location.hash).toBe('#/lab/geneva-3km.v1/result/C?period=0800');
+  });
+
+  it('opens the traveller view of this version at the selected slot', async () => {
+    const user = userEvent.setup();
+    mount(SAMPLE_DAY);
+    await screen.findByRole('heading', { name: /^Results for full day/ });
+    await user.click(slotButton('08:00'));
+
+    await user.click(screen.getByRole('button', { name: 'Open in the traveller view' }));
+
+    expect(window.location.hash).toBe('#/lab/traveller/geneva-3km.v1/C?period=0800');
   });
 
   it('opens Compare with this version picked at the selected slot', async () => {

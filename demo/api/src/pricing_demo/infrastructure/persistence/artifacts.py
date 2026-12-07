@@ -147,6 +147,15 @@ class PostgresArtifacts:
         with self._engine.begin() as connection:
             connection.execute(statement)
 
+    def links_of_slots(self, slot_ids: Collection[str], step: StepName) -> Mapping[str, str]:
+        if not slot_ids:
+            return {}
+        query = select(slot_steps.c.slot_id, slot_steps.c.input_key).where(
+            slot_steps.c.slot_id.in_(list(slot_ids)), slot_steps.c.step == step.value
+        )
+        with self._engine.connect() as connection:
+            return {str(row[0]): str(row[1]) for row in connection.execute(query)}
+
     def links_of_slot(self, slot_id: str) -> Mapping[StepName, str]:
         query = select(slot_steps.c.step, slot_steps.c.input_key).where(
             slot_steps.c.slot_id == slot_id

@@ -7,6 +7,8 @@ import type {
   RouteOption,
   RouteOptionLeg,
   RouteOptionList,
+  DaySlotQuote,
+  TripDayQuote,
   TripQuote,
 } from '../../domain/traveller';
 import type { RouteLegResult } from '../../domain/pricing-result';
@@ -197,6 +199,12 @@ export interface FakeTrips {
   readonly gateway: TripGateway;
   /** Replaces fields of every following quote (a status, an option list); null restores them. */
   readonly answer: (patch: Partial<TripQuote> | null) => void;
+  /** Replaces fields of the following quotes asked for that slot (`HHMM`), over `answer`'s. */
+  readonly answerAt: (period: string, patch: Partial<TripQuote> | null) => void;
+  /** The slots of the following day rows of a hub pair (none until set). */
+  readonly daySlots: (slots: readonly DaySlotQuote[]) => void;
+  /** Replaces fields of every following day row (a status, the points); null restores them. */
+  readonly answerDay: (patch: Partial<TripDayQuote> | null) => void;
   /** Whether the following route options say the data set has bus shapes (default true). */
   readonly busShapes: (value: boolean) => void;
   readonly routeCalls: {
@@ -212,6 +220,27 @@ export interface FakeTrips {
     from: GeoPoint | null;
     to: GeoPoint | null;
   }[];
+  readonly dayCalls: { pricingVersionId: string; from: GeoPoint | null; to: GeoPoint | null }[];
+}
+
+/** The points of a quote as the sample hubs read them: matched, same hub, and the two hubs. */
+function quotedPoints(from: GeoPoint | null, to: GeoPoint | null) {
+  const fromPoint = from === null ? null : sampleQuotedPoint(from);
+  const toPoint = to === null ? null : sampleQuotedPoint(to);
+  const matched = fromPoint?.status === 'matched' && toPoint?.status === 'matched';
+  const same = matched && fromPoint.hubId === toPoint.hubId;
+  const hub = (point: QuotedPoint | null): QuotedHub | null =>
+    matched && point?.hubId != null
+      ? { hubId: point.hubId, hubName: point.nearestStopName ?? '' }
+      : null;
+  return {
+    fromPoint,
+    toPoint,
+    matched,
+    same,
+    originHub: hub(fromPoint),
+    destinationHub: hub(toPoint),
+  };
 }
 
 /** In-memory trips: the sample places and hubs; every call is recorded. */
@@ -219,8 +248,12 @@ export function fakeTrips(places: readonly PlaceLine[] = samplePlaces): FakeTrip
   const placeCalls: FakeTrips['placeCalls'] = [];
   const quoteCalls: FakeTrips['quoteCalls'] = [];
   const routeCalls: FakeTrips['routeCalls'] = [];
+  const dayCalls: FakeTrips['dayCalls'] = [];
   let busShapes = true;
   let patch: Partial<TripQuote> | null = null;
+  const patches = new Map<string, Partial<TripQuote>>();
+  let slots: readonly DaySlotQuote[] = [];
+  let dayPatch: Partial<TripDayQuote> | null = null;
   const gateway: TripGateway = {
     placeNames: (instanceVersionId, text) => {
       placeCalls.push({ instanceVersionId, text });
@@ -231,26 +264,43 @@ export function fakeTrips(places: readonly PlaceLine[] = samplePlaces): FakeTrip
     },
     quote: (pricingVersionId, period, from, to) => {
       quoteCalls.push({ pricingVersionId, period, from, to });
-      const fromPoint = from === null ? null : sampleQuotedPoint(from);
-      const toPoint = to === null ? null : sampleQuotedPoint(to);
-      const matched = fromPoint?.status === 'matched' && toPoint?.status === 'matched';
-      const same = matched && fromPoint.hubId === toPoint.hubId;
-      const hub = (point: QuotedPoint | null): QuotedHub | null =>
-        matched && point?.hubId != null
-          ? { hubId: point.hubId, hubName: point.nearestStopName ?? '' }
-          : null;
+      const { fromPoint, toPoint, matched, same, originHub, destinationHub } = quotedPoints(
+        from,
+        to,
+      );
       const quote: TripQuote = {
         status: same ? 'same_hub' : matched ? 'priced' : 'one_point',
         fromPoint,
         toPoint,
-        originHub: hub(fromPoint),
-        destinationHub: hub(toPoint),
+        originHub,
+        destinationHub,
         minTripDistanceM: null,
         noCarOption: matched && !same ? false : null,
         options: matched && !same ? sampleOptions(pricingVersionId) : [],
         ...patch,
+        ...(period === null ? null : patches.get(period)),
       };
       return Promise.resolve(quote);
+    },
+    quoteDay: (pricingVersionId, from, to) => {
+      dayCalls.push({ pricingVersionId, from, to });
+      const { fromPoint, toPoint, matched, same, originHub, destinationHub } = quotedPoints(
+        from,
+        to,
+      );
+      const status = same ? 'same_hub' : matched ? 'hub_pair' : 'one_point';
+      const day: TripDayQuote = {
+        status,
+        date: null,
+        fromPoint,
+        toPoint,
+        originHub,
+        destinationHub,
+        minTripDistanceM: null,
+        slots: status === 'hub_pair' ? slots : [],
+        ...dayPatch,
+      };
+      return Promise.resolve(day);
     },
     routeOptions: (pricingVersionId, period, originHubId, destinationHubId) => {
       routeCalls.push({ pricingVersionId, period, originHubId, destinationHubId });
@@ -262,6 +312,17 @@ export function fakeTrips(places: readonly PlaceLine[] = samplePlaces): FakeTrip
     placeCalls,
     quoteCalls,
     routeCalls,
+    dayCalls,
+    daySlots: (next) => {
+      slots = next;
+    },
+    answerDay: (next) => {
+      dayPatch = next;
+    },
+    answerAt: (period, next) => {
+      if (next === null) patches.delete(period);
+      else patches.set(period, next);
+    },
     busShapes: (value) => {
       busShapes = value;
     },

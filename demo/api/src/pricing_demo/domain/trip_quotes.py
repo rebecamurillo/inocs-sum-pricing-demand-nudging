@@ -6,7 +6,7 @@ price and the travel time go through `option_price` and `option_travel_time_s`.
 """
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any, Literal
@@ -50,6 +50,17 @@ QuoteStatus = Literal[
     "no_bike_option",
     "priced",
 ]
+PairStatus = Literal[
+    "one_point",
+    "outside_zone",
+    "no_hub_here",
+    "same_hub",
+    "under_minimum_distance",
+    "hub_pair",
+]
+# A slot of the day row: priced with an offered PT + bike option, priced without one (no
+# route at that slot, removed by the quality check, or none offered by the solve), not priced.
+SlotQuoteState = Literal["priced", "no_bike_option", "not_priced"]
 
 
 class NoPoint(DomainError):
@@ -200,18 +211,14 @@ def match_point(
     )
 
 
-def quote_status(
+def pair_status(
     origin: PointMatch | None,
     destination: PointMatch | None,
     hub_distance_m: float | None,
     min_od_distance_m: float,
-    in_hub_pairs: bool,
-    pt_bike_failed: bool,
-    offers_bike_option: bool,
-) -> QuoteStatus:
-    """The first status that applies. `hub_distance_m` is the haversine distance between the
-    two hubs' centres; the three flags describe the pair and are read only once both points
-    are matched to two hubs."""
+) -> PairStatus:
+    """The slot-independent part of `quote_status`: the first of its five statuses that
+    applies, or `hub_pair` when both points match two hubs at or above the minimum distance."""
     if origin is None or destination is None:
         return "one_point"
     points = (origin, destination)
@@ -224,6 +231,24 @@ def quote_status(
     # The package's rule at `routing/od_permutations.py:30-35`.
     if hub_distance_m is not None and hub_distance_m < min_od_distance_m:
         return "under_minimum_distance"
+    return "hub_pair"
+
+
+def quote_status(
+    origin: PointMatch | None,
+    destination: PointMatch | None,
+    hub_distance_m: float | None,
+    min_od_distance_m: float,
+    in_hub_pairs: bool,
+    pt_bike_failed: bool,
+    offers_bike_option: bool,
+) -> QuoteStatus:
+    """The first status that applies. `hub_distance_m` is the haversine distance between the
+    two hubs' centres; the three flags describe the pair and are read only once both points
+    are matched to two hubs."""
+    pair = pair_status(origin, destination, hub_distance_m, min_od_distance_m)
+    if pair != "hub_pair":
+        return pair
     if pt_bike_failed:
         return "no_route"
     if not in_hub_pairs:
@@ -297,6 +322,69 @@ def offered_bike_options(
         and row.type == PT_BIKE
         and row.bike_price is not None
     ]
+
+
+def cheapest_bike_option_price(
+    options: Sequence[RouteOptionRow], solve_rows: Mapping[str, SolveRow], pt_fare_chf: float
+) -> float | None:
+    """The trip price of the cheapest PT + bike option the model offers on a pair, by the price
+    function of the quoted options (bike legs x the model's bike price + the fare); None when
+    the model offers none. Computed by the demonstrator."""
+    prices = [
+        option_price(
+            "pt_bike",
+            option.bike_legs or 0,
+            solve_rows[option.arc_id].bike_price or 0.0,
+            pt_fare_chf,
+            0.0,
+            0.0,
+        )
+        for option in offered_bike_options(options, solve_rows)
+    ]
+    return min(prices, default=None)
+
+
+@dataclass(frozen=True)
+class DaySlotQuote:
+    """One slot of a trip's day row: its time (`HHMM`), whether it is the last of the day, its
+    state, the cheapest PT + bike trip price when priced, and whether that price is the row's
+    lowest."""
+
+    slot: str
+    is_last: bool
+    state: SlotQuoteState
+    price: Number | None
+    cheapest: bool
+
+
+def day_row(
+    slots: Sequence[tuple[str, bool]],
+    priced: Collection[str],
+    prices: Mapping[str, float | None],
+) -> tuple[DaySlotQuote, ...]:
+    """Every slot `(time, is_last)` of the version, in the order given: `not_priced` when its
+    time is not in `priced`, `no_bike_option` when it is and `prices` has no price for it, else
+    `priced`. Every priced slot whose price rounded to 0.01 CHF equals the lowest is cheapest."""
+    states: list[tuple[str, bool, SlotQuoteState, float | None]] = []
+    for time, is_last in slots:
+        price = prices.get(time) if time in priced else None
+        if time not in priced:
+            states.append((time, is_last, "not_priced", None))
+        elif price is None:
+            states.append((time, is_last, "no_bike_option", None))
+        else:
+            states.append((time, is_last, "priced", price))
+    lowest = min((round(price, 2) for *_, price in states if price is not None), default=None)
+    return tuple(
+        DaySlotQuote(
+            time,
+            is_last,
+            state,
+            None if price is None else _headline(price, "chf", "derived"),
+            price is not None and round(price, 2) == lowest,
+        )
+        for time, is_last, state, price in states
+    )
 
 
 def quoted_options(

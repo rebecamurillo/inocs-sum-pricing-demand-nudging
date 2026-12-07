@@ -17,6 +17,7 @@ from pricing_demo.application.use_cases.list_place_names import ListPlaceNames
 from pricing_demo.application.use_cases.list_route_options import ListRouteOptions
 from pricing_demo.application.use_cases.mark_showcase import MarkShowcase
 from pricing_demo.application.use_cases.quote_trip import QuoteTrip
+from pricing_demo.application.use_cases.quote_trip_day import QuoteTripDay
 from pricing_demo.domain.traveller_simulation import BalancedScore, SimulationRule
 from pricing_demo.infrastructure.fakes.package_fingerprints import (
     FAKE_FINGERPRINT,
@@ -79,6 +80,7 @@ class ResultRig(PricingRig):
             base.runs,
         )
         self.quote = QuoteTrip(self.lookup, base.pricing, base.solves, self.trips)
+        self.quote_day = QuoteTripDay(self.lookup, base.pricing, base.solves, self.trips)
         self.place_names = ListPlaceNames(base.instances, self.trips)
         self.route_options = ListRouteOptions(self.lookup, self.trips)
         self.mark = MarkShowcase(self.lookup, base.showcase, base.clock)

@@ -1,10 +1,9 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { circleBounds, type GeoBounds, type GeoPoint } from '../../domain/map';
 import { travellerRoute, type LabRoute } from '../../domain/route';
 import {
-  DAY_NAME,
-  NEXT_VERSION_TAG,
-  NEXT_VERSION_TEXT,
+  CHEAPEST,
+  CHOOSE_A_TRIP,
   OPTION_CARDS,
   ROW_TITLES,
   SWAP_LABEL,
@@ -13,12 +12,16 @@ import {
   cardPrices,
   fieldForClick,
   instanceSentence,
+  leaveAtRows,
+  leaveAtSentence,
   nextPrevious,
   noHubMessage,
   placeLine,
   pointFieldText,
-  scopeLine,
-  timeSlots,
+  priceText,
+  slotScope,
+  struckPrice,
+  tripPriceSentence,
   type PlaceLine,
   type PointField,
   type QuotedMode,
@@ -27,11 +30,12 @@ import {
 } from '../../domain/traveller';
 import {
   NO_CAR_ROUTE,
-  TRAVELLER_NOTES,
+  OPTIONS_SHOWN,
   noBikeOption,
   noPriceMessages,
   otherBikeOptions,
   quoteHeading,
+  travellerNotes,
 } from '../../domain/trip-options';
 import {
   ROUTE_STYLES,
@@ -42,7 +46,14 @@ import {
 } from '../../domain/trip-route';
 import { OptionCard } from './OptionCard';
 import { useInstanceGeometry, useInstanceView } from '../hooks/useCityInstances';
-import { tripKey, usePlaceNames, useRouteOptions, useTripQuote } from '../hooks/useTrips';
+import { usePricingSlots } from '../hooks/usePricingVersions';
+import {
+  pointsKey,
+  usePlaceNames,
+  useRouteOptions,
+  useTripDayQuote,
+  useTripQuote,
+} from '../hooks/useTrips';
 import {
   useMapClick,
   useMapFit,
@@ -60,7 +71,7 @@ interface TravellerViewProps {
   readonly choices: readonly VersionChoice[];
   /** The version chosen: the one the route names. */
   readonly choice: VersionChoice;
-  /** The route's `?period=`, or null for the version's first priced period. */
+  /** The route's `?period=`: the row it names is selected when that slot is priced; none without. */
   readonly period: string | null;
   readonly onNavigate: (route: LabRoute) => void;
 }
@@ -73,9 +84,10 @@ interface Typing {
 }
 
 /**
- * L-5, the traveller view: the pricing version first, then two points, then a time slot, and the
- * price of each way to travel under them. The route holds the version and the period; the points
- * stay in the view while the version is switched, and are quoted again with the new version.
+ * L-5 / S-6, the traveller view: the pricing version first, then two points, then the time to
+ * leave at, with the trip's price at every slot of the version, and the price of each way to
+ * travel at the slot chosen. The route holds the version and the slot; the points stay in the
+ * view while the version is switched, and are quoted again with the new version.
  */
 export function TravellerView({ choices, choice, period, onNavigate }: TravellerViewProps) {
   const [a, setA] = useState<GeoPoint | null>(null);
@@ -84,13 +96,15 @@ export function TravellerView({ choices, choice, period, onNavigate }: Traveller
   const [typing, setTyping] = useState<Typing | null>(null);
   const [active, setActive] = useState(-1);
 
-  const slots = useMemo(() => timeSlots(choice.slots), [choice.slots]);
-  const periodKey =
-    period !== null && slots.some((slot) => slot.key === period && slot.priced)
-      ? period
-      : (slots.find((slot) => slot.priced)?.key ?? null);
-  const slot = slots.find((item) => item.key === periodKey);
-  const range = slot?.range ?? '';
+  // The slots `GET …/slots` reads as priced: a row is chosen among them only.
+  const versionSlots = usePricingSlots(choice.id, false).data;
+  const pricedSlots = useMemo(
+    () =>
+      versionSlots == null
+        ? null
+        : new Set(versionSlots.slots.filter((item) => item.priced).map((item) => item.slot)),
+    [versionSlots],
+  );
 
   const view = useInstanceView(choice.instanceVersionId).data;
   const geometry = useInstanceGeometry(choice.instanceVersionId).data;
@@ -121,9 +135,46 @@ export function TravellerView({ choices, choice, period, onNavigate }: Traveller
     if (holder !== inputs.current.a && holder !== inputs.current.b) setFocused(null);
   });
 
-  // The quote of the points set; the previous answer stays until the next one is read.
-  const query = useTripQuote(choice.id, periodKey, a, b);
-  const points = tripKey(periodKey, a, b);
+  // Row 3: the trip's price at every slot, one read per version and points.
+  const day = useTripDayQuote(choice.id, a, b).data ?? null;
+  const rows = useMemo(
+    () => leaveAtRows(choice.slots, pricedSlots, day, choice.origin),
+    [choice.slots, pricedSlots, day, choice.origin],
+  );
+  const tripChosen = day?.status === 'hub_pair';
+  // The row of `?period=` when it is a priced slot of the version; no row without it (F-65).
+  const selected = rows.find((row) => row.slot === period && row.choosable)?.slot ?? null;
+  // A long day scrolls inside the list: the selected row is kept in its view, when it is chosen,
+  // when the prices arrive and when the list's size changes (Aa), without scrolling the column.
+  const leaveAtList = useRef<HTMLUListElement | null>(null);
+  const selectedRow = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    const list = leaveAtList.current;
+    if (list === null) return;
+    const keep = () => {
+      const row = selectedRow.current;
+      if (row === null) return;
+      const top = row.offsetTop;
+      const bottom = top + row.offsetHeight;
+      if (top < list.scrollTop) list.scrollTop = top;
+      else if (bottom > list.scrollTop + list.clientHeight) {
+        list.scrollTop = bottom - list.clientHeight;
+      }
+    };
+    keep();
+    // `ResizeObserver` is missing where no layout runs (jsdom).
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(keep);
+    observer.observe(list);
+    return () => {
+      observer.disconnect();
+    };
+  }, [selected, rows]);
+
+  // The quote of the points at the chosen slot; the previous answer stays until the next one is
+  // read.
+  const query = useTripQuote(choice.id, selected, a, b);
+  const points = pointsKey(a, b);
   const answer = query.data;
   const placeholder = query.isPlaceholderData;
   const shown = useMemo<ShownQuote | null>(
@@ -134,25 +185,44 @@ export function TravellerView({ choices, choice, period, onNavigate }: Traveller
             pricingVersionId: choice.id,
             instanceVersionId: choice.instanceVersionId,
             points,
+            slot: selected,
             quote: answer,
           },
-    [answer, placeholder, choice.id, choice.instanceVersionId, points],
+    [answer, placeholder, choice.id, choice.instanceVersionId, points, selected],
   );
   const [track, setTrack] = useState<{
     shown: ShownQuote | null;
     previous: ShownQuote | null;
-    /** The period the shown quote was read for. */
-    period: string | null;
-  }>({ shown: null, previous: null, period: null });
+  }>({ shown: null, previous: null });
   if (shown !== null && track.shown !== shown) {
-    setTrack({
-      shown,
-      previous: nextPrevious(track.shown, track.previous, shown),
-      period: periodKey,
-    });
+    setTrack({ shown, previous: nextPrevious(track.shown, track.previous, shown) });
   }
-  const quote = track.shown?.quote ?? null;
-  const previousPrices = track.previous === null ? null : cardPrices(track.previous.quote);
+  // The slot the shown quote was read for. An answer for another slot than the one asked (the
+  // API's fallback to the first slot with a result) is never shown as the chosen slot's.
+  const shownSlot = track.shown?.slot ?? null;
+  const answeredOther =
+    track.shown?.quote.slot !== undefined && track.shown.quote.slot !== shownSlot;
+  const quote =
+    selected === null || answeredOther || (shownSlot !== selected && !placeholder)
+      ? null
+      : (track.shown?.quote ?? null);
+  const previous = track.previous;
+  const struck = (mode: QuotedMode): string | undefined => {
+    if (previous === null || track.shown === null) return undefined;
+    const before = cardPrices(previous.quote).get(mode);
+    if (before === undefined) return undefined;
+    // A slot change of the same version names the slot; a version switch strikes the price.
+    return previous.pricingVersionId === track.shown.pricingVersionId && previous.slot !== null
+      ? struckPrice(previous.slot, before)
+      : priceText(before);
+  };
+  const showsOptions = quote !== null && OPTIONS_SHOWN.includes(quote.status);
+  // The route options exist for a slot whose pair has routes: never asked for a pair with no
+  // route or removed by the check. They follow the shown quote, so hiding its cards a moment
+  // (while the next version's slots are read) asks nothing again.
+  const shownStatus = track.shown?.quote.status;
+  const routed = shownStatus === 'priced' || shownStatus === 'no_bike_option';
+  const routedQuote = routed ? (track.shown?.quote ?? null) : null;
   const priced = quote !== null && (quote.status === 'priced' || quote.status === 'no_bike_option');
 
   // The selected card: the default one whenever a new quote shows, then the visitor's choice.
@@ -167,13 +237,13 @@ export function TravellerView({ choices, choice, period, onNavigate }: Traveller
     quote === null
       ? undefined
       : quote.options.find((item) => item.mode === selectedMode && item.mostTaken);
-  // The shown quote's own pricing version and period: while the quote of a switched version or
-  // time slot loads, the previous quote's route is never asked with the new choice.
+  // The shown quote's own pricing version and slot: while the quote of a switched version or
+  // slot loads, the previous quote's route is never asked with the new choice.
   const routes = useRouteOptions(
     track.shown?.pricingVersionId ?? choice.id,
-    track.period,
-    priced ? (quote.originHub?.hubId ?? null) : null,
-    priced ? (quote.destinationHub?.hubId ?? null) : null,
+    shownSlot,
+    routedQuote?.originHub?.hubId ?? null,
+    routedQuote?.destinationHub?.hubId ?? null,
   ).data;
   const routeLegs = useMemo(
     () =>
@@ -184,8 +254,8 @@ export function TravellerView({ choices, choice, period, onNavigate }: Traveller
   );
   const busShapes = routes?.busShapes ?? true;
 
-  const fromHub = quote?.fromPoint?.hubId ?? null;
-  const toHub = quote?.toPoint?.hubId ?? null;
+  const fromHub = day?.fromPoint?.hubId ?? null;
+  const toHub = day?.toPoint?.hubId ?? null;
   const declaration = useMemo(
     () =>
       geometry === undefined || circle === null
@@ -237,14 +307,19 @@ export function TravellerView({ choices, choice, period, onNavigate }: Traveller
 
   const fieldText = (field: PointField): string => {
     if (typing?.field === field) return typing.text;
-    return pointFieldText(field === 'a' ? (quote?.fromPoint ?? null) : (quote?.toPoint ?? null));
+    return pointFieldText(field === 'a' ? (day?.fromPoint ?? null) : (day?.toPoint ?? null));
   };
+  // The points' messages come from the day row: they hold at every slot.
   const messages = [
-    noHubMessage(quote?.fromPoint ?? null),
-    noHubMessage(quote?.toPoint ?? null),
-    ...(quote === null
+    noHubMessage(day?.fromPoint ?? null),
+    noHubMessage(day?.toPoint ?? null),
+    ...(day === null || day.status === 'hub_pair'
       ? []
-      : noPriceMessages(quote, choice.instanceVersionName, parameters?.radiusM ?? null)),
+      : noPriceMessages(
+          { ...day, status: day.status, noCarOption: null, options: [] },
+          choice.instanceVersionName,
+          parameters?.radiusM ?? null,
+        )),
   ].filter((message): message is string => message !== null);
 
   const choose = (field: PointField, line: PlaceLine) => {
@@ -269,12 +344,24 @@ export function TravellerView({ choices, choice, period, onNavigate }: Traveller
   const switchTo = (id: string) => {
     const next = choices.find((item) => item.id === id);
     if (next === undefined || next.id === choice.id) return;
-    // An explicit period stays when the new version prices it; the default stays unwritten.
-    const keep = timeSlots(next.slots).some((item) => item.key === period && item.priced)
-      ? period
-      : null;
+    // The chosen slot stays when the new version has it; the view selects it when it is priced.
+    const keep =
+      selected !== null && next.slots.some((item) => item.slot === selected) ? selected : null;
     onNavigate(
       travellerRoute({ instanceId: next.instanceId, version: next.number }, next.letter, keep),
+    );
+  };
+
+  const scope = (slot: string): string => {
+    const at = choice.slots.findIndex((item) => item.slot === slot);
+    const found = choice.slots[at];
+    return slotScope(
+      choice.date,
+      slot,
+      choice.letter,
+      choice.slots[at + 1]?.slot ?? null,
+      found?.isLast ?? false,
+      choice.origin,
     );
   };
 
@@ -417,41 +504,56 @@ export function TravellerView({ choices, choice, period, onNavigate }: Traveller
           <h2 id={`${listId}-t3`} className={styles.rowTitle}>
             {ROW_TITLES.slot}
           </h2>
-          <div className={styles.slotRow}>
-            <select className={styles.select} aria-label="Day" defaultValue={DAY_NAME}>
-              <option value={DAY_NAME}>{DAY_NAME}</option>
-            </select>
-            <select
-              className={styles.select}
-              aria-label="Period"
-              value={periodKey ?? ''}
-              onChange={(event) => {
-                onNavigate(
-                  travellerRoute(
-                    { instanceId: choice.instanceId, version: choice.number },
-                    choice.letter,
-                    event.target.value,
-                  ),
-                );
-              }}
-            >
-              {slots.map((item) => (
-                <option key={item.key} value={item.key} disabled={!item.priced}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <span className={styles.nextTag}>{NEXT_VERSION_TAG}</span>
-          <span className={styles.hint}>{NEXT_VERSION_TEXT}</span>
+          <p className={styles.hint}>{leaveAtSentence(choice)}</p>
+          <ul className={styles.leaveAt} aria-label={ROW_TITLES.slot} ref={leaveAtList}>
+            {rows.map((row) => (
+              <li key={row.slot}>
+                <button
+                  type="button"
+                  className={styles.leaveRow}
+                  aria-pressed={row.slot === selected}
+                  disabled={!row.choosable}
+                  ref={row.slot === selected ? selectedRow : undefined}
+                  onClick={() => {
+                    onNavigate(
+                      travellerRoute(
+                        { instanceId: choice.instanceId, version: choice.number },
+                        choice.letter,
+                        row.slot,
+                      ),
+                    );
+                  }}
+                >
+                  <span className={styles.leaveTime}>
+                    <b>{row.time}</b>
+                    {row.lastNote !== null && <small>{row.lastNote}</small>}
+                  </span>
+                  {row.note !== null ? (
+                    <span className={styles.leaveNote}>{row.note}</span>
+                  ) : (
+                    <span className={styles.leaveBar} aria-hidden="true">
+                      {row.barShare !== null && (
+                        <i style={{ width: `${String(Math.round(row.barShare * 100))}%` }} />
+                      )}
+                    </span>
+                  )}
+                  <span className={styles.leavePrice}>{row.priceText}</span>
+                  <span>{row.cheapest && <span className={styles.cheapest}>{CHEAPEST}</span>}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className={styles.hint}>
+            {tripChosen ? tripPriceSentence(choice.fare) : CHOOSE_A_TRIP}
+          </p>
         </div>
       </section>
 
-      {priced && (
+      {showsOptions && shownSlot !== null && (
         <section aria-label="Options and prices" className={styles.options}>
           <div className={styles.optionsHead}>
-            <h3 className={styles.heading}>{quoteHeading(quote)}</h3>
-            <p className={styles.scope}>{scopeLine(range, choice.letter)}</p>
+            <h3 className={styles.heading}>{quoteHeading(quote, shownSlot, choice.origin)}</h3>
+            <p className={styles.scope}>{scope(shownSlot)}</p>
           </div>
           <ul className={styles.cards}>
             {OPTION_CARDS.flatMap((card) => {
@@ -460,8 +562,8 @@ export function TravellerView({ choices, choice, period, onNavigate }: Traveller
               );
               if (option === undefined) {
                 const missing =
-                  card.mode === 'pt_bike' && quote.status === 'no_bike_option'
-                    ? noBikeOption(choice.letter)
+                  card.mode === 'pt_bike' && quote.status !== 'priced'
+                    ? noBikeOption(choice.letter, shownSlot)
                     : card.mode === 'car' && quote.noCarOption === true
                       ? NO_CAR_ROUTE
                       : null;
@@ -486,7 +588,7 @@ export function TravellerView({ choices, choice, period, onNavigate }: Traveller
                   card={card}
                   option={option}
                   others={card.mode === 'pt_bike' ? otherBikeOptions(quote) : []}
-                  before={previousPrices?.get(card.mode)}
+                  before={struck(card.mode)}
                   selected={card.mode === selectedMode}
                   onSelect={() => {
                     setPicked({ for: track.shown, mode: card.mode });
@@ -496,7 +598,7 @@ export function TravellerView({ choices, choice, period, onNavigate }: Traveller
             })}
           </ul>
           <div className={styles.notes}>
-            {TRAVELLER_NOTES.map((note) => (
+            {travellerNotes(shownSlot, choice.origin).map((note) => (
               <p key={note}>{note}</p>
             ))}
           </div>

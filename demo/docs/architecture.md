@@ -605,10 +605,11 @@ request.
 
 ### The traveller view's reads
 
-Three routes answer the traveller view from PostgreSQL alone, so it works when the trip planner
+Four routes answer the traveller view from PostgreSQL alone, so it works when the trip planner
 is down (NFR-2): none of their use cases has a trip-planner, solver or worker port. They read
 through one port, `TripReads` (`area` of an instance version; `slot_hub_pairs`, `pair_options`,
-`pair_failures` of a slot, read only through its `slot_steps` rows), implemented by
+`pair_failures` of a slot, and `pair_options_by_slot` of several slots at once, read only through
+their `slot_steps` rows), implemented by
 `StoredTripReads` over the stored ports (instances, artefacts, read model, route failures, runs);
 `PostgresTripReads` and the in-memory fake `InMemoryTripReads` only wire it, and
 `tests/contract/test_trip_reads.py` runs one suite against both. `ReadModel.route_options_of_pair`
@@ -639,6 +640,22 @@ duration `option_travel_time_s` (the simulation uses the same function), the flo
 price come from the solve rows, and `most_taken` marks the largest flow of each mode (a tie goes
 to the lower arc id). `no_car_option` is true on a `car` route failure or without a stored car
 option. Every number is `{value, unit, source, group}` with group `headline`.
+
+`GET /api/v1/trip-quotes/day?pricing_version=&from=lat,lon&to=lat,lon` (`QuoteTripDay`, S-6 row 3)
+prices the trip at every slot of the version in one answer. It refuses as `/trip-quotes` does
+(`422 no_point`, `422 malformed_point`, `404 pricing_version_not_found`, `404 no_result` when no
+slot is priced) and answers `status`, the slot-independent part of the quote's status
+(`pair_status` of `domain/trip_quotes.py`: `one_point` … `under_minimum_distance`, else `hub_pair`),
+the points, the hubs and `min_trip_distance_m` as `/trip-quotes`, and, for a hub pair, `slots`:
+every slot in time order with `state` (`not_priced` when the slot is not priced, the § 3.3
+predicate; `no_bike_option` when it is and the pair has no offered PT + bike option at it, which
+covers no route at that slot and a pair removed by the check; else `priced`), `price` (the
+cheapest offered PT + bike option's `option_price`, the function of `/trip-quotes`) and
+`cheapest` (every priced slot whose price rounded to 0.01 CHF is the row's lowest; `day_row`). It
+reads the version's solve rows of the pair once (`Solves.pair_rows_by_slot`, one statement) and
+the slots' options of the pair once (`TripReads.pair_options_by_slot`:
+`Artifacts.links_of_slots` and `ReadModel.route_options_of_pair_in`, two statements), whatever the
+slot count; `tests/integration/test_trip_quote_day_load.py` pins the statement count.
 
 `GET /api/v1/place-names?instance_version=&q=` lists the stop and bike-station names of the
 instance version that belong to a hub and match `q` (case and accents ignored; at least two
@@ -1130,26 +1147,37 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   `domain/traveller.ts`, in the menu's order). The menu item opens the current link's version when
   it is finished, else the first finished one; a link to a version that exists but is not finished
   is replaced by the first finished version's route, an unknown one reads "Nothing at this link".
-  `TripGateway` (port; `HttpTripGateway` reads `/place-names` and `/trip-quotes` on the generated
-  types; `fake-trip-gateway.ts` for tests) feeds `usePlaceNames` (250 ms debounce, from two
-  characters) and `useTripQuote` (the quote of the points set, the previous answer kept while the
-  next is read). The view keeps its two points; a version switch pushes the route and quotes the
-  same points again, and `nextPrevious` keeps the old quote for a struck-through `<del>` price
-  only for another version of the same instance version. The map's click comes through the map
+  `TripGateway` (port; `HttpTripGateway` reads `/place-names`, `/trip-quotes` and
+  `/trip-quotes/day` on the generated types; `fake-trip-gateway.ts` for tests) feeds
+  `usePlaceNames` (250 ms debounce, from two characters), `useTripDayQuote` (the trip's day row,
+  keyed by the version and the points only) and `useTripQuote` (the quote of the points at the
+  chosen slot, the previous answer kept while the next is read; nothing is asked before a slot is
+  chosen). The view keeps its two points; a version switch pushes the route, keeping the chosen
+  slot when the new version has it, and quotes the same points again, and `nextPrevious` keeps the
+  old quote for a struck-through `<del>` price for another version of the same instance version
+  ("3.00 CHF") or another slot of the same version ("06:00: 2.70", `struckPrice`). The map's click comes through the map
   context (`MapHandle.onClick`, `useMapClick`) and `l5-layers.ts` declares the study circle, the
   hubs' outlines and the bike stations; L-5 has its own map share (`TRAVELLER_VIEW`, 44 %).
-  `PricingVersion.slots` gives the hour cells (the cell of hour HH is priced when a slot starts
-  with HH; it sends the key `mon-HH`, which the API resolves on a version of origin `one_period`),
-  and the version list offers versions of origin `one_period` only. L-3's action bar
-  holds "Open in the traveller view" after "Compare versions →". A priced quote shows, under the
+  Row 3, "Leave at" (S-6), lists one button per slot of the version (`leaveAtRows` of
+  `domain/traveller.ts`): a slot `GET …/slots` reads as not priced is written "not priced in this
+  version" and disabled; with the day row of a hub pair each row carries its price, a bar on one
+  scale for the day and "Cheapest", or "no bike option at this time". `?period=HHMM` selects the
+  row of a priced slot, and choosing a row writes it; without it no row is selected. The top bar
+  reads "Traveller view › Version {letter} · {date}" (`travellerCrumb`), the version list offers
+  day and migrated versions with their date, and a migrated version (`one_period`) reads its slot
+  as "arriving by" in row 3, the heading and the notes (`travellerNotes(slot, origin)`). L-3's
+  action bar holds "Open in the traveller view" after "Compare versions →", and S-3's foot after
+  its own "Compare versions →", both at the slot shown. A priced quote shows, under the
   scope line, a heading naming both hubs and one card per mode (car, PT + shared bike, PT; an
   `OptionCard` each) of the `most_taken` option: price, duration line, an `aria-hidden` leg
   strip, the make-up and, on the bike card, the tag "SET BY THE PRICING MODEL" and the button
   that lists the other offered bike options. The three notes follow the cards. All of it is
   formatted by `domain/trip-options.ts` from the quote's own fields (no number is computed in the
-  view), which also words the no-price messages (same hub, outside the zone, under the minimum
-  distance, removed by the check, no route; the missing bike or car option shows its message in
-  its card's place). The view reads stored data only and shows no component banner. The head of
+  view), which also words the no-price messages of the points (same hub, outside the zone, under
+  the minimum distance, read from the day row); a chosen slot whose quote is `no_bike_option`,
+  `no_route` or `removed_by_quality_check` shows its heading, scope and notes with
+  `noBikeOption(letter, slot)` in the bike card's place, and the route options are asked for
+  `priced` and `no_bike_option` only. The view reads stored data only and shows no component banner. The head of
   each card is a toggle button (`aria-pressed`): the PT + bike card is pressed when a quote shows
   (`defaultCard` of `domain/trip-route.ts`; the PT card without a bike option), and the pressed
   card lists its legs, one line each (`legLine`). The pressed option's route comes from

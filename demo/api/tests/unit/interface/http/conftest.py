@@ -449,7 +449,7 @@ class ResultsApp:
                     ),
                     build_comparisons_router(self.results.compare),
                     build_showcase_router(self.results.mark, self.results.get_showcase),
-                    build_trip_quotes_router(self.results.quote),
+                    build_trip_quotes_router(self.results.quote, self.results.quote_day),
                     build_place_names_router(self.results.place_names),
                     build_route_options_router(self.results.route_options),
                 ],

@@ -8,6 +8,7 @@ import type {
   QuotedPoint,
   RouteOption,
   RouteOptionList,
+  TripDayQuote,
   TripQuote,
 } from '../../domain/traveller';
 import type { components } from './generated/schema';
@@ -59,6 +60,7 @@ function toOption(option: Schemas['QuotedOptionResource']): QuotedOption {
 
 function toQuote(wire: Schemas['TripQuoteResponse']): TripQuote {
   return {
+    slot: wire.slot,
     status: wire.status,
     fromPoint: toPoint(wire.from_point),
     toPoint: toPoint(wire.to_point),
@@ -67,6 +69,25 @@ function toQuote(wire: Schemas['TripQuoteResponse']): TripQuote {
     minTripDistanceM: valueOrNull(wire.min_trip_distance_m),
     noCarOption: wire.no_car_option,
     options: wire.options.map(toOption),
+  };
+}
+
+function toDayQuote(wire: Schemas['TripDayQuoteResponse']): TripDayQuote {
+  return {
+    status: wire.status,
+    date: wire.date,
+    fromPoint: toPoint(wire.from_point),
+    toPoint: toPoint(wire.to_point),
+    originHub: toHub(wire.origin_hub),
+    destinationHub: toHub(wire.destination_hub),
+    minTripDistanceM: valueOrNull(wire.min_trip_distance_m),
+    slots: wire.slots.map((item) => ({
+      slot: item.slot,
+      isLast: item.is_last,
+      state: item.state,
+      price: valueOrNull(item.price),
+      cheapest: item.cheapest,
+    })),
   };
 }
 
@@ -149,6 +170,20 @@ export class HttpTripGateway implements TripGateway {
       `${apiRoot}/trip-quotes?${query.toString().replaceAll('%2C', ',')}`,
     );
     return toQuote(body);
+  }
+
+  async quoteDay(
+    pricingVersionId: string,
+    from: GeoPoint | null,
+    to: GeoPoint | null,
+  ): Promise<TripDayQuote> {
+    const query = new URLSearchParams({ pricing_version: pricingVersionId });
+    if (from !== null) query.set('from', latLon(from));
+    if (to !== null) query.set('to', latLon(to));
+    const body = await this.read<Schemas['TripDayQuoteResponse']>(
+      `${apiRoot}/trip-quotes/day?${query.toString().replaceAll('%2C', ',')}`,
+    );
+    return toDayQuote(body);
   }
 
   async routeOptions(

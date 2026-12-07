@@ -192,3 +192,92 @@ def test_a_missing_pricing_version_is_a_validation_problem(results_app: ResultsA
     response = results_app.client.get(URL, params={"from": near("H1")})
 
     problem(response, 422, "validation_failed")
+
+
+DAY_URL = "/api/v1/trip-quotes/day"
+
+
+def get_day(app: ResultsApp, version: str, origin: str | None, destination: str | None) -> Any:
+    params = {"pricing_version": version}
+    if origin is not None:
+        params["from"] = origin
+    if destination is not None:
+        params["to"] = destination
+    return app.client.get(DAY_URL, params=params)
+
+
+def test_the_day_of_a_hub_pair_lists_every_slot_with_its_state_price_and_cheapest(
+    results_app: ResultsApp,
+) -> None:
+    version = results_app.results.finished()
+
+    response = get_day(results_app, version, *CASES["priced"])
+
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["status"], body["date"]) == ("hub_pair", "2025-03-10")
+    assert (body["origin_hub"]["hub_id"], body["destination_hub"]["hub_id"]) == ("H1", "H3")
+    assert body["from_point"]["status"] == "matched"
+    assert body["min_trip_distance_m"] is None
+    [slot] = body["slots"]
+    assert set(slot) == {"slot", "is_last", "state", "price", "cheapest"}
+    assert (slot["slot"], slot["is_last"], slot["state"], slot["cheapest"]) == (
+        "0830",
+        True,
+        "priced",
+        True,
+    )
+    assert set(slot["price"]) == NUMBER_KEYS
+    assert (slot["price"]["unit"], slot["price"]["source"]) == ("chf", "derived")
+    quote = get(results_app, version, *CASES["priced"]).json()
+    bike = [option["price"]["value"] for option in quote["options"] if option["mode"] == "pt_bike"]
+    assert slot["price"]["value"] == pytest.approx(min(bike))
+
+
+def test_the_day_of_a_pair_without_a_bike_option_reads_no_bike_option(
+    results_app: ResultsApp,
+) -> None:
+    version = results_app.results.finished()
+
+    [slot] = get_day(results_app, version, *CASES["no_bike_option"]).json()["slots"]
+
+    assert (slot["state"], slot["price"], slot["cheapest"]) == ("no_bike_option", None, False)
+
+
+@pytest.mark.parametrize(
+    "status", ["one_point", "outside_zone", "no_hub_here", "same_hub", "under_minimum_distance"]
+)
+def test_the_day_of_points_that_are_not_a_hub_pair_names_the_case_and_no_slot(
+    results_app: ResultsApp, status: str
+) -> None:
+    version = results_app.results.finished()
+
+    body = get_day(results_app, version, *CASES[status]).json()
+
+    assert (body["status"], body["slots"]) == (status, [])
+
+
+def test_the_day_of_an_unknown_pricing_version_is_404(results_app: ResultsApp) -> None:
+    problem(
+        get_day(results_app, "geneva-3km.v1.Z", near("H1"), None), 404, "pricing_version_not_found"
+    )
+
+
+def test_the_day_of_a_version_with_no_priced_slot_is_404_no_result(
+    results_app: ResultsApp,
+) -> None:
+    draft = results_app.results.version()
+
+    problem(get_day(results_app, draft, near("H1"), near("H3")), 404, "no_result")
+
+
+def test_the_day_without_a_point_is_422_no_point(results_app: ResultsApp) -> None:
+    version = results_app.results.finished()
+
+    problem(get_day(results_app, version, None, None), 422, "no_point")
+
+
+def test_the_day_of_a_malformed_point_is_422_malformed_point(results_app: ResultsApp) -> None:
+    version = results_app.results.finished()
+
+    problem(get_day(results_app, version, "abc", None), 422, "malformed_point")

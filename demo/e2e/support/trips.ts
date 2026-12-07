@@ -49,16 +49,24 @@ async function firstStopOfHub(
 
 const pointOf = (line: PlaceLine) => `${String(line.lat)},${String(line.lon)}`;
 
-/** The API's quote of two points for a version: its status and the most taken price per mode. */
+/**
+ * The API's quote of two points for a version, at a slot (`HHMM`; the version's first slot with a
+ * result when null): its status and the most taken price per mode.
+ */
 export async function quoteOf(
   request: APIRequestContext,
   pricingVersion: string,
   from: PlaceLine,
   to: PlaceLine,
+  period: string | null = null,
 ): Promise<{ status: string; prices: Record<string, string> }> {
-  const answer = await request.get('/api/v1/trip-quotes', {
-    params: { pricing_version: pricingVersion, from: pointOf(from), to: pointOf(to) },
-  });
+  const params: Record<string, string> = {
+    pricing_version: pricingVersion,
+    from: pointOf(from),
+    to: pointOf(to),
+  };
+  if (period !== null) params.period = period;
+  const answer = await request.get('/api/v1/trip-quotes', { params });
   expect(answer.status()).toBe(200);
   const body = (await answer.json()) as { status: string; options: QuotedOption[] };
   return {
@@ -184,4 +192,70 @@ export async function legLinesOf(
   const option = body.options.find((item) => item.mode === mode && item.most_taken);
   if (option === undefined) throw new Error(`the quote has no ${mode} option`);
   return option.legs.map(legLine);
+}
+
+/** One slot of the trip's day row (`/trip-quotes/day`). */
+export interface DaySlotQuote {
+  slot: string;
+  is_last: boolean;
+  state: 'priced' | 'no_bike_option' | 'not_priced';
+  price: { value: number; unit: string; source: string; group: string } | null;
+  cheapest: boolean;
+}
+
+/** The trip's day row as the API answers it. */
+export interface DayQuote {
+  status: string;
+  date: string | null;
+  origin_hub: QuotedHub | null;
+  destination_hub: QuotedHub | null;
+  min_trip_distance_m: { value: number } | null;
+  slots: DaySlotQuote[];
+}
+
+/** The API's day row of a trip for a version: `from` and `to` are `lat,lon` texts. */
+export async function dayQuoteOf(
+  request: APIRequestContext,
+  pricingVersion: string,
+  from: string | null,
+  to: string | null,
+): Promise<DayQuote> {
+  const params: Record<string, string> = { pricing_version: pricingVersion };
+  if (from !== null) params.from = from;
+  if (to !== null) params.to = to;
+  const answer = await request.get('/api/v1/trip-quotes/day', { params });
+  expect(answer.status()).toBe(200);
+  return (await answer.json()) as DayQuote;
+}
+
+/** The day row of two stop lines. */
+export async function dayRowOf(
+  request: APIRequestContext,
+  pricingVersion: string,
+  from: PlaceLine,
+  to: PlaceLine,
+): Promise<DayQuote> {
+  return dayQuoteOf(request, pricingVersion, pointOf(from), pointOf(to));
+}
+
+/** The first two stops of different hubs whose pair the model offers no bike option on. */
+export async function noBikePair(
+  request: APIRequestContext,
+  instanceVersion: string,
+  pricingVersion: string,
+): Promise<[PlaceLine, PlaceLine]> {
+  const answer = await request.get(`/api/v1/instance-versions/${instanceVersion}/hubs`);
+  const hubs = ((await answer.json()) as { items: { hub_id: string }[] }).items;
+  const stops = await Promise.all(
+    hubs.map((hub) => firstStopOfHub(request, instanceVersion, hub.hub_id)),
+  );
+  for (const from of stops) {
+    for (const to of stops) {
+      if (from.hub_id === to.hub_id) continue;
+      if ((await quoteOf(request, pricingVersion, from, to)).status === 'no_bike_option') {
+        return [from, to];
+      }
+    }
+  }
+  throw new Error('no pair of stops is without a bike option');
 }

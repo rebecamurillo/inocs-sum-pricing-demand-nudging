@@ -3,7 +3,6 @@ import {
   LEG_COLOURS,
   MODE_EDGE_COLOURS,
   NO_CAR_ROUTE,
-  TRAVELLER_NOTES,
   durationLine,
   legStrip,
   makeUp,
@@ -13,6 +12,7 @@ import {
   otherBikeOptions,
   otherBikeOptionsLabel,
   quoteHeading,
+  travellerNotes,
 } from './trip-options';
 import type { QuotedOption, QuotedPoint, TripQuote } from './traveller';
 
@@ -78,13 +78,27 @@ describe('makeUp', () => {
 });
 
 describe('the heading', () => {
-  it('names both hubs for a priced or no-bike-option quote only', () => {
-    expect(quoteHeading(quote({}))).toBe(
-      'Priced between hub H4 (Plainpalais) and hub H18 (Eaux-Vives)',
+  it('names both hubs for a quote whose options show', () => {
+    expect(quoteHeading(quote({}), '0700', 'day')).toBe(
+      'Options for hub H4 → hub H18 · leaving at 07:00',
     );
-    expect(quoteHeading(quote({ status: 'no_bike_option' }))).not.toBeNull();
-    expect(quoteHeading(quote({ status: 'same_hub' }))).toBeNull();
-    expect(quoteHeading(quote({ originHub: null }))).toBeNull();
+    expect(quoteHeading(quote({}), '0830', 'one_period')).toBe(
+      'Options for hub H4 → hub H18 · arriving by 08:30',
+    );
+    for (const status of ['no_bike_option', 'no_route', 'removed_by_quality_check'] as const) {
+      expect(quoteHeading(quote({ status }), '1200', 'day')).toBe(
+        'Options for hub H4 → hub H18 · leaving at 12:00',
+      );
+    }
+    expect(quoteHeading(quote({ status: 'same_hub' }), '0700', 'day')).toBeNull();
+    expect(quoteHeading(quote({ originHub: null }), '0700', 'day')).toBeNull();
+    expect(quoteHeading(quote({}), '0700', 'day')).not.toMatch(/Priced between/);
+  });
+
+  it('names the arriving-by heading at a no-route slot of a migrated version', () => {
+    expect(quoteHeading(quote({ status: 'no_route' }), '0830', 'one_period')).toBe(
+      'Options for hub H4 → hub H18 · arriving by 08:30',
+    );
   });
 });
 
@@ -163,21 +177,28 @@ describe('the other bike options', () => {
 });
 
 describe('the notes and the card-place messages', () => {
-  it('has the three notes in order', () => {
-    expect(TRAVELLER_NOTES).toEqual([
-      "The bike price is the pricing model's price for this option, per bike ride, added to the public transport fare. Durations and legs: trip planner, between the two hubs.",
+  it('has the three notes in order, the first naming the slot', () => {
+    const others = [
       'The pricing model prices a shared bike only together with a public transport trip: a trip by shared bike alone has no option here.',
       'Durations and legs are those of the hub pair: the walk from your point to the hub is not included.',
+    ];
+    expect(travellerNotes('0700', 'day')).toEqual([
+      "The bike price is the pricing model's price for this option, per bike ride, added to the public transport fare. Durations and legs: trip planner, between the two hubs, at 07:00.",
+      ...others,
     ]);
-    expect(TRAVELLER_NOTES.join(' ').toLowerCase()).not.toContain('recommend');
+    expect(travellerNotes('0830', 'one_period')).toEqual([
+      "The bike price is the pricing model's price for this option, per bike ride, added to the public transport fare. Durations and legs: trip planner, between the two hubs, arriving by 08:30.",
+      ...others,
+    ]);
+    expect(travellerNotes('0700', 'day').join(' ').toLowerCase()).not.toContain('recommend');
   });
 
   it('words the missing bike and car options', () => {
-    expect(noBikeOption('B')).toBe(
-      'No bike option offered: the pricing model offers none on this hub pair in Version B.',
+    expect(noBikeOption('B', '1200')).toBe(
+      'No bike option at this time: the pricing model offers none on this hub pair at 12:00 in Version B.',
     );
     expect(NO_CAR_ROUTE).toBe(
-      "No car route: the trip planner's car query failed for this hub pair when the instance was built.",
+      "No car route: the trip planner's car query failed for this hub pair.",
     );
   });
 });
@@ -192,12 +213,6 @@ describe('noPriceMessages', () => {
     ]);
     expect(messages({ status: 'under_minimum_distance', minTripDistanceM: 500 })).toEqual([
       "No model price: hubs H4 and H18 are closer than this instance's minimum trip distance (500 m).",
-    ]);
-    expect(messages({ status: 'removed_by_quality_check' })).toEqual([
-      "No model price: the routes of H4 → H18 were removed when the instance's routes were checked.",
-    ]);
-    expect(messages({ status: 'no_route' })).toEqual([
-      'No model price: the trip planner found no public transport route for H4 → H18 when the instance was built.',
     ]);
   });
 
@@ -226,8 +241,15 @@ describe('noPriceMessages', () => {
     ).toEqual(['Point A is outside the 3 km zone of Geneva 3 km v1.']);
   });
 
-  it('says nothing for priced, one point and no hub here', () => {
-    for (const status of ['priced', 'one_point', 'no_hub_here', 'no_bike_option'] as const) {
+  it('says nothing for priced, one point, no hub here, and a pair removed or with no route', () => {
+    for (const status of [
+      'priced',
+      'one_point',
+      'no_hub_here',
+      'no_bike_option',
+      'removed_by_quality_check',
+      'no_route',
+    ] as const) {
       expect(messages({ status })).toEqual([]);
     }
   });
