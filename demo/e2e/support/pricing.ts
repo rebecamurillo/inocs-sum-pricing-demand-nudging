@@ -273,9 +273,41 @@ export interface DayAnswer {
     lowest: { price: DayNumberAnswer; slot: string | null; at_lowest_allowed: boolean | null };
     highest: { price: DayNumberAnswer; slot: string | null };
     car_share_change: DayNumberAnswer;
-    profit: { model: DayNumberAnswer; flat: DayNumberAnswer; change: DayNumberAnswer };
+    profit: DayComparisonAnswer;
+    ridership: DayComparisonAnswer;
+    mean_price_paid: DayComparisonAnswer;
     slots: { slot: string }[];
   } | null;
+  compute_time: ComputeTimeAnswer;
+}
+
+/** A day figure with the model's prices, with the flat price and the change, model − flat. */
+export interface DayComparisonAnswer {
+  model: DayNumberAnswer;
+  flat: DayNumberAnswer;
+  change: DayNumberAnswer;
+}
+
+/** A step's time in one run: `reused` a step kept from an earlier run, `none` a step not run. */
+export interface ComputeCellAnswer {
+  state: 'done' | 'reused' | 'failed' | 'none';
+  seconds: number;
+}
+
+/** The compute time of every run of a version, `GET …/day`'s `compute_time` (story h3-2). */
+export interface ComputeTimeAnswer {
+  rows: {
+    slot: string;
+    run_id: string;
+    cells: Record<
+      'routes' | 'travellers_and_bikes' | 'pricing_model' | 'traveller_simulation',
+      ComputeCellAnswer
+    >;
+    instance_building: number;
+    total: number;
+  }[];
+  totals: { runs: number; instance_building: number; total: number };
+  instance_build: { finished_on: string; seconds: number } | null;
 }
 
 /** Reads the day of a pricing version (`GET /api/v1/pricing-versions/{id}/day`). */
@@ -283,6 +315,33 @@ export async function readDay(request: APIRequestContext, id: string): Promise<D
   const answer = await request.get(`/api/v1/pricing-versions/${id}/day`);
   expect(answer.status()).toBe(200);
   return (await answer.json()) as DayAnswer;
+}
+
+/** One cell of the hub pair × slot table: a slot's mean bike price of the pair, or why it has none. */
+export interface HubPairSlotCellAnswer {
+  slot: string;
+  state: 'priced' | 'no_bike_option' | 'not_priced';
+  mean_bike_price: { value: number | null } | null;
+}
+
+/** `GET …/hub-pair-slot-prices` (story h3-2): every candidate hub pair at every slot. */
+export interface HubPairSlotPricesAnswer {
+  slots: string[];
+  pairs: {
+    origin_hub: { id: string; name: string };
+    destination_hub: { id: string; name: string };
+    cells: HubPairSlotCellAnswer[];
+  }[];
+}
+
+/** Reads the hub pair × slot prices of a version (`GET /api/v1/pricing-versions/{id}/hub-pair-slot-prices`). */
+export async function readHubPairSlotPrices(
+  request: APIRequestContext,
+  id: string,
+): Promise<HubPairSlotPricesAnswer> {
+  const answer = await request.get(`/api/v1/pricing-versions/${id}/hub-pair-slot-prices`);
+  expect(answer.status()).toBe(200);
+  return (await answer.json()) as HubPairSlotPricesAnswer;
 }
 
 /** Starts a version with these goals and runs it to its result; returns its id and letter. */

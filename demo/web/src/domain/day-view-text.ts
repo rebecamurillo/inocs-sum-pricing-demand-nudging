@@ -3,12 +3,29 @@
  * § 10.1, and the pure rules it reads. Every day figure is read from the API's `day_figures`
  * (ride-weighted, computed by the demonstrator), never averaged here.
  */
-import type { Day, DayNumber, DayOption, DayOptionLeg, DaySlot } from './day';
+import { solverStatusText } from './advanced-text';
+import type {
+  Day,
+  DayComparison,
+  DayComputeCell,
+  DayComputeRow,
+  DayComputeTime,
+  DayComputeTotals,
+  DayInstanceBuild,
+  DayModalSplit,
+  DayNumber,
+  DayOption,
+  DayOptionLeg,
+  DaySlot,
+  DaySlotSummary,
+} from './day';
 import { DAY_RUN_NOTE, NOT_COMPUTED_YET } from './day-run-text';
 import { dateOption, everyLabel } from './day-text';
 import { groupThousands } from './l1-text';
 import { pricingBreadcrumb } from './pricing-goals-text';
+import type { ModeCounts } from './pricing-result';
 import { formatAmount, roundHalfAway } from './result-text';
+import { formatDuration } from './run-text';
 import { slotTime } from './slot-text';
 
 export { NOT_COMPUTED_YET };
@@ -439,3 +456,378 @@ export const NEVER_ON_THIS_SCREEN = [
   'carried over',
   'weekday',
 ] as const;
+
+// ---- level 2 (story h3-4) ---------------------------------------------------------------------------
+
+export const DAY_MODAL_TITLE = 'Modal split over the day';
+
+export function dayFlatBarText(flatPrice: number): string {
+  return `With a flat price ${priceText(flatPrice)} CHF`;
+}
+
+export function dayModelBarText(letter: string): string {
+  return `With Version ${letter}'s prices`;
+}
+
+export function dayModalSource(n: number): string {
+  return carShareSource(n);
+}
+
+/**
+ * The day's travellers per mode under one price scheme, summed by the API over the summarised
+ * slots, for L-3's stacked bar; null without them.
+ */
+export function dayModeCounts(split: DayModalSplit): ModeCounts | null {
+  const count = (mode: string) => split.travellers?.[mode]?.value ?? null;
+  const ptBike = count('pt_bike');
+  const ptOnly = count('pt_only');
+  const car = count('car');
+  if (ptBike === null || ptOnly === null || car === null) return null;
+  return { car, ptOnly, ptBike };
+}
+
+export const DAY_AGAINST_FLAT_TITLE = 'The day against the flat price';
+
+export function dayAgainstFlatHeaders(letter: string, flatPrice: number): readonly string[] {
+  return [
+    '',
+    `With Version ${letter}'s prices`,
+    `With the flat price ${priceText(flatPrice)}`,
+    'Change',
+  ];
+}
+
+export function dayAgainstFlatSource(n: number): string {
+  return profitSource(n);
+}
+
+export interface AgainstFlatRow {
+  readonly label: string;
+  readonly model: string;
+  readonly flat: string;
+  /** The model's figure − the flat figure, signed; null when it cannot be printed. */
+  readonly change: { readonly text: string; readonly ink: ChangeInk } | null;
+}
+
+const AGAINST_FLAT = [
+  {
+    label: 'Profit',
+    pick: (figures: NonNullable<Day['dayFigures']>) => figures.profit,
+    text: (value: number) => `${formatAmount(value, 0)} CHF`,
+    digits: 0,
+    favour: true,
+  },
+  {
+    label: 'Ridership',
+    pick: (figures: NonNullable<Day['dayFigures']>) => figures.ridership,
+    text: (value: number) => formatAmount(value, 0),
+    digits: 0,
+    favour: true,
+  },
+  {
+    label: 'Mean bike price paid',
+    pick: (figures: NonNullable<Day['dayFigures']>) => figures.meanPricePaid,
+    text: (value: number) => `${priceText(value)} CHF`,
+    digits: 2,
+    // A higher price paid is no gain in itself: always in the ink colour.
+    favour: false,
+  },
+] as const;
+
+/**
+ * Profit, ridership and mean bike price paid: with the model's prices, with the flat price and the
+ * change (model − flat, as `day_figures` answers it), signed except a change that is zero as
+ * printed; "—" for a figure the answer leaves out; "not computed yet" with no summarised slot.
+ */
+export function dayAgainstFlatRows(day: Pick<Day, 'dayFigures'>): AgainstFlatRow[] {
+  const figures = day.dayFigures;
+  return AGAINST_FLAT.map((row) => {
+    if (figures === null) {
+      return { label: row.label, model: NOT_COMPUTED_YET, flat: NOT_COMPUTED_YET, change: null };
+    }
+    const comparison: DayComparison | undefined = row.pick(figures);
+    const text = (value: number | null | undefined) =>
+      value === null || value === undefined ? '—' : row.text(value);
+    const change = comparison?.change.value ?? null;
+    let signed: AgainstFlatRow['change'] = null;
+    if (change !== null) {
+      const found = signedChange(change, row.digits, 'up');
+      signed = row.favour ? found : { text: found.text, ink: 'ink' };
+    }
+    return {
+      label: row.label,
+      model: text(comparison?.model.value),
+      flat: text(comparison?.flat.value),
+      change: signed,
+    };
+  });
+}
+
+export const STATIONS_TITLE = 'Stations empty or full, per slot';
+export const STATIONS_FLAT_TEXT = 'with the flat price';
+/** ARCHITECTURE.md § 10.1's wording, in place of UX-SPEC's "… each slot draws its own bikes.". */
+export const STATIONS_CAPTION = 'Never added up over the day: each slot is simulated alone.';
+
+export function stationsModelText(letter: string): string {
+  return modelBarText(letter);
+}
+
+/** The word of a slot that has no figures: "not priced", "not computed yet", "○ waiting", "● running again". */
+function slotGapLabel(item: Pick<DaySlot, 'state'>): string | null {
+  switch (item.state) {
+    case 'summarised':
+      return null;
+    case 'not_summarised':
+      return NOT_COMPUTED_YET;
+    case 'not_priced':
+      return NOT_PRICED;
+    case 'waiting_again':
+      return WAITING_AGAIN;
+    case 'running_again':
+      return RUNNING_AGAIN;
+  }
+}
+
+const numberOf = (summary: DaySlotSummary | null, name: string): number | null =>
+  summary?.numbers[name]?.value ?? null;
+
+const sumOf = (summary: DaySlotSummary | null, names: readonly string[]): number | null => {
+  let total = 0;
+  for (const name of names) {
+    const value = numberOf(summary, name);
+    if (value === null) return null;
+    total += value;
+  }
+  return total;
+};
+
+const modelStations = (summary: DaySlotSummary | null) =>
+  sumOf(summary, ['model_prices_stations_empty', 'model_prices_stations_full']);
+const flatStations = (summary: DaySlotSummary | null) =>
+  sumOf(summary, ['flat_stations_empty', 'flat_stations_full']);
+
+export interface StationsColumn {
+  readonly slot: string;
+  readonly time: string;
+  readonly gapLabel: string | null;
+  /** Stations empty or full at the end of the slot's run with the model's prices; null without. */
+  readonly model: number | null;
+  readonly flat: number | null;
+}
+
+/** One column per slot, each slot alone: the stations are never added up over the day (AC-7). */
+export function stationsColumns(day: Pick<Day, 'slots'>): StationsColumn[] {
+  return day.slots.map((item) => {
+    const gapLabel = slotGapLabel(item);
+    const summary = gapLabel === null ? item.summary : null;
+    return {
+      slot: item.slot,
+      time: slotTime(item.slot),
+      gapLabel,
+      model: modelStations(summary),
+      flat: flatStations(summary),
+    };
+  });
+}
+
+export function stationsTableHeaders(letter: string): readonly string[] {
+  return ['Slot', stationsModelText(letter), STATIONS_FLAT_TEXT];
+}
+
+const countText = (value: number | null) => (value === null ? '—' : groupThousands(value));
+
+export function stationsTableRows(day: Pick<Day, 'slots'>): string[][] {
+  return stationsColumns(day).map((column) =>
+    column.gapLabel === null
+      ? [column.time, countText(column.model), countText(column.flat)]
+      : [column.time, column.gapLabel, ''],
+  );
+}
+
+// ---- the compute time (story h3-4) ------------------------------------------------------------------
+
+export const COMPUTE_TIME_TITLE = 'Compute time, every run';
+
+export function computeTotalLine(seconds: number): string {
+  return `total: ${formatDuration(seconds)}`;
+}
+
+/** The header groups over the columns, with the number of columns each spans. */
+export const COMPUTE_GROUPS: readonly { readonly label: string; readonly span: number }[] = [
+  { label: '', span: 1 },
+  { label: 'Instance building', span: 3 },
+  { label: 'Model run', span: 2 },
+  { label: '', span: 1 },
+];
+
+/** "Travellers and bikes" is one column (ARCHITECTURE.md § 10.1). */
+export const COMPUTE_HEADERS: readonly string[] = [
+  'Slot',
+  'Routes (trip planner)',
+  'Travellers and bikes',
+  'Instance building',
+  'Pricing model',
+  'Simulation',
+  'Total',
+];
+
+export const REUSED = 'reused';
+export const FAILED = 'failed';
+
+/** `done` its time; `reused` "reused"; `failed` its spent time and "failed" ("0 s · failed" when never started); `none` "—". */
+export function computeCellText(cell: DayComputeCell): string {
+  switch (cell.state) {
+    case 'done':
+      return formatDuration(cell.seconds);
+    case 'reused':
+      return REUSED;
+    case 'failed':
+      return `${formatDuration(cell.seconds)} · ${FAILED}`;
+    case 'none':
+      return '—';
+  }
+}
+
+/** The sum of the two instance-building steps: "—" when neither ran, "reused" when both were kept. */
+function instanceBuildingText(row: DayComputeRow): string {
+  const states = [row.routes.state, row.travellersAndBikes.state];
+  if (states.every((state) => state === 'none')) return '—';
+  if (states.every((state) => state === 'reused')) return REUSED;
+  return formatDuration(row.instanceBuilding);
+}
+
+/** One row per (slot, run), labelled by the slot time: a slot run twice has two rows. */
+export function computeRows(compute: Pick<DayComputeTime, 'rows'>): string[][] {
+  return compute.rows.map((row) => [
+    slotTime(row.slot),
+    computeCellText(row.routes),
+    computeCellText(row.travellersAndBikes),
+    instanceBuildingText(row),
+    computeCellText(row.pricingModel),
+    computeCellText(row.simulation),
+    formatDuration(row.total),
+  ]);
+}
+
+/** "Total, {n} runs" and the sums, a failed attempt counted. */
+export function computeTotalsRow(totals: DayComputeTotals): string[] {
+  return [
+    `Total, ${String(totals.runs)} runs`,
+    formatDuration(totals.routes),
+    formatDuration(totals.travellersAndBikes),
+    formatDuration(totals.instanceBuilding),
+    formatDuration(totals.pricingModel),
+    formatDuration(totals.simulation),
+    formatDuration(totals.total),
+  ];
+}
+
+/** The note under the table; " on {date} in {t}" only with a city instance build. */
+export function computeNote(instanceBuild: DayInstanceBuild | null): string {
+  const when =
+    instanceBuild === null
+      ? ''
+      : ` on ${dateOption(instanceBuild.finishedOn)} in ${formatDuration(instanceBuild.seconds)}`;
+  return `One run per time slot. Instance building (routes, travellers, bikes for the slot) and the model run are shown apart; a step whose result came from an earlier run reads "reused" in place of its time. The city instance itself (stops, stations, hubs) was built once${when} and is shared by every version: not counted here.`;
+}
+
+// ---- the Advanced view (story h3-4) ------------------------------------------------------------------
+
+export const SLOT_BY_SLOT_HEADERS: readonly string[] = [
+  'Slot',
+  'Demand',
+  'Mean bike price',
+  'Lowest – highest',
+  'Car share change',
+  'Empty or full · flat',
+];
+
+const priceOrDash = (value: number | null) => (value === null ? '—' : priceText(value));
+
+/**
+ * One row per slot; the last slot "· departures at {time} only" (none for a migrated version); a
+ * slot with no figures reads its word in every figure cell.
+ */
+export function slotBySlotRows(day: Pick<Day, 'slots' | 'origin' | 'dayFigures'>): string[][] {
+  const changes = new Map(
+    (day.dayFigures?.slots ?? []).map((item) => [item.slot, item.carShareChange.value]),
+  );
+  return day.slots.map((item, index) => {
+    const time = slotTime(item.slot);
+    const last = index === day.slots.length - 1 && day.origin !== 'one_period';
+    const head = [last ? `${time} · departures at ${time} only` : time, `${String(item.level)}%`];
+    const gapLabel = slotGapLabel(item);
+    if (gapLabel !== null) return [...head, gapLabel, gapLabel, gapLabel, gapLabel];
+    const min = numberOf(item.summary, 'bike_price_min');
+    const max = numberOf(item.summary, 'bike_price_max');
+    const change = changes.get(item.slot) ?? null;
+    const model = modelStations(item.summary);
+    const flat = flatStations(item.summary);
+    return [
+      ...head,
+      priceOrDash(slotMean(item)),
+      min === null || max === null ? '—' : `${priceText(min)} – ${priceText(max)}`,
+      change === null ? '—' : `${signedChange(change, 1, 'down').text} pts`,
+      model === null && flat === null ? '—' : `${countText(model)} · ${countText(flat)}`,
+    ];
+  });
+}
+
+export const RELIABILITY_HEADING = 'Reliability';
+
+export function reliabilityHeaders(day: Pick<Day, 'slots'>): readonly string[] {
+  return [RELIABILITY_HEADING, ...day.slots.map((item) => slotTime(item.slot))];
+}
+
+const RELIABILITY_ROWS: readonly (readonly [string, (summary: DaySlotSummary) => string])[] = [
+  [
+    'Failed trip-planner queries',
+    (summary) => countText(numberOf(summary, 'failed_trip_planner_queries')),
+  ],
+  [
+    'Solver status · gap',
+    (summary) => {
+      const gap = numberOf(summary, 'gap_pct');
+      const status =
+        summary.solverStatusName === undefined ? '—' : solverStatusText(summary.solverStatusName);
+      return `${status} · ${gap === null ? '—' : `${formatAmount(gap, 1)} %`}`;
+    },
+  ],
+  [
+    'Rides priced under cost',
+    (summary) => {
+      const share = numberOf(summary, 'rides_under_cost_share');
+      return share === null ? '—' : `${formatAmount(share * 100, 1)} %`;
+    },
+  ],
+  [
+    'Displaced · unserved travellers',
+    (summary) =>
+      `${countText(numberOf(summary, 'model_prices_displaced'))} · ${countText(numberOf(summary, 'model_prices_unserved'))}`,
+  ],
+  [
+    'Hub pairs with a bike option',
+    (summary) => countText(numberOf(summary, 'hub_pairs_with_bike_option')),
+  ],
+];
+
+/** The five rows of PRD § 4.3 E, one column per slot; "—" for a slot with no summary. */
+export function reliabilityRows(day: Pick<Day, 'slots'>): string[][] {
+  return RELIABILITY_ROWS.map(([label, read]) => [
+    label,
+    ...day.slots.map((item) =>
+      item.state === 'summarised' && item.summary !== null ? read(item.summary) : '—',
+    ),
+  ]);
+}
+
+/** {p}: the hub pairs of the hub pair × slot table, "—" until it is read; {s}: the slots. */
+export function hubPairSlotLink(pairs: number | null, slots: number): string {
+  const p = pairs === null ? '—' : groupThousands(pairs);
+  return `Mean bike price per hub pair and slot (${p} hub pairs × ${groupThousands(slots)} slots) →`;
+}
+
+/** The card's one action: open the selected slot in Results per time slot. */
+export function openSlotAction(slot: string): string {
+  return `Open ${slotTime(slot)} · results per time slot`;
+}

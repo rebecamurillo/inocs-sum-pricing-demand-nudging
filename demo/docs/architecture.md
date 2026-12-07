@@ -974,6 +974,26 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   the history entry with `?period={HHMM}`; a double-click opens that slot's result route. Both
   charts keep 13 slots on one line at 1024 px (with Aa too) and scroll 25 sideways there with the
   selected column kept in view; transitions stop under `prefers-reduced-motion`.
+  Below the modal split per slot, `DayView` shows level 2 — "Modal split over the day" (L-3's
+  `StackedBar`s on one scale, from `day_figures.modal_split_*.travellers`) and "The day against the
+  flat price" (profit, ridership, mean bike price paid, each model, flat and the signed change of
+  `day_figures`) side by side, then "Stations empty or full, per slot" (paired bars per slot and
+  its Table, never a day total) — then "Compute time, every run" from the day's `compute_time`
+  (`DayComputeTime` of `domain/day.ts`: one row per (slot, run), "reused", "failed", the totals and
+  the note on the city instance build). With the Advanced view on it adds the slot-by-slot table,
+  the reliability table (solver status in `solverStatusText` words) and the link "Mean bike price
+  per hub pair and slot ({p} hub pairs × {s} slots) →", which opens and closes
+  `HubPairSlotTable` under it: a table, no chart, styled by `HubPairTable.module.css` and sorted by
+  the generic `sortRows`/`nextSort` of `domain/hub-pair-table.ts`, its rows and cells pure
+  functions of `domain/hub-pair-slot-table.ts`. `PricingGateway.hubPairSlotPrices` reads `GET
+  …/hub-pair-slot-prices` (`null` on 404 and 409 `no_result`) through `useHubPairSlotPrices`,
+  enabled when the link first renders and never read again (no refetch, no retry; invalidated
+  only when a followed run changes state): {p} is its pair count, "—" while it is read or when the
+  read fails, and the panel shows that same answer, or its loading or error line, on every open.
+  These tables keep 13 slots at 1024 px, their cells wrapping between words, and scroll sideways
+  inside their box above that (25 slots, or 13 with Aa). The card's foot has one action, "Open
+  {slot} · results per time slot", which opens the selected slot's result route. Every string of
+  these parts is a pure function of `domain/day-view-text.ts`.
 - Reading the result (L-3). `GET /pricing-versions/{id}/result` is read through
   `PricingGateway.result` (`null` on the API's 404 `no_result`; `HttpPricingGateway` maps the
   generated `PricingResultResponse` to the domain type `domain/pricing-result.ts`, which holds only

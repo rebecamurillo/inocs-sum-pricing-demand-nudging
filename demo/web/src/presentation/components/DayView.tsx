@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { Day } from '../../domain/day';
 import {
+  columnKind,
   dayCaption,
   leadChart,
   leadTableRows,
@@ -14,8 +15,18 @@ import {
 } from '../../domain/day-chart';
 import { AC14_SENTENCE } from '../../domain/day-text';
 import {
+  COMPUTE_GROUPS,
+  COMPUTE_HEADERS,
+  COMPUTE_TIME_TITLE,
+  DAY_AGAINST_FLAT_TITLE,
+  DAY_MODAL_TITLE,
   DAY_NOTE,
   DAY_VIEW_TITLE,
+  NOT_COMPUTED_YET,
+  SLOT_BY_SLOT_HEADERS,
+  STATIONS_CAPTION,
+  STATIONS_FLAT_TEXT,
+  STATIONS_TITLE,
   DEMAND_ROW,
   FLAT_PRICE_LABEL,
   LEAD_CHART_SOURCE,
@@ -29,10 +40,22 @@ import {
   TABLE,
   WHAT_IS_PRICED_LEAD,
   WHAT_IS_PRICED_REST,
+  computeNote,
+  computeRows,
+  computeTotalLine,
+  computeTotalsRow,
+  dayAgainstFlatHeaders,
+  dayAgainstFlatRows,
+  dayAgainstFlatSource,
+  dayFlatBarText,
+  dayModalSource,
+  dayModeCounts,
+  dayModelBarText,
   dayScope,
   dayTiles,
   dayTitle,
   flatBarText,
+  hubPairSlotLink,
   insightSecondLine,
   insightSentence,
   legendFlat,
@@ -40,19 +63,28 @@ import {
   modalSplitTitle,
   modalTableHeaders,
   modelBarText,
+  openSlotAction,
   priceText,
+  reliabilityHeaders,
+  reliabilityRows,
+  slotBySlotRows,
+  stationsColumns,
+  stationsModelText,
+  stationsTableHeaders,
+  stationsTableRows,
   type DayTile,
 } from '../../domain/day-view-text';
-import { versionTag } from '../../domain/l1-text';
-import { MODES } from '../../domain/pricing-result';
+import { groupThousands, versionTag } from '../../domain/l1-text';
+import { MODES, sumModes } from '../../domain/pricing-result';
 import { pricingVersionId } from '../../domain/pricing-version';
 import { NO_STORED_RESULT, formatAmount } from '../../domain/result-text';
 import type { LabRoute } from '../../domain/route';
 import { useInstanceView } from '../hooks/useCityInstances';
-import { usePricingDay } from '../hooks/usePricingVersions';
+import { useHubPairSlotPrices, usePricingDay } from '../hooks/usePricingVersions';
+import { HubPairSlotTable, type HubPairSlotState } from './HubPairSlotTable';
 import { LoadingCard } from './LoadingCard';
 import { SourceTag } from './SourceTag';
-import { Legend } from './StackedBars';
+import { BarList, Legend, StackedBar } from './StackedBars';
 import styles from './DayView.module.css';
 
 interface DayViewProps {
@@ -60,7 +92,7 @@ interface DayViewProps {
   readonly instanceId: string;
   readonly number: number;
   readonly letter: string;
-  /** The Advanced view switch: S-3 has no advanced part yet; the props match the result view's. */
+  /** The Advanced view switch: the slot-by-slot table, the reliability table and the hub pair × slot table. */
   readonly advancedView: boolean;
   /** The link's `?period=`: the selected slot when it names a priced slot. */
   readonly period: string | null;
@@ -402,6 +434,356 @@ function ModalSplitView({ day }: { readonly day: Day }) {
   );
 }
 
+/** A panel with no Table switch: its title, its tag and its content. */
+function Section({
+  title,
+  aside,
+  className,
+  children,
+}: {
+  readonly title: string;
+  readonly aside?: ReactNode;
+  readonly className?: string;
+  readonly children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <section className={[styles.panel, className].join(' ').trim()} aria-labelledby={id}>
+      <div className={styles.panelHead}>
+        <h3 id={id} className={styles.panelTitle}>
+          {title}
+        </h3>
+        {aside !== undefined && <span className={styles.panelAside}>{aside}</span>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Level 2, left: the day's two stacked bars on one scale, the flat price first (L-3's bars). */
+function DayModalSplit({ day }: { readonly day: Day }) {
+  const figures = day.dayFigures;
+  const flat = figures === null ? null : dayModeCounts(figures.modalSplitFlat);
+  const model = figures === null ? null : dayModeCounts(figures.modalSplitModel);
+  return (
+    <Section
+      title={DAY_MODAL_TITLE}
+      aside={<SourceTag kind="simulation" />}
+      className={styles.half}
+    >
+      {flat === null || model === null ? (
+        <p className={styles.caption}>{figures === null ? NOT_COMPUTED_YET : '—'}</p>
+      ) : (
+        <>
+          <BarList label={DAY_MODAL_TITLE}>
+            <StackedBar
+              label={dayFlatBarText(day.flatPrice)}
+              counts={flat}
+              total={Math.max(sumModes(flat), sumModes(model))}
+            />
+            <StackedBar
+              label={dayModelBarText(day.letter)}
+              counts={model}
+              total={Math.max(sumModes(flat), sumModes(model))}
+            />
+          </BarList>
+          <Legend />
+        </>
+      )}
+      <p className={styles.caption}>{dayModalSource(figures?.runs ?? 0)}</p>
+    </Section>
+  );
+}
+
+/** Level 2, right: profit, ridership and mean bike price paid against the flat price. */
+function DayAgainstFlat({ day }: { readonly day: Day }) {
+  const headers = dayAgainstFlatHeaders(day.letter, day.flatPrice);
+  return (
+    <Section
+      title={DAY_AGAINST_FLAT_TITLE}
+      aside={<SourceTag kind="simulation" />}
+      className={styles.half}
+    >
+      <div className={styles.tableBox}>
+        <table className={styles.table}>
+          <thead>
+            <tr>
+              {headers.map((header, at) =>
+                at === 0 ? (
+                  <td key="label" />
+                ) : (
+                  <th key={header} scope="col">
+                    {header}
+                  </th>
+                ),
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {dayAgainstFlatRows(day).map((row) => (
+              <tr key={row.label}>
+                <th scope="row" className={styles.rowHead}>
+                  {row.label}
+                </th>
+                <td>{row.model}</td>
+                <td>{row.flat}</td>
+                <td>
+                  {row.change === null ? (
+                    '—'
+                  ) : (
+                    <span data-ink={row.change.ink}>{row.change.text}</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className={styles.caption}>{dayAgainstFlatSource(day.dayFigures?.runs ?? 0)}</p>
+    </Section>
+  );
+}
+
+/** Paired bars per slot, model and flat, each slot alone: never a total over the day (AC-7). */
+function StationsChart({ day }: { readonly day: Day }) {
+  const columns = stationsColumns(day);
+  const top = Math.max(1, ...columns.flatMap((column) => [column.model ?? 0, column.flat ?? 0]));
+  const modelText = stationsModelText(day.letter);
+  const bar = (time: string, label: string, value: number | null, pale: boolean) =>
+    value === null ? null : (
+      <span
+        className={styles.stationBar}
+        data-pale={pale ? 'true' : 'false'}
+        role="img"
+        aria-label={`${time} ${label}: ${groupThousands(value)}`}
+      >
+        <span aria-hidden="true" className={styles.stationValue}>
+          {groupThousands(value)}
+        </span>
+        <span className={styles.stationFill} style={{ height: pct((100 * value) / top) }} />
+      </span>
+    );
+  return (
+    <>
+      <span className={styles.barKeys}>
+        <span>
+          <span className={styles.keyFull} aria-hidden="true" />
+          {modelText}
+        </span>
+        <span>
+          <span className={styles.keyPale} aria-hidden="true" />
+          {STATIONS_FLAT_TEXT}
+        </span>
+      </span>
+      <div
+        className={styles.columns}
+        style={{ ['--n' as string]: String(columns.length) }}
+        role="list"
+      >
+        {columns.map((column, at) => {
+          const item = day.slots[at];
+          return (
+            <div key={column.slot} className={styles.modalColumn} role="listitem">
+              <span
+                className={styles.pair}
+                data-kind={item === undefined ? undefined : columnKind(item)}
+              >
+                {column.gapLabel === null ? (
+                  <>
+                    {bar(column.time, modelText, column.model, false)}
+                    {bar(column.time, STATIONS_FLAT_TEXT, column.flat, true)}
+                  </>
+                ) : (
+                  <span className={styles.gapLabel}>{column.gapLabel}</span>
+                )}
+              </span>
+              <span className={styles.time}>{column.time}</span>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+/** "Compute time, every run": one row per (slot, run), the instance building and the model run apart. */
+function ComputeTime({ day }: { readonly day: Day }) {
+  const compute = day.computeTime;
+  if (compute === null) return null;
+  return (
+    <Section
+      title={COMPUTE_TIME_TITLE}
+      aside={<span className={styles.caption}>{computeTotalLine(compute.totals.total)}</span>}
+    >
+      <div className={styles.tableBox}>
+        <table className={styles.table} data-table="compute">
+          <thead>
+            <tr>
+              {COMPUTE_GROUPS.map((group, at) =>
+                group.label === '' ? (
+                  <td key={`blank-${String(at)}`} colSpan={group.span} />
+                ) : (
+                  <th
+                    key={group.label}
+                    scope="colgroup"
+                    colSpan={group.span}
+                    className={styles.group}
+                  >
+                    {group.label}
+                  </th>
+                ),
+              )}
+            </tr>
+            <tr>
+              {COMPUTE_HEADERS.map((header) => (
+                <th key={header} scope="col">
+                  {header}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {computeRows(compute).map((row, at) => (
+              <tr
+                key={`${compute.rows[at]?.slot ?? ''}-${compute.rows[at]?.runId ?? String(at)}`}
+                data-row={compute.rows[at]?.slot}
+              >
+                {row.map((text, column) =>
+                  column === 0 ? (
+                    <th key="slot" scope="row" className={styles.rowHead}>
+                      {text}
+                    </th>
+                  ) : (
+                    <td key={COMPUTE_HEADERS[column] ?? column}>{text}</td>
+                  ),
+                )}
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className={styles.totals}>
+              {computeTotalsRow(compute.totals).map((text, column) =>
+                column === 0 ? (
+                  <th key="label" scope="row" className={styles.rowHead}>
+                    {text}
+                  </th>
+                ) : (
+                  <td key={COMPUTE_HEADERS[column] ?? column}>{text}</td>
+                ),
+              )}
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <p className={styles.caption}>{computeNote(compute.instanceBuild)}</p>
+    </Section>
+  );
+}
+
+/**
+ * A cell's text, its parts joined by " · ": a part with no letter (a count, a price, a share) never
+ * breaks, so a narrow slot column wraps between parts and between words only.
+ */
+function CellText({ text }: { readonly text: string }) {
+  const parts = text.split(' · ');
+  return (
+    <>
+      {parts.map((part, at) => (
+        <Fragment key={`${String(at)}-${part}`}>
+          {at > 0 && ' · '}
+          <span className={/\p{L}/u.test(part) ? undefined : styles.whole}>{part}</span>
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/** A table of rows of texts, its first column the row's name. */
+function TextTable({
+  label,
+  headers,
+  rows,
+}: {
+  readonly label: string;
+  readonly headers: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+}) {
+  return (
+    <div className={styles.tableBox}>
+      <table className={styles.table} aria-label={label} data-table="slots">
+        <thead>
+          <tr>
+            {headers.map((header) => (
+              <th key={header} scope="col">
+                {header}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row[0]}>
+              {row.map((text, column) =>
+                column === 0 ? (
+                  <th key="name" scope="row" className={styles.rowHead}>
+                    {text}
+                  </th>
+                ) : (
+                  <td key={headers[column] ?? column}>
+                    <CellText text={text} />
+                  </td>
+                ),
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/**
+ * The Advanced view's part of S-3: the slot-by-slot table, the reliability table and the link that
+ * opens and closes the hub pair × slot table under it. The prices are read once, when the link
+ * first renders: the link names their count ("—" until read), and the panel shows the same answer.
+ */
+function AdvancedDay({ day, id }: { readonly day: Day; readonly id: string }) {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  const prices = useHubPairSlotPrices(id, true);
+  const pairs = prices.data?.pairs.length ?? null;
+  let state: HubPairSlotState;
+  if (prices.data !== undefined && prices.data !== null)
+    state = { kind: 'ready', prices: prices.data };
+  else if (prices.data === null) state = { kind: 'error', reason: 'no stored result' };
+  else if (prices.error !== null) state = { kind: 'error', reason: prices.error.message };
+  else state = { kind: 'loading' };
+  return (
+    <div className={styles.panel}>
+      <TextTable label="Slot by slot" headers={SLOT_BY_SLOT_HEADERS} rows={slotBySlotRows(day)} />
+      <TextTable
+        label="Reliability"
+        headers={reliabilityHeaders(day)}
+        rows={reliabilityRows(day)}
+      />
+      <p className={styles.linkLine}>
+        <button
+          type="button"
+          className={styles.link}
+          aria-expanded={open}
+          aria-controls={open ? panelId : undefined}
+          onClick={() => {
+            setOpen(!open);
+          }}
+        >
+          {hubPairSlotLink(pairs, day.slots.length)}
+        </button>
+      </p>
+      {open && <HubPairSlotTable id={panelId} state={state} />}
+    </div>
+  );
+}
+
 function DayCard({
   day,
   instanceLabel,
@@ -480,14 +862,50 @@ function DayCard({
       >
         <p className={styles.caption}>{modalSplitCaption(day.letter)}</p>
       </Panel>
+      <div className={styles.level2}>
+        <DayModalSplit day={day} />
+        <DayAgainstFlat day={day} />
+      </div>
+      <Panel
+        title={STATIONS_TITLE}
+        aside={<SourceTag kind="simulation" />}
+        headers={stationsTableHeaders(day.letter)}
+        rows={stationsTableRows(day)}
+        chart={<StationsChart day={day} />}
+      >
+        <p className={styles.caption}>{STATIONS_CAPTION}</p>
+      </Panel>
+      <ComputeTime day={day} />
+      {props.advancedView && (
+        <AdvancedDay day={day} id={pricingVersionId(props.instanceVersionId, props.letter)} />
+      )}
+      {selected !== null && (
+        <div className={styles.foot}>
+          <button
+            type="button"
+            className={styles.primary}
+            onClick={() => {
+              props.onNavigate({
+                kind: 'result',
+                instance,
+                letter: props.letter,
+                period: selected,
+              });
+            }}
+          >
+            {openSlotAction(selected)}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
 /**
  * Results for full day (S-3) of a pricing version with a result: the headline, the price tiles
- * against the flat price, the lead chart and the modal split per slot. No map; nothing here
- * navigates by itself.
+ * against the flat price, the lead chart, the modal split per slot, level 2, the compute time of
+ * every run and, with the Advanced view, the detail behind them; the one action at its foot opens
+ * the selected slot. No map.
  */
 export function DayView(props: DayViewProps) {
   const day = usePricingDay(pricingVersionId(props.instanceVersionId, props.letter));

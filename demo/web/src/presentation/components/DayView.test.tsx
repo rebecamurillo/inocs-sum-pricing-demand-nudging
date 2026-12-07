@@ -9,11 +9,13 @@ import {
   fakePricing,
   sampleDayNotComputed,
   sampleDayRunningAgain,
+  sampleHubPairSlotPrices,
   sampleOnePeriodDay,
 } from '../../application/ports/fake-pricing-gateway';
 import { fakeRunGateway } from '../../application/ports/fake-run-gateway';
 import type { Gateways } from '../../application/ports/gateways';
 import type { Day } from '../../domain/day';
+import type { HubPairSlotPrices } from '../../domain/hub-pair-slot-table';
 import { NEVER_ON_THIS_SCREEN } from '../../domain/day-view-text';
 import { GatewaysProvider } from '../hooks/gateways';
 import { useLabRoute } from '../hooks/useHashRoute';
@@ -41,10 +43,21 @@ function Harness({ advancedView }: { readonly advancedView: boolean }) {
   );
 }
 
-function mount(day: Day | (() => Day), options: { advancedView?: boolean; hash?: string } = {}) {
+function mount(
+  day: Day | (() => Day),
+  options: {
+    advancedView?: boolean;
+    hash?: string;
+    /** `GET …/hub-pair-slot-prices`; by default `sampleHubPairSlotPrices` of the day. */
+    hubPairSlotPrices?: (id: string) => Promise<HubPairSlotPrices | null>;
+  } = {},
+) {
   window.location.hash = options.hash ?? '#/lab/geneva-3km.v1/day/C';
   const { gateway } = fakePricing([], {}, {});
   const read = typeof day === 'function' ? day : () => day;
+  const hubPairSlotPrices = vi.fn(
+    options.hubPairSlotPrices ?? (() => Promise.resolve(sampleHubPairSlotPrices(read()))),
+  );
   const gateways: Gateways = {
     systemStatus: { load: () => Promise.reject(new Error('not called')) },
     layoutPreferences: { load: vi.fn(), save: vi.fn() },
@@ -52,7 +65,7 @@ function mount(day: Day | (() => Day), options: { advancedView?: boolean; hash?:
     basemap: { exists: () => Promise.resolve(false), url: () => '' },
     cityInstances: fakeCityInstances(),
     runs: fakeRunGateway(),
-    pricing: { ...gateway, day: () => Promise.resolve(read()) },
+    pricing: { ...gateway, day: () => Promise.resolve(read()), hubPairSlotPrices },
     trips: emptyTrips,
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -68,6 +81,7 @@ function mount(day: Day | (() => Day), options: { advancedView?: boolean; hash?:
     rerender: (advancedView: boolean) => {
       rendered.rerender(view(advancedView));
     },
+    hubPairSlotPrices,
   };
 }
 
@@ -336,5 +350,322 @@ describe('DayView · the charts', () => {
       const text = document.body.textContent.toLowerCase();
       for (const word of NEVER_ON_THIS_SCREEN) expect(text).not.toContain(word);
     }
+  });
+});
+
+// ---- story h3-4: level 2, the compute time, the Advanced view and the action ----------------------------
+
+const region = (name: string) => screen.getByRole('region', { name });
+const rowTexts = (table: HTMLElement) =>
+  within(table)
+    .getAllByRole('row')
+    .map((row) => row.textContent);
+const LINK = /^Mean bike price per hub pair and slot \(/;
+const link = () => screen.getByRole('button', { name: LINK });
+const panel = () => screen.queryByRole('table', { name: 'Mean bike price per hub pair and slot' });
+
+describe('DayView · level 2', () => {
+  it('compares the day with the flat price side by side, after the modal split per slot', async () => {
+    mount(SAMPLE_DAY);
+    await screen.findByRole('heading', { name: /^Results for full day/ });
+
+    const split = region('Modal split over the day');
+    expect(within(split).getByText('SIMULATION')).toBeVisible();
+    expect(
+      within(split).getByRole('img', { name: /^With a flat price 1\.00 CHF: / }),
+    ).toBeVisible();
+    expect(within(split).getByRole('img', { name: /^With Version C's prices: / })).toBeVisible();
+    expect(within(split).getByRole('list', { name: 'Modes' })).toHaveTextContent(
+      /Car.*Public transport.*Public transport \+ shared bike/,
+    );
+    expect(
+      within(split).getByText(
+        'placeholder choice rule · computed by the demonstrator from 12 independent runs',
+      ),
+    ).toBeVisible();
+
+    const against = region('The day against the flat price');
+    expect(within(against).getByText('SIMULATION')).toBeVisible();
+    expect(rowTexts(within(against).getByRole('table'))).toEqual([
+      "With Version C's pricesWith the flat price 1.00Change",
+      'Profit41 820 CHF38 950 CHF+2 870',
+      'Ridership36 00030 960+5 040',
+      'Mean bike price paid1.02 CHF1.00 CHF+0.02',
+    ]);
+    expect(
+      within(against).getByText('computed by the demonstrator from 12 independent runs'),
+    ).toBeVisible();
+
+    expect(modal().compareDocumentPosition(split) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(split.parentElement).toBe(against.parentElement);
+  });
+
+  it('shows the stations empty or full per slot, paired, a slot not priced a gap, with its Table and never a day total', async () => {
+    const user = userEvent.setup();
+    mount(SAMPLE_DAY);
+    await screen.findByRole('heading', { name: /^Results for full day/ });
+
+    const stations = region('Stations empty or full, per slot');
+    expect(within(stations).getByText('SIMULATION')).toBeVisible();
+    expect(within(stations).getByText("with Version C's prices")).toBeVisible();
+    expect(within(stations).getByText('with the flat price')).toBeVisible();
+    expect(
+      within(stations).getByText('Never added up over the day: each slot is simulated alone.'),
+    ).toBeVisible();
+    expect(
+      within(stations).getByRole('img', { name: "06:00 with Version C's prices: 3" }),
+    ).toBeVisible();
+    expect(
+      within(stations).getByRole('img', { name: '06:00 with the flat price: 7' }),
+    ).toBeVisible();
+    expect(within(stations).getAllByText('not priced')).toHaveLength(1);
+
+    await user.click(within(stations).getByRole('button', { name: 'Table' }));
+    const rows = rowTexts(within(stations).getByRole('table'));
+    expect(rows).toHaveLength(14);
+    expect(rows[0]).toBe("Slotwith Version C's priceswith the flat price");
+    expect(rows[1]).toBe('06:0037');
+    expect(rows[4]).toBe('09:00not priced');
+    // 12 summarised slots × 3 stations would be 36: no total of stations appears.
+    expect(within(stations).queryByText(/\b36\b/)).toBeNull();
+  });
+});
+
+describe('DayView · the compute time', () => {
+  it('has one row per run, a slot run twice on two rows, "reused" and "failed", the totals and the note', async () => {
+    mount(SAMPLE_DAY);
+    await screen.findByRole('heading', { name: /^Results for full day/ });
+
+    const compute = region('Compute time, every run');
+    const computeTime = SAMPLE_DAY.computeTime;
+    if (computeTime === null) throw new Error('no compute time');
+    expect(within(compute).getByText(/^total: /)).toHaveTextContent(
+      /^total: \d+ min \d+ s$|^total: \d+ h \d+ min$/,
+    );
+    const table = within(compute).getByRole('table');
+    const rows = rowTexts(table);
+    expect(rows[0]).toBe('Instance buildingModel run');
+    expect(rows[1]).toBe(
+      'SlotRoutes (trip planner)Travellers and bikesInstance buildingPricing modelSimulationTotal',
+    );
+    expect(rows).toHaveLength(2 + computeTime.rows.length + 1);
+    expect(rows.filter((row) => row.startsWith('07:00'))).toHaveLength(2);
+    expect(rows.filter((row) => row.startsWith('07:00'))[1]).toMatch(/^07:00reusedreusedreused/);
+    expect(rows.find((row) => row.startsWith('09:00'))).toMatch(/7 s · failed—/);
+    expect(rows[rows.length - 1]).toMatch(/^Total, 14 runs/);
+    expect(
+      within(compute).getByText(
+        'One run per time slot. Instance building (routes, travellers, bikes for the slot) and the model run are shown apart; a step whose result came from an earlier run reads "reused" in place of its time. The city instance itself (stops, stations, hubs) was built once on Fri 20 Nov 2026 in 7 min 12 s and is shared by every version: not counted here.',
+      ),
+    ).toBeVisible();
+  });
+
+  it('leaves the date and the time of the city instance build out when there is none', async () => {
+    mount(sampleOnePeriodDay());
+    await screen.findByRole('heading', { name: /^Results for full day/ });
+    expect(
+      within(region('Compute time, every run')).getByText(
+        /was built once and is shared by every version: not counted here\.$/,
+      ),
+    ).toBeVisible();
+  });
+});
+
+describe('DayView · the Advanced view', () => {
+  it('shows none of its three parts with the switch off, and reads nothing for them', async () => {
+    const { hubPairSlotPrices } = mount(SAMPLE_DAY);
+    await screen.findByRole('heading', { name: /^Results for full day/ });
+
+    expect(screen.queryByRole('table', { name: 'Slot by slot' })).toBeNull();
+    expect(screen.queryByRole('table', { name: 'Reliability' })).toBeNull();
+    expect(screen.queryByRole('button', { name: LINK })).toBeNull();
+    expect(hubPairSlotPrices).not.toHaveBeenCalled();
+  });
+
+  it('adds the slot-by-slot table, the reliability table and the link below the compute time', async () => {
+    mount(SAMPLE_DAY, { advancedView: true });
+    await screen.findByRole('heading', { name: /^Results for full day/ });
+
+    const slots = screen.getByRole('table', { name: 'Slot by slot' });
+    const rows = rowTexts(slots);
+    expect(rows[0]).toBe(
+      'SlotDemandMean bike priceLowest – highestCar share changeEmpty or full · flat',
+    );
+    expect(rows[1]).toBe('06:00100%0.880.60 – 1.78−3.5 pts3 · 7');
+    expect(rows[4]).toBe('09:00150%not pricednot pricednot pricednot priced');
+    expect(rows[13]).toMatch(/^18:00 · departures at 18:00 only100%/);
+
+    const reliability = rowTexts(screen.getByRole('table', { name: 'Reliability' }));
+    expect(reliability[0]).toBe(
+      'Reliability06:0007:0008:0009:0010:0011:0012:0013:0014:0015:0016:0017:0018:00',
+    );
+    expect(reliability).toHaveLength(6);
+    expect(reliability[1]).toMatch(/^Failed trip-planner queries000—0/);
+    expect(reliability[2]).toMatch(/^Solver status · gapoptimal · 0\.4 %/);
+    expect(reliability[3]).toMatch(/^Rides priced under cost4\.2 %/);
+    expect(reliability[4]).toMatch(/^Displaced · unserved travellers12 · 3/);
+    expect(reliability[5]).toMatch(/^Hub pairs with a bike option1 690/);
+
+    expect(await screen.findByRole('button', { name: LINK })).toHaveTextContent(
+      'Mean bike price per hub pair and slot (3 hub pairs × 13 slots) →',
+    );
+    const compute = region('Compute time, every run');
+    expect(compute.compareDocumentPosition(slots) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('reads no "only" last-slot text in the slot-by-slot table of a migrated version', async () => {
+    mount(sampleOnePeriodDay(), { advancedView: true });
+    await screen.findByRole('heading', { name: /^Results for full day/ });
+    const rows = rowTexts(screen.getByRole('table', { name: 'Slot by slot' }));
+    expect(rows[1]).toMatch(/^08:30150%1\.00/);
+    expect(screen.queryByText(/departures at .* only/)).toBeNull();
+  });
+});
+
+describe('DayView · the hub pair × slot table', () => {
+  it('opens a sortable table panel under the link and closes it again, with no new route', async () => {
+    const user = userEvent.setup();
+    mount(SAMPLE_DAY, { advancedView: true });
+    await screen.findByRole('heading', { name: /^Results for full day/ });
+    await screen.findByRole('button', { name: /\(3 hub pairs × 13 slots\)/ });
+
+    expect(link()).toHaveAttribute('aria-expanded', 'false');
+    expect(panel()).toBeNull();
+    await user.click(link());
+    expect(link()).toHaveAttribute('aria-expanded', 'true');
+    const table = panel();
+    if (table === null) throw new Error('no panel');
+    expect(link().compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(window.location.hash).toBe('#/lab/geneva-3km.v1/day/C');
+    const controlled = document.getElementById(link().getAttribute('aria-controls') ?? '');
+    expect(controlled).toContainElement(table);
+    expect(controlled?.querySelector('svg, canvas')).toBeNull();
+
+    const rows = rowTexts(table);
+    expect(rows[0]).toBe(
+      'Hub pair06:0007:0008:0009:0010:0011:0012:0013:0014:0015:0016:0017:0018:00',
+    );
+    expect(rows[1]).toMatch(/^hub H4 Bel-Air → hub H9 Plainpalais0\.781\.021\.11not priced0\.87/);
+    expect(rows[2]).toMatch(/^hub H12 Cornavin → hub H31 Carougeno bike option1\.12/);
+    expect(rows).toHaveLength(4);
+
+    const header = (name: string) => within(table).getByRole('button', { name });
+    await user.click(header('Hub pair'));
+    expect(header('Hub pair').closest('th')).toHaveAttribute('aria-sort', 'ascending');
+    expect(
+      rowTexts(table)
+        .slice(1)
+        .map((row) => row.slice(0, 7)),
+    ).toEqual(['hub H12', 'hub H4 ', 'hub H9 ']);
+    await user.click(header('Hub pair'));
+    expect(header('Hub pair').closest('th')).toHaveAttribute('aria-sort', 'descending');
+    expect(
+      rowTexts(table)
+        .slice(1)
+        .map((row) => row.slice(0, 7)),
+    ).toEqual(['hub H9 ', 'hub H4 ', 'hub H12']);
+    await user.click(header('06:00'));
+    expect(header('06:00').closest('th')).toHaveAttribute('aria-sort', 'ascending');
+    // 0.78, 0.98, then the pair with no bike option at 06:00 last.
+    expect(
+      rowTexts(table)
+        .slice(1)
+        .map((row) => row.slice(0, 7)),
+    ).toEqual(['hub H4 ', 'hub H9 ', 'hub H12']);
+
+    await user.click(link());
+    expect(link()).toHaveAttribute('aria-expanded', 'false');
+    expect(panel()).toBeNull();
+  });
+
+  it('reads the prices once, when the link first renders; opening and closing the panel never reads them again', async () => {
+    const user = userEvent.setup();
+    const { hubPairSlotPrices } = mount(SAMPLE_DAY, { advancedView: true });
+    await screen.findByRole('button', { name: /\(3 hub pairs × 13 slots\)/ });
+    expect(hubPairSlotPrices).toHaveBeenCalledTimes(1);
+    expect(hubPairSlotPrices).toHaveBeenCalledWith('geneva-3km.v1.C');
+
+    for (let round = 0; round < 3; round += 1) {
+      await user.click(link());
+      expect(panel()).not.toBeNull();
+      await user.click(link());
+      expect(panel()).toBeNull();
+    }
+    expect(hubPairSlotPrices).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes "—" for the hub pairs while the prices are read, and the open panel says it is reading them', async () => {
+    const user = userEvent.setup();
+    let answer: (prices: HubPairSlotPrices) => void = () => undefined;
+    mount(SAMPLE_DAY, {
+      advancedView: true,
+      hubPairSlotPrices: () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    });
+    await screen.findByRole('heading', { name: /^Results for full day/ });
+
+    expect(link()).toHaveTextContent(
+      'Mean bike price per hub pair and slot (— hub pairs × 13 slots) →',
+    );
+    await user.click(link());
+    expect(screen.getByText('Reading the mean bike price per hub pair and slot.')).toBeVisible();
+    expect(panel()).toBeNull();
+
+    act(() => {
+      answer(sampleHubPairSlotPrices(SAMPLE_DAY));
+    });
+    expect(await screen.findByRole('button', { name: /\(3 hub pairs × 13 slots\)/ })).toBe(link());
+    expect(panel()).not.toBeNull();
+  });
+
+  it('writes "—" for the hub pairs when the prices cannot be read, and the open panel says why', async () => {
+    const user = userEvent.setup();
+    const { hubPairSlotPrices } = mount(SAMPLE_DAY, {
+      advancedView: true,
+      hubPairSlotPrices: () => Promise.reject(new Error('the API answered 500')),
+    });
+    await screen.findByRole('heading', { name: /^Results for full day/ });
+    await vi.waitFor(() => {
+      expect(hubPairSlotPrices).toHaveBeenCalledTimes(1);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(link()).toHaveTextContent(
+      'Mean bike price per hub pair and slot (— hub pairs × 13 slots) →',
+    );
+    await user.click(link());
+    expect(
+      await screen.findByText(
+        'Mean bike price per hub pair and slot could not be read: the API answered 500.',
+      ),
+    ).toBeVisible();
+    expect(panel()).toBeNull();
+    await user.click(link());
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+    expect(hubPairSlotPrices).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('DayView · the action', () => {
+  it('opens the selected slot in Results per time slot, and offers no other action', async () => {
+    const user = userEvent.setup();
+    mount(SAMPLE_DAY, { advancedView: true });
+    await screen.findByRole('heading', { name: /^Results for full day/ });
+
+    expect(
+      screen.getByRole('button', { name: 'Open 06:00 · results per time slot' }),
+    ).toBeVisible();
+    await user.click(slotButton('08:00'));
+    const open = screen.getByRole('button', { name: 'Open 08:00 · results per time slot' });
+    expect(screen.queryByText('Compare versions →')).toBeNull();
+    expect(screen.queryByText('Open in the traveller view')).toBeNull();
+    expect(screen.queryByText(/Compare versions/)).toBeNull();
+
+    await user.click(open);
+    expect(window.location.hash).toBe('#/lab/geneva-3km.v1/result/C?period=0800');
   });
 });

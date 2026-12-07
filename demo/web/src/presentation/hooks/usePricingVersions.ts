@@ -94,6 +94,7 @@ export function usePricingList(instanceVersionId: string | null) {
     void client.invalidateQueries({ queryKey: ['pricing-version'] });
     void client.invalidateQueries({ queryKey: ['pricing-slots'] });
     void client.invalidateQueries({ queryKey: ['pricing-day'] });
+    void client.invalidateQueries({ queryKey: ['hub-pair-slot-prices'] });
     void client.invalidateQueries({ queryKey: ['pricing-result'] });
     void client.invalidateQueries({ queryKey: ['pricing-hub-pairs'] });
     void client.invalidateQueries({ queryKey: ['pricing-hubs'] });
@@ -163,6 +164,28 @@ export function useHubPairResults(id: string | null, period: string | null = nul
     queryKey: hubPairResultsKey(id, period),
     queryFn: () => pricing.hubPairResults(id ?? '', period),
     enabled: id !== null,
+    retry: false,
+  });
+}
+
+export const pricingHubPairSlotPricesKey = (id: string | null) =>
+  ['hub-pair-slot-prices', id] as const;
+
+/**
+ * The hub pair × slot prices of Results for full day's Advanced view (`GET …/hub-pair-slot-prices`),
+ * read once per version: enabled when the link that names their count first renders, never read
+ * again (no refetch, no retry), so opening and closing the panel uses the same answer.
+ */
+export function useHubPairSlotPrices(id: string | null, enabled: boolean) {
+  const { pricing } = useGateways();
+  return useQuery({
+    queryKey: pricingHubPairSlotPricesKey(id),
+    queryFn: () => pricing.hubPairSlotPrices(id ?? ''),
+    enabled: enabled && id !== null,
+    staleTime: Infinity,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     retry: false,
   });
 }
@@ -237,6 +260,7 @@ export function usePricingRunSync(run: Run | null) {
     void client.invalidateQueries({ queryKey: ['pricing-version'] });
     void client.invalidateQueries({ queryKey: ['pricing-slots'] });
     void client.invalidateQueries({ queryKey: ['pricing-day'] });
+    void client.invalidateQueries({ queryKey: ['hub-pair-slot-prices'] });
     void client.invalidateQueries({ queryKey: ['pricing-result'] });
     void client.invalidateQueries({ queryKey: ['pricing-hub-pairs'] });
     void client.invalidateQueries({ queryKey: ['pricing-hubs'] });

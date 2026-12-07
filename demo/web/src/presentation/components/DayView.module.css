@@ -512,6 +512,149 @@
   font-weight: 700;
 }
 
+/* ---- level 2: two panels side by side, stacked when the card is narrow ---- */
+
+.level2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 0.75rem;
+}
+
+.level2 > .panel {
+  min-width: 0;
+}
+
+@container (max-width: 44rem) {
+  .level2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.half {
+  overflow-wrap: anywhere;
+}
+
+.rowHead {
+  text-align: left;
+}
+
+.table .rowHead {
+  text-align: left;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.group {
+  text-align: center;
+  border-bottom: 2px solid var(--line);
+}
+
+.table th.group {
+  text-align: center;
+}
+
+.totals th,
+.totals td {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* The stations per slot: a model bar and a flat bar in each column, each with its number. */
+.stationBar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  width: 40%;
+  height: 100%;
+}
+
+.stationValue {
+  font-size: 0.85em;
+  line-height: 1.2;
+}
+
+.stationFill {
+  display: block;
+  width: 100%;
+  min-height: 1px;
+  background: var(--ink-2);
+  border-radius: 2px 2px 0 0;
+}
+
+.stationBar[data-pale='true'] .stationFill {
+  opacity: 0.4;
+}
+
+/*
+ * The slot-by-slot and reliability tables, at the size of the charts' slot rows: 13 slot columns
+ * fit at 1024 px, their cells wrapping between words; a table wider than its box (25 slots, or 13
+ * with Aa) scrolls sideways inside it, its columns kept on one line.
+ */
+.table[data-table='slots'] {
+  font-size: 0.75em;
+}
+
+.table[data-table='slots'] th,
+.table[data-table='slots'] td {
+  padding: 0.2rem 0.25rem;
+  white-space: normal;
+}
+
+.table[data-table='slots'] th[scope='row'] {
+  min-width: 6em;
+}
+
+.whole {
+  white-space: nowrap;
+}
+
+.linkLine {
+  margin: 0.75rem 0 0;
+}
+
+.link {
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--blue);
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+/* ---- the card's foot: its one action ---- */
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0 0;
+  padding: 0.75rem 0 0;
+  border-top: 1px solid var(--line-2);
+}
+
+.primary {
+  font: inherit;
+  padding: 0.25rem 0.875rem;
+  color: #ffffff;
+  background: var(--blue);
+  border: 1px solid var(--blue);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.primary:hover {
+  background: var(--blue-d);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .view * {
     animation: none;

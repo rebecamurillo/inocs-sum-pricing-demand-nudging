@@ -1309,9 +1309,9 @@ export interface FakePricing {
   readonly put: (version: PricingVersion, slots?: PricingVersionSlots) => void;
   /** The slot runs queued, in order. */
   readonly slotRuns: () => readonly { readonly id: string; readonly slot: string }[];
-  /** The slot each result, hub-pair results and hub results read asked for, in order. */
   /** The ids `hubPairSlotPrices` was read for, in order. */
   readonly hubPairSlotPriceCalls: () => readonly string[];
+  /** The slot each result, hub-pair results and hub results read asked for, in order. */
   readonly resultCalls: () => readonly {
     readonly kind: 'result' | 'hub-pairs' | 'hubs';
     readonly id: string;

@@ -41,6 +41,13 @@ export interface HubPairSlotPrices {
 
 export const NO_BIKE_OPTION = 'no bike option';
 export const ROW_LABEL_HEADING = 'Hub pair';
+export const HUB_PAIR_SLOT_TABLE_NAME = 'Mean bike price per hub pair and slot';
+export const HUB_PAIR_SLOT_LOADING = 'Reading the mean bike price per hub pair and slot.';
+
+/** The panel's line when the prices could not be read; `reason` is the error or "no stored result". */
+export function hubPairSlotError(reason: string): string {
+  return `${HUB_PAIR_SLOT_TABLE_NAME} could not be read: ${reason}.`;
+}
 
 /** The sort keys: `label` or a slot's `HHMM`. */
 export type HubPairSlotColumn = string;

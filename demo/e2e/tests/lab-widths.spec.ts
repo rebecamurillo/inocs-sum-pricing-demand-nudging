@@ -1242,6 +1242,117 @@ test.describe('Lab', () => {
     await holds(25, false);
   });
 
+  test('Lab · Results for full day with the Advanced view holds at 1440 px, 1024 px and 1024 px with Aa +30 %', async ({
+    page,
+    request,
+    control,
+  }) => {
+    const { version } = await buildFakeInstance(request, control, 985);
+    const { main, heading, holdsAtS3Sizes } = s3Holds(page);
+    const thirteenSlots = { date: '2025-03-10', from: '0600', to: '1800', every: 60 };
+
+    // Two 13-slot versions on one date: the second's routes are kept ("reused") and its 09:00
+    // fails at the pricing model ("failed"); a 25-slot version for the tables that scroll.
+    const first = await createPricingVersion(request, version, { day: thirteenSlots });
+    const firstRun = (await (
+      await request.post(`/api/v1/pricing-versions/${first.id}/runs`)
+    ).json()) as { id: string };
+    await waitForRun(request, firstRun.id, 'succeeded');
+    await control.setPricingModel({
+      fail_at: { step: 'pricing_model', code: 'solver_no_solution', slot: '0900' },
+    });
+    const second = await createPricingVersion(request, version, { day: thirteenSlots });
+    const changed = await request.patch(`/api/v1/pricing-versions/${second.id}`, {
+      data: { lowest_price_chf: 0.5 },
+    });
+    expect(changed.status()).toBe(200);
+    const many = await createPricingVersion(request, version, {
+      day: { date: '2025-03-10', from: '0600', to: '1800', every: 30 },
+    });
+    const secondRun = (await (
+      await request.post(`/api/v1/pricing-versions/${second.id}/runs`)
+    ).json()) as { id: string };
+    const manyRun = (await (
+      await request.post(`/api/v1/pricing-versions/${many.id}/runs`)
+    ).json()) as { id: string };
+    await waitForRun(request, secondRun.id, 'succeeded');
+    await waitForRun(request, manyRun.id, 'succeeded');
+    await control.setPricingModel({});
+
+    const slotBySlot = main.getByRole('table', { name: 'Slot by slot' });
+    const reliability = main.getByRole('table', { name: 'Reliability' });
+    const compute = main.getByRole('region', { name: 'Compute time, every run' });
+    const overflowOf = (table: typeof reliability) =>
+      table.evaluate((element) =>
+        element.parentElement === null
+          ? 0
+          : element.parentElement.scrollWidth - element.parentElement.clientWidth,
+      );
+    /** The tables' header cells on one line, the slot-by-slot table in its box, the page held. */
+    const tableHolds = async () => {
+      for (const table of [slotBySlot, reliability]) {
+        const tops = await table
+          .getByRole('row')
+          .first()
+          .getByRole('columnheader')
+          .evaluateAll((cells) =>
+            cells.map((cell) => Math.round(cell.getBoundingClientRect().top)),
+          );
+        expect(new Set(tops).size).toBe(1);
+      }
+      expect(await overflowOf(slotBySlot)).toBe(0);
+      const size = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(size.scrollWidth).toBeLessThanOrEqual(size.innerWidth);
+    };
+    const aa = page.getByRole('button', { name: 'Larger text for a projector' });
+    /**
+     * At 1024 px: the reliability table (one column per slot) keeps 13 slots in its box and scrolls
+     * sideways with 25; with Aa, its slots stay on one line and only its box may scroll.
+     */
+    const tablesHoldAt1024 = async (slots: 13 | 25) => {
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await tableHolds();
+      expect((await overflowOf(reliability)) > 0).toBe(slots === 25);
+      await aa.click();
+      await expect(aa).toHaveAttribute('aria-pressed', 'true');
+      await tableHolds();
+      await aa.click();
+      await expect(aa).toHaveAttribute('aria-pressed', 'false');
+    };
+
+    await page.goto(`/#/lab/${version}/day/${second.letter}`);
+    await page.reload();
+    await expect(heading).toBeVisible();
+    await page.getByRole('switch', { name: 'Advanced view' }).click();
+    await expect(main.getByRole('region', { name: 'Modal split over the day' })).toBeVisible();
+    await expect(
+      main.getByRole('region', { name: 'The day against the flat price' }),
+    ).toBeVisible();
+    await expect(
+      main.getByRole('region', { name: 'Stations empty or full, per slot' }),
+    ).toBeVisible();
+    await expect(compute.getByRole('row').filter({ hasText: 'reused' }).first()).toBeAttached();
+    await expect(compute.getByRole('row').filter({ hasText: 'failed' }).first()).toBeAttached();
+    await main.getByRole('button', { name: /^Mean bike price per hub pair and slot \(\d/ }).click();
+    await expect(
+      main.getByRole('table', { name: 'Mean bike price per hub pair and slot' }),
+    ).toBeAttached();
+    // The card scrolled to the panel; its head is read from the top again.
+    await heading.scrollIntoViewIfNeeded();
+    await holdsAtS3Sizes('No run in progress', 13, false);
+    await tablesHoldAt1024(13);
+
+    // 25 slots: the reliability table scrolls sideways at 1024 px.
+    await page.goto(`/#/lab/${version}/day/${many.letter}`);
+    await page.reload();
+    await expect(heading).toBeVisible();
+    await expect(reliability.getByRole('columnheader')).toHaveCount(26);
+    await tablesHoldAt1024(25);
+  });
+
   test('Lab · under reduced motion the shell has no transition or animation time', async ({
     browser,
     baseURL,
@@ -1340,6 +1451,18 @@ test.describe('Lab', () => {
     await lead.getByRole('button', { name: 'Table' }).click();
     await expect(lead.getByRole('table')).toBeVisible();
     await noTime();
+    // S-3's level 2, compute time and, with the Advanced view, the open hub pair × slot table.
+    await expect(
+      page.getByRole('region', { name: 'The day against the flat price' }),
+    ).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Compute time, every run' })).toBeVisible();
+    await page.getByRole('switch', { name: 'Advanced view' }).click();
+    await page.getByRole('button', { name: /^Mean bike price per hub pair and slot \(\d/ }).click();
+    await expect(
+      page.getByRole('table', { name: 'Mean bike price per hub pair and slot' }),
+    ).toBeVisible();
+    await noTime();
+    await page.getByRole('switch', { name: 'Advanced view' }).click();
     await page.goto(`/#/lab/${version}/result/A`);
     await page.reload();
     await expect(page.getByText('Result · pipeline step 6')).toBeVisible();

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type {
   Day,
+  DayComputeCell,
+  DayComputeRow,
+  DayComputeTime,
   DayFigures,
   DayNumber,
   DayOption,
@@ -10,19 +13,50 @@ import type {
   OptionalNumber,
 } from './day';
 import {
+  COMPUTE_GROUPS,
+  COMPUTE_HEADERS,
+  COMPUTE_TIME_TITLE,
+  DAY_AGAINST_FLAT_TITLE,
+  DAY_MODAL_TITLE,
   DAY_NOTE,
   DAY_VIEW_TITLE,
   NEVER_ON_THIS_SCREEN,
   NOT_COMPUTED_YET,
+  RELIABILITY_HEADING,
+  SLOT_BY_SLOT_HEADERS,
+  STATIONS_CAPTION,
+  STATIONS_FLAT_TEXT,
+  STATIONS_TITLE,
   WHAT_IS_PRICED,
+  computeCellText,
+  computeNote,
+  computeRows,
+  computeTotalLine,
+  computeTotalsRow,
+  dayAgainstFlatHeaders,
+  dayAgainstFlatRows,
+  dayAgainstFlatSource,
   dayBreadcrumb,
+  dayFlatBarText,
+  dayModeCounts,
+  dayModalSource,
+  dayModelBarText,
   dayScope,
   dayTiles,
   dayTitle,
+  hubPairSlotLink,
   insightSecondLine,
   insightSentence,
   legsInWords,
+  openSlotAction,
+  reliabilityHeaders,
+  reliabilityRows,
   signedChange,
+  slotBySlotRows,
+  stationsColumns,
+  stationsModelText,
+  stationsTableHeaders,
+  stationsTableRows,
 } from './day-view-text';
 import { pricingBreadcrumb } from './pricing-goals-text';
 
@@ -503,5 +537,464 @@ describe('never on this screen', () => {
       'carried over',
       'weekday',
     ]);
+  });
+});
+
+// ---- story h3-4: level 2, the compute time, the Advanced view, the action ----------------------------
+
+const cell = (state: DayComputeCell['state'], seconds = 0): DayComputeCell => ({ state, seconds });
+
+function computeRow(
+  slot: string,
+  cells: Pick<DayComputeRow, 'routes' | 'travellersAndBikes' | 'pricingModel' | 'simulation'>,
+): DayComputeRow {
+  const instanceBuilding = cells.routes.seconds + cells.travellersAndBikes.seconds;
+  return {
+    slot,
+    runId: `run-${slot}`,
+    ...cells,
+    instanceBuilding,
+    total: instanceBuilding + cells.pricingModel.seconds + cells.simulation.seconds,
+  };
+}
+
+const COMPUTE: DayComputeTime = {
+  rows: [
+    computeRow('0600', {
+      routes: cell('done', 3060),
+      travellersAndBikes: cell('done', 61),
+      pricingModel: cell('done', 780),
+      simulation: cell('done', 20),
+    }),
+    computeRow('0700', {
+      routes: cell('reused'),
+      travellersAndBikes: cell('reused'),
+      pricingModel: cell('done', 960),
+      simulation: cell('done', 20),
+    }),
+    computeRow('0900', {
+      routes: cell('failed', 2460),
+      travellersAndBikes: cell('none'),
+      pricingModel: cell('none'),
+      simulation: cell('none'),
+    }),
+    computeRow('0900', {
+      routes: cell('failed', 0),
+      travellersAndBikes: cell('none'),
+      pricingModel: cell('none'),
+      simulation: cell('none'),
+    }),
+  ],
+  totals: {
+    runs: 4,
+    routes: 5520,
+    travellersAndBikes: 61,
+    instanceBuilding: 5581,
+    pricingModel: 1740,
+    simulation: 40,
+    total: 7361,
+  },
+  instanceBuild: { finishedOn: '2025-03-11', seconds: 432 },
+};
+
+describe('the compute time of every run', () => {
+  it('reads a done cell as its time, a kept one "reused", a failed one its spent time and "failed", a step not run "—"', () => {
+    expect(computeCellText(cell('done', 780))).toBe('13 min 0 s');
+    expect(computeCellText(cell('reused'))).toBe('reused');
+    expect(computeCellText(cell('failed', 2460))).toBe('41 min 0 s · failed');
+    expect(computeCellText(cell('none'))).toBe('—');
+  });
+
+  it('reads a failed step never started as "0 s" and "failed"', () => {
+    expect(computeCellText(cell('failed', 0))).toBe('0 s · failed');
+  });
+
+  it('writes the title, the total line, the grouped columns and one row per (slot, run), a slot run twice on two rows', () => {
+    expect(COMPUTE_TIME_TITLE).toBe('Compute time, every run');
+    expect(computeTotalLine(COMPUTE.totals.total)).toBe('total: 2 h 02 min');
+    expect(COMPUTE_GROUPS).toEqual([
+      { label: '', span: 1 },
+      { label: 'Instance building', span: 3 },
+      { label: 'Model run', span: 2 },
+      { label: '', span: 1 },
+    ]);
+    expect(COMPUTE_HEADERS).toEqual([
+      'Slot',
+      'Routes (trip planner)',
+      'Travellers and bikes',
+      'Instance building',
+      'Pricing model',
+      'Simulation',
+      'Total',
+    ]);
+    expect(computeRows(COMPUTE)).toEqual([
+      ['06:00', '51 min 0 s', '1 min 1 s', '52 min 1 s', '13 min 0 s', '20 s', '1 h 05 min'],
+      ['07:00', 'reused', 'reused', 'reused', '16 min 0 s', '20 s', '16 min 20 s'],
+      ['09:00', '41 min 0 s · failed', '—', '41 min 0 s', '—', '—', '41 min 0 s'],
+      ['09:00', '0 s · failed', '—', '0 s', '—', '—', '0 s'],
+    ]);
+  });
+
+  it('closes with "Total, {n} runs", a failed attempt counted in every sum', () => {
+    expect(computeTotalsRow(COMPUTE.totals)).toEqual([
+      'Total, 4 runs',
+      '1 h 32 min',
+      '1 min 1 s',
+      '1 h 33 min',
+      '29 min 0 s',
+      '40 s',
+      '2 h 02 min',
+    ]);
+  });
+
+  it('writes the note with the instance build, and without its date and time when there is none', () => {
+    expect(computeNote(COMPUTE.instanceBuild)).toBe(
+      'One run per time slot. Instance building (routes, travellers, bikes for the slot) and the model run are shown apart; a step whose result came from an earlier run reads "reused" in place of its time. The city instance itself (stops, stations, hubs) was built once on Tue 11 Mar 2025 in 7 min 12 s and is shared by every version: not counted here.',
+    );
+    expect(computeNote(null)).toBe(
+      'One run per time slot. Instance building (routes, travellers, bikes for the slot) and the model run are shown apart; a step whose result came from an earlier run reads "reused" in place of its time. The city instance itself (stops, stations, hubs) was built once and is shared by every version: not counted here.',
+    );
+  });
+});
+
+const travellers = (ptBike: number, ptOnly: number, car: number) => ({
+  pt_bike: num(ptBike, 'travellers'),
+  pt_only: num(ptOnly, 'travellers'),
+  car: num(car, 'travellers'),
+});
+
+const LEVEL2_DAY = withFigures(SAMPLE_DAY, {
+  modalSplitModel: { carShare: num(0.375, 'share'), travellers: travellers(1800, 4450, 3750) },
+  modalSplitFlat: { carShare: num(0.41, 'share'), travellers: travellers(1500, 4400, 4100) },
+  ridership: {
+    model: num(96400, 'travellers'),
+    flat: num(88100, 'travellers'),
+    change: num(8300, 'travellers'),
+  },
+  meanPricePaid: {
+    model: num(1.02, 'chf_per_bike_leg'),
+    flat: num(1, 'chf_per_bike_leg'),
+    change: num(0.02, 'chf_per_bike_leg'),
+  },
+});
+
+describe('level 2: the day against the flat price', () => {
+  it('names the modal split over the day, its two bars, its source and the travellers per mode over the day', () => {
+    expect(DAY_MODAL_TITLE).toBe('Modal split over the day');
+    expect(dayFlatBarText(1)).toBe('With a flat price 1.00 CHF');
+    expect(dayModelBarText('C')).toBe("With Version C's prices");
+    expect(dayModalSource(12)).toBe(
+      'placeholder choice rule · computed by the demonstrator from 12 independent runs',
+    );
+    const figures = LEVEL2_DAY.dayFigures;
+    if (figures === null) throw new Error('no figures');
+    expect(dayModeCounts(figures.modalSplitModel)).toEqual({
+      car: 3750,
+      ptOnly: 4450,
+      ptBike: 1800,
+    });
+    expect(dayModeCounts(figures.modalSplitFlat)).toEqual({
+      car: 4100,
+      ptOnly: 4400,
+      ptBike: 1500,
+    });
+    expect(dayModeCounts({ carShare: num(0.4, 'share') })).toBeNull();
+  });
+
+  it('reads profit, ridership and mean bike price paid with the model, the flat and the change with its sign', () => {
+    expect(DAY_AGAINST_FLAT_TITLE).toBe('The day against the flat price');
+    expect(dayAgainstFlatHeaders('C', 1)).toEqual([
+      '',
+      "With Version C's prices",
+      'With the flat price 1.00',
+      'Change',
+    ]);
+    expect(dayAgainstFlatRows(LEVEL2_DAY)).toEqual([
+      {
+        label: 'Profit',
+        model: '41 820 CHF',
+        flat: '38 950 CHF',
+        change: { text: '+2 870', ink: 'favour' },
+      },
+      {
+        label: 'Ridership',
+        model: '96 400',
+        flat: '88 100',
+        change: { text: '+8 300', ink: 'favour' },
+      },
+      {
+        label: 'Mean bike price paid',
+        model: '1.02 CHF',
+        flat: '1.00 CHF',
+        change: { text: '+0.02', ink: 'ink' },
+      },
+    ]);
+    expect(dayAgainstFlatSource(12)).toBe('computed by the demonstrator from 12 independent runs');
+  });
+
+  it('prints a change that is zero as printed without a sign, and a negative change with the minus sign', () => {
+    const figures = LEVEL2_DAY.dayFigures;
+    if (figures?.ridership === undefined) throw new Error('no figures');
+    const day = withFigures(LEVEL2_DAY, {
+      profit: { ...figures.profit, change: { ...figures.profit.change, value: -0.3 } },
+      ridership: { ...figures.ridership, change: { ...figures.ridership.change, value: -120 } },
+    });
+    const [profit, ridership] = dayAgainstFlatRows(day);
+    expect(profit?.change).toEqual({ text: '0', ink: 'ink' });
+    expect(ridership?.change).toEqual({ text: '−120', ink: 'ink' });
+  });
+
+  it('reads "—" for a figure the answer leaves out and "not computed yet" with no summarised slot', () => {
+    const figures = LEVEL2_DAY.dayFigures;
+    if (figures === null) throw new Error('no figures');
+    const [, ridership] = dayAgainstFlatRows({
+      ...LEVEL2_DAY,
+      dayFigures: { ...figures, ridership: undefined },
+    });
+    expect(ridership).toEqual({ label: 'Ridership', model: '—', flat: '—', change: null });
+    const none = dayAgainstFlatRows(sampleDayNotComputed());
+    expect(none.map((row) => [row.model, row.flat])).toEqual([
+      ['not computed yet', 'not computed yet'],
+      ['not computed yet', 'not computed yet'],
+      ['not computed yet', 'not computed yet'],
+    ]);
+  });
+});
+
+const withNumbers = (
+  day: Day,
+  numbersAt: (slot: string) => Readonly<Record<string, number | null>>,
+  solver: (slot: string) => string | undefined = () => 'OPTIMAL',
+): Day => ({
+  ...day,
+  slots: day.slots.map((item): DaySlot => {
+    if (item.summary === null) return item;
+    const extra = Object.fromEntries(
+      Object.entries(numbersAt(item.slot)).map(([name, value]) => [name, opt(value, 'n')]),
+    );
+    const solverStatusName = solver(item.slot);
+    return {
+      ...item,
+      summary: {
+        ...item.summary,
+        numbers: { ...item.summary.numbers, ...extra },
+        ...(solverStatusName === undefined ? {} : { solverStatusName }),
+      },
+    };
+  }),
+});
+
+const STATION_NUMBERS = (slot: string) => ({
+  model_prices_stations_empty: slot === '0700' ? 12 : 9,
+  model_prices_stations_full: 5,
+  flat_stations_empty: 1200,
+  flat_stations_full: 7,
+});
+
+describe('level 2: stations empty or full, per slot', () => {
+  it('pairs the stations of each slot, never adds them over the day, and leaves a slot not priced a gap', () => {
+    expect(STATIONS_TITLE).toBe('Stations empty or full, per slot');
+    expect(STATIONS_CAPTION).toBe('Never added up over the day: each slot is simulated alone.');
+    expect(stationsModelText('C')).toBe("with Version C's prices");
+    expect(STATIONS_FLAT_TEXT).toBe('with the flat price');
+    const day = withNumbers(SAMPLE_DAY, STATION_NUMBERS);
+    const columns = stationsColumns(day);
+    expect(columns).toHaveLength(13);
+    expect(columns[0]).toEqual({
+      slot: '0600',
+      time: '06:00',
+      gapLabel: null,
+      model: 14,
+      flat: 1207,
+    });
+    expect(columns[1]?.model).toBe(17);
+    expect(columns[3]).toEqual({
+      slot: '0900',
+      time: '09:00',
+      gapLabel: 'not priced',
+      model: null,
+      flat: null,
+    });
+    expect(stationsTableHeaders('C')).toEqual([
+      'Slot',
+      "with Version C's prices",
+      'with the flat price',
+    ]);
+    const rows = stationsTableRows(day);
+    expect(rows[0]).toEqual(['06:00', '14', '1 207']);
+    expect(rows[3]).toEqual(['09:00', 'not priced', '']);
+    expect(rows).toHaveLength(13);
+  });
+
+  it('reads "—" for a slot whose stations are not in its summary', () => {
+    const rows = stationsTableRows(SAMPLE_DAY);
+    expect(rows[0]).toEqual(['06:00', '—', '—']);
+  });
+});
+
+describe('the Advanced view: the slot-by-slot table', () => {
+  const day = withNumbers(SAMPLE_DAY, (slot) => ({
+    ...STATION_NUMBERS(slot),
+    bike_price_min: 0.6,
+    bike_price_max: 2,
+  }));
+  const figures = day.dayFigures;
+  if (figures === null) throw new Error('no figures');
+  const withChanges = withFigures(day, {
+    slots: [
+      { slot: '0600', carShareChange: opt(-3.14, 'points') },
+      { slot: '0700', carShareChange: opt(0.02, 'points') },
+      { slot: '1800', carShareChange: opt(1.25, 'points') },
+    ],
+  });
+
+  it('heads its columns and reads each slot, the last slot "· departures at {time} only"', () => {
+    expect(SLOT_BY_SLOT_HEADERS).toEqual([
+      'Slot',
+      'Demand',
+      'Mean bike price',
+      'Lowest – highest',
+      'Car share change',
+      'Empty or full · flat',
+    ]);
+    const rows = slotBySlotRows(withChanges);
+    expect(rows).toHaveLength(13);
+    expect(rows[0]).toEqual(['06:00', '100%', '0.88', '0.60 – 2.00', '−3.1 pts', '14 · 1 207']);
+    expect(rows[1]?.[4]).toBe('0.0 pts');
+    expect(rows[4]?.[4]).toBe('—');
+    expect(rows[12]).toEqual([
+      '18:00 · departures at 18:00 only',
+      '100%',
+      '0.86',
+      '0.60 – 2.00',
+      '+1.3 pts',
+      '14 · 1 207',
+    ]);
+  });
+
+  it('reads "not priced" in the figure cells of a slot not priced, and "not computed yet" in a slot without a summary', () => {
+    const rows = slotBySlotRows(withChanges);
+    expect(rows[3]).toEqual([
+      '09:00',
+      '100%',
+      'not priced',
+      'not priced',
+      'not priced',
+      'not priced',
+    ]);
+    const notComputed = slotBySlotRows(sampleDayNotComputed());
+    expect(notComputed[0]).toEqual([
+      '06:00',
+      '100%',
+      'not computed yet',
+      'not computed yet',
+      'not computed yet',
+      'not computed yet',
+    ]);
+  });
+
+  it('shows no last-slot text for a migrated version', () => {
+    const rows = slotBySlotRows(sampleOnePeriodDay());
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.[0]).toBe('08:30');
+  });
+});
+
+describe('the Advanced view: the reliability table', () => {
+  const RELIABILITY = (slot: string) => ({
+    failed_trip_planner_queries: slot === '0700' ? 2 : 0,
+    gap_pct: slot === '0700' ? 0.84 : 0,
+    rides_under_cost_share: 0.312,
+    model_prices_displaced: 1240,
+    model_prices_unserved: 0,
+    hub_pairs_with_bike_option: slot === '1000' ? null : 1731,
+  });
+  const day = withNumbers(SAMPLE_DAY, RELIABILITY, (slot) =>
+    slot === '0700' ? 'TIME_LIMIT' : slot === '0800' ? undefined : 'OPTIMAL',
+  );
+
+  it('has one column per slot and the five rows, the solver status in plain words', () => {
+    expect(RELIABILITY_HEADING).toBe('Reliability');
+    expect(reliabilityHeaders(day)).toEqual([
+      'Reliability',
+      '06:00',
+      '07:00',
+      '08:00',
+      '09:00',
+      '10:00',
+      '11:00',
+      '12:00',
+      '13:00',
+      '14:00',
+      '15:00',
+      '16:00',
+      '17:00',
+      '18:00',
+    ]);
+    const rows = reliabilityRows(day);
+    expect(rows.map((row) => row[0])).toEqual([
+      'Failed trip-planner queries',
+      'Solver status · gap',
+      'Rides priced under cost',
+      'Displaced · unserved travellers',
+      'Hub pairs with a bike option',
+    ]);
+    expect(rows.map((row) => row.slice(1, 3))).toEqual([
+      ['0', '2'],
+      ['optimal · 0.0 %', 'stopped with a solution · 0.8 %'],
+      ['31.2 %', '31.2 %'],
+      ['1 240 · 0', '1 240 · 0'],
+      ['1 731', '1 731'],
+    ]);
+  });
+
+  it('reads "—" for a slot not priced, a status the answer leaves out and a null value', () => {
+    const rows = reliabilityRows(day);
+    expect(rows.map((row) => row[4])).toEqual(['—', '—', '—', '—', '—']);
+    expect(rows[1]?.[3]).toBe('— · 0.0 %');
+    expect(rows[4]?.[5]).toBe('—');
+  });
+});
+
+describe('the link to the hub pair × slot table and the action', () => {
+  it('counts the hub pairs and the slots, "—" while the count is unknown', () => {
+    expect(hubPairSlotLink(1806, 13)).toBe(
+      'Mean bike price per hub pair and slot (1 806 hub pairs × 13 slots) →',
+    );
+    expect(hubPairSlotLink(null, 13)).toBe(
+      'Mean bike price per hub pair and slot (— hub pairs × 13 slots) →',
+    );
+  });
+
+  it('opens the selected slot', () => {
+    expect(openSlotAction('0800')).toBe('Open 08:00 · results per time slot');
+  });
+});
+
+describe('never on this screen, story h3-4', () => {
+  it('names none of the forbidden words in level 2, the compute time or the Advanced view', () => {
+    const day = withNumbers(LEVEL2_DAY, STATION_NUMBERS, (slot) =>
+      slot === '0700' ? 'TIME_LIMIT' : 'OPTIMAL',
+    );
+    const texts = [
+      DAY_MODAL_TITLE,
+      dayModalSource(12),
+      DAY_AGAINST_FLAT_TITLE,
+      ...dayAgainstFlatHeaders('C', 1),
+      ...dayAgainstFlatRows(day).flatMap((row) => [row.label, row.model, row.flat]),
+      STATIONS_TITLE,
+      STATIONS_CAPTION,
+      COMPUTE_TIME_TITLE,
+      ...COMPUTE_HEADERS,
+      computeNote(COMPUTE.instanceBuild),
+      ...SLOT_BY_SLOT_HEADERS,
+      ...slotBySlotRows(day).flat(),
+      ...reliabilityRows(day).flat(),
+      hubPairSlotLink(1806, 13),
+      openSlotAction('0800'),
+    ].join(' \n ');
+    for (const word of NEVER_ON_THIS_SCREEN) {
+      expect(texts.toLowerCase()).not.toContain(word);
+    }
   });
 });
