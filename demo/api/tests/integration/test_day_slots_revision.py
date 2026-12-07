@@ -31,6 +31,7 @@ from pricing_demo.infrastructure.fakes.waiter import FakeWaiter
 from pricing_demo.infrastructure.persistence.artifacts import PostgresArtifacts
 from pricing_demo.infrastructure.persistence.pricing_versions import PostgresPricingVersions
 from pricing_demo.infrastructure.persistence.read_model import PostgresReadModel
+from pricing_demo.infrastructure.persistence.route_failures import PostgresRouteFailures
 from pricing_demo.infrastructure.persistence.run_repository import PostgresRunRepository
 from pricing_demo.infrastructure.persistence.simulations import PostgresSimulations
 from pricing_demo.infrastructure.persistence.solves import PostgresSolves
@@ -741,6 +742,7 @@ def test_a_migrated_version_re_simulated_finds_its_stored_simulations(
         PostgresSolves(engine),
         simulations,
         PostgresReadModel(engine),
+        PostgresRouteFailures(engine),
         runs,
         clock,
         "0.1.0",

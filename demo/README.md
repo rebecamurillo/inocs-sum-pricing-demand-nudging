@@ -144,6 +144,7 @@ Run from this folder; `make help` lists them.
 | `make up` / `make down` | the whole stack in Docker / stops it and keeps the database volume |
 | `make live-smoke` | checks the real package, solver and trip planner: the licence is `available` and a 500 m instance solves end to end (the maintainer's, with a full licence) |
 | `uv --directory api run pricing-demo-worker verify-build {instance version}` | rebuilds steps 1-2 of a built version with reuse off in a scratch folder and compares the file hashes and the per-pair constants with the stored build; exit 0 only when they match |
+| `uv --directory api run pricing-demo-worker backfill-slot-summaries` | writes the missing slot summaries of every priced slot simulated under the current rule (the worker also does it at its start); prints `{n} slot summaries written`, exit 1 when a slot's stored inputs cannot be read (each on stderr with its slot id) |
 | `uv --directory api run pricing-demo-worker verify {solve id}` | solves a stored solve again in a scratch folder, simulates its stored simulations again and compares the rows with the stored ones; exit 0 only when they match |
 
 `make dev` and `make up` use the same database container and the same host ports; run one at a

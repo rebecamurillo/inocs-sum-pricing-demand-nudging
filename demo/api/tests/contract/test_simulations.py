@@ -14,8 +14,10 @@ from pricing_demo.application.ports.simulations import (
     Simulations,
     StoredSimulation,
 )
+from pricing_demo.application.ports.slot_summaries import SlotSummaries
 from pricing_demo.domain.pricing_versions import new_draft_goals
 from pricing_demo.domain.read_model import OptionStationDeltaRow, StationBikesRow
+from pricing_demo.domain.slot_summary import SLOT_SUMMARY_DERIVATION_VERSION
 from pricing_demo.domain.solve_verification import simulation_rows
 from pricing_demo.domain.traveller_simulation import (
     BalancedScore,
@@ -29,8 +31,10 @@ from pricing_demo.domain.traveller_simulation import (
 from pricing_demo.infrastructure.fakes.pricing_versions import FakePricingVersions
 from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
 from pricing_demo.infrastructure.fakes.simulations import InMemorySimulations
+from pricing_demo.infrastructure.fakes.slot_summaries import InMemorySlotSummaries
 from tests.support.pricing_versions import ONE_SLOT_DAY
 from tests.support.runs import T0, later
+from tests.support.simulations import summary_row
 
 VERSION = "geneva-3km.v1"
 
@@ -80,6 +84,8 @@ class Env:
     # The number of child rows of a simulation: modes, choices, pairs, stations.
     children: Callable[[str], tuple[int, int, int, int]]
     created_at: Callable[[str], datetime | None]
+    # The slot summaries `store(..., summary=row)` writes.
+    summaries: SlotSummaries
 
 
 @pytest.fixture(
@@ -91,7 +97,8 @@ class Env:
 def env(request: pytest.FixtureRequest) -> Iterator[Env]:
     if request.param == "fake":
         runs = InMemoryRunRepository()
-        simulations = InMemorySimulations()
+        summaries = InMemorySlotSummaries()
+        simulations = InMemorySimulations(summaries=summaries)
         pricing = FakePricingVersions(runs, simulations=simulations)
 
         def new_fake_version(letter: str) -> str:
@@ -115,10 +122,11 @@ def env(request: pytest.FixtureRequest) -> Iterator[Env]:
             found = simulations.get(key)
             return None if found is None else found.created_at
 
-        yield Env(simulations, pricing, new_fake_version, fake_children, fake_created)
+        yield Env(simulations, pricing, new_fake_version, fake_children, fake_created, summaries)
         return
     from pricing_demo.infrastructure.persistence.pricing_versions import PostgresPricingVersions
     from pricing_demo.infrastructure.persistence.simulations import PostgresSimulations
+    from pricing_demo.infrastructure.persistence.slot_summaries import PostgresSlotSummaries
     from tests.support.pricing_versions import insert_pricing_version
 
     engine: Engine = request.getfixturevalue("migrated_database")
@@ -156,6 +164,7 @@ def env(request: pytest.FixtureRequest) -> Iterator[Env]:
         new_stored_version,
         children,
         created,
+        PostgresSlotSummaries(engine),
     )
 
 
@@ -346,3 +355,47 @@ def test_a_stored_simulation_summarises_itself(env: Env) -> None:
     assert summary.stations_full == len(out.stations_full)
     assert summary.created_at == T0
     assert env.simulations.summary_of("other") is None
+
+
+def summaries_of(env: Env, slot_id: str) -> dict[str, object]:
+    return dict(
+        env.summaries.current([slot_id], SLOT_SUMMARY_DERIVATION_VERSION, "balanced-score", 1)
+    )
+
+
+def test_a_store_with_a_summary_writes_the_row_with_the_links(env: Env) -> None:
+    version = env.new_version("A")
+    slot = f"{version}.0830"
+    row = summary_row(slot)
+
+    env.simulations.store([stored("sim-1")], [link(version, "sim-1")], summary=row)
+
+    assert env.simulations.links_of(version) == [link(version, "sim-1")]
+    assert summaries_of(env, slot) == {slot: row}
+
+
+def test_a_failed_store_writes_no_summary(env: Env) -> None:
+    version = env.new_version("A")
+    slot = f"{version}.0830"
+
+    with pytest.raises((KeyError, IntegrityError)):
+        env.simulations.store(
+            [stored("sim-1")],
+            [link(version, "sim-1"), link(version, "missing", "model_prices")],
+            summary=summary_row(slot),
+        )
+
+    assert summaries_of(env, slot) == {}
+    assert env.simulations.links_of(version) == []
+
+
+def test_a_second_store_of_the_same_summary_key_changes_nothing(env: Env) -> None:
+    version = env.new_version("A")
+    slot = f"{version}.0830"
+    env.simulations.store([stored("sim-1")], [link(version, "sim-1")], summary=summary_row(slot))
+
+    env.simulations.store(
+        [], [link(version, "sim-1")], summary=summary_row(slot, mean=2.0, created_at=later(30))
+    )
+
+    assert summaries_of(env, slot) == {slot: summary_row(slot)}

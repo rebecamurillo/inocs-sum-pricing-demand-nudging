@@ -63,6 +63,7 @@ from pricing_demo.infrastructure.fakes.route_failures import InMemoryRouteFailur
 from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
 from pricing_demo.infrastructure.fakes.showcase import InMemoryShowcase
 from pricing_demo.infrastructure.fakes.simulations import InMemorySimulations
+from pricing_demo.infrastructure.fakes.slot_summaries import InMemorySlotSummaries
 from pricing_demo.infrastructure.fakes.solves import InMemorySolves
 from pricing_demo.infrastructure.fakes.waiter import FakeWaiter
 from pricing_demo.infrastructure.persistence.artifacts import PostgresArtifacts
@@ -137,10 +138,16 @@ class MemoryBuilds:
         self.built = BuiltCounts(self.artifacts, self.read_model, self.route_failures)
         self.runs = InMemoryRunRepository()
         self.solves = InMemorySolves(self.artifacts)
-        self.simulations = InMemorySimulations()
+        # The slot summaries a step 5b writes with its links, and a deleted version removes.
+        self.slot_summaries = InMemorySlotSummaries()
+        self.simulations = InMemorySimulations(summaries=self.slot_summaries)
         self.showcase = InMemoryShowcase()
         self.pricing = FakePricingVersions(
-            self.runs, solves=self.solves, simulations=self.simulations, showcase=self.showcase
+            self.runs,
+            solves=self.solves,
+            simulations=self.simulations,
+            showcase=self.showcase,
+            summaries=self.slot_summaries,
         )
         self.builds = InMemoryBuilds(
             self.runs, self.instances, self.artifacts, self.route_failures, self.pricing

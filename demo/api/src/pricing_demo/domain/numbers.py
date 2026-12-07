@@ -16,3 +16,14 @@ class Number:
     unit: str
     source: NumberSource
     group: NumberGroup
+
+
+@dataclass(frozen=True)
+class OptionalNumber:
+    """A number that may be absent, with the unit and the source it has when present: a mean
+    over no ride or a price with no offered option is null, never a zero."""
+
+    value: float | int | None
+    unit: str
+    source: NumberSource
+    group: NumberGroup

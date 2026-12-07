@@ -7,22 +7,26 @@ from pricing_demo.application.ports.artifacts import Artifacts
 from pricing_demo.application.ports.clock import Clock
 from pricing_demo.application.ports.pricing_versions import PricingVersions
 from pricing_demo.application.ports.read_model import ReadModel
+from pricing_demo.application.ports.route_failures import RouteFailures
 from pricing_demo.application.ports.run_queue import RunQueue
 from pricing_demo.application.ports.simulations import (
     SimulationLink,
     Simulations,
+    SimulationSummary,
     StoredSimulation,
 )
 from pricing_demo.application.ports.solves import Solves
 from pricing_demo.application.ports.step_executor import StepOutcome, StopSignal
 from pricing_demo.application.ports.traveller_simulation import TravellerSimulation
 from pricing_demo.application.run_step_writes import write_kept
+from pricing_demo.application.slot_summary_inputs import SlotSummaryInputs, simulation_summary
 from pricing_demo.domain.failure_codes import SIMULATION_CHECK_FAILED
 from pricing_demo.domain.pricing_keys import KEPT_SIMULATION_REASON, simulation_key
 from pricing_demo.domain.pricing_versions import PricingVersion, PricingVersionNotFound
 from pricing_demo.domain.run_recovery import STAGE_ERROR
 from pricing_demo.domain.runs import Run, RunStep, StepName
 from pricing_demo.domain.simulation_inputs import simulation_instance_from
+from pricing_demo.domain.slot_summary import SlotSummary
 from pricing_demo.domain.solves import model_bike_prices
 from pricing_demo.domain.traveller_simulation import (
     FlatPrice,
@@ -63,6 +67,9 @@ class TravellerSimulationStepExecutor:
     The rule is read from a callable, once per `keep` and once per `execute`, so a rule the
     worker's composition root changes simulates a stored version again under new keys and links
     beside the old ones.
+
+    Each store of the links also writes the slot's summary under the rule of its simulations
+    (`domain/slot_summary.py`), in the same transaction: a slot is never linked without it.
     """
 
     def __init__(
@@ -73,6 +80,7 @@ class TravellerSimulationStepExecutor:
         solves: Solves,
         simulations: Simulations,
         read_model: ReadModel,
+        route_failures: RouteFailures,
         queue: RunQueue,
         clock: Clock,
         demonstrator_version: str,
@@ -85,6 +93,7 @@ class TravellerSimulationStepExecutor:
         self._read_model = read_model
         self._queue = queue
         self._clock = clock
+        self._inputs = SlotSummaryInputs(artifacts, read_model, solves, route_failures, queue)
         self._demonstrator_version = demonstrator_version
 
     def keep(self, run: Run, step: RunStep) -> bool:
@@ -93,14 +102,48 @@ class TravellerSimulationStepExecutor:
             return False
         current = self._linked_under_rule(context)
         if current is not None:
-            self._simulations.store([], current)
+            keys = {item.price_scheme: item.simulation_key for item in current}
+            row = self._kept_summary(run, context, keys)
+            if row is None:
+                return False
+            self._simulations.store([], current, summary=row)
             write_kept(self._queue, run.id, step, KEPT_SIMULATION_REASON, {})
             return True
         if not all(self._simulations.is_stored(key) for key in context.keys.values()):
             return False
-        self._simulations.store([], self._links(context))
+        row = self._kept_summary(run, context, context.keys)
+        if row is None:
+            return False
+        self._simulations.store([], self._links(context), summary=row)
         write_kept(self._queue, run.id, step, KEPT_SIMULATION_REASON, {})
         return True
+
+    def _kept_summary(
+        self, run: Run, context: _Context, keys: dict[str, str]
+    ) -> SlotSummary | None:
+        """The summary of a slot kept with stored simulations; None when it cannot be
+        computed, so `execute` runs and fails the step with the reason."""
+        try:
+            found: dict[str, SimulationSummary] = {}
+            for name in SCHEMES:
+                summary = self._simulations.summary_of(keys[name])
+                if summary is None:
+                    return None
+                found[name] = summary
+            return self._summary(context, found)
+        except Exception:
+            logger.exception("The slot summary of run %s could not be computed", run.id)
+            return None
+
+    def _summary(self, context: _Context, simulations: dict[str, SimulationSummary]) -> SlotSummary:
+        return self._inputs.summarise(
+            context.version,
+            context.slot_id,
+            context.rule.rule_id,
+            context.rule.rule_version,
+            simulations,
+            self._clock.now(),
+        )
 
     def execute(self, run: Run, step: RunStep, stop: StopSignal) -> StepOutcome:
         context = self._context(run, step)
@@ -145,6 +188,7 @@ class TravellerSimulationStepExecutor:
                     "displaced": outputs.displaced,
                     "bike_rides": outputs.bike_rides,
                 }
+            row = self._summary(context, self._simulation_summaries(context, new))
         except SimulationCheckFailed as error:
             return StepOutcome.failed(SIMULATION_CHECK_FAILED, str(error))
         except Exception as error:
@@ -154,11 +198,27 @@ class TravellerSimulationStepExecutor:
             # A cancelled simulation writes nothing.
             return StepOutcome.stopped_on_signal()
         try:
-            self._simulations.store(new, self._links(context))
+            self._simulations.store(new, self._links(context), summary=row)
         except Exception as error:
             logger.exception("The storing of the simulations of run %s failed", run.id)
             return StepOutcome.failed(STAGE_ERROR, f"{type(error).__name__}: {error}")
         return StepOutcome.done(counts)
+
+    def _simulation_summaries(
+        self, context: _Context, new: list[StoredSimulation]
+    ) -> dict[str, SimulationSummary]:
+        """Each scheme's summary: computed from a new simulation in hand, read for a reused
+        one."""
+        made: dict[str, SimulationSummary] = {
+            item.scheme_kind: simulation_summary(item) for item in new
+        }
+        found: dict[str, SimulationSummary] = {}
+        for name in SCHEMES:
+            summary = made.get(name) or self._simulations.summary_of(context.keys[name])
+            if summary is None:
+                raise ValueError(f"the {name} simulation {context.keys[name]} is not stored")
+            found[name] = summary
+        return found
 
     def _scheme(self, name: str, context: _Context) -> PriceScheme:
         goals = context.version.goals

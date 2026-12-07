@@ -262,6 +262,7 @@ def rig(migrated_database: Engine, tmp_path: Path) -> Rig:
         solves,
         simulations,
         read_model,
+        route_failures,
         runs,
         clock,
         "0.1.0",

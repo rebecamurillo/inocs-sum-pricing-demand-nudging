@@ -13,6 +13,10 @@ from pricing_demo.application.errors import (
     SolveNotVerifiable,
     VersionNotBuilt,
 )
+from pricing_demo.application.use_cases.backfill_slot_summaries import (
+    BackfillResult,
+    BackfillSlotSummaries,
+)
 from pricing_demo.application.use_cases.run_build_step import BuildStepExecutor
 from pricing_demo.application.use_cases.run_pricing_step import PricingModelStepExecutor
 from pricing_demo.application.use_cases.run_simulation_step import TravellerSimulationStepExecutor
@@ -30,7 +34,7 @@ from pricing_demo.domain.runs import StepName
 from pricing_demo.domain.solve_verification import SolveVerification, compare_solve_rows
 from pricing_demo.domain.solves import SolveRow
 from pricing_demo.domain.system_status import PROBED_COMPONENTS
-from pricing_demo.domain.traveller_simulation import SimulationRule
+from pricing_demo.domain.traveller_simulation import BalancedScore, SimulationRule
 from pricing_demo.infrastructure.config.settings import (
     DEFAULT_GTFS,
     DEFAULT_OSM_DIR,
@@ -603,6 +607,70 @@ def test_main_returns_the_code_of_verify_build(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(worker_main, "run_command", lambda args, settings: 2)
 
     assert worker_main.main(["verify-build", "v.v1"]) == 2
+
+
+def test_backfill_slot_summaries_is_parsed() -> None:
+    args = worker_main.parser().parse_args(["backfill-slot-summaries"])
+
+    assert args.command == "backfill-slot-summaries"
+
+
+def test_backfill_slot_summaries_prints_the_count_and_exits_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rules: list[object] = []
+
+    class Backfilling:
+        def execute(self) -> BackfillResult:
+            return BackfillResult(3, [])
+
+    def build(engine: object, rule: object) -> Backfilling:
+        rules.append(rule)
+        return Backfilling()
+
+    monkeypatch.setattr(worker_main, "build_backfill_slot_summaries", build)
+
+    code = worker_main.run_command(
+        worker_main.parser().parse_args(["backfill-slot-summaries"]), settings_for(tmp_path)
+    )
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert captured.out == "3 slot summaries written\n"
+    assert captured.err == ""
+    # The real set's rule, as the worker's step 5b uses it.
+    (rule,) = rules
+    assert rule() == BalancedScore()  # type: ignore[operator]
+
+
+def test_backfill_slot_summaries_reports_an_unreadable_slot_on_stderr_and_exits_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class Skipping:
+        def execute(self) -> BackfillResult:
+            return BackfillResult(
+                1, [("geneva-3km.v1.A.0800", "SlotInputsMissing: no stored instance")]
+            )
+
+    monkeypatch.setattr(worker_main, "build_backfill_slot_summaries", lambda e, r: Skipping())
+
+    code = worker_main.run_command(
+        worker_main.parser().parse_args(["backfill-slot-summaries"]), settings_for(tmp_path)
+    )
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == "1 slot summaries written\n"
+    assert captured.err == "geneva-3km.v1.A.0800: SlotInputsMissing: no stored instance\n"
+
+
+def test_the_built_worker_runs_the_slot_summary_backfill_at_its_start(tmp_path: Path) -> None:
+    built = build_worker(settings_for(tmp_path))
+    built.engine.dispose()
+
+    backfill = built.worker._slot_summaries
+    assert isinstance(backfill, BackfillSlotSummaries)
+    assert backfill._rule() == BalancedScore()
 
 
 @pytest.mark.parametrize(

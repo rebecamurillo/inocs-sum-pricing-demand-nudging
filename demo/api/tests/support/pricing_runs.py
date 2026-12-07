@@ -120,6 +120,7 @@ class PricingRig:
             self.rig.solves,
             self.rig.simulations,
             self.rig.read_model,
+            self.rig.route_failures,
             self.rig.runs,
             self.rig.clock,
             "0.1.0",

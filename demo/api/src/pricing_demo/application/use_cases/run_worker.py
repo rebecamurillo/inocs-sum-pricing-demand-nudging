@@ -7,6 +7,7 @@ from pricing_demo.application.ports.clock import Clock
 from pricing_demo.application.ports.waiter import Waiter
 from pricing_demo.application.ports.worker_registry import WorkerIdentity, WorkerRegistry
 from pricing_demo.application.use_cases.backfill_service_dates import BackfillServiceDates
+from pricing_demo.application.use_cases.backfill_slot_summaries import BackfillSlotSummaries
 from pricing_demo.application.use_cases.collect_unreferenced import CollectUnreferenced
 from pricing_demo.application.use_cases.process_next_run import (
     HEARTBEAT_EVERY,
@@ -44,7 +45,9 @@ class RunWorker:
     heartbeat. Given `pair_constants`, the worker records at its start, once, after the
     recovery, the per-pair constants of every built version that has none. Given
     `service_dates`, it then fills, once, the service dates of every city data set that has
-    none, before its first collection.
+    none, before its first collection. Given `backfill_slot_summaries`, it then writes, once,
+    the missing summaries of the priced slots under its current rule, before its first claim; a
+    slot that cannot be summarised is logged and skipped, and the worker starts.
     """
 
     def __init__(
@@ -61,6 +64,7 @@ class RunWorker:
         *,
         collect: CollectUnreferenced | None = None,
         simulation_rule: Callable[[], Mapping[str, object]] | None = None,
+        backfill_slot_summaries: BackfillSlotSummaries | None = None,
         pair_constants: RecordPairConstants | None = None,
         service_dates: BackfillServiceDates | None = None,
     ) -> None:
@@ -79,6 +83,7 @@ class RunWorker:
         self._simulation_rule = simulation_rule
         self._pair_constants = pair_constants
         self._service_dates = service_dates
+        self._slot_summaries = backfill_slot_summaries
         self._last_collection: datetime | None = None
 
     def start(self) -> None:
@@ -95,6 +100,7 @@ class RunWorker:
         self._recover_now(None)
         self._backfill_pair_constants()
         self._backfill_service_dates()
+        self._backfill_slot_summaries()
         self._collect_if_due()
 
     def _backfill_pair_constants(self) -> None:
@@ -114,6 +120,19 @@ class RunWorker:
         except Exception:
             # The backfill isolates each data set; this is a failure to list them.
             logger.exception("The backfill of the service dates failed; the next start retries")
+
+    def _backfill_slot_summaries(self) -> None:
+        if self._slot_summaries is None:
+            return
+        try:
+            result = self._slot_summaries.execute()
+        except Exception:
+            # The backfill isolates each slot; this is a failure to list them.
+            logger.exception("The backfill of the slot summaries failed; the next start retries")
+            return
+        logger.info(
+            "%d slot summaries written, %d slots skipped", result.written, len(result.skipped)
+        )
 
     def _report_if_due(self) -> None:
         last = self._last_report

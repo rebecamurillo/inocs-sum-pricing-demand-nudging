@@ -43,6 +43,7 @@ from pricing_demo.infrastructure.persistence.tables import (
     runs,
     showcase,
     slot_steps,
+    slot_summaries,
     solves,
 )
 
@@ -550,7 +551,8 @@ def active_run_of(connection: Connection, pricing_version_ids: list[str]) -> str
 def remove_pricing_versions(connection: Connection, ids: list[str]) -> None:
     """Inside the transaction that holds the rows: refuse while a run is active, then remove
     the versions' solves and links to simulations, the runs (steps first), the `slot_steps`
-    rows of their slots and the versions (slots cascade); runs go before the versions so the
+    and `slot_summaries` rows of their slots and the versions (slots cascade; neither of those
+    tables does); runs go before the versions so the
     foreign key of `runs.pricing_version_id` never blocks an allowed deletion, and the runs'
     steps before the slots they name."""
     if not ids:
@@ -571,4 +573,5 @@ def remove_pricing_versions(connection: Connection, ids: list[str]) -> None:
         pricing_version_slots.c.pricing_version_id.in_(ids)
     )
     connection.execute(delete(slot_steps).where(slot_steps.c.slot_id.in_(slot_ids)))
+    connection.execute(delete(slot_summaries).where(slot_summaries.c.slot_id.in_(slot_ids)))
     connection.execute(delete(pricing_versions).where(pricing_versions.c.id.in_(ids)))

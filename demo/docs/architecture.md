@@ -371,10 +371,31 @@ both simulations under one same rule, of any rule version. `GET
 /pricing-versions/{id}/slots` (`ListPricingVersionSlots`) answers each slot merged across the
 pricing runs by `merged_slot_state` (its state in the active run, else `done` when priced,
 else from the latest ended run that touched it) and the same state fields. `runs.pricing_version_id` is a foreign key to `pricing_versions.id`.
-Deleting a pricing version removes its slots (with the `slot_steps` rows of its slots), finished
-runs and their steps in one transaction (`run_active` while a run of it is queued or running). `DELETE` of an instance
+Deleting a pricing version removes its slots (with the `slot_steps` and `slot_summaries` rows of
+its slots, which do not cascade), finished runs and their steps in one transaction (`run_active` while a run of it is queued or running). `DELETE` of an instance
 version or of a city instance answers 409 `has_pricing_versions` (with `pricing_version_ids`)
 while pricing versions exist, unless `?including_pricing_versions=true` is sent.
+
+### Slot summaries
+
+Each priced slot's numbers (ARCHITECTURE.md § 6.1 of the initiative) are stored once in
+`slot_summaries`, keyed by slot, derivation version (`SLOT_SUMMARY_DERIVATION_VERSION`), rule id
+and rule version, the numbers as jsonb, each an `OptionalNumber` `{value, unit, source, group}`
+whose value is null where it would divide by zero or nothing is offered. `domain/slot_summary.py`
+is the only module that computes a row (`summarise_slot`, reusing `summarise_result`,
+`simulated_goals` and `offered_rides`); `slot_reading` reads a slot `summarised`,
+`not_summarised` (priced, no row for the current derivation and rule) or `not_priced`. The
+inputs are read by `application/slot_summary_inputs.py`, through the slot's `slot_steps` rows,
+its solve and the failed queries of the run step that produced its routes. Step 5b
+(`TravellerSimulationStepExecutor`, in `execute` and in `keep`) hands the row to
+`Simulations.store(new, links, summary=row)`, which writes it in the transaction of the links,
+insert on conflict do nothing; a `simulation` run under a new rule adds a row beside the old
+one. The `SlotSummaries` port (`put`, `current`; `PostgresSlotSummaries`,
+`InMemorySlotSummaries`) serves the backfill: `BackfillSlotSummaries` writes the row of every
+priced slot with both simulations under the worker's current rule and no current row, at the
+worker's start before its first claim (`RunWorker`'s `backfill_slot_summaries`; an unreadable
+slot is logged and skipped) and in `pricing-demo-worker backfill-slot-summaries` (exit 1 when a
+slot was skipped, each on stderr with its id). The Alembic revision writes no row.
 
 ### Pricing runs: a day run, four steps per slot
 

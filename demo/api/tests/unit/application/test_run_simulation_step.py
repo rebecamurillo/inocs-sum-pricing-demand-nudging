@@ -1,10 +1,12 @@
 import threading
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 
 import pytest
 
 from pricing_demo.application.ports.simulations import SimulationLink, StoredSimulation
+from pricing_demo.application.ports.step_executor import StepOutcome, StopSignal
 from pricing_demo.domain.build_plan import graph_manifest_sha256
 from pricing_demo.domain.failure_codes import SIMULATION_CHECK_FAILED, SOLVER_NO_SOLUTION
 from pricing_demo.domain.pricing_keys import (
@@ -12,9 +14,11 @@ from pricing_demo.domain.pricing_keys import (
     KEPT_SOLVE_REASON,
     simulation_key,
 )
-from pricing_demo.domain.pricing_versions import AlreadyRun
+from pricing_demo.domain.pricing_versions import AlreadyRun, DraftDay, DraftSlot, new_draft_goals
+from pricing_demo.domain.read_model import RouteFailure
 from pricing_demo.domain.run_recovery import STAGE_ERROR
-from pricing_demo.domain.runs import RunState, StepName, StepState
+from pricing_demo.domain.runs import Run, RunState, RunStep, StepName, StepState
+from pricing_demo.domain.slot_summary import SLOT_SUMMARY_DERIVATION_VERSION, SlotSummary
 from pricing_demo.domain.system_status import ComponentName, ComponentStatus
 from pricing_demo.domain.traveller_simulation import (
     CHECK_CONSERVATION,
@@ -24,9 +28,11 @@ from pricing_demo.domain.traveller_simulation import (
     SimulationInstance,
     SimulationOutputs,
 )
+from pricing_demo.infrastructure.fakes.route_failures import InMemoryRouteFailures
 from pricing_demo.infrastructure.fakes.simulations import InMemorySimulations
 from tests.support.builds import MANIFEST
 from tests.support.pricing_runs import (
+    INSTANCE_VERSION,
     SLOT,
     PricingRig,
     model_step,
@@ -319,7 +325,7 @@ def test_an_instance_stored_without_the_car_costs_fails_the_step_as_a_stage_erro
 
 
 class FailingStore(InMemorySimulations):
-    def store(self, new: object, links: object) -> None:
+    def store(self, new: object, links: object, *, summary: object = None) -> None:
         raise RuntimeError("the database went away")
 
 
@@ -461,3 +467,125 @@ def test_a_slot_linked_under_another_rule_is_not_kept(rig: PricingRig) -> None:
     rig.use_rule(BalancedScore(0.6, 0.4, rule_version=2))
 
     assert rig.simulation.keep(done, simulation_step(done)) is False
+
+
+def summaries(
+    rig: PricingRig, slot_ids: list[str], rule_version: int = 1
+) -> dict[str, SlotSummary]:
+    return rig.rig.slot_summaries.current(
+        slot_ids, SLOT_SUMMARY_DERIVATION_VERSION, "balanced-score", rule_version
+    )
+
+
+def test_the_step_writes_the_slot_summary_with_its_links(rig: PricingRig) -> None:
+    version = rig.version()
+
+    rig.run(version)
+
+    slot = slot_id_of(version)
+    found = summaries(rig, [slot])
+    assert set(found) == {slot}
+    row = found[slot]
+    assert row.key == (slot, SLOT_SUMMARY_DERIVATION_VERSION, "balanced-score", 1)
+    stored = {
+        item.price_scheme: item.simulation_key for item in rig.rig.simulations.links_of(version)
+    }
+    model = rig.rig.simulations.summary_of(stored["model_prices"])
+    flat = rig.rig.simulations.summary_of(stored["flat"])
+    assert model is not None
+    assert flat is not None
+    # The simulated figures are those of the two stored simulations.
+    assert row.numbers["model_prices_bike_rides"].value == model.bike_rides
+    assert row.numbers["flat_bike_rides"].value == flat.bike_rides
+    assert row.numbers["model_prices_revenue"].value == model.bike_revenue_chf
+    assert row.numbers["flat_displaced"].value == flat.displaced
+    assert row.numbers["failed_trip_planner_queries"].value == 0
+    assert row.solver_status_name != ""
+
+
+def test_a_kept_step_writes_the_slot_summary_of_its_version(rig: PricingRig) -> None:
+    first, second = rig.version(), rig.version()
+    rig.run(first)
+
+    run = rig.run(second)
+
+    assert simulation_step(run).state is StepState.KEPT
+    assert set(summaries(rig, [slot_id_of(second)])) == {slot_id_of(second)}
+
+
+def test_a_failed_store_writes_no_summary(rig: PricingRig) -> None:
+    rig.simulation._simulations = FailingStore(summaries=rig.rig.slot_summaries)
+    version = rig.version()
+
+    rig.run(version)
+
+    assert summaries(rig, [slot_id_of(version)]) == {}
+
+
+def test_a_new_rule_writes_a_new_row_and_the_earlier_row_stays(rig: PricingRig) -> None:
+    version = rig.version()
+    done = rig.run(version)
+    slot = slot_id_of(version)
+    earlier = summaries(rig, [slot])[slot]
+    rig.use_rule(BalancedScore(0.6, 0.4, rule_version=2))
+
+    outcome = rig.simulation.execute(done, simulation_step(done), threading.Event())
+
+    assert outcome.failure_code is None
+    assert summaries(rig, [slot]) == {slot: earlier}
+    assert set(summaries(rig, [slot], rule_version=2)) == {slot}
+
+
+TWO_SLOTS = DraftDay(
+    date(2025, 3, 10),
+    SLOT,
+    "0930",
+    60,
+    (DraftSlot(SLOT, 100, False), DraftSlot("0930", 100, True)),
+)
+
+
+class FailingAtRoutes:
+    """The slot steps, recording a failed query at the routes step of one slot only, as a
+    trip planner that failed for that slot would."""
+
+    def __init__(self, inner: object, failures: InMemoryRouteFailures, slot_time: str) -> None:
+        self._inner = inner
+        self._failures = failures
+        self._slot_time = slot_time
+
+    def keep(self, run: Run, step: RunStep) -> bool:
+        return self._inner.keep(run, step)  # type: ignore[attr-defined, no-any-return]
+
+    def execute(self, run: Run, step: RunStep, stop: StopSignal) -> StepOutcome:
+        # After the step: a routes step starts by clearing its own failures.
+        outcome = self._inner.execute(run, step, stop)  # type: ignore[attr-defined]
+        if step.step is StepName.ROUTES and (step.slot or "").endswith(f".{self._slot_time}"):
+            for origin in ("H1", "H2"):
+                self._failures.add(
+                    run.id,
+                    step.position,
+                    step.slot,
+                    RouteFailure(origin, "H3", "pt_bike", "no_route", "none", 1),
+                    T0,
+                )
+        return outcome  # type: ignore[no-any-return]
+
+
+def test_each_slot_of_a_day_run_counts_the_failed_queries_of_its_own_routes_step(
+    rig: PricingRig,
+) -> None:
+    steps = FailingAtRoutes(rig.slot_steps, rig.rig.route_failures, "0930")
+    rig.registry.register(StepName.ROUTES, steps, steps)
+    version = rig.rig.pricing.create_draft(
+        INSTANCE_VERSION, None, new_draft_goals(None), TWO_SLOTS, None, T0
+    ).id
+
+    run = rig.run(version)
+
+    assert run.state is RunState.SUCCEEDED
+    first, second = f"{version}.{SLOT}", f"{version}.0930"
+    found = summaries(rig, [first, second])
+    assert set(found) == {first, second}
+    assert found[first].numbers["failed_trip_planner_queries"].value == 0
+    assert found[second].numbers["failed_trip_planner_queries"].value == 2

@@ -11,6 +11,7 @@ from pricing_demo.application.ports.simulations import (
     StoredSimulation,
     StoredSimulationRows,
 )
+from pricing_demo.domain.slot_summary import SlotSummary
 from pricing_demo.domain.solve_verification import (
     ChoiceRow,
     ModeRow,
@@ -19,6 +20,7 @@ from pricing_demo.domain.solve_verification import (
     StationRow,
 )
 from pricing_demo.domain.traveller_simulation import SimulationRule
+from pricing_demo.infrastructure.persistence.slot_summaries import insert_slot_summary
 from pricing_demo.infrastructure.persistence.tables import (
     pricing_version_simulations,
     simulation_choices,
@@ -48,7 +50,13 @@ class PostgresSimulations:
         with self._engine.connect() as connection:
             return connection.execute(query).scalar() is not None
 
-    def store(self, new: Sequence[StoredSimulation], links: Sequence[SimulationLink]) -> None:
+    def store(
+        self,
+        new: Sequence[StoredSimulation],
+        links: Sequence[SimulationLink],
+        *,
+        summary: SlotSummary | None = None,
+    ) -> None:
         with self._engine.begin() as connection:
             for simulation in new:
                 self._insert(connection, simulation)
@@ -84,6 +92,8 @@ class PostgresSimulations:
                         },
                     )
                 )
+            if summary is not None:
+                insert_slot_summary(connection, summary)
 
     def links_of(self, pricing_version_id: str) -> list[SimulationLink]:
         table = pricing_version_simulations

@@ -3,6 +3,8 @@
 from datetime import datetime
 
 from pricing_demo.application.ports.simulations import SimulationLink, StoredSimulation
+from pricing_demo.domain.numbers import OptionalNumber
+from pricing_demo.domain.slot_summary import SLOT_SUMMARY_DERIVATION_VERSION, SlotSummary
 from pricing_demo.domain.traveller_simulation import (
     BalancedScore,
     FlatPrice,
@@ -49,3 +51,27 @@ def simulate_under(
             )
         )
     simulations.store(new, links)
+
+
+def summary_row(
+    slot_id: str,
+    rule_version: int = 1,
+    *,
+    mean: float | None = 0.75,
+    created_at: datetime = T0,
+    rule_id: str = "balanced-score",
+) -> SlotSummary:
+    """A small slot summary row of the current derivation: a mean bike price and nothing
+    offered, enough for a store to keep and give back."""
+    return SlotSummary(
+        slot_id,
+        SLOT_SUMMARY_DERIVATION_VERSION,
+        rule_id,
+        rule_version,
+        {"mean_bike_price": OptionalNumber(mean, "chf_per_bike_leg", "derived", "headline")},
+        None,
+        None,
+        (),
+        "OPTIMAL",
+        created_at,
+    )

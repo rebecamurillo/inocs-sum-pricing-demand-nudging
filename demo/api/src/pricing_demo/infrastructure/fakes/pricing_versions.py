@@ -27,6 +27,7 @@ from pricing_demo.infrastructure.fakes.city_instances import InMemoryCityInstanc
 from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
 from pricing_demo.infrastructure.fakes.showcase import InMemoryShowcase
 from pricing_demo.infrastructure.fakes.simulations import InMemorySimulations
+from pricing_demo.infrastructure.fakes.slot_summaries import InMemorySlotSummaries
 from pricing_demo.infrastructure.fakes.solves import InMemorySolves
 
 ACTIVE = (RunState.QUEUED, RunState.RUNNING)
@@ -48,6 +49,8 @@ class FakePricingVersions:
         simulations: InMemorySimulations | None = None,
         showcase: InMemoryShowcase | None = None,
         artifacts: InMemoryArtifacts | None = None,
+        *,
+        summaries: InMemorySlotSummaries | None = None,
     ) -> None:
         self._runs = runs
         self._instances = instances
@@ -55,6 +58,7 @@ class FakePricingVersions:
         self._simulations = simulations
         self._showcase = showcase
         self._artifacts = artifacts
+        self._summaries = summaries
         self._versions: dict[str, PricingVersion] = {}
         self._slots: dict[str, list[Slot]] = {}
         self._next_index: dict[str, int] = {}
@@ -304,6 +308,8 @@ class FakePricingVersions:
             slots = self._slots.pop(version_id, [])
             if self._artifacts is not None:
                 self._artifacts.drop_slot_links([item.id for item in slots])
+            if self._summaries is not None:
+                self._summaries.drop_slots([item.id for item in slots])
         for other_id, other in list(self._versions.items()):
             if other.based_on_id in ids:
                 self._versions[other_id] = replace(other, based_on_id=None)

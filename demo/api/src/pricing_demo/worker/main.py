@@ -50,6 +50,7 @@ from pricing_demo.application.ports.waiter import Waiter
 from pricing_demo.application.ports.worker_registry import WorkerIdentity
 from pricing_demo.application.step_registry import StepRegistry
 from pricing_demo.application.use_cases.backfill_service_dates import BackfillServiceDates
+from pricing_demo.application.use_cases.backfill_slot_summaries import BackfillSlotSummaries
 from pricing_demo.application.use_cases.build_trip_planner_graph import BuildTripPlannerGraph
 from pricing_demo.application.use_cases.collect_unreferenced import CollectUnreferenced
 from pricing_demo.application.use_cases.import_city_data import ImportCityData
@@ -116,6 +117,7 @@ from pricing_demo.infrastructure.persistence.read_model import PostgresReadModel
 from pricing_demo.infrastructure.persistence.route_failures import PostgresRouteFailures
 from pricing_demo.infrastructure.persistence.run_repository import PostgresRunRepository
 from pricing_demo.infrastructure.persistence.simulations import PostgresSimulations
+from pricing_demo.infrastructure.persistence.slot_summaries import PostgresSlotSummaries
 from pricing_demo.infrastructure.persistence.solves import PostgresSolves
 from pricing_demo.infrastructure.persistence.worker_registry import PostgresWorkerRegistry
 from pricing_demo.infrastructure.pricing_model.bike_station_feed import PackageBikeStationFeed
@@ -337,6 +339,7 @@ def register_pricing_steps(
         solves,
         PostgresSimulations(engine),
         PostgresReadModel(engine),
+        PostgresRouteFailures(engine),
         repository,
         clock,
         version("pricing_demo"),
@@ -348,6 +351,26 @@ def register_pricing_steps(
         else HoldingStepExecutor(simulation, fake_settings, waiter)
     )
     registry.register(StepName.TRAVELLER_SIMULATION, executor, simulation)
+
+
+def build_backfill_slot_summaries(
+    engine: Engine, rule: Callable[[], BalancedScore]
+) -> BackfillSlotSummaries:
+    """The slot-summary backfill, under the rule the worker's step 5b uses: at worker start and
+    in the `backfill-slot-summaries` command alike."""
+    return BackfillSlotSummaries(
+        rule,
+        PostgresCityInstances(engine),
+        PostgresPricingVersions(engine),
+        PostgresArtifacts(engine),
+        PostgresReadModel(engine),
+        PostgresSolves(engine),
+        PostgresSimulations(engine),
+        PostgresRouteFailures(engine),
+        PostgresRunRepository(engine),
+        PostgresSlotSummaries(engine),
+        SystemClock(),
+    )
 
 
 def build_worker(settings: Settings) -> BuiltWorker:
@@ -427,6 +450,7 @@ def build_worker(settings: Settings) -> BuiltWorker:
             PostgresSimulations(engine),
         ),
         simulation_rule=lambda: SimulationRule.of(rule()).record(),
+        backfill_slot_summaries=build_backfill_slot_summaries(engine, rule),
         pair_constants=pair_constants,
         service_dates=BackfillServiceDates(
             PostgresCityDatasets(engine), ZipTimetableReader(), LocalDatasetFiles(settings.data_dir)
@@ -588,7 +612,22 @@ def parser() -> argparse.ArgumentParser:
         "solve",
         help="the solve id, its slot's: {pricing version}.{HHMM}, e.g. geneva-3km.v1.B.0830",
     )
+    commands.add_parser(
+        "backfill-slot-summaries",
+        help="write the missing summaries of the priced slots under the current simulation rule",
+    )
     return root
+
+
+def run_backfill_slot_summaries(settings: Settings, engine: Engine) -> int:
+    """Print "{n} slot summaries written"; exit 0, or 1 when a slot's stored inputs could not
+    be read (each such slot on stderr with its id and reason; the others are written)."""
+    fake_settings = PostgresFakeSettings(engine) if settings.adapters == "fake" else None
+    result = build_backfill_slot_summaries(engine, simulation_rule_source(fake_settings)).execute()
+    print(f"{result.written} slot summaries written")
+    for slot_id, reason in result.skipped:
+        print(f"{slot_id}: {reason}", file=sys.stderr)
+    return 1 if result.skipped else 0
 
 
 def run_verify_build(args: argparse.Namespace, settings: Settings, engine: Engine) -> int:
@@ -651,7 +690,8 @@ def run_verify(args: argparse.Namespace, settings: Settings, engine: Engine) -> 
 
 def run_command(args: argparse.Namespace, settings: Settings) -> int:
     """Run one city data command; prints the new id (the manifest's path for `otp-graph`, the id
-    and the box for `basemap-bounds`, the report of `verify-build` and `verify`), or the reason
+    and the box for `basemap-bounds`, the report of `verify-build` and `verify`, the count of
+    `backfill-slot-summaries`), or the reason
     on stderr (exit 1; exit 2 for `verify-build` and `verify`, whose exit 1 is a result that
     differs)."""
     engine = create_db_engine(settings.database_url)
@@ -666,6 +706,8 @@ def run_command(args: argparse.Namespace, settings: Settings) -> int:
             return run_verify_build(args, settings, engine)
         elif args.command == "verify":
             return run_verify(args, settings, engine)
+        elif args.command == "backfill-slot-summaries":
+            return run_backfill_slot_summaries(settings, engine)
         elif args.command == "basemap-bounds":
             shown = build_show_basemap_bounds(engine).execute(args.dataset)
             area = shown.area

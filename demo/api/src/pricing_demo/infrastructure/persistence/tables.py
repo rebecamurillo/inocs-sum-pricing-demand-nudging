@@ -350,6 +350,23 @@ pricing_version_slots = Table(
     CheckConstraint("level >= 10 AND level <= 300 AND level % 10 = 0", name="level"),
 )
 
+# The numbers of one priced slot (ARCHITECTURE.md § 6.1), one row per derivation version and
+# simulation rule, written by `domain/slot_summary.py` only. No cascade: the deletion of a
+# pricing version removes its slots' rows first.
+slot_summaries = Table(
+    "slot_summaries",
+    metadata,
+    Column("slot_id", Text, ForeignKey("pricing_version_slots.id"), nullable=False),
+    Column("derivation_version", Integer, nullable=False),
+    Column("rule_id", Text, nullable=False),
+    Column("rule_version", Integer, nullable=False),
+    Column("numbers", JSONB, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    PrimaryKeyConstraint(
+        "slot_id", "derivation_version", "rule_id", "rule_version", name="pk_slot_summaries"
+    ),
+)
+
 # The outputs of one build step, named by its input key. `inputs` is the canonical JSON the key
 # hashes, `files` lists each file's name, sha256 and size, `path` is the folder relative to the
 # worker's data directory.
