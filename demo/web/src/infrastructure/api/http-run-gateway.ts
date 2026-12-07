@@ -1,6 +1,6 @@
 import { ApiProblemError } from '../../application/errors';
 import type { RunGateway } from '../../application/ports/run-gateway';
-import type { Run } from '../../domain/run';
+import type { Run, SlotFailure } from '../../domain/run';
 import type { components } from './generated/schema';
 
 type Schemas = components['schemas'];
@@ -8,6 +8,13 @@ type Schemas = components['schemas'];
 const runsPath = '/api/v1/runs';
 
 const instant = (value: string | null): Date | null => (value === null ? null : new Date(value));
+
+/** A slot's failure as the API reads it from the failed step; shared with the pricing gateway. */
+export function toSlotFailure(wire: Schemas['RunSlotFailureResource'] | null): SlotFailure | null {
+  return wire === null
+    ? null
+    : { step: wire.step, code: wire.code, reason: wire.reason, hubPairs: wire.hub_pairs };
+}
 
 function toRun(wire: Schemas['RunResource']): Run {
   return {
@@ -33,6 +40,17 @@ function toRun(wire: Schemas['RunResource']): Run {
         step.progress === null ? null : { done: step.progress.done, total: step.progress.total },
       lastDurationS: step.last_duration_s,
       failureCode: step.failure_code,
+      slot: step.slot,
+    })),
+    scope: wire.scope,
+    slot: wire.slot,
+    slots: wire.slots.map((slot) => ({
+      slot: slot.slot,
+      state: slot.state,
+      currentStep: slot.current_step,
+      failure: toSlotFailure(slot.failure),
+      startedAt: instant(slot.started_at),
+      finishedAt: instant(slot.finished_at),
     })),
     failure:
       wire.failure === null

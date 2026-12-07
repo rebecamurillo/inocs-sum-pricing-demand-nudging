@@ -20,6 +20,40 @@ export interface RunStep {
   readonly lastDurationS: number | null;
   /** The failed step's own code (`run_cancelled` for the step a cancel stopped); null otherwise. */
   readonly failureCode?: string | null;
+  /** The `HHMM` of the step's slot (a pricing or simulation run); null or absent for a build step. */
+  readonly slot?: string | null;
+}
+
+/** The four steps of one slot of a day run, in the order they run. */
+export const DAY_SLOT_STEPS: readonly StepName[] = [
+  'routes',
+  'travellers_and_bikes',
+  'pricing_model',
+  'traveller_simulation',
+];
+
+export type RunSlotState = 'waiting' | 'running' | 'done' | 'failed' | 'not_run';
+
+/** Why a slot failed, read by the API from its failed step: the slot code and the step's reason. */
+export interface SlotFailure {
+  readonly step: string;
+  /** `trip_planner_failures`, `solver_no_solution`, `stopped`, `date_not_served`, `graph_changed`, `baseline_missing`. */
+  readonly code: string;
+  readonly reason: string;
+  /** The number of hub pairs the reason names (`trip_planner_failures`, `baseline_missing`); null otherwise. */
+  readonly hubPairs: number | null;
+}
+
+/** One slot of a pricing or simulation run, read from the steps the run planned for it. */
+export interface RunSlot {
+  /** The slot's `HHMM`. */
+  readonly slot: string;
+  readonly state: RunSlotState;
+  /** The step the slot is in while it is running; null in every other state. */
+  readonly currentStep: StepName | null;
+  readonly failure: SlotFailure | null;
+  readonly startedAt: Date | null;
+  readonly finishedAt: Date | null;
 }
 
 export interface RunFailure {
@@ -45,6 +79,12 @@ export interface Run {
   readonly runner: { readonly alive: boolean; readonly lastHeartbeatAt: Date | null };
   readonly steps: readonly RunStep[];
   readonly failure: RunFailure | null;
+  /** `day` or `slot` for a pricing or simulation run; null or absent for a build. */
+  readonly scope?: 'day' | 'slot' | null;
+  /** The `HHMM` of the slot of a run whose scope is `slot`; null or absent otherwise. */
+  readonly slot?: string | null;
+  /** One entry per slot of the run, in slot order; absent or empty for a build. */
+  readonly slots?: readonly RunSlot[];
 }
 
 export const ACTIVE_STATES: readonly RunState[] = ['queued', 'running'];

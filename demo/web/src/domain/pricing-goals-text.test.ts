@@ -417,6 +417,24 @@ describe('menu rows', () => {
     expect(pricingMenuState(dayState, null, false)).toBe('✓ result');
   });
 
+  it('counts the slots ended of a running day and the slots priced of a result with a gap', () => {
+    const counts = (slotsEnded: number | null, slotsPriced: number, slotsTotal: number) => ({
+      slotsEnded,
+      slotsPriced,
+      slotsTotal,
+    });
+    expect(pricingMenuState('running', null, false, counts(4, 3, 13))).toBe('● running · 4 of 13');
+    expect(pricingMenuState('running', null, false, counts(null, 0, 13))).toBe('● running');
+    expect(pricingMenuState('result', null, false, counts(null, 12, 13))).toBe(
+      '✓ result · 12 of 13',
+    );
+    expect(pricingMenuState('result', null, false, counts(null, 13, 13))).toBe('✓ result');
+    expect(pricingMenuState('result', null, true, counts(null, 12, 13))).toBe('● simulating');
+    expect(pricingMenuState('failed', null, false, counts(null, 0, 13))).toBe('✕ failed');
+    expect(pricingMenuState('cancelled', null, false, counts(null, 0, 13))).toBe('cancelled');
+    expect(pricingMenuState('queued', 3, false, counts(null, 0, 13))).toBe('◷ queued · 3rd');
+  });
+
   it('shows a version with a result that is simulated again as simulating, and no other state', () => {
     expect(pricingMenuState('result', null, true)).toBe('● simulating');
     expect(pricingMenuState('result', null, false)).toBe('✓ result');
@@ -440,6 +458,9 @@ describe('menu rows', () => {
     slots: [],
     rules: [],
     lastDurationS: null,
+    slotsEnded: null,
+    slotsPriced: 0,
+    slotsTotal: 0,
     ...overrides,
   });
 

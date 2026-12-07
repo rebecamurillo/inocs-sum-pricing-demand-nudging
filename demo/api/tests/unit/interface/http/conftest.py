@@ -359,7 +359,7 @@ class CityInstancesApp:
                             lookup, self.rig.solves, self.rig.artifacts, self.rig.read_model
                         ),
                         ListHubResults(lookup, self.rig.artifacts, self.rig.read_model),
-                        ListPricingVersionSlots(self.rig.pricing),
+                        ListPricingVersionSlots(self.rig.pricing, self.rig.solves),
                         self.rig.run_pricing_slot,
                     ),
                     build_showcase_router(
@@ -424,7 +424,7 @@ class ResultsApp:
                         self.results.result,
                         self.results.hub_pairs,
                         self.results.hubs,
-                        ListPricingVersionSlots(rig.pricing),
+                        ListPricingVersionSlots(rig.pricing, rig.solves),
                         rig.run_pricing_slot,
                     ),
                     build_comparisons_router(self.results.compare),

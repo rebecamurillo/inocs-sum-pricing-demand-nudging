@@ -1,12 +1,15 @@
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
 
+from pricing_demo.application.ports.solves import StoredResultSummary
 from pricing_demo.application.use_cases.list_service_dates import ServiceDates
 from pricing_demo.domain.build_plan import graph_manifest_sha256
+from pricing_demo.domain.derived_result import DERIVATION_VERSION, ResultNumbers
+from pricing_demo.domain.numbers import Number
 from pricing_demo.domain.pair_constants import PairConstant
 from pricing_demo.domain.runs import Run, RunFailure, RunKind, RunState, StepState
 from pricing_demo.domain.system_status import ComponentName, ComponentStatus, SystemStatus
@@ -1199,6 +1202,7 @@ def test_the_slots_answer_each_slot_merged_and_the_version_state(
             "current_step": None,
             "run_id": day_run.id,
             "failure": body["slots"][0]["failure"],
+            "mean_bike_price": None,
         }
     ]
     assert body["slots"][0]["failure"]["code"] == "solver_no_solution"
@@ -1228,6 +1232,72 @@ def test_the_slots_of_a_priced_version_read_done_and_the_version_a_result(
     assert [(item["state"], item["priced"]) for item in body["slots"]] == [("done", True)]
     assert (body["state"], body["slots_priced"], body["slots_total"]) == ("result", 1, 1)
     assert (one["state"], one["slots_priced"], one["slots_total"]) == ("result", 1, 1)
+    # Its solve has no result summary yet: the price is not computed.
+    assert body["slots"][0]["mean_bike_price"] is None
+
+
+def summary_of_slot(
+    app: CityInstancesApp, version: str, numbers: dict[str, Number], derivation_version: int
+) -> None:
+    app.rig.solves.store_summary(
+        StoredResultSummary(
+            f"solve-{version}.0830",
+            derivation_version,
+            ResultNumbers(numbers, (), (), None, None),
+            None,
+            later_than_t0(),
+        )
+    )
+
+
+def later_than_t0() -> datetime:
+    return datetime(2026, 11, 27, tzinfo=UTC)
+
+
+def test_a_priced_slot_answers_its_mean_bike_price_at_the_current_derivation_version(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_draft(instances_app)
+    sealed_pricing_version(instances_app.rig, version, RunState.SUCCEEDED, priced=True)
+    mean = Number(2.345, "chf_per_bike_leg", "derived", "headline")
+    summary_of_slot(instances_app, version, {"mean_bike_price": mean}, DERIVATION_VERSION)
+
+    body = instances_app.client.get(f"/api/v1/pricing-versions/{version}/slots").json()
+
+    assert body["slots"][0]["mean_bike_price"] == {
+        "value": 2.345,
+        "unit": "chf_per_bike_leg",
+        "source": "derived",
+    }
+
+
+def test_a_priced_slot_with_no_bike_ride_answers_a_null_mean_bike_price_value(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_draft(instances_app)
+    sealed_pricing_version(instances_app.rig, version, RunState.SUCCEEDED, priced=True)
+    summary_of_slot(instances_app, version, {}, DERIVATION_VERSION)
+
+    body = instances_app.client.get(f"/api/v1/pricing-versions/{version}/slots").json()
+
+    assert body["slots"][0]["mean_bike_price"] == {
+        "value": None,
+        "unit": "chf_per_bike_leg",
+        "source": "derived",
+    }
+
+
+def test_a_summary_of_another_derivation_version_gives_no_mean_bike_price(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_draft(instances_app)
+    sealed_pricing_version(instances_app.rig, version, RunState.SUCCEEDED, priced=True)
+    mean = Number(2.345, "chf_per_bike_leg", "derived", "headline")
+    summary_of_slot(instances_app, version, {"mean_bike_price": mean}, DERIVATION_VERSION + 1)
+
+    body = instances_app.client.get(f"/api/v1/pricing-versions/{version}/slots").json()
+
+    assert body["slots"][0]["mean_bike_price"] is None
 
 
 def test_the_slots_of_an_unknown_version_answer_404(instances_app: CityInstancesApp) -> None:

@@ -1,4 +1,6 @@
 /** A pricing version as the Lab reads it: the eight goals of one built instance version. */
+import type { RunSlotState, SlotFailure } from './run';
+import type { StepName } from './city-instance';
 
 export const PRICING_GOAL_NAMES = [
   'cost_bike_chf',
@@ -87,6 +89,47 @@ export interface PricingVersion {
   readonly rules: readonly PricingRule[];
   /** Seconds the pricing model last took on this data set and radius; null when it has not run. */
   readonly lastDurationS: number | null;
+  /** How many slots of the running day run have ended; null unless the version is `running`. */
+  readonly slotsEnded: number | null;
+  /** How many slots are priced. */
+  readonly slotsPriced: number;
+  /** How many slots the version's day has. */
+  readonly slotsTotal: number;
+}
+
+/** A priced slot's mean bike price, CHF per bike leg, derived from the model's flows; `value` null without a bike ride. */
+export interface SlotMeanBikePrice {
+  readonly value: number | null;
+  readonly unit: string;
+  readonly source: 'derived';
+}
+
+/** One slot of a version (`GET …/slots`): its state merged across the version's pricing runs. */
+export interface PricingVersionSlot {
+  /** The slot's time, `HHMM`. */
+  readonly slot: string;
+  readonly level: number;
+  readonly isLast: boolean;
+  readonly state: RunSlotState;
+  /** True when the slot has a solve with a solution and both simulations under one same rule. */
+  readonly priced: boolean;
+  /** The step the slot is in while it is running; null in every other state. */
+  readonly currentStep: StepName | null;
+  /** The run the state comes from; null for a slot no run touched. */
+  readonly runId: string | null;
+  readonly failure: SlotFailure | null;
+  /** Null when the slot is not priced or its solve has no summary at the current derivation version. */
+  readonly meanBikePrice: SlotMeanBikePrice | null;
+}
+
+/** The slots of a version, in slot order, with the version's state and counts. */
+export interface PricingVersionSlots {
+  readonly slots: readonly PricingVersionSlot[];
+  readonly state: PricingVersionState;
+  readonly queuePosition: number | null;
+  readonly slotsEnded: number | null;
+  readonly slotsPriced: number;
+  readonly slotsTotal: number;
 }
 
 export function pricingVersionId(instanceVersionId: string, letter: string): string {

@@ -874,22 +874,33 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   values" panel. A pricing version also carries `kept_from` (the sealed version its kept values came
   from; column `pricing_versions.kept_from_id`) and `last_duration_s` (the last done `pricing_model`
   step on the same data set and radius).
-- Following a pricing run (L-2 running, queued, failed and cancelled). `LabShell` shows
-  `PricingRunView` for a sealed version whose `state` is `queued`, `running`, `failed` or
-  `cancelled` (a `draft` keeps `PricingGoalsForm`; a `result` version shows `PricingResultView`
-  on the result route and keeps its read-only form on the pricing route). The version carries `run_id` (its latest pricing run; null for a draft) and
-  the view follows that run with `useRun`, so the clocks, the queue sentence, the runner notices
-  and the cancel confirmation work as on L-1; the pricing model step's `last_duration_s` is read
-  by `StepDurations` (API, `application/step_durations.py`) from the same data set and radius as
-  the version's own. Every sentence is built in `domain/pricing-run-text.ts` (the failure
-  reasons map the API's codes: the status of `solver_no_solution` is read from the stored
-  reason). "Duplicate" posts `based_on`; the failed card offers no run again (a failed slot runs
-  again alone); the cancelled card's "Run again" posts the run again only when
-  `offersRunAgain(run, version)` holds (cancelled while queued and never claimed, `origin` `day`). When the followed run
-  succeeds the view navigates once to `#/lab/{instance version}/result/{letter}`; elsewhere
-  `useEndedRun` (the generalised `useEndedBuild`) makes `RunLine` write "✓ Version {letter}:
-  result ready · Open". The fake pricing model holds `pricing_model` through `hold_at` like a
-  build step (`infrastructure/fakes/hold.py`).
+- Following a day run (S-2: L-2 queued, running, one slot running again, ended, failed and
+  cancelled). `LabShell` shows `PricingRunView` for a sealed version whose `state` is `queued`,
+  `running`, `failed`, `cancelled` or `result` (a `draft` keeps `PricingGoalsForm`; a `result`
+  version shows `PricingResultView` on the result route); `PricingRunView` reads the version and
+  the instance view and renders `DayRunView` in every state. The version carries `run_id` (its
+  latest pricing run; null for a draft) and the state counts `slots_ended`, `slots_priced` and
+  `slots_total`; the view follows that run with `useRun` and the version's slots
+  (`GET /pricing-versions/{id}/slots`, `usePricingSlots`, each slot with its state, its failure
+  and its `mean_bike_price` at the current derivation version) every 2 s while the run is queued
+  or running, so a reload keeps every state. The heading, the progress line, the slot strip
+  (`SlotStrip`: one cell per slot, 13 on one line at 1024 px, sideways scroll above 25 with the
+  running slot kept in view, its pulse off under `prefers-reduced-motion`), the panel of the
+  running slot's four steps, the failed slots' messages, the ended day's "Run {time} again" and
+  "Run this slot again" (`POST /pricing-versions/{id}/slots/{HHMM}/runs`, offered on a version
+  whose `origin` is `day`) and the cards of a failed or cancelled day are written by
+  `domain/day-run-text.ts`; the time left reads the instance version's `last_slot_duration_s`
+  (the sum of the four step durations of the most recent slot on the same city instance and hubs
+  artefact with no step kept, `last_slot_duration` of `domain/day_runs.py`). "Duplicate" posts
+  `based_on`; the cancelled card's "Run again" posts the run again only when
+  `offersRunAgain(run, version)` holds (cancelled while queued and never claimed, `origin` `day`).
+  The end of a run never navigates: S-2 stays on its ended state, and "Open the results for full
+  day" opens `#/lab/{instance version}/result/{letter}?period={HHMM}` of the first priced slot;
+  elsewhere `useEndedRun` makes `RunLine` write "✓ Version {letter}: day ready · {n} of {N}
+  slots · Open" (a simulation run keeps "result ready"). While a day runs the run line reads
+  "● Version {letter} · slot {k} of {N} · {time} · {elapsed}". The menu's pricing rows carry the
+  day line as their accessible description and the states with their counts. The fake pricing
+  model holds `pricing_model` through `hold_at` like a build step (`infrastructure/fakes/hold.py`).
 - Reading the result (L-3). `GET /pricing-versions/{id}/result` is read through
   `PricingGateway.result` (`null` on the API's 404 `no_result`; `HttpPricingGateway` maps the
   generated `PricingResultResponse` to the domain type `domain/pricing-result.ts`, which holds only

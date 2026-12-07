@@ -311,35 +311,29 @@ test.describe('Pricing · run', () => {
     expect((await clickRun(page, run)).status()).toBe(202);
     await page.reload();
 
-    // Step 5 runs (held by the fake), with its clock; 5b waits.
-    await expect(
-      page.getByText(
-        'The pricing model is setting the bike prices for Monday 08:00–09:00; then the travellers are simulated.',
-      ),
-    ).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText(/^✓ City instance · Geneva 3 km v1$/)).toBeVisible();
-    const step5 = page.getByText(/5 Pricing model — running for \d+ s/);
-    await expect(step5).toBeVisible();
-    const clock = async () => /running for (\d+) s/.exec((await step5.textContent()) ?? '')?.[1];
+    // S-2: the day's one slot runs its pricing model (held by the fake), with its clock; the
+    // traveller simulation waits.
+    await expect(page.getByText('Pricing version · running')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: 'Slot 1 of 1 · 08:30' })).toBeVisible();
+    const panel = page.getByRole('region', { name: '08:30 · in progress' });
+    const model = panel.getByRole('listitem').filter({ hasText: 'Pricing model' });
+    await expect(model).toHaveText(/^Pricing model (\d+ min )?\d+ s$/);
+    const clock = async () => /(\d+) s$/.exec((await model.textContent()) ?? '')?.[1];
     const before = await clock();
     await expect.poll(clock, { message: 'the elapsed clock ticks' }).not.toBe(before);
     await expect(
-      page.getByText(
-        "5b Traveller simulation — waiting · with Version A's prices, then with the flat price 1.00 CHF · placeholder rule: half price, half travel time",
-      ),
-    ).toBeVisible();
-    await expect(page.getByText('The result opens when both steps are done.')).toBeVisible();
+      panel
+        .getByRole('listitem')
+        .filter({ hasText: 'Traveller simulation, with these prices and with the flat price' }),
+    ).toHaveText(/^Traveller simulation, with these prices and with the flat price\s*$/);
     await expect(
-      page.getByText(
-        'It continues if you open another page, and you can queue another version meanwhile.',
-      ),
+      page.getByText('The results for full day open when the last slot has ended.'),
     ).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Running…' })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Cancel run' })).toBeVisible();
-    // No finished version lies below Version A.
-    await expect(page.getByRole('button', { name: /meanwhile$/ })).toHaveCount(0);
-    await expect(menu.getByRole('button', { name: /^Version A ● running$/ })).toBeVisible();
-    await expect(page.getByText(/^● Version A running · /)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Cancel the run…' })).toBeVisible();
+    await expect(
+      menu.getByRole('button', { name: /^Version A ● running · 0 of 1$/ }),
+    ).toBeVisible();
+    await expect(page.getByText(/^● Version A · slot 1 of 1 · 08:30 · /)).toBeVisible();
     expect(await page.content()).not.toMatch(/time limit/i);
 
     // A second version queued meanwhile.
@@ -347,7 +341,9 @@ test.describe('Pricing · run', () => {
     const queued = await runPricingVersion(request, second.id);
     expect(queued.status()).toBe(202);
     await expect(menu.getByRole('button', { name: /^Version B ◷ queued · 2nd$/ })).toBeVisible();
-    await expect(page.getByText(/^● Version A running · .* · 1 queued$/)).toBeVisible();
+    await expect(
+      page.getByText(/^● Version A · slot 1 of 1 · 08:30 · .* · 1 queued$/),
+    ).toBeVisible();
     await menu.getByRole('button', { name: /^Version B/ }).click();
     await expect(page).toHaveURL(new RegExp(`#/lab/${escaped(built.version)}/pricing/B$`));
     await expect(
@@ -357,16 +353,22 @@ test.describe('Pricing · run', () => {
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Remove from the queue' })).toBeVisible();
 
-    // Version A's run is released: its result route opens on its own view.
+    // Version A's run is released: S-2 stays on its ended state, and "Open the results for full
+    // day" opens its result route.
     await menu.getByRole('button', { name: /^Version A/ }).click();
-    await expect(step5).toBeVisible();
+    await expect(model).toBeVisible();
     const running = (await (await request.get(`/api/v1/pricing-versions/${first.id}`)).json()) as {
       run_id: string;
     };
     await control.releaseRun(running.run_id);
-    await expect(page).toHaveURL(new RegExp(`#/lab/${escaped(built.version)}/result/A$`), {
-      timeout: 30_000,
-    });
+    await expect(
+      page.getByRole('heading', { name: 'The day has ended · 1 of 1 slots priced' }),
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(page).toHaveURL(new RegExp(`#/lab/${escaped(built.version)}/pricing/A$`));
+    await page.getByRole('button', { name: 'Open the results for full day' }).click();
+    await expect(page).toHaveURL(
+      new RegExp(`#/lab/${escaped(built.version)}/result/A\\?period=0830$`),
+    );
   });
 
   test('L-2 · cancelling a run and a failed step name what happened and keep the way on', async ({
@@ -381,24 +383,30 @@ test.describe('Pricing · run', () => {
 
     await page.goto(`/#/lab/${built.version}/pricing/${version.letter}`);
     await page.reload();
-    await expect(page.getByText(/5 Pricing model — running for/)).toBeVisible({ timeout: 30_000 });
+    const panel = page.getByRole('region', { name: '08:30 · in progress' });
+    await expect(panel.getByRole('listitem').filter({ hasText: 'Pricing model' })).toHaveText(
+      /^Pricing model (\d+ min )?\d+ s$/,
+      { timeout: 30_000 },
+    );
 
     // The confirmation is in place; "Keep running" goes back, "Cancel the run" stops the run.
-    await page.getByRole('button', { name: 'Cancel run' }).click();
+    await page.getByRole('button', { name: 'Cancel the run…' }).click();
     await expect(
       page.getByText(
-        'Cancel this run? The running step stops and is not stored; steps already done are kept. Version A stays in the menu as cancelled: you can run it again or duplicate it.',
+        'Cancel this run? The running slot stops and is not stored; slots already ended are kept. Version A keeps them: you can run each slot not priced again, or duplicate it.',
       ),
     ).toBeVisible();
     await page.getByRole('button', { name: 'Keep running' }).click();
-    await expect(page.getByRole('button', { name: 'Cancel run' })).toBeVisible();
-    await page.getByRole('button', { name: 'Cancel run' }).click();
+    await expect(page.getByRole('button', { name: 'Cancel the run…' })).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel the run…' }).click();
     await page.getByRole('button', { name: 'Cancel the run' }).click();
     await expect(
       page.getByText(
         /^Run cancelled during Pricing model on \d{1,2} [A-Z][a-z]{2} \d{4}\. Steps before it are kept\.$/,
       ),
     ).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('08:30 failed: the run stopped.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Run this slot again' })).toBeVisible();
     // The run had started: its day is completed slot by slot, never run again (story h2-4).
     await expect(page.getByRole('button', { name: 'Run again', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Duplicate' })).toBeVisible();
@@ -418,11 +426,9 @@ test.describe('Pricing · run', () => {
     expect((await runPricingVersion(request, draft.id)).status()).toBe(202);
     // The page is already on Version B's L-2: it is read again with its run.
     await page.reload();
-    await expect(
-      page.getByText(
-        'Pricing model failed: the solver ended without a solution (no set of prices meets every constraint). Steps before it are kept.',
-      ),
-    ).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('08:30 failed: the pricing model found no solution.')).toBeVisible({
+      timeout: 30_000,
+    });
     await expect(page.getByRole('button', { name: 'Run again from Pricing model' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Duplicate' })).toBeVisible();
     expect(await page.content()).not.toMatch(/time limit/i);

@@ -13,6 +13,10 @@ const wire = {
   run_id: 'run-9',
   kept_from: { id: 'geneva-3km.v1.A', letter: 'A' },
   last_duration_s: 404.5,
+  queue_position: null,
+  slots_ended: 4,
+  slots_priced: 3,
+  slots_total: 13,
   created_at: '2026-11-27T10:00:00Z',
   sealed_at: null,
   goals: {
@@ -67,6 +71,9 @@ describe('HttpPricingGateway', () => {
       basedOnId: 'geneva-3km.v1.A',
       runId: 'run-9',
       state: 'draft',
+      slotsEnded: 4,
+      slotsPriced: 3,
+      slotsTotal: 13,
     });
     expect(version?.goals.max_displayed_options).toBe(10);
     expect(version?.goals).not.toHaveProperty('flat_price_kind');
@@ -193,6 +200,153 @@ describe('HttpPricingGateway', () => {
       kind: 'refused',
       code: 'rule_broken',
       detail: 'Options shown per hub pair must be at least 1: now 0',
+    });
+  });
+
+  it('reads the slots of a version with their state, failure and mean bike price', async () => {
+    const fetchImpl = answering(200, {
+      state: 'result',
+      queue_position: null,
+      slots_ended: null,
+      slots_priced: 1,
+      slots_total: 3,
+      slots: [
+        {
+          slot: '0800',
+          level: 100,
+          is_last: false,
+          state: 'done',
+          priced: true,
+          current_step: null,
+          run_id: 'run-9',
+          failure: null,
+          mean_bike_price: { value: 1.214, unit: 'chf_per_bike_leg', source: 'derived' },
+        },
+        {
+          slot: '0900',
+          level: 120,
+          is_last: false,
+          state: 'failed',
+          priced: false,
+          current_step: null,
+          run_id: 'run-9',
+          failure: {
+            step: 'routes',
+            code: 'trip_planner_failures',
+            reason: 'no answer',
+            hub_pairs: 7,
+          },
+          mean_bike_price: null,
+        },
+        {
+          slot: '1000',
+          level: 100,
+          is_last: true,
+          state: 'running',
+          priced: false,
+          current_step: 'pricing_model',
+          run_id: 'run-10',
+          failure: null,
+          mean_bike_price: null,
+        },
+      ],
+    });
+
+    const slots = await new HttpPricingGateway(fetchImpl).slots('x.v1.B');
+
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('/api/v1/pricing-versions/x.v1.B/slots');
+    expect(slots).toEqual({
+      state: 'result',
+      queuePosition: null,
+      slotsEnded: null,
+      slotsPriced: 1,
+      slotsTotal: 3,
+      slots: [
+        {
+          slot: '0800',
+          level: 100,
+          isLast: false,
+          state: 'done',
+          priced: true,
+          currentStep: null,
+          runId: 'run-9',
+          failure: null,
+          meanBikePrice: { value: 1.214, unit: 'chf_per_bike_leg', source: 'derived' },
+        },
+        {
+          slot: '0900',
+          level: 120,
+          isLast: false,
+          state: 'failed',
+          priced: false,
+          currentStep: null,
+          runId: 'run-9',
+          failure: {
+            step: 'routes',
+            code: 'trip_planner_failures',
+            reason: 'no answer',
+            hubPairs: 7,
+          },
+          meanBikePrice: null,
+        },
+        {
+          slot: '1000',
+          level: 100,
+          isLast: true,
+          state: 'running',
+          priced: false,
+          currentStep: 'pricing_model',
+          runId: 'run-10',
+          failure: null,
+          meanBikePrice: null,
+        },
+      ],
+    });
+  });
+
+  it('answers null slots for a 404 and throws for another status', async () => {
+    expect(await new HttpPricingGateway(answering(404, {})).slots('x.v1.Q')).toBeNull();
+    await expect(
+      new HttpPricingGateway(answering(500, { code: 'boom', title: 'Boom', detail: 'x' })).slots(
+        'x.v1.B',
+      ),
+    ).rejects.toBeInstanceOf(ApiProblemError);
+  });
+
+  it('posts a slot run, or reports its refusal with the code, the detail and the run', async () => {
+    const queued = answering(202, { id: 'run-11' });
+    expect(await new HttpPricingGateway(queued).runSlot('x.v1.B', '0900')).toEqual({
+      kind: 'queued',
+      runId: 'run-11',
+    });
+    const [path, init] = queued.mock.calls[0] ?? [];
+    expect(path).toBe('/api/v1/pricing-versions/x.v1.B/slots/0900/runs');
+    expect(init?.method).toBe('POST');
+
+    for (const [status, code] of [
+      [409, 'graph_changed'],
+      [409, 'slot_priced'],
+      [503, 'component_unavailable'],
+    ] as const) {
+      const refused = answering(status, { code, title: 'No', detail: `Because ${code}.` });
+      expect(await new HttpPricingGateway(refused).runSlot('x.v1.B', '0900')).toEqual({
+        kind: 'refused',
+        code,
+        detail: `Because ${code}.`,
+        runId: null,
+      });
+    }
+    const active = answering(409, {
+      code: 'run_active',
+      title: 'No',
+      detail: 'The version has a queued or running run.',
+      run_id: 'run-sim-1',
+    });
+    expect(await new HttpPricingGateway(active).runSlot('x.v1.B', '0900')).toEqual({
+      kind: 'refused',
+      code: 'run_active',
+      detail: 'The version has a queued or running run.',
+      runId: 'run-sim-1',
     });
   });
 

@@ -1,19 +1,16 @@
 import { emptyTrips } from '../../application/ports/fake-trip-gateway';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fakeCityInstances } from '../../application/ports/fake-city-instance-gateway';
 import {
   fakePricingGateway,
   sampleSealedPricing,
+  sampleVersionSlots,
 } from '../../application/ports/fake-pricing-gateway';
 import type { Gateways } from '../../application/ports/gateways';
 import type { PricingGateway } from '../../application/ports/pricing-gateway';
-import {
-  fakeRunGateway,
-  sampleRunningBuild,
-  sampleStep,
-} from '../../application/ports/fake-run-gateway';
+import { fakeRunGateway, sampleDayRun } from '../../application/ports/fake-run-gateway';
 import { DEFAULT_LAYOUT } from '../../domain/layout';
 import type { PricingVersion } from '../../domain/pricing-version';
 import type { Run } from '../../domain/run';
@@ -24,16 +21,9 @@ import { LabShell } from './LabShell';
 
 const allowed = { allowed: true, reasons: [] };
 
-const runningA: Run = {
-  ...sampleRunningBuild,
+const runningA: Run = sampleDayRun([{ slot: '0830', state: 'running', step: 'pricing_model' }], {
   id: 'run-pricing-A',
-  kind: 'pricing',
-  subject: { type: 'pricing_version', id: 'geneva-3km.v1.A' },
-  steps: [
-    sampleStep({ step: 'pricing_model', number: 5, state: 'running', startedAt: new Date() }),
-    sampleStep({ step: 'traveller_simulation', number: 6 }),
-  ],
-};
+});
 
 let stubs: ReturnType<typeof installBrowserStubs>;
 
@@ -47,13 +37,19 @@ afterEach(() => {
 });
 
 describe('LabShell · the end of a pricing run on its own L-2', () => {
-  it('opens the result route when the version turns `result` before the run is read again', async () => {
-    let version: PricingVersion = sampleSealedPricing({ state: 'running', runId: runningA.id });
+  it('stays on its ended state when the version turns `result` before the run is read again', async () => {
+    let version: PricingVersion = sampleSealedPricing({
+      state: 'running',
+      runId: runningA.id,
+      slotsEnded: 0,
+      slotsPriced: 0,
+    });
     const base = fakePricingGateway([version]);
     const pricing: PricingGateway = {
       ...base,
       list: () => Promise.resolve([version]),
       get: () => Promise.resolve(version),
+      slots: () => Promise.resolve(sampleVersionSlots(version)),
     };
     const runs = fakeRunGateway([runningA]);
     const gateways: Gateways = {
@@ -86,17 +82,20 @@ describe('LabShell · the end of a pricing run on its own L-2', () => {
         </GatewaysProvider>
       </QueryClientProvider>,
     );
-    expect(await screen.findByRole('button', { name: 'Running…' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Cancel the run…' })).toBeEnabled();
 
     // The run list answers first: the version is read again and has its result, while the
     // cached run still says running (its own poll comes up to 2 s later).
-    version = { ...version, state: 'result' };
+    version = { ...version, state: 'result', slotsEnded: null, slotsPriced: 1 };
     await act(async () => {
       await client.invalidateQueries({ queryKey: ['pricing-version'] });
     });
 
-    await waitFor(() => {
-      expect(window.location.hash).toBe('#/lab/geneva-3km.v1/result/A');
-    });
+    expect(
+      await screen.findByRole('heading', { name: 'The day has ended · 1 of 1 slots priced' }),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Open the results for full day' })).toBeVisible();
+    // S-2 stays on its ended state: the end of a run never navigates by itself.
+    expect(window.location.hash).toBe('#/lab/geneva-3km.v1/pricing/A');
   });
 });

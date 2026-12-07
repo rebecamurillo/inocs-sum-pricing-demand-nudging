@@ -1,4 +1,4 @@
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 
 from pricing_demo.domain.builds import DraftChanged, RunActive
@@ -7,6 +7,7 @@ from pricing_demo.domain.city_instances import (
     InstanceParameters,
     InstanceVersionNotFound,
 )
+from pricing_demo.domain.day_runs import SlotTiming, StepTiming
 from pricing_demo.domain.pricing_versions import HasPricingVersions
 from pricing_demo.domain.runs import Run, RunKind, RunState, StepName, StepState
 from pricing_demo.infrastructure.fakes.artifacts import InMemoryArtifacts
@@ -72,6 +73,32 @@ class InMemoryBuilds:
                     max(best, (item.finished_at, seconds)) if best else (item.finished_at, seconds)
                 )
         return best[1] if best else None
+
+    def slot_timings(self, instance_version_id: str) -> Sequence[SlotTiming]:
+        target = self._instances.get_version(instance_version_id)
+        if target is None or self._artifacts is None or self._pricing_versions is None:
+            return []
+        found: list[SlotTiming] = []
+        for run in self._runs.list_by_states(list(RunState)):
+            pricing = (
+                self._pricing_versions.get(run.subject.id) if run.kind is RunKind.PRICING else None
+            )
+            version = self._instances.get_version(pricing.instance_version_id) if pricing else None
+            if version is None or version.instance_id != target.instance_id:
+                continue
+            key = self._artifacts.links_of(version.id).get(StepName.HUBS)
+            if key is None:
+                continue
+            grouped: dict[str, list[StepTiming]] = {}
+            for item in sorted(run.steps, key=lambda step: step.position):
+                if item.slot is not None:
+                    grouped.setdefault(item.slot, []).append(
+                        StepTiming(item.step, item.state, item.started_at, item.finished_at)
+                    )
+            found.extend(
+                SlotTiming(run.id, slot, key, tuple(steps)) for slot, steps in grouped.items()
+            )
+        return found
 
     def queue_build(
         self,

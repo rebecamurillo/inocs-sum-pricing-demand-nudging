@@ -22,6 +22,7 @@ from pricing_demo.domain.city_instances import (
     InstanceVersionNotFound,
     version_state,
 )
+from pricing_demo.domain.day_runs import last_slot_duration
 from pricing_demo.domain.runs import StepName
 from pricing_demo.domain.system_status import SystemStatus, Verdict, build_verdict
 
@@ -115,3 +116,14 @@ class BuildPlanning:
         """The state of the version and the id of its latest build run (None when it has none)."""
         run = self._builds.latest_build_run(version.id)
         return version_state(version.status, run.state if run else None), run.id if run else None
+
+    def last_slot_duration_s(self, version: InstanceVersion) -> float | None:
+        """Seconds the most recent slot priced on the version's city instance and hubs artefact
+        took (`last_slot_duration`); None for a draft, a version without hubs, or before the
+        first slot."""
+        if version.status == "draft":
+            return None
+        hubs = self._artifacts.links_of(version.id).get(StepName.HUBS)
+        if hubs is None:
+            return None
+        return last_slot_duration(self._builds.slot_timings(version.id), hubs)

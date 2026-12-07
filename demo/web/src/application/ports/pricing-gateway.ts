@@ -6,7 +6,11 @@ import type {
 } from '../../domain/pricing-result';
 import type { Showcase } from '../../domain/showcase';
 import type { Comparison } from '../../domain/comparison';
-import type { PricingChanges, PricingVersion } from '../../domain/pricing-version';
+import type {
+  PricingChanges,
+  PricingVersion,
+  PricingVersionSlots,
+} from '../../domain/pricing-version';
 
 /**
  * `refused`: the API did not queue the run (a rule is broken, the day has no date, a component is
@@ -15,6 +19,20 @@ import type { PricingChanges, PricingVersion } from '../../domain/pricing-versio
 export type PricingRunQueued =
   | { readonly kind: 'queued'; readonly runId: string }
   | { readonly kind: 'refused'; readonly code: string; readonly detail: string };
+
+/**
+ * What a slot run's `POST` answered: queued, or refused (409 `graph_changed`, `slot_priced`,
+ * `run_active`, `date_not_served`, …, 503 `component_unavailable`) with the problem's code and
+ * detail as written, and on `run_active` the id of the run that holds the version.
+ */
+export type PricingSlotRunQueued =
+  | { readonly kind: 'queued'; readonly runId: string }
+  | {
+      readonly kind: 'refused';
+      readonly code: string;
+      readonly detail: string;
+      readonly runId: string | null;
+    };
 
 /** What a simulation run's `POST` answered: queued, or refused with the API's reason. */
 export type PricingSimulationQueued =
@@ -53,6 +71,10 @@ export interface PricingGateway {
   simulations(id: string): Promise<StoredSimulation[] | null>;
   /** The comparison of two to four finished versions of one instance version, at one slot (the API's default when null). */
   compare(ids: readonly string[], period: string | null): Promise<Comparison>;
+  /** The slots of a version with their merged state; null when the API has no version by this id. */
+  slots(id: string): Promise<PricingVersionSlots | null>;
+  /** Queues a pricing run of one slot (`HHMM`) of a version whose day has ended. */
+  runSlot(id: string, slot: string): Promise<PricingSlotRunQueued>;
   /** Seals the draft and queues its pricing run. */
   run(id: string): Promise<PricingRunQueued>;
   /** Queues a simulation run (no solve) of the version's stored result with the current rule. */

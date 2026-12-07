@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import type { KeyboardEvent } from 'react';
 import type { InstanceMenuEntry } from '../../domain/city-instance';
 import { collapsedCount, latestVersion, menuVersionState, versionTag } from '../../domain/l1-text';
@@ -8,13 +9,16 @@ import {
   pricingRowLetter,
   pricingVersionName,
 } from '../../domain/pricing-goals-text';
+import { firstPricedSlot, menuDayLine } from '../../domain/day-run-text';
+import type { PricingVersion } from '../../domain/pricing-version';
 import { showcaseHolders } from '../../domain/showcase';
 import type { LabRoute } from '../../domain/route';
 import { PRICING_VERSIONS_OFF } from '../../domain/run-text';
 import { useDeleteActions } from '../hooks/useCityInstances';
 import { useShowcaseHold } from '../hooks/useShowcase';
 import { useNewPricingVersion } from '../hooks/useNewPricingVersion';
-import { usePricingList } from '../hooks/usePricingVersions';
+import { useGateways } from '../hooks/gateways';
+import { pricingSlotsKey, usePricingList } from '../hooks/usePricingVersions';
 import { DeleteConfirm } from './DeleteConfirm';
 import styles from './InstanceMenu.module.css';
 
@@ -61,37 +65,69 @@ function PricingRows({
 }) {
   const list = usePricingList(instance.id);
   const creating = useNewPricingVersion(instance, onNavigate);
+  const { pricing } = useGateways();
+  const client = useQueryClient();
   const ref = { instanceId: instance.instanceId, version: instance.number };
+  /** A version with a result opens Results per time slot at its first priced slot; any other opens L-2. */
+  const open = async (version: PricingVersion) => {
+    if (version.state !== 'result') {
+      onNavigate({ kind: 'pricing', instance: ref, letter: version.letter, period: null });
+      return;
+    }
+    // Every slot priced: the first slot; else the slots say which is the first priced one.
+    const first =
+      version.slotsPriced >= version.slotsTotal
+        ? (version.slots[0]?.slot ?? null)
+        : firstPricedSlot(
+            (
+              await client.query({
+                queryKey: pricingSlotsKey(version.id),
+                queryFn: () => pricing.slots(version.id),
+                staleTime: 0,
+              })
+            )?.slots ?? [],
+          );
+    onNavigate({ kind: 'result', instance: ref, letter: version.letter, period: first });
+  };
   return (
     <>
       {(list.data ?? []).map((version) => {
         const letter = pricingRowLetter(version);
+        const id = `pricing-row-${version.id}`;
         return (
           <button
             key={version.id}
             type="button"
             data-menu-item=""
-            className={styles.item}
+            className={[styles.item, styles.pricingItem].join(' ')}
             aria-current={currentLetter === version.letter ? 'page' : undefined}
+            // The built accessible name, "{name} {letter} {state}"; the day line is the description.
+            aria-labelledby={[`${id}-name`, letter === null ? null : `${id}-letter`, `${id}-state`]
+              .filter((part) => part !== null)
+              .join(' ')}
+            aria-describedby={`${id}-day`}
             onKeyDown={onKeyDown}
             onClick={() => {
-              onNavigate({
-                kind: version.state === 'result' ? 'result' : 'pricing',
-                instance: ref,
-                letter: version.letter,
-                period: null,
-              });
+              void open(version);
             }}
           >
-            <span>{pricingVersionName(version)}</span>{' '}
-            {letter !== null && <span className={styles.tag}>{letter}</span>}{' '}
-            <span className={styles.state} data-state={version.state}>
+            <span id={`${id}-name`}>{pricingVersionName(version)}</span>{' '}
+            {letter !== null && (
+              <span id={`${id}-letter`} className={styles.tag}>
+                {letter}
+              </span>
+            )}{' '}
+            <span id={`${id}-state`} className={styles.state} data-state={version.state}>
               {pricingMenuState(
                 version.state,
                 queued?.get(version.id) ?? null,
                 simulating?.has(version.id) ?? false,
+                version,
               )}
             </span>
+            <small id={`${id}-day`} className={styles.day}>
+              {menuDayLine(version)}
+            </small>
           </button>
         );
       })}

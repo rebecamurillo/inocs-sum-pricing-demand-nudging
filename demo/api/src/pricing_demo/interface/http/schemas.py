@@ -1396,6 +1396,14 @@ class PricingVersionList(BaseModel):
     items: list[PricingVersionResource]
 
 
+class SlotMeanBikePriceResource(BaseModel):
+    """A slot's mean bike price, derived from the model's flows."""
+
+    value: float | None = Field(description="Null when the slot's result has no bike ride.")
+    unit: str
+    source: Literal["derived"]
+
+
 class PricingVersionSlotResource(BaseModel):
     """One slot of a pricing version, its state merged across the version's pricing runs."""
 
@@ -1417,6 +1425,11 @@ class PricingVersionSlotResource(BaseModel):
         description="The run the state comes from; null for a slot no run touched."
     )
     failure: RunSlotFailureResource | None
+    mean_bike_price: SlotMeanBikePriceResource | None = Field(
+        description="The slot's mean bike price, CHF per bike leg, from its result summary at "
+        "the current derivation version; null when the slot is not priced or its solve has no "
+        "summary at that version."
+    )
 
 
 class PricingVersionSlotList(BaseModel):
@@ -1444,8 +1457,13 @@ class PricingVersionSlotList(BaseModel):
                     failure=None
                     if merged.failure is None
                     else RunSlotFailureResource.from_domain(merged.failure),
+                    mean_bike_price=None
+                    if price is None
+                    else SlotMeanBikePriceResource(
+                        value=price.value, unit=price.unit, source=price.source
+                    ),
                 )
-                for slot, merged in view.slots
+                for (slot, merged), price in zip(view.slots, view.mean_bike_prices, strict=True)
             ],
             state=view.state.state,
             queue_position=view.state.queue_position,

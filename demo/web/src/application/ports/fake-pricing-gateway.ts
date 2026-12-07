@@ -27,10 +27,12 @@ import {
   type PricingRule,
   type PricingSlot,
   type PricingVersion,
+  type PricingVersionSlot,
+  type PricingVersionSlots,
   type SlotTravellers,
 } from '../../domain/pricing-version';
 import type { Showcase } from '../../domain/showcase';
-import type { PricingGateway } from './pricing-gateway';
+import type { PricingGateway, PricingSlotRunQueued } from './pricing-gateway';
 
 const headlineNumber = (
   value: number,
@@ -205,6 +207,9 @@ export function samplePricingDraft(
     slots: [{ slot: '0830', level: 100, isLast: true, travellers: SAMPLE_TRAVELLERS }],
     rules: pricingRulesOf(goals),
     lastDurationS: null,
+    slotsEnded: null,
+    slotsPriced: 0,
+    slotsTotal: 1,
     ...rest,
   };
 }
@@ -220,6 +225,7 @@ export function sampleSealedPricing(
     status: 'sealed',
     state: 'result',
     keptFrom: null,
+    slotsPriced: 1,
     ...overrides,
   });
 }
@@ -232,7 +238,52 @@ export function sampleDayPricing(
   overrides: Partial<Omit<PricingVersion, 'goals'>> & { goals?: Partial<PricingGoals> } = {},
 ): PricingVersion {
   const day = { date: '2025-03-10', from: '0830', to: '1030', every: 60 };
-  return sampleSealedPricing({ day, origin: 'day', slots: sampleDaySlots(day), ...overrides });
+  const slots = sampleDaySlots(day);
+  return sampleSealedPricing({
+    day,
+    origin: 'day',
+    slots,
+    slotsPriced: slots.length,
+    slotsTotal: slots.length,
+    ...overrides,
+  });
+}
+
+/** The mean bike price the fake answers for a priced slot. */
+export const SAMPLE_MEAN_BIKE_PRICE = {
+  value: 1.2,
+  unit: 'chf_per_bike_leg',
+  source: 'derived',
+} as const;
+
+/**
+ * The `GET …/slots` answer of a version: each slot done and priced with the sample mean bike
+ * price once the version is a result, else waiting, with the changes given per `HHMM` on top.
+ */
+export function sampleVersionSlots(
+  version: PricingVersion,
+  changes: Readonly<Record<string, Partial<PricingVersionSlot>>> = {},
+): PricingVersionSlots {
+  const priced = version.state === 'result';
+  return {
+    state: version.state,
+    queuePosition: null,
+    slotsEnded: version.slotsEnded,
+    slotsPriced: version.slotsPriced,
+    slotsTotal: version.slotsTotal,
+    slots: version.slots.map((item) => ({
+      slot: item.slot,
+      level: item.level,
+      isLast: item.isLast,
+      state: priced ? 'done' : 'waiting',
+      priced,
+      currentStep: null,
+      runId: version.runId,
+      failure: null,
+      meanBikePrice: priced ? SAMPLE_MEAN_BIKE_PRICE : null,
+      ...changes[item.slot],
+    })),
+  };
 }
 
 const n = (
@@ -813,6 +864,10 @@ export interface FakePricing {
   readonly simulated: () => readonly string[];
   /** The `setShowcase` calls, in order. */
   readonly showcaseSet: () => readonly { pricingVersionId: string; slot: string }[];
+  /** Replaces the stored version with its id (what the API answers next), and its slots when given. */
+  readonly put: (version: PricingVersion, slots?: PricingVersionSlots) => void;
+  /** The slot runs queued, in order. */
+  readonly slotRuns: () => readonly { readonly id: string; readonly slot: string }[];
   /** The slot each result, hub-pair results and hub results read asked for, in order. */
   readonly resultCalls: () => readonly {
     readonly kind: 'result' | 'hub-pairs' | 'hubs';
@@ -839,6 +894,12 @@ export function fakePricing(
      * `rule_broken`, `run_active`, 503 `component_unavailable`); none: the fake's own rules.
      */
     readonly runRefusal?: { readonly code: string; readonly detail: string };
+    /** The `GET …/slots` answer per version id; by default `sampleVersionSlots` of the version. */
+    readonly slots?: Readonly<Record<string, PricingVersionSlots>>;
+    /** The refusal the API answers to a slot run, by the slot's `HHMM`; none: it is queued. */
+    readonly slotRunRefusals?: Readonly<
+      Record<string, Omit<Extract<PricingSlotRunQueued, { kind: 'refused' }>, 'kind'> | undefined>
+    >;
     /** The reason the API gives for refusing every simulation run; none: they are queued. */
     readonly simulateRefusal?: string;
     /** What the fake comparison varies per version id. */
@@ -851,6 +912,8 @@ export function fakePricing(
 ): FakePricing {
   let stored = [...initial];
   const simulated: string[] = [];
+  const slotRuns: { id: string; slot: string }[] = [];
+  const givenSlots = new Map(Object.entries(details.slots ?? {}));
   const showcaseSet: { pricingVersionId: string; slot: string }[] = [];
   const resultCalls: {
     kind: 'result' | 'hub-pairs' | 'hubs';
@@ -1003,6 +1066,28 @@ export function fakePricing(
       replace({ ...found, status: 'sealed', state: 'queued', runId });
       return Promise.resolve({ kind: 'queued', runId });
     },
+    slots: (id) => {
+      const found = stored.find((version) => version.id === id);
+      if (found === undefined) return Promise.resolve(null);
+      return Promise.resolve(givenSlots.get(id) ?? sampleVersionSlots(found));
+    },
+    runSlot: (id, slot) => {
+      const found = stored.find((version) => version.id === id);
+      if (found === undefined) return Promise.reject(new Error(`No pricing version ${id}.`));
+      const refusal = details.slotRunRefusals?.[slot];
+      if (refusal !== undefined) return Promise.resolve({ kind: 'refused', ...refusal });
+      slotRuns.push({ id, slot });
+      const runId = `run-slot-${found.letter}-${slot}`;
+      const before = givenSlots.get(id) ?? sampleVersionSlots(found);
+      givenSlots.set(id, {
+        ...before,
+        slots: before.slots.map((item) =>
+          item.slot === slot ? { ...item, state: 'waiting', runId, failure: null } : item,
+        ),
+      });
+      replace({ ...found, runId });
+      return Promise.resolve({ kind: 'queued', runId });
+    },
     simulate: (id) => {
       const found = stored.find((version) => version.id === id);
       if (found === undefined) return Promise.reject(new Error(`No pricing version ${id}.`));
@@ -1023,6 +1108,11 @@ export function fakePricing(
     gateway,
     versions: () => stored,
     simulated: () => simulated,
+    slotRuns: () => slotRuns,
+    put: (version, slots) => {
+      replace(version);
+      if (slots !== undefined) givenSlots.set(version.id, slots);
+    },
     showcaseSet: () => showcaseSet,
     resultCalls: () => resultCalls,
   };

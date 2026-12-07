@@ -52,6 +52,9 @@ function samplePricingDraft(
     slots: [],
     rules: [],
     lastDurationS: null,
+    slotsEnded: null,
+    slotsPriced: 0,
+    slotsTotal: 0,
     ...rest,
   };
 }

@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import {
   cancelRun,
@@ -6,7 +6,7 @@ import {
   loadRun,
   runAgain,
 } from '../../application/use-cases/follow-run';
-import { isActive, type Run } from '../../domain/run';
+import { isActive, type Run, type RunKind } from '../../domain/run';
 import { useGateways } from './gateways';
 import { INSTANCE_MENU_KEY, instanceViewKey } from './useCityInstances';
 
@@ -41,6 +41,29 @@ export function useRun(runId: string | null) {
     isError: query.isError,
     error: query.error,
   };
+}
+
+/**
+ * The runs of the given ids, under the same cache entries as `useRun`, by id; a run not read yet
+ * is missing. A day's slots come from its day run and from each slot run again.
+ */
+export function useRunsOf(runIds: readonly string[]): ReadonlyMap<string, Run> {
+  const { runs } = useGateways();
+  const results = useQueries({
+    queries: [...new Set(runIds)].map((runId) => ({
+      queryKey: runKey(runId),
+      queryFn: async () => {
+        const run = await loadRun({ runs }, runId);
+        return { run, answeredAt: Date.now() };
+      },
+      retry: false,
+    })),
+  });
+  const found = new Map<string, Run>();
+  for (const result of results) {
+    if (result.data !== undefined) found.set(result.data.run.id, result.data.run);
+  }
+  return found;
 }
 
 /** The queued and running runs: every 2 s while there is one, every 15 s while there is none. */
@@ -117,6 +140,8 @@ export interface EndedRun {
   readonly runId: string;
   /** The version the run was for: a build's instance version or a pricing version. */
   readonly subject: { readonly type: 'instance_version' | 'pricing_version'; readonly id: string };
+  /** A build, a pricing run (the day ready line) or a simulation run (its built line). */
+  readonly kind: RunKind;
 }
 
 export interface EndedRunTracker {
@@ -164,7 +189,7 @@ export function useEndedRun(
       );
     }
     if (running !== undefined) {
-      watched.current = { runId: running.id, subject: running.subject };
+      watched.current = { runId: running.id, subject: running.subject, kind: running.kind };
     }
     // `refresh` is rebuilt each render; the run list is what says a run ended.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -14,7 +14,7 @@ import type { PricingChanges, PricingVersion } from '../../domain/pricing-versio
 import { useGateways } from './gateways';
 import { INSTANCE_MENU_KEY } from './useCityInstances';
 import type { Run } from '../../domain/run';
-import { ACTIVE_RUNS_KEY, useActiveRuns } from './useRuns';
+import { ACTIVE_RUNS_KEY, RUN_POLL_MS, useActiveRuns } from './useRuns';
 
 export const pricingListKey = (instanceVersionId: string | null) =>
   ['pricing-list', instanceVersionId] as const;
@@ -29,6 +29,22 @@ export const comparisonKey = (
   period: string | null,
 ) => ['comparison', instanceVersionId, letters.join(','), period] as const;
 export const pricingVersionKey = (id: string | null) => ['pricing-version', id] as const;
+export const pricingSlotsKey = (id: string | null) => ['pricing-slots', id] as const;
+
+/**
+ * The slots of a version (`GET …/slots`), read again every `RUN_POLL_MS` while `active` (a run of
+ * the version is queued or running); data is null when the API has no version by this id.
+ */
+export function usePricingSlots(id: string | null, active: boolean) {
+  const { pricing } = useGateways();
+  return useQuery({
+    queryKey: pricingSlotsKey(id),
+    queryFn: () => pricing.slots(id ?? ''),
+    enabled: id !== null,
+    refetchInterval: active ? RUN_POLL_MS : false,
+    retry: false,
+  });
+}
 
 /**
  * The pricing versions of an instance version, for the menu. Read again when a queued or running
@@ -54,6 +70,7 @@ export function usePricingList(instanceVersionId: string | null) {
     seen.current = signature;
     void client.invalidateQueries({ queryKey: ['pricing-list'] });
     void client.invalidateQueries({ queryKey: ['pricing-version'] });
+    void client.invalidateQueries({ queryKey: ['pricing-slots'] });
     void client.invalidateQueries({ queryKey: ['pricing-result'] });
     void client.invalidateQueries({ queryKey: ['pricing-hub-pairs'] });
     void client.invalidateQueries({ queryKey: ['pricing-hubs'] });
@@ -195,6 +212,7 @@ export function usePricingRunSync(run: Run | null) {
     if (before === null || before === signature) return;
     void client.invalidateQueries({ queryKey: ['pricing-list'] });
     void client.invalidateQueries({ queryKey: ['pricing-version'] });
+    void client.invalidateQueries({ queryKey: ['pricing-slots'] });
     void client.invalidateQueries({ queryKey: ['pricing-result'] });
     void client.invalidateQueries({ queryKey: ['pricing-hub-pairs'] });
     void client.invalidateQueries({ queryKey: ['pricing-hubs'] });
@@ -204,6 +222,9 @@ export function usePricingRunSync(run: Run | null) {
     void client.invalidateQueries({ queryKey: ACTIVE_RUNS_KEY });
   }, [signature, client]);
 }
+
+/** The slot run's refusals after which the version, its slots and the runs are read again. */
+const SLOT_REFUSALS_READ_AGAIN: readonly string[] = ['slot_priced', 'run_active'];
 
 /** The writes of the pricing form and of "+ New pricing version"; each refreshes what it changed. */
 export function usePricingActions() {
@@ -265,6 +286,20 @@ export function usePricingActions() {
     },
   });
 
+  /** Queues one slot of a version again; a queued run or a refusal reads the version, its slots and the runs again. */
+  const runSlot = useMutation({
+    mutationFn: (input: { id: string; slot: string }) => pricing.runSlot(input.id, input.slot),
+    onSuccess: async (result, input) => {
+      if (result.kind === 'refused' && !SLOT_REFUSALS_READ_AGAIN.includes(result.code)) return;
+      await Promise.all([
+        client.invalidateQueries({ queryKey: pricingVersionKey(input.id) }),
+        client.invalidateQueries({ queryKey: pricingSlotsKey(input.id) }),
+        client.invalidateQueries({ queryKey: ['pricing-list'] }),
+        client.invalidateQueries({ queryKey: ACTIVE_RUNS_KEY }),
+      ]);
+    },
+  });
+
   const simulate = useMutation({
     mutationFn: (id: string) => simulatePricingVersion(gateways, id),
     onSuccess: async (result) => {
@@ -278,6 +313,7 @@ export function usePricingActions() {
       if (answer.kind !== 'deleted') return;
       for (const prefix of [
         'pricing-version',
+        'pricing-slots',
         'pricing-result',
         'pricing-hub-pairs',
         'pricing-hubs',
@@ -298,6 +334,7 @@ export function usePricingActions() {
     duplicate,
     discard,
     run,
+    runSlot,
     simulate,
     remove,
     /**

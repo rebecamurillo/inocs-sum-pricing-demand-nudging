@@ -562,13 +562,22 @@ test.describe('Lab', () => {
     const [versionA, versionB] = [`${version}.A`, `${version}.B`];
     const runA = (await (await runPricingVersion(request, versionA)).json()) as { id: string };
     expect((await runPricingVersion(request, versionB)).status()).toBe(202);
-    const runningLine = /^● Version A running · /;
+    const runningLine = /^● Version A · slot 1 of 1 · 08:30 · /;
     await page.goto(`/#/lab/${version}/pricing/A`);
     await page.reload();
-    await expect(page.getByText(/5 Pricing model — running for/)).toBeVisible({ timeout: 30_000 });
+    // S-2: Version A's heading and its panel's running pricing model with its elapsed time.
+    await expect(page.getByRole('heading', { name: 'Slot 1 of 1 · 08:30' })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(
+      page
+        .getByRole('region', { name: '08:30 · in progress' })
+        .getByRole('listitem')
+        .filter({ hasText: 'Pricing model' }),
+    ).toHaveText(/^Pricing model (\d+ min )?\d+ s$/);
     await holdsAtEverySize(page, page.getByRole('main'), runningLine, false);
 
-    await page.getByRole('button', { name: 'Cancel run' }).click();
+    await page.getByRole('button', { name: 'Cancel the run…' }).click();
     await expect(page.getByRole('button', { name: 'Cancel the run' })).toBeVisible();
     await holdsAtEverySize(page, page.getByRole('main'), runningLine, false);
     await page.getByRole('button', { name: 'Keep running' }).click();
@@ -581,21 +590,251 @@ test.describe('Lab', () => {
     await expect(page.getByRole('button', { name: 'Keep', exact: true })).toBeVisible();
     await holdsAtEverySize(page, page.getByRole('main'), runningLine, false);
     await page.getByRole('button', { name: 'Remove from the queue' }).click();
-    // Removed before any claim, no step was stopped: the card names the run's first cancelled
-    // step, the day run's first step.
-    await expect(
-      page.getByText(/^Run cancelled during Routes on \d{1,2} [A-Z][a-z]{2} \d{4}\./),
-    ).toBeVisible();
+    // Removed before any claim (card 7d): no step was stopped, so no cancelled-card line; the
+    // version runs again or is duplicated.
+    const menu = page.getByRole('complementary', { name: 'Menu' });
+    await expect(menu.getByRole('button', { name: /^Version B cancelled$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Run again', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Duplicate' })).toBeVisible();
+    await expect(page.getByText(/Run cancelled during/)).toHaveCount(0);
     await holdsAtEverySize(page, page.getByRole('main'), runningLine, false);
 
-    // Version A's held step fails once it is released.
+    // Version A's held step fails once it is released (card 7b).
     await control.setPricingModel({
       fail_at: { step: 'pricing_model', code: 'solver_no_solution' },
     });
     await control.releaseRun(runA.id);
     await page.goto(`/#/lab/${version}/pricing/A`);
-    await expect(page.getByText(/^Pricing model failed: /)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('08:30 failed: the pricing model found no solution.')).toBeVisible({
+      timeout: 30_000,
+    });
     await holdsAtEverySize(page, page.getByRole('main'), 'No run in progress', false);
+  });
+
+  test("Lab · S-2 running, ended with a failed slot, running one slot again and failed, and the menu's day rows hold at 1440, 1024 and 1024 with Aa", async ({
+    page,
+    request,
+    control,
+  }) => {
+    const { version } = await buildFakeInstance(request, control, 980);
+    const aa = page.getByRole('button', { name: 'Larger text for a projector' });
+    const main = page.getByRole('main');
+    const menu = page.getByRole('complementary', { name: 'Menu' });
+    const strip = main.getByRole('list', { name: 'Time slots of the day' });
+
+    /** At 1440 px, 1024 px and 1024 px with Aa: no page scroll, the card, the footer and the run line in view, every cell on one line with its symbol and word. */
+    const holdsAtS2Sizes = async (runLine: string | RegExp) => {
+      const holds = async (large: boolean) => {
+        await expect(aa).toHaveAttribute('aria-pressed', String(large));
+        const size = await page.evaluate(() => ({
+          scrollWidth: document.documentElement.scrollWidth,
+          scrollHeight: document.documentElement.scrollHeight,
+          innerWidth: window.innerWidth,
+          innerHeight: window.innerHeight,
+        }));
+        expect(size.scrollWidth).toBeLessThanOrEqual(size.innerWidth);
+        expect(size.scrollHeight).toBeLessThanOrEqual(size.innerHeight);
+        await expect(page.getByRole('contentinfo')).toBeInViewport({ ratio: 1 });
+        await expect(page.getByText(runLine)).toBeInViewport({ ratio: 1 });
+        await expect(main).toBeInViewport();
+        // Every state here has a strip: its cells on one line, each with its symbol and word.
+        const tops = await strip
+          .getByRole('listitem')
+          .evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().top));
+        expect(new Set(tops).size).toBe(1);
+        for (const text of await strip.getByRole('listitem').allTextContents()) {
+          expect(text).toMatch(/✓ done|● running|○ waiting|✕ failed|○ not priced/);
+        }
+      };
+      for (const viewport of [
+        { width: 1440, height: 900 },
+        { width: 1024, height: 768 },
+      ]) {
+        await page.setViewportSize(viewport);
+        await holds(false);
+      }
+      await aa.click();
+      await holds(true);
+      await aa.click();
+      await expect(aa).toHaveAttribute('aria-pressed', 'false');
+    };
+
+    // Running, one slot failed: 09:00 fails, 10:00 is held at its pricing model. Version B, one
+    // slot at 09:00 with other goals, is queued behind it and fails at that slot (no slot priced).
+    await control.setPricingModel({
+      fail_at: { step: 'pricing_model', code: 'solver_no_solution', slot: '0900' },
+      hold_at: 'pricing_model',
+      hold_slot: '1000',
+    });
+    const day = await createPricingVersion(request, version, {
+      day: { date: '2025-03-10', from: '0800', to: '1100', every: 60 },
+    });
+    const failed = await createPricingVersion(request, version, {
+      day: { date: '2025-03-10', from: '0900', to: '0915', every: 60 },
+    });
+    const changed = await request.patch(`/api/v1/pricing-versions/${failed.id}`, {
+      data: { lowest_price_chf: 0.5 },
+    });
+    expect(changed.status()).toBe(200);
+    const run = (await (await request.post(`/api/v1/pricing-versions/${day.id}/runs`)).json()) as {
+      id: string;
+    };
+    const failedRun = (await (
+      await request.post(`/api/v1/pricing-versions/${failed.id}/runs`)
+    ).json()) as { id: string };
+    await page.goto(`/#/lab/${version}/pricing/A`);
+    await page.reload();
+    await expect(main.getByRole('heading', { name: /^Slot 3 of 4 · 10:00/ })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(menu.getByRole('button', { name: 'Version A ● running · 2 of 4' })).toBeVisible();
+    await holdsAtS2Sizes(/^● Version A · slot 3 of 4 · 10:00 · /);
+
+    // Ended with a failed slot.
+    await control.releaseRun(run.id);
+    await expect(
+      main.getByRole('heading', { name: 'The day has ended · 3 of 4 slots priced' }),
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(menu.getByRole('button', { name: 'Version A ✓ result · 3 of 4' })).toBeVisible();
+    await waitForRun(request, failedRun.id, 'failed');
+    await holdsAtS2Sizes('No run in progress');
+
+    // Running one slot again.
+    await control.setPricingModel({ hold_at: 'pricing_model', hold_slot: '0900' });
+    await main.getByRole('button', { name: 'Run 09:00 again' }).click();
+    await expect(main.getByRole('heading', { name: /^Running 09:00 again/ })).toBeVisible({
+      timeout: 30_000,
+    });
+    await holdsAtS2Sizes(/^● Version A running · /);
+    await control.releaseActiveRuns();
+
+    // Failed: Version B's one slot failed, no slot priced.
+    await page.goto(`/#/lab/${version}/pricing/B`);
+    await expect(main.getByText('09:00 failed: the pricing model found no solution.')).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(
+      menu.getByRole('button', { name: 'Version B ✕ failed' }),
+    ).toHaveAccessibleDescription('Mon 10 Mar 2025 · 09:00–09:15 · every 1 h');
+    // Version A's slot ran again while Version B was open: the run line says its day is ready.
+    await holdsAtS2Sizes(/^✓ Version A: day ready · 4 of 4 slots/);
+  });
+
+  test("Lab · S-2's slot strip keeps 13 slots on one line at 1024 and scrolls 49 slots sideways with the running slot in view", async ({
+    page,
+    request,
+    control,
+  }) => {
+    const { version } = await buildFakeInstance(request, control, 981);
+    const strip = page.getByRole('main').getByRole('list', { name: 'Time slots of the day' });
+    await page.setViewportSize({ width: 1024, height: 768 });
+
+    /** The cells on one line; `scrolls`: whether they scroll sideways; the running cell in view. */
+    const holds = async (count: number, scrolls: boolean) => {
+      await expect(strip.getByRole('listitem')).toHaveCount(count);
+      const tops = await strip
+        .getByRole('listitem')
+        .evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().top));
+      expect(new Set(tops).size).toBe(1);
+      const overflow = await strip.evaluate((list) => list.scrollWidth - list.clientWidth);
+      expect(overflow > 0).toBe(scrolls);
+      await expect
+        .poll(() =>
+          strip.evaluate((list) => {
+            const running = list.querySelector('[data-state="running"]');
+            const outer = list.getBoundingClientRect();
+            const inner = running?.getBoundingClientRect();
+            if (inner === undefined) return false;
+            return inner.left >= outer.left - 1 && inner.right <= outer.right + 1;
+          }),
+        )
+        .toBe(true);
+      const size = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(size.scrollWidth).toBeLessThanOrEqual(size.innerWidth);
+    };
+
+    // 13 slots, 06:00 to 18:00 every hour, held at the first slot's pricing model.
+    await control.setPricingModel({ hold_at: 'pricing_model', hold_slot: '0600' });
+    const thirteen = await createPricingVersion(request, version, {
+      day: { date: '2025-03-10', from: '0600', to: '1800', every: 60 },
+    });
+    expect((await request.post(`/api/v1/pricing-versions/${thirteen.id}/runs`)).status()).toBe(202);
+    await page.goto(`/#/lab/${version}/pricing/${thirteen.letter}`);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: /^Slot 1 of 13 · 06:00/ })).toBeVisible({
+      timeout: 30_000,
+    });
+    await holds(13, false);
+    const [runningDay] = await control.activeRunIds();
+    const cancelled = await request.put(`/api/v1/runs/${runningDay ?? ''}/cancellation`);
+    expect(cancelled.ok()).toBe(true);
+    await control.releaseActiveRuns();
+    await waitForRun(request, runningDay ?? '', 'cancelled');
+
+    // 49 slots, 06:00 to 18:00 every 15 min, held at the slot of 10:15, past the first cells in
+    // view at 1024 px: it is kept in view.
+    await control.setPricingModel({ hold_at: 'pricing_model', hold_slot: '1015' });
+    const many = await createPricingVersion(request, version, {
+      day: { date: '2025-03-10', from: '0600', to: '1800', every: 15 },
+    });
+    expect((await request.post(`/api/v1/pricing-versions/${many.id}/runs`)).status()).toBe(202);
+    await page.goto(`/#/lab/${version}/pricing/${many.letter}`);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: /^Slot 18 of 49 · 10:15/ })).toBeVisible({
+      timeout: 60_000,
+    });
+    await holds(49, true);
+    await control.releaseActiveRuns();
+  });
+
+  test("Lab · under reduced motion the running slot's pulse stops", async ({
+    browser,
+    baseURL,
+    request,
+    control,
+  }) => {
+    const context = await browser.newContext({ reducedMotion: 'reduce', baseURL });
+    const page = await context.newPage();
+    const { version } = await buildFakeInstance(request, control, 982);
+    await control.setPricingModel({ hold_at: 'pricing_model' });
+    const day = await createPricingVersion(request, version, {
+      day: { date: '2025-03-10', from: '0800', to: '0900', every: 60 },
+    });
+    expect((await request.post(`/api/v1/pricing-versions/${day.id}/runs`)).status()).toBe(202);
+    await page.goto(`/#/lab/${version}/pricing/A`);
+    await page.reload();
+    const main = page.getByRole('main');
+    const running = main
+      .getByRole('list', { name: 'Time slots of the day' })
+      .getByRole('listitem')
+      .filter({ hasText: '● running' });
+    await expect(running).toBeVisible({ timeout: 30_000 });
+
+    // No animation or transition time on S-2: the cell's pulse, the panel's mark and the bar.
+    const durations = await main.evaluate((card) =>
+      Array.from(card.querySelectorAll('*')).flatMap((element) => {
+        const style = getComputedStyle(element);
+        return [style.transitionDuration, style.animationDuration];
+      }),
+    );
+    expect(durations.length).toBeGreaterThan(0);
+    for (const duration of durations) {
+      expect(duration.split(',').every((part) => part.trim() === '0s')).toBe(true);
+    }
+    // The elapsed clock and the progress bar stay.
+    const model = main
+      .getByRole('region', { name: '08:00 · in progress' })
+      .getByRole('listitem')
+      .filter({ hasText: 'Pricing model' });
+    const clock = async () => /(\d+) s$/.exec((await model.textContent()) ?? '')?.[1];
+    const before = await clock();
+    await expect.poll(clock, { message: 'the elapsed clock still ticks' }).not.toBe(before);
+    await expect(main.getByRole('progressbar', { name: 'Slots ended' })).toBeVisible();
+    await control.releaseActiveRuns();
+    await context.close();
   });
 
   test('Lab · L-3 older rule, simulating and delete hold at 1440, 1280 and 1280 × 720 with Aa', async ({
@@ -893,15 +1132,21 @@ test.describe('Lab', () => {
     ).toBeVisible();
     await noTime();
 
-    // L-2 running: the spinner stops, the elapsed clock stays.
+    // S-2 running: the pulse stops, the elapsed clock stays.
     await control.setPricingModel({ hold_at: 'pricing_model' });
     expect((await runPricingVersion(request, `${version}.A`)).status()).toBe(202);
     await page.goto(`/#/lab/${version}/pricing/A`);
     await page.reload();
-    const step5 = page.getByText(/5 Pricing model — running for \d+ s/);
-    await expect(step5).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: 'Slot 1 of 1 · 08:30' })).toBeVisible({
+      timeout: 30_000,
+    });
+    const step5 = page
+      .getByRole('region', { name: '08:30 · in progress' })
+      .getByRole('listitem')
+      .filter({ hasText: 'Pricing model' });
+    await expect(step5).toHaveText(/^Pricing model (\d+ min )?\d+ s$/);
     await noTime();
-    const clock = async () => /running for (\d+) s/.exec((await step5.textContent()) ?? '')?.[1];
+    const clock = async () => /(\d+) s$/.exec((await step5.textContent()) ?? '')?.[1];
     const before = await clock();
     await expect.poll(clock, { message: 'the elapsed clock still ticks' }).not.toBe(before);
 

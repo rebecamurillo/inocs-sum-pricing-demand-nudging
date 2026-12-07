@@ -51,7 +51,13 @@ import { RunLine } from './RunLine';
 import styles from './LabShell.module.css';
 
 /** The states of a sealed version whose L-2 is the run's card, not the goals form. */
-const SHOWN_AS_RUN: readonly PricingVersionState[] = ['queued', 'running', 'failed', 'cancelled'];
+const SHOWN_AS_RUN: readonly PricingVersionState[] = [
+  'queued',
+  'running',
+  'failed',
+  'cancelled',
+  'result',
+];
 
 const MENU_WIDTH_PX = 264;
 const GRIP_WIDTH_PX = 8;
@@ -188,16 +194,10 @@ export function LabShell() {
       ? pricingVersionId(linkedVersion.id, pricingRoute.letter)
       : null,
   ).data;
-  // The run card stays for a version that gets its result under it: the run list and the
-  // version can answer before the card's own run does, and the card opens the result route.
-  const [runCardId, setRunCardId] = useState<string | null>(null);
+  // L-2 of a version that was run is S-2 in every state, its ended day included: the end of a
+  // run never leaves it, and a reload keeps it.
   const showsRunCard =
-    route.kind === 'pricing' &&
-    pricingOpen != null &&
-    (SHOWN_AS_RUN.includes(pricingOpen.state) ||
-      (pricingOpen.state === 'result' && runCardId === pricingOpen.id));
-  const runCardNow = showsRunCard ? pricingOpen.id : null;
-  if (runCardNow !== runCardId) setRunCardId(runCardNow);
+    route.kind === 'pricing' && pricingOpen != null && SHOWN_AS_RUN.includes(pricingOpen.state);
   // L-5 is no view of one instance version: it has no open version, its card names its own.
   const travelling = route.kind === 'traveller';
   const openVersion =
@@ -310,14 +310,19 @@ export function LabShell() {
       : null;
   const endedRun = useEndedRun([openVersion?.versionId ?? null, openPricingId]);
 
-  const openResult = (instanceId: string, number: number, letter: string) => {
+  const openResult = (
+    instanceId: string,
+    number: number,
+    letter: string,
+    period: string | null = null,
+  ) => {
     setCreating(false);
     setCompareFor(null);
     navigate({
       kind: 'result',
       instance: { instanceId, version: number },
       letter,
-      period: null,
+      period,
     });
   };
 

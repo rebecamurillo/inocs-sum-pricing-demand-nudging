@@ -303,3 +303,54 @@ def fail_unserved_day(run: Run, day: date, at: datetime) -> Run:
     )
     failure = RunFailure(StepName.ROUTES.value, DATE_NOT_SERVED, unserved_date_reason(day))
     return replace(fail(run, at, failure), steps=steps)
+
+
+@dataclass(frozen=True)
+class StepTiming:
+    step: StepName
+    state: StepState
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+@dataclass(frozen=True)
+class SlotTiming:
+    """The steps one pricing run planned for one slot, with their times, and the hubs artefact
+    of the instance version the slot's pricing version is built on."""
+
+    run_id: str
+    slot_id: str
+    hubs_key: str
+    steps: tuple[StepTiming, ...]
+
+
+def _measured(slot: SlotTiming) -> tuple[datetime, float] | None:
+    """When the slot's last step ended and the seconds its four steps took, when it has
+    exactly the four day-run steps and each ran and ended `done`; else None."""
+    if tuple(item.step for item in slot.steps) != DAY_SLOT_STEPS:
+        return None
+    total = 0.0
+    ended: datetime | None = None
+    for item in slot.steps:
+        if item.state is not StepState.DONE:
+            return None
+        if item.started_at is None or item.finished_at is None:
+            return None
+        total += (item.finished_at - item.started_at).total_seconds()
+        ended = item.finished_at
+    return None if ended is None else (ended, total)
+
+
+def last_slot_duration(slot_timings: Sequence[SlotTiming], hubs_key: str) -> float | None:
+    """Seconds the most recent slot on the same hubs artefact took (ARCHITECTURE.md § 4.5): the
+    sum of its four step durations, most recent by its `traveller_simulation` step's end. A slot
+    with a step `kept` or not done, or without the four steps (a migrated run's two, a
+    simulation run's one), is never counted. None before the first."""
+    best: tuple[datetime, float] | None = None
+    for slot in slot_timings:
+        if slot.hubs_key != hubs_key:
+            continue
+        measured = _measured(slot)
+        if measured is not None and (best is None or measured[0] > best[0]):
+            best = measured
+    return None if best is None else best[1]

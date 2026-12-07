@@ -505,18 +505,23 @@ export function runRefusalAction(code: string): 'dateField' | 'readAgain' | 'not
 
 /**
  * The state a menu row shows; `queuedPlace` counts the running run as 1st. A version with a
- * result whose simulation is queued or running again shows `● simulating`.
+ * result whose simulation is queued or running again shows `● simulating`. With the version's
+ * counts, a running day reads `● running · {slots ended} of {N}` and a result with a slot not
+ * priced `✓ result · {n} of {N}`.
  */
 export function pricingMenuState(
   state: PricingVersionState,
   queuedPlace: number | null = null,
   simulating = false,
+  counts: Pick<PricingVersion, 'slotsEnded' | 'slotsPriced' | 'slotsTotal'> | null = null,
 ): string {
   switch (state) {
     case 'draft':
       return 'draft';
     case 'running':
-      return '● running';
+      return counts?.slotsEnded == null
+        ? '● running'
+        : `● running · ${String(counts.slotsEnded)} of ${String(counts.slotsTotal)}`;
     case 'queued':
       return queuedPlace === null ? '◷ queued' : `◷ queued · ${ordinal(queuedPlace)}`;
     case 'failed':
@@ -524,7 +529,10 @@ export function pricingMenuState(
     case 'cancelled':
       return 'cancelled';
     case 'result':
-      return simulating ? SIMULATING : '✓ result';
+      if (simulating) return SIMULATING;
+      return counts !== null && counts.slotsPriced < counts.slotsTotal
+        ? `✓ result · ${String(counts.slotsPriced)} of ${String(counts.slotsTotal)}`
+        : '✓ result';
   }
 }
 

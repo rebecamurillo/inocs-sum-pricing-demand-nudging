@@ -46,7 +46,14 @@ interface SlotFailureAnswer {
 
 /** `GET /pricing-versions/{id}/slots` (story h2-4). */
 interface VersionSlotsAnswer {
-  slots: { slot: string; state: string; priced: boolean; run_id: string | null }[];
+  slots: {
+    slot: string;
+    state: string;
+    priced: boolean;
+    run_id: string | null;
+    /** The priced slot's mean bike price at the current derivation version (story h2-6). */
+    mean_bike_price: { value: number | null; unit: string; source: string } | null;
+  }[];
   state: string;
   slots_priced: number;
   slots_total: number;
@@ -363,6 +370,18 @@ test.describe('Day run · API', () => {
       ['1000', 'done', true],
     ]);
     expect([failed.state, failed.slots_priced, failed.slots_total]).toEqual(['result', 2, 3]);
+    // A priced slot answers its mean bike price, derived from the model's flows; a failed one none.
+    const prices = failed.slots.map((slot) => slot.mean_bike_price);
+    expect(prices[1]).toBeNull();
+    for (const price of [prices[0], prices[2]]) {
+      expect(price).toMatchObject({ unit: 'chf_per_bike_leg', source: 'derived' });
+      expect(typeof price?.value === 'number' || price?.value === null).toBe(true);
+    }
+    // The day's slots measured the duration of a slot on this instance.
+    const instance = (await (
+      await request.get(`/api/v1/instance-versions/${built.version}`)
+    ).json()) as { last_slot_duration_s: number | null };
+    expect(instance.last_slot_duration_s).toEqual(expect.any(Number));
 
     // The slot runs again alone, held at its pricing model so it is seen running.
     await control.setPricingModel({ hold_at: 'pricing_model', hold_slot: '0900' });
@@ -407,6 +426,10 @@ test.describe('Day run · API', () => {
       ['1000', 'done', true],
     ]);
     expect([whole.state, whole.slots_priced, whole.slots_total]).toEqual(['result', 3, 3]);
+    expect(whole.slots[1]?.mean_bike_price).toMatchObject({
+      unit: 'chf_per_bike_leg',
+      source: 'derived',
+    });
     const read = (await (await request.get(`/api/v1/pricing-versions/${version.id}`)).json()) as {
       state: string;
       slots_priced: number;

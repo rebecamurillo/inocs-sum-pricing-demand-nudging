@@ -7,8 +7,10 @@ from typing import Any
 
 import pytest
 
+from pricing_demo.application.ports.artifacts import Artifact, StoredFile
+from pricing_demo.domain.day_runs import DAY_SLOT_STEPS
 from pricing_demo.domain.instance_rules import RULE_IDS
-from pricing_demo.domain.runs import RunState
+from pricing_demo.domain.runs import RunKind, RunState, StepName, StepState
 from pricing_demo.domain.system_status import ComponentName
 from pricing_demo.infrastructure.fakes.graph_fingerprints import (
     FAKE_GRAPH_MANIFEST,
@@ -17,7 +19,8 @@ from pricing_demo.infrastructure.fakes.graph_fingerprints import (
 )
 from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPRINT
 from tests.support.builds import build_fake_city, unavailable
-from tests.support.runs import make_run
+from tests.support.pricing_versions import built_in_memory
+from tests.support.runs import later, make_run, step
 from tests.unit.interface.http.conftest import SERVER_TIME, CityInstancesApp
 
 CREATE = {
@@ -753,3 +756,80 @@ def test_the_dates_of_a_data_set_without_service_dates_answer_409() -> None:
 
     assert response.status_code == 409
     assert response.json()["code"] == "dates_unavailable"
+
+
+def hubs_linked(app: CityInstancesApp, version_id: str, key: str) -> None:
+    app.rig.artifacts.add(
+        Artifact(
+            input_key=key,
+            step=StepName.HUBS,
+            inputs={"step": "hubs", "key": key},
+            files=(StoredFile("hubs.geojson", "ab" * 32, 10),),
+            path=f"artifacts/hubs/{key}",
+            package_fingerprint=FAKE_FINGERPRINT.fingerprint,
+            created_at=SERVER_TIME,
+        )
+    )
+    app.rig.artifacts.link(version_id, StepName.HUBS, key)
+
+
+def a_slot_ran(app: CityInstancesApp, minutes: tuple[int, ...], first: StepState) -> None:
+    """Version A of `geneva-3km.v1` on one slot whose pricing run ended its four steps, each
+    the given minutes, the first in state `first`."""
+    built_in_memory(app.rig)
+    app.rig.sources.manifest = dict(FAKE_GRAPH_MANIFEST)
+    day = {"date": "2025-03-10", "from": "0830", "to": "0845", "every": 60}
+    pricing = app.client.post(f"{VERSION}/pricing-versions", json={"day": day}).json()["id"]
+    at = 0
+    steps = []
+    for position, (name, length) in enumerate(zip(DAY_SLOT_STEPS, minutes, strict=True), 1):
+        steps.append(
+            step(
+                position,
+                name,
+                first if position == 1 else StepState.DONE,
+                slot=f"{pricing}.0830",
+                started_at=later(at),
+                finished_at=later(at + length * 60),
+            )
+        )
+        at += length * 60
+    app.rig.runs.add(
+        make_run(
+            "pricing-1",
+            kind=RunKind.PRICING,
+            subject_id=pricing,
+            state=RunState.SUCCEEDED,
+            steps=tuple(steps),
+        )
+    )
+
+
+def test_a_version_answers_the_last_slot_duration_once_a_slot_has_run(
+    instances_app: CityInstancesApp,
+) -> None:
+    a_slot_ran(instances_app, (1, 2, 3, 4), StepState.DONE)
+    hubs_linked(instances_app, "geneva-3km.v1", "hubs-1")
+
+    body = instances_app.client.get(VERSION).json()
+
+    assert body["last_slot_duration_s"] == 10 * 60
+
+
+def test_a_slot_with_a_kept_step_gives_no_last_slot_duration(
+    instances_app: CityInstancesApp,
+) -> None:
+    a_slot_ran(instances_app, (1, 2, 3, 4), StepState.KEPT)
+    hubs_linked(instances_app, "geneva-3km.v1", "hubs-1")
+
+    kept = instances_app.client.get(VERSION).json()
+
+    assert kept["last_slot_duration_s"] is None
+
+
+def test_a_version_without_hubs_gives_no_last_slot_duration(
+    instances_app: CityInstancesApp,
+) -> None:
+    a_slot_ran(instances_app, (1, 2, 3, 4), StepState.DONE)
+
+    assert instances_app.client.get(VERSION).json()["last_slot_duration_s"] is None

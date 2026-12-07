@@ -1,8 +1,9 @@
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from typing import Protocol
 
 from pricing_demo.domain.city_instances import InstanceParameters
+from pricing_demo.domain.day_runs import SlotTiming
 from pricing_demo.domain.runs import Run, RunState, StepName
 
 
@@ -20,6 +21,12 @@ class Builds(Protocol):
     def last_duration_s(self, step: StepName, dataset_id: str, radius_m: float) -> float | None:
         """Seconds the most recent `done` step of that name took, on a version of the same data
         set and radius; None when none ended."""
+        ...
+
+    def slot_timings(self, instance_version_id: str) -> Sequence[SlotTiming]:
+        """The steps of every slot of the pricing runs (any scope) of every pricing version
+        built on an instance version of the same city instance as this one, each slot with the
+        hubs artefact of its instance version; a version with no hubs artefact gives none."""
         ...
 
     def queue_build(

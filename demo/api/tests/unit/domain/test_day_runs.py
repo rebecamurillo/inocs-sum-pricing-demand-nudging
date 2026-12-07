@@ -14,11 +14,14 @@ from pricing_demo.domain.day_runs import (
     SlotCounts,
     SlotFailure,
     SlotState,
+    SlotTiming,
+    StepTiming,
     cancel_scoped_run,
     fail_slot,
     fail_unserved_day,
     finish_day_run,
     give_up_scoped_run,
+    last_slot_duration,
     plan_day_run,
     slot_counts,
     slot_failure,
@@ -558,3 +561,63 @@ def test_a_cancelled_simulation_run_stops_one_step_and_keeps_its_done_slots() ->
     assert cancelled.state is RunState.CANCELLED
     assert by_slot(cancelled) == [[DONE], [FAILED], [CANCELLED]]
     assert [item.failure_code for item in cancelled.steps] == [None, RUN_CANCELLED, None]
+
+
+HUBS_KEY = "hubs-key-1"
+
+
+def timing(
+    slot_id: str,
+    minutes: tuple[int, ...] = (1, 2, 3, 4),
+    states: tuple[StepState, ...] = (DONE, DONE, DONE, DONE),
+    start: int = 0,
+    hubs_key: str = HUBS_KEY,
+    names: tuple[StepName, ...] = DAY_SLOT_STEPS,
+) -> SlotTiming:
+    """A slot whose steps run one after the other from `start` (seconds after T0), each the
+    given number of minutes."""
+    steps = []
+    at = start
+    for name, state, length in zip(names, states, minutes, strict=True):
+        steps.append(StepTiming(name, state, later(at), later(at + length * 60)))
+        at += length * 60
+    return SlotTiming("run-1", slot_id, hubs_key, tuple(steps))
+
+
+def test_the_last_slot_duration_is_the_sum_of_the_four_steps_of_the_latest_slot() -> None:
+    earlier = timing("A.0800", (1, 1, 1, 1))
+    latest = timing("A.0900", (2, 3, 4, 5), start=600)
+
+    assert last_slot_duration([latest, earlier], HUBS_KEY) == 14 * 60
+
+
+def test_a_slot_with_a_kept_step_is_never_measured() -> None:
+    measured = timing("A.0800", (1, 1, 1, 1))
+    kept = timing("B.0900", states=(KEPT, DONE, DONE, DONE), start=600)
+
+    assert last_slot_duration([measured, kept], HUBS_KEY) == 4 * 60
+
+
+def test_a_slot_of_another_hubs_artefact_is_never_measured() -> None:
+    measured = timing("A.0800", (1, 1, 1, 1))
+    other = timing("B.0900", start=600, hubs_key="hubs-key-2")
+
+    assert last_slot_duration([measured, other], HUBS_KEY) == 4 * 60
+
+
+def test_a_slot_not_done_is_never_measured() -> None:
+    failed = timing("A.0800", states=(DONE, DONE, FAILED, CANCELLED))
+    running = timing("A.0900", states=(DONE, DONE, DONE, RUNNING), start=600)
+
+    assert last_slot_duration([failed, running], HUBS_KEY) is None
+
+
+def test_a_two_step_or_one_step_slot_is_never_measured() -> None:
+    migrated = timing("A.0830", (1, 1), (DONE, DONE), names=(PRICING, SIMULATION))
+    simulation = timing("B.0830", (1,), (DONE,), names=(SIMULATION,))
+
+    assert last_slot_duration([migrated, simulation], HUBS_KEY) is None
+
+
+def test_there_is_no_last_slot_duration_before_the_first_slot() -> None:
+    assert last_slot_duration([], HUBS_KEY) is None

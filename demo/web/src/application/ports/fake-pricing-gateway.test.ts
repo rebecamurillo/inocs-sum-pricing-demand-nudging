@@ -12,6 +12,8 @@ import {
   sampleSealedPricing,
   sampleShowcase,
   sampleStoredSimulations,
+  sampleDayPricing,
+  sampleVersionSlots,
 } from './fake-pricing-gateway';
 
 describe('the in-memory pricing gateway', () => {
@@ -223,6 +225,94 @@ describe('the in-memory pricing gateway', () => {
     ).gateway;
     const stored = (await supplied.simulations('geneva-3km.v1.A')) ?? [];
     expect(stored.filter((item) => !item.ruleCurrent)).toHaveLength(2);
+  });
+});
+
+describe('the in-memory slots', () => {
+  it('carries the state counts on its builders', () => {
+    expect(samplePricingDraft()).toMatchObject({ slotsEnded: null, slotsPriced: 0, slotsTotal: 1 });
+    expect(sampleSealedPricing()).toMatchObject({ slotsPriced: 1, slotsTotal: 1 });
+    expect(sampleDayPricing()).toMatchObject({ slotsPriced: 3, slotsTotal: 3 });
+  });
+
+  it('answers the slots of a version: done with a mean bike price once a result, else waiting', async () => {
+    const { gateway } = fakePricing([sampleDayPricing(), samplePricingDraft()]);
+
+    const result = await gateway.slots('geneva-3km.v1.A');
+    const draft = await gateway.slots('geneva-3km.v1.D');
+
+    expect(result?.slots.map((slot) => [slot.slot, slot.state, slot.priced])).toEqual([
+      ['0830', 'done', true],
+      ['0930', 'done', true],
+      ['1030', 'done', true],
+    ]);
+    expect(result?.slots[0]?.meanBikePrice).toEqual({
+      value: 1.2,
+      unit: 'chf_per_bike_leg',
+      source: 'derived',
+    });
+    expect(result).toMatchObject({ state: 'result', slotsPriced: 3, slotsTotal: 3 });
+    expect(draft?.slots.map((slot) => slot.state)).toEqual(['waiting']);
+    expect(await gateway.slots('geneva-3km.v1.Q')).toBeNull();
+  });
+
+  it('answers the slots it was given, and a slot run queued on its slot', async () => {
+    const version = sampleDayPricing({ state: 'failed', slotsPriced: 0 });
+    const given = sampleVersionSlots(version, {
+      '0830': { state: 'failed' },
+      '0930': { state: 'not_run' },
+      '1030': { state: 'not_run' },
+    });
+    const { gateway, slotRuns } = fakePricing([version], {}, { slots: { [version.id]: given } });
+
+    expect((await gateway.slots(version.id))?.slots.map((slot) => slot.state)).toEqual([
+      'failed',
+      'not_run',
+      'not_run',
+    ]);
+    expect(await gateway.runSlot(version.id, '0930')).toEqual({
+      kind: 'queued',
+      runId: 'run-slot-A-0930',
+    });
+    expect(slotRuns()).toEqual([{ id: version.id, slot: '0930' }]);
+    const after = await gateway.slots(version.id);
+    expect([after?.slots[1]?.state, after?.slots[1]?.runId]).toEqual([
+      'waiting',
+      'run-slot-A-0930',
+    ]);
+    expect((await gateway.get(version.id))?.runId).toBe('run-slot-A-0930');
+  });
+
+  it('replaces a stored version and its slots', async () => {
+    const version = sampleDayPricing({ state: 'running' });
+    const { gateway, put } = fakePricing([version]);
+
+    const done = { ...version, state: 'result' as const };
+    put(done, sampleVersionSlots(done, { '0830': { state: 'failed', priced: false } }));
+
+    expect((await gateway.get(version.id))?.state).toBe('result');
+    expect((await gateway.slots(version.id))?.slots[0]?.state).toBe('failed');
+  });
+
+  it('answers the refusal it was given for a slot run, by slot', async () => {
+    const version = sampleDayPricing({ state: 'result', slotsPriced: 2 });
+    const { gateway, slotRuns } = fakePricing(
+      [version],
+      {},
+      {
+        slotRunRefusals: {
+          '0930': { code: 'graph_changed', detail: 'The graph changed.', runId: null },
+        },
+      },
+    );
+
+    expect(await gateway.runSlot(version.id, '0930')).toEqual({
+      kind: 'refused',
+      code: 'graph_changed',
+      detail: 'The graph changed.',
+      runId: null,
+    });
+    expect(slotRuns()).toEqual([]);
   });
 });
 

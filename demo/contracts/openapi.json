@@ -3268,6 +3268,17 @@
             "title": "Level",
             "type": "integer"
           },
+          "mean_bike_price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlotMeanBikePriceResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The slot's mean bike price, CHF per bike leg, from its result summary at the current derivation version; null when the slot is not priced or its solve has no summary at that version."
+          },
           "priced": {
             "description": "True when the slot has a solve with a solution and both simulations under one same rule.",
             "title": "Priced",
@@ -3311,7 +3322,8 @@
           "priced",
           "current_step",
           "run_id",
-          "failure"
+          "failure",
+          "mean_bike_price"
         ],
         "title": "PricingVersionSlotResource",
         "type": "object"
@@ -5499,6 +5511,39 @@
           "parameters"
         ],
         "title": "SimulationRuleResource",
+        "type": "object"
+      },
+      "SlotMeanBikePriceResource": {
+        "description": "A slot's mean bike price, derived from the model's flows.",
+        "properties": {
+          "source": {
+            "const": "derived",
+            "title": "Source",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the slot's result has no bike ride.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "source"
+        ],
+        "title": "SlotMeanBikePriceResource",
         "type": "object"
       },
       "SlotTravellersResource": {

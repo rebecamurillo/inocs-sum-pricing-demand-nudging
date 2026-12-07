@@ -19,12 +19,14 @@ import {
   samplePricingResult,
   sampleSealedPricing,
   sampleShowcase,
+  sampleVersionSlots,
 } from '../../application/ports/fake-pricing-gateway';
 import type { PricingGateway } from '../../application/ports/pricing-gateway';
 import type { Gateways } from '../../application/ports/gateways';
 import {
   fakeRunGateway,
   sampleBuildSteps,
+  sampleDayRun,
   sampleDaySimulationRun,
   sampleRunningBuild,
   sampleStep,
@@ -32,6 +34,7 @@ import {
 import type { RunGateway } from '../../application/ports/run-gateway';
 import { DEFAULT_LAYOUT, type LayoutPreferencesValue } from '../../domain/layout';
 import type { CityDataset } from '../../domain/map';
+import type { Run } from '../../domain/run';
 import type { SystemStatus } from '../../domain/system-status';
 import { GatewaysProvider } from '../hooks/gateways';
 import { INSTANCE_MENU_KEY } from '../hooks/useCityInstances';
@@ -1175,8 +1178,12 @@ describe('LabShell · pricing versions', () => {
     await user.click(screen.getByRole('button', { name: /^Balance first B/ }));
     expect(window.location.hash).toBe('#/lab/geneva-3km.v1/pricing/B');
 
-    await user.click(screen.getByRole('button', { name: 'Version A ✓ result' }));
-    expect(window.location.hash).toBe('#/lab/geneva-3km.v1/result/A');
+    // A version with a result opens Results per time slot at its first priced slot; the row's
+    // day line is its description, not part of its name.
+    const rowA = screen.getByRole('button', { name: 'Version A ✓ result' });
+    expect(rowA).toHaveAccessibleDescription('Earlier one-period result · Mon 10 Mar 2025');
+    await user.click(rowA);
+    expect(window.location.hash).toBe('#/lab/geneva-3km.v1/result/A?period=0830');
     expect(screen.getByRole('button', { name: 'Version A ✓ result' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -1246,7 +1253,7 @@ describe('LabShell · pricing versions', () => {
     ).toBeVisible();
   });
 
-  it('shows the run card at the L-2 route of a queued, a failed and a cancelled version, not the goals form', async () => {
+  it('shows S-2 at the L-2 route of a queued, a failed and a cancelled version, not the goals form', async () => {
     const withRuns = [
       sampleSealedPricing({
         id: 'geneva-3km.v1.B',
@@ -1254,6 +1261,7 @@ describe('LabShell · pricing versions', () => {
         name: 'Balance first',
         state: 'queued',
         runId: 'run-pricing-B',
+        slotsPriced: 0,
       }),
       sampleSealedPricing({
         id: 'geneva-3km.v1.C',
@@ -1261,6 +1269,7 @@ describe('LabShell · pricing versions', () => {
         name: 'Lower floor',
         state: 'failed',
         runId: 'run-pricing-C',
+        slotsPriced: 0,
       }),
       sampleSealedPricing({
         id: 'geneva-3km.v1.E',
@@ -1268,29 +1277,38 @@ describe('LabShell · pricing versions', () => {
         name: 'Cheaper',
         state: 'cancelled',
         runId: 'run-pricing-E',
+        slotsPriced: 0,
       }),
     ];
-    const run = (letter: string, state: 'failed' | 'cancelled') => ({
-      ...sampleRunningBuild,
-      id: `run-pricing-${letter}`,
-      kind: 'pricing' as const,
-      state,
-      finishedAt: new Date('2026-11-27T10:00:00Z'),
-      subject: { type: 'pricing_version' as const, id: `geneva-3km.v1.${letter}` },
-      steps: [
-        sampleStep({
-          step: 'pricing_model',
-          number: 5,
-          state: state === 'failed' ? 'failed' : 'cancelled',
-        }),
-        sampleStep({ step: 'traveller_simulation', number: 6 }),
-      ],
-      failure:
-        state === 'failed'
-          ? { step: 'pricing_model', code: 'solver_size_limited', reason: 'x' }
-          : null,
-    });
-    const gateway = fakeRunGateway([queuedBuild, run('C', 'failed'), run('E', 'cancelled')]);
+    const stopped = (letter: string, stepCode: string) =>
+      sampleDayRun(
+        [
+          {
+            slot: '0830',
+            state: 'failed',
+            failure: { step: 'pricing_model', code: 'stopped', reason: 'x', hubPairs: null },
+            stepCode,
+          },
+        ],
+        {
+          id: `run-pricing-${letter}`,
+          subject: { type: 'pricing_version', id: `geneva-3km.v1.${letter}` },
+          state: stepCode === 'run_cancelled' ? 'cancelled' : 'failed',
+          finishedAt: new Date('2026-11-27T10:00:00Z'),
+          failure:
+            stepCode === 'run_cancelled'
+              ? null
+              : { step: 'pricing_model', code: 'stopped', reason: 'x' },
+        },
+      );
+    const failedC = stopped('C', 'solver_size_limited');
+    const cancelledE = stopped('E', 'run_cancelled');
+    const gateway = fakeRunGateway([queuedBuild, failedC, cancelledE]);
+    const slotOf = (version: (typeof withRuns)[number], run: Run) =>
+      sampleVersionSlots(version, {
+        '0830': { state: 'failed', failure: run.slots?.[0]?.failure ?? null, runId: run.id },
+      });
+    const [, versionC, versionE] = withRuns;
     const render = (hash: string) => {
       window.location.hash = hash;
       return renderShell(
@@ -1298,25 +1316,35 @@ describe('LabShell · pricing versions', () => {
         fakeCityInstances(),
         [],
         gateway,
-        fakePricingGateway(withRuns),
+        fakePricing(
+          withRuns,
+          {},
+          versionC === undefined || versionE === undefined
+            ? {}
+            : {
+                slots: {
+                  [versionC.id]: slotOf(versionC, failedC),
+                  [versionE.id]: slotOf(versionE, cancelledE),
+                },
+              },
+        ).gateway,
       );
     };
 
     render('#/lab/geneva-3km.v1/pricing/B');
-    expect(await screen.findByText(/^5 Pricing model — waiting/)).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Running…' })).toBeDisabled();
+    expect(await screen.findByText('Pricing version · running')).toBeVisible();
+    expect(await screen.findByText('○ waiting')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Cancel the run…' })).toBeEnabled();
     expect(screen.queryByRole('heading', { name: 'Pricing goals' })).not.toBeInTheDocument();
     cleanup();
 
     render('#/lab/geneva-3km.v1/pricing/C');
     expect(
       await screen.findByText(
-        "Pricing model failed: Gurobi's size-limited licence cannot solve this instance. Steps before it are kept.",
+        "08:30 failed: Gurobi's size-limited licence cannot solve this instance.",
       ),
     ).toBeVisible();
-    expect(
-      screen.queryByRole('button', { name: 'Run again from Pricing model' }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Run again/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Duplicate' })).toBeVisible();
     cleanup();
 

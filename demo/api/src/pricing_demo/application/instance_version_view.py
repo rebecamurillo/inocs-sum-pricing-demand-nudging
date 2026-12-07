@@ -53,8 +53,8 @@ class InstanceVersionView:
     package_defaults: InstanceParameters | None = None
     # The version's latest build run; None for a draft or a version never built.
     build_run_id: str | None = None
-    # Seconds the last slot of a day run took on this version; None until a day run measures
-    # one (Epic H2).
+    # Seconds the most recent four-step slot took on the same city instance and hubs artefact
+    # (`last_slot_duration`); None before the first.
     last_slot_duration_s: float | None = None
 
 
@@ -100,4 +100,5 @@ def build_view(
         routes,
         package_defaults,
         build_run_id,
+        planning.last_slot_duration_s(version),
     )

@@ -16,6 +16,10 @@ const runWire = {
   failure_pct: null,
   runner: { alive: false, last_heartbeat_at: '2026-11-27T10:03:00Z' },
   failure: null,
+  scope: null,
+  slot: null,
+  slot_counts: null,
+  slots: [],
   steps: [
     {
       step: 'routes',
@@ -24,6 +28,7 @@ const runWire = {
       started_at: '2026-11-27T10:01:00Z',
       finished_at: null,
       period: 'p',
+      slot: null,
       reason: null,
       last_duration_s: 61,
       counts: { queries_failed: 2 },
@@ -37,6 +42,7 @@ const runWire = {
       started_at: null,
       finished_at: '2026-11-27T10:02:00Z',
       period: null,
+      slot: null,
       reason: 'boom',
       last_duration_s: null,
       counts: {},
@@ -89,6 +95,64 @@ describe('HttpRunGateway', () => {
     expect(run.steps[1]?.failureCode).toBe('stage_error');
     expect(run.steps[0]?.failureCode).toBeNull();
     expect(run.steps[1]?.finishedAt?.toISOString()).toBe('2026-11-27T10:02:00.000Z');
+  });
+
+  it("maps the scope, the slot, the slots with their failure and each step's slot", async () => {
+    const { gateway } = answering(
+      Response.json({
+        ...runWire,
+        kind: 'pricing',
+        subject: { type: 'pricing_version', id: 'geneva-3km.v1.A' },
+        scope: 'slot',
+        slot: '0900',
+        slot_counts: { done: 0, failed: 1, total: 1 },
+        slots: [
+          {
+            slot: '0900',
+            state: 'failed',
+            current_step: null,
+            started_at: '2026-11-27T10:01:00Z',
+            finished_at: '2026-11-27T10:02:00Z',
+            failure: {
+              step: 'routes',
+              code: 'trip_planner_failures',
+              reason: 'the trip planner did not answer',
+              hub_pairs: 7,
+            },
+          },
+        ],
+        steps: runWire.steps.map((step) => ({ ...step, slot: '0900' })),
+      }),
+    );
+
+    const run = await gateway.get('run-2');
+
+    expect(run).toMatchObject({ scope: 'slot', slot: '0900' });
+    expect(run.slots).toEqual([
+      {
+        slot: '0900',
+        state: 'failed',
+        currentStep: null,
+        startedAt: new Date('2026-11-27T10:01:00Z'),
+        finishedAt: new Date('2026-11-27T10:02:00Z'),
+        failure: {
+          step: 'routes',
+          code: 'trip_planner_failures',
+          reason: 'the trip planner did not answer',
+          hubPairs: 7,
+        },
+      },
+    ]);
+    expect(run.steps.map((step) => step.slot)).toEqual(['0900', '0900']);
+  });
+
+  it("fills a build's scope, slot and slots as the API answers them", async () => {
+    const { gateway } = answering(Response.json(runWire));
+
+    const run = await gateway.get('run-2');
+
+    expect(run).toMatchObject({ scope: null, slot: null, slots: [] });
+    expect(run.steps[0]?.slot).toBeNull();
   });
 
   it('maps a failure and a queue position', async () => {

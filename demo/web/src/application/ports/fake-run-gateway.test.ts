@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { fakeRunGateway, sampleBuildSteps, sampleRunningBuild } from './fake-run-gateway';
+import {
+  fakeRunGateway,
+  sampleBuildSteps,
+  sampleDayRun,
+  sampleRunningBuild,
+  sampleSlotRerun,
+} from './fake-run-gateway';
 
 describe('the fake run gateway', () => {
   it('answers a run by its id and rejects an unknown one', async () => {
@@ -52,5 +58,58 @@ describe('the fake run gateway', () => {
       ['hubs', 'running'],
     ]);
     expect(sampleRunningBuild.steps.every((step) => step.progress === null)).toBe(true);
+  });
+
+  it("builds a day run of four steps per slot, with its slots and each step's slot", () => {
+    const run = sampleDayRun([
+      { slot: '0800', state: 'done' },
+      {
+        slot: '0900',
+        state: 'failed',
+        failure: { step: 'pricing_model', code: 'solver_no_solution', reason: 'x', hubPairs: null },
+      },
+      { slot: '1000', state: 'running', step: 'pricing_model' },
+      { slot: '1100', state: 'waiting' },
+    ]);
+
+    expect(run).toMatchObject({ kind: 'pricing', scope: 'day', slot: null, state: 'running' });
+    expect(run.steps).toHaveLength(16);
+    expect(run.steps.map((step) => step.slot)).toEqual(
+      ['0800', '0900', '1000', '1100'].flatMap((slot) => [slot, slot, slot, slot]),
+    );
+    expect(run.steps.slice(4, 8).map((step) => [step.state, step.failureCode ?? null])).toEqual([
+      ['done', null],
+      ['done', null],
+      ['failed', 'solver_no_solution'],
+      ['cancelled', null],
+    ]);
+    expect(run.steps.slice(8, 12).map((step) => step.state)).toEqual([
+      'done',
+      'done',
+      'running',
+      'pending',
+    ]);
+    expect(run.slots?.map((slot) => [slot.slot, slot.state, slot.currentStep])).toEqual([
+      ['0800', 'done', null],
+      ['0900', 'failed', null],
+      ['1000', 'running', 'pricing_model'],
+      ['1100', 'waiting', null],
+    ]);
+    expect(run.slots?.[1]?.failure?.code).toBe('solver_no_solution');
+  });
+
+  it('builds a slot re-run of one slot, queued or running', () => {
+    const running = sampleSlotRerun('0900', 'running', 'routes');
+    const queued = sampleSlotRerun('0900', 'queued');
+
+    expect(running).toMatchObject({ scope: 'slot', slot: '0900', state: 'running' });
+    expect(running.steps.map((step) => step.state)).toEqual([
+      'running',
+      'pending',
+      'pending',
+      'pending',
+    ]);
+    expect(queued).toMatchObject({ state: 'queued', startedAt: null, queuePosition: 1 });
+    expect(queued.slots?.map((slot) => slot.state)).toEqual(['waiting']);
   });
 });

@@ -65,3 +65,14 @@
   padding: 0.125rem 1rem 0.5rem 1.75rem;
   color: var(--ink-2);
 }
+
+/* A pricing row: letter · name and the state on one line, the day under them in small type. */
+.pricingItem {
+  flex-wrap: wrap;
+}
+
+.day {
+  flex-basis: 100%;
+  color: var(--ink-2);
+  font-size: 0.78em;
+}

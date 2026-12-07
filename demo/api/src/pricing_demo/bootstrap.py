@@ -304,7 +304,7 @@ def create_application(settings: Settings) -> FastAPI:
                 get_result,
                 ListHubPairResults(lookup, solves, artifacts, read_model),
                 ListHubResults(lookup, artifacts, read_model),
-                ListPricingVersionSlots(pricing_versions),
+                ListPricingVersionSlots(pricing_versions, solves),
                 RunPricingSlot(
                     pricing_versions,
                     PostgresBuildSources(engine),

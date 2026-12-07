@@ -1847,6 +1847,8 @@ export interface components {
              * @description The slot's demand level, in percent of the baseline.
              */
             level: number;
+            /** @description The slot's mean bike price, CHF per bike leg, from its result summary at the current derivation version; null when the slot is not priced or its solve has no summary at that version. */
+            mean_bike_price: components["schemas"]["SlotMeanBikePriceResource"] | null;
             /**
              * Priced
              * @description True when the slot has a solve with a solution and both simulations under one same rule.
@@ -2681,6 +2683,24 @@ export interface components {
             };
             /** Version */
             version: number;
+        };
+        /**
+         * SlotMeanBikePriceResource
+         * @description A slot's mean bike price, derived from the model's flows.
+         */
+        SlotMeanBikePriceResource: {
+            /**
+             * Source
+             * @constant
+             */
+            source: "derived";
+            /** Unit */
+            unit: string;
+            /**
+             * Value
+             * @description Null when the slot's result has no bike ride.
+             */
+            value: number | null;
         };
         /**
          * SlotTravellersResource

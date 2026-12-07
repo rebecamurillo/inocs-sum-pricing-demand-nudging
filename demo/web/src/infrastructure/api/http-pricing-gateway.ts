@@ -4,6 +4,7 @@ import type {
   PricingGateway,
   PricingRunQueued,
   PricingSimulationQueued,
+  PricingSlotRunQueued,
 } from '../../application/ports/pricing-gateway';
 import type {
   ComparedVersion,
@@ -35,10 +36,12 @@ import {
   type PricingChanges,
   type PricingGoals,
   type PricingVersion,
+  type PricingVersionSlots,
 } from '../../domain/pricing-version';
 import type { GeoPoint, MapHub } from '../../domain/map';
 import type { Showcase } from '../../domain/showcase';
 import type { components } from './generated/schema';
+import { toSlotFailure } from './http-run-gateway';
 
 type Schemas = components['schemas'];
 
@@ -85,6 +88,37 @@ function toVersion(wire: Schemas['PricingVersionResource']): PricingVersion {
       message: rule.message,
     })),
     lastDurationS: wire.last_duration_s,
+    slotsEnded: wire.slots_ended,
+    slotsPriced: wire.slots_priced,
+    slotsTotal: wire.slots_total,
+  };
+}
+
+function toSlots(wire: Schemas['PricingVersionSlotList']): PricingVersionSlots {
+  return {
+    state: wire.state,
+    queuePosition: wire.queue_position,
+    slotsEnded: wire.slots_ended,
+    slotsPriced: wire.slots_priced,
+    slotsTotal: wire.slots_total,
+    slots: wire.slots.map((item) => ({
+      slot: item.slot,
+      level: item.level,
+      isLast: item.is_last,
+      state: item.state,
+      priced: item.priced,
+      currentStep: item.current_step,
+      runId: item.run_id,
+      failure: toSlotFailure(item.failure),
+      meanBikePrice:
+        item.mean_bike_price === null
+          ? null
+          : {
+              value: item.mean_bike_price.value,
+              unit: item.mean_bike_price.unit,
+              source: item.mean_bike_price.source,
+            },
+    })),
   };
 }
 
@@ -544,6 +578,22 @@ export class HttpPricingGateway implements PricingGateway {
   async run(id: string): Promise<PricingRunQueued> {
     const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/runs`;
     return this.queued(await this.call('POST', path, undefined), path);
+  }
+
+  async slots(id: string): Promise<PricingVersionSlots | null> {
+    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/slots`;
+    const answer = await this.call('GET', path, undefined);
+    if (answer.status === 404) return null;
+    if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
+    return toSlots(answer.body as Schemas['PricingVersionSlotList']);
+  }
+
+  async runSlot(id: string, slot: string): Promise<PricingSlotRunQueued> {
+    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/slots/${encodeURIComponent(slot)}/runs`;
+    const answer = await this.call('POST', path, undefined);
+    const queued = this.queued(answer, path);
+    if (queued.kind === 'queued') return queued;
+    return { ...queued, runId: problemOf(answer.body)?.run_id ?? null };
   }
 
   async simulate(id: string): Promise<PricingSimulationQueued> {
