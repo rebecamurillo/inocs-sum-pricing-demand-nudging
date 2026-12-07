@@ -32,6 +32,7 @@ from pricing_demo.application.use_cases.list_hub_results import HubResult
 from pricing_demo.application.use_cases.list_pricing_version_simulations import (
     VersionSimulation,
 )
+from pricing_demo.application.use_cases.list_pricing_version_slots import VersionSlots
 from pricing_demo.application.use_cases.list_route_options import (
     RouteOptionLeg,
     RouteOptions,
@@ -1307,8 +1308,16 @@ class PricingVersionResource(BaseModel):
     name: str
     status: Literal["draft", "sealed"]
     state: Literal["draft", "queued", "running", "failed", "cancelled", "result"] = Field(
-        description="Derived from the status and the version's last run."
+        description="Derived from the day run, the slots and the active run (version_state)."
     )
+    queue_position: int | None = Field(
+        description="The day run's place in the queue, 1 first; set only when `queued`."
+    )
+    slots_ended: int | None = Field(
+        description="How many slots of the running day run have ended; set only when `running`."
+    )
+    slots_priced: int = Field(description="How many slots are priced.")
+    slots_total: int = Field(description="How many slots the version's day has.")
     based_on_id: str | None
     run_id: str | None = Field(
         description="The id of the version's latest pricing run; null for a draft."
@@ -1341,7 +1350,11 @@ class PricingVersionResource(BaseModel):
             letter=version.letter,
             name=version.name,
             status=version.status,
-            state=view.state,
+            state=view.state.state,
+            queue_position=view.state.queue_position,
+            slots_ended=view.state.slots_ended,
+            slots_priced=view.state.slots_priced,
+            slots_total=view.state.slots_total,
             based_on_id=version.based_on_id,
             run_id=view.run_id,
             kept_from=(
@@ -1381,6 +1394,65 @@ class PricingVersionResource(BaseModel):
 
 class PricingVersionList(BaseModel):
     items: list[PricingVersionResource]
+
+
+class PricingVersionSlotResource(BaseModel):
+    """One slot of a pricing version, its state merged across the version's pricing runs."""
+
+    slot: str = Field(description="The slot's time, `HHMM`.")
+    level: int = Field(description="The slot's demand level, in percent of the baseline.")
+    is_last: bool
+    state: SlotStateName = Field(
+        description="Its state in the active pricing run that planned it; else `done` when "
+        "priced; else `failed` or `not_run` from the latest ended run that touched it."
+    )
+    priced: bool = Field(
+        description="True when the slot has a solve with a solution and both simulations under "
+        "one same rule."
+    )
+    current_step: StepName | None = Field(
+        description="The step the slot is in while it is running; null in every other state."
+    )
+    run_id: str | None = Field(
+        description="The run the state comes from; null for a slot no run touched."
+    )
+    failure: RunSlotFailureResource | None
+
+
+class PricingVersionSlotList(BaseModel):
+    slots: list[PricingVersionSlotResource] = Field(description="In slot order.")
+    state: Literal["draft", "queued", "running", "failed", "cancelled", "result"] = Field(
+        description="The version's state, as on the version (version_state)."
+    )
+    queue_position: int | None
+    slots_ended: int | None
+    slots_priced: int
+    slots_total: int
+
+    @classmethod
+    def from_view(cls, view: VersionSlots) -> "PricingVersionSlotList":
+        return cls(
+            slots=[
+                PricingVersionSlotResource(
+                    slot=slot.time,
+                    level=slot.level,
+                    is_last=slot.is_last,
+                    state=merged.state,
+                    priced=merged.priced,
+                    current_step=merged.current_step,
+                    run_id=merged.run_id,
+                    failure=None
+                    if merged.failure is None
+                    else RunSlotFailureResource.from_domain(merged.failure),
+                )
+                for slot, merged in view.slots
+            ],
+            state=view.state.state,
+            queue_position=view.state.queue_position,
+            slots_ended=view.state.slots_ended,
+            slots_priced=view.state.slots_priced,
+            slots_total=view.state.slots_total,
+        )
 
 
 class PricingVersionSimulationResource(BaseModel):

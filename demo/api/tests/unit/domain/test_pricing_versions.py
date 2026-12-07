@@ -1,8 +1,10 @@
+from dataclasses import replace
 from datetime import UTC, date, datetime
 
 import pytest
 
 from pricing_demo.domain.day_grid import EveryNotAllowed, ToNotAfterFrom
+from pricing_demo.domain.day_runs import cancel_scoped_run, plan_day_run
 from pricing_demo.domain.pricing_versions import (
     DEFAULT_GOALS,
     FALLBACK_KEPT,
@@ -12,7 +14,6 @@ from pricing_demo.domain.pricing_versions import (
     Origin,
     PricingGoals,
     PricingVersion,
-    SealedWithoutRun,
     Slot,
     SlotNotOnGrid,
     TimeNotAllowed,
@@ -27,9 +28,20 @@ from pricing_demo.domain.pricing_versions import (
     next_day,
     pricing_letter,
     pricing_version_id,
-    pricing_version_state,
+    version_state,
 )
-from pricing_demo.domain.runs import RunState
+from pricing_demo.domain.runs import (
+    Run,
+    RunKind,
+    RunScope,
+    RunState,
+    RunStep,
+    StepState,
+    requeue_after_interruption,
+)
+from pricing_demo.domain.slot_states import day_run_of, merged_slots
+from tests.support.runs import T0 as RUN_T0
+from tests.support.runs import later, make_run
 
 
 def _goals(**changes: float) -> PricingGoals:
@@ -87,26 +99,239 @@ def test_a_duplicate_copies_the_eight_goal_values() -> None:
     assert duplicated_goals(source) == source
 
 
-@pytest.mark.parametrize(
-    ("status", "run", "state"),
-    [
-        ("draft", None, "draft"),
-        ("sealed", RunState.QUEUED, "queued"),
-        ("sealed", RunState.RUNNING, "running"),
-        ("sealed", RunState.FAILED, "failed"),
-        ("sealed", RunState.CANCELLED, "cancelled"),
-        ("sealed", RunState.SUCCEEDED, "result"),
-    ],
-)
-def test_the_state_comes_from_the_status_and_the_last_run(
-    status: str, run: RunState | None, state: str
-) -> None:
-    assert pricing_version_state(status, run, "g.v1.A") == state  # type: ignore[arg-type]
+V = "g.v1.A"
 
 
-def test_a_sealed_version_without_a_run_is_a_fault() -> None:
-    with pytest.raises(SealedWithoutRun):
-        pricing_version_state("sealed", None, "g.v1.A")
+def _slot_list(*times: str) -> list[Slot]:
+    return [Slot(f"{V}.{t}", t, 100, i == len(times) - 1) for i, t in enumerate(times)]
+
+
+THREE = ("0800", "0900", "1000")
+DONE4 = (StepState.DONE,) * 4
+FAILED_AT_MODEL = (StepState.DONE, StepState.DONE, StepState.FAILED, StepState.CANCELLED)
+
+
+def _set(steps: tuple[RunStep, ...], time: str, *states: StepState) -> tuple[RunStep, ...]:
+    own = [item.position for item in steps if item.slot == f"{V}.{time}"]
+    changed = dict(zip(own, states, strict=False))
+    return tuple(
+        replace_step(item, changed[item.position]) if item.position in changed else item
+        for item in steps
+    )
+
+
+def replace_step(item: RunStep, state: StepState) -> RunStep:
+    return replace(
+        item,
+        state=state,
+        started_at=None if state is StepState.PENDING else RUN_T0,
+        failure_code="solver_no_solution" if state is StepState.FAILED else None,
+    )
+
+
+def _run(
+    run_id: str,
+    state: RunState,
+    at: int,
+    steps: tuple[RunStep, ...],
+    claimed: bool = True,
+    **fields: object,
+) -> Run:
+    started = {"started_at": later(at)} if claimed else {}
+    return make_run(
+        run_id,
+        kind=RunKind.PRICING,
+        subject_id=V,
+        state=state,
+        queued_at=later(at),
+        steps=steps,
+        **{**started, **fields},
+    )
+
+
+def _rerun(
+    run_id: str, state: RunState, at: int, time: str, *states: StepState, claimed: bool = True
+) -> Run:
+    steps = _set(plan_day_run(_slot_list(time)), time, *states)
+    return _run(run_id, state, at, steps, claimed, scope=RunScope.SLOT, slot=f"{V}.{time}")
+
+
+def _state(
+    runs: list[Run],
+    priced: set[str] = frozenset(),  # type: ignore[assignment]
+    times: tuple[str, ...] = THREE,
+    status: str = "sealed",
+    queue_position: int | None = None,
+) -> tuple[object, ...]:
+    ids = [f"{V}.{t}" for t in times]
+    slots = merged_slots(ids, runs, {f"{V}.{t}" for t in priced})
+    active = next((r for r in runs if r.state in (RunState.QUEUED, RunState.RUNNING)), None)
+    found = version_state(status, day_run_of(runs), slots, active, queue_position)  # type: ignore[arg-type]
+    return (
+        found.state,
+        found.queue_position,
+        found.slots_ended,
+        found.slots_priced,
+        found.slots_total,
+    )
+
+
+def test_rule_1_a_draft_is_a_draft() -> None:
+    assert _state([], status="draft") == ("draft", None, None, 0, 3)
+
+
+def test_rule_2_a_queued_day_run_gives_its_queue_position() -> None:
+    queued = _run("d1", RunState.QUEUED, 1, plan_day_run(_slot_list(*THREE)), claimed=False)
+
+    assert _state([queued], queue_position=2) == ("queued", 2, None, 0, 3)
+
+
+def test_rule_2_a_running_day_run_counts_its_ended_slots() -> None:
+    steps = _set(plan_day_run(_slot_list(*THREE)), "0800", *DONE4)
+    steps = _set(steps, "0900", *FAILED_AT_MODEL)
+    steps = _set(steps, "1000", StepState.RUNNING)
+
+    assert _state([_run("d1", RunState.RUNNING, 1, steps)], {"0800"}) == (
+        "running",
+        None,
+        2,
+        1,
+        3,
+    )
+
+
+def test_rule_3_a_priced_slot_makes_a_result() -> None:
+    steps = _set(plan_day_run(_slot_list(*THREE)), "0800", *DONE4)
+    steps = _set(_set(steps, "0900", *FAILED_AT_MODEL), "1000", *DONE4)
+    run = _run("d1", RunState.SUCCEEDED, 1, steps)
+
+    assert _state([run], {"0800", "1000"}) == ("result", None, None, 2, 3)
+    assert _state([run], set(THREE)) == ("result", None, None, 3, 3)
+
+
+def test_a_result_stays_a_result_while_a_slot_runs_again() -> None:
+    steps = _set(plan_day_run(_slot_list(*THREE)), "0800", *DONE4)
+    steps = _set(_set(steps, "0900", *FAILED_AT_MODEL), "1000", *DONE4)
+    day = _run("d1", RunState.SUCCEEDED, 1, steps)
+    queued = _rerun("s1", RunState.QUEUED, 2, "0900", claimed=False)
+    running = _rerun("s1", RunState.RUNNING, 2, "0900", StepState.RUNNING)
+
+    assert _state([day, queued], {"0800", "1000"}, queue_position=1) == (
+        "result",
+        None,
+        None,
+        2,
+        3,
+    )
+    assert _state([day, running], {"0800", "1000"})[0] == "result"
+
+
+def test_rule_4_a_version_without_a_day_run_is_cancelled() -> None:
+    never = cancel_scoped_run(
+        _run("d1", RunState.QUEUED, 1, plan_day_run(_slot_list(*THREE)), claimed=False),
+        later(2),
+    )
+
+    assert _state([]) == ("cancelled", None, None, 0, 3)
+    assert _state([never]) == ("cancelled", None, None, 0, 3)
+
+
+def test_a_cancel_during_the_first_slot_is_cancelled() -> None:
+    steps = _set(plan_day_run(_slot_list(*THREE)), "0800", StepState.DONE, StepState.RUNNING)
+    cancelled = cancel_scoped_run(_run("d1", RunState.RUNNING, 1, steps), later(3))
+
+    assert _state([cancelled]) == ("cancelled", None, None, 0, 3)
+
+
+def test_a_cancel_after_one_done_slot_is_a_result_of_one() -> None:
+    steps = _set(plan_day_run(_slot_list(*THREE)), "0800", *DONE4)
+    steps = _set(steps, "0900", StepState.RUNNING)
+    cancelled = cancel_scoped_run(_run("d1", RunState.RUNNING, 1, steps), later(3))
+
+    assert _state([cancelled], {"0800"}) == ("result", None, None, 1, 3)
+
+
+def test_a_cancel_after_one_slot_failed_is_failed() -> None:
+    steps = _set(plan_day_run(_slot_list(*THREE)), "0800", *FAILED_AT_MODEL)
+    steps = _set(steps, "0900", StepState.RUNNING)
+    cancelled = cancel_scoped_run(_run("d1", RunState.RUNNING, 1, steps), later(3))
+
+    assert _state([cancelled]) == ("failed", None, None, 0, 3)
+
+
+def test_rule_5_an_ended_day_run_without_a_priced_slot_is_failed() -> None:
+    steps = _set(plan_day_run(_slot_list("0800")), "0800", *FAILED_AT_MODEL)
+
+    assert _state([_run("d1", RunState.FAILED, 1, steps)], times=("0800",)) == (
+        "failed",
+        None,
+        None,
+        0,
+        1,
+    )
+
+
+def _failed_day() -> Run:
+    steps = plan_day_run(_slot_list(*THREE))
+    for time in THREE:
+        steps = _set(steps, time, *FAILED_AT_MODEL)
+    return _run("d1", RunState.FAILED, 1, steps)
+
+
+def _cancelled_day() -> Run:
+    steps = _set(plan_day_run(_slot_list(*THREE)), "0800", StepState.RUNNING)
+    return cancel_scoped_run(_run("d1", RunState.RUNNING, 1, steps), later(2))
+
+
+def test_a_failed_and_a_cancelled_version_keep_their_state_while_a_slot_runs_again() -> None:
+    for day, state in ((_failed_day(), "failed"), (_cancelled_day(), "cancelled")):
+        queued = _rerun("s1", RunState.QUEUED, 5, "0900", claimed=False)
+        running = _rerun("s1", RunState.RUNNING, 5, "0900", StepState.RUNNING)
+        done = _rerun("s1", RunState.SUCCEEDED, 5, "0900", *DONE4)
+
+        assert _state([day, queued])[0] == state
+        assert _state([day, running])[0] == state
+        assert _state([day, done], {"0900"}) == ("result", None, None, 1, 3)
+
+
+def test_a_one_slot_failed_version_whose_rerun_is_cancelled_while_running_stays_failed() -> None:
+    steps = _set(plan_day_run(_slot_list("0800")), "0800", *FAILED_AT_MODEL)
+    day = _run("d1", RunState.FAILED, 1, steps)
+    running = _rerun("s1", RunState.RUNNING, 2, "0800", StepState.RUNNING)
+
+    assert _state([day, cancel_scoped_run(running, later(3))], times=("0800",))[0] == "failed"
+
+
+def test_a_cancelled_version_whose_rerun_fails_stays_cancelled() -> None:
+    failed = _rerun("s1", RunState.FAILED, 5, "0900", *FAILED_AT_MODEL)
+
+    assert _state([_cancelled_day(), failed])[0] == "cancelled"
+
+
+def test_a_simulation_run_is_never_read_as_the_day_run() -> None:
+    simulation = make_run(
+        "sim", kind=RunKind.SIMULATION, subject_id=V, state=RunState.RUNNING, started_at=RUN_T0
+    )
+
+    assert _state([_failed_day(), simulation])[0] == "failed"
+    assert _state([simulation])[0] == "cancelled"
+
+
+def test_a_day_requeued_after_a_restart_and_cancelled_is_a_result_of_what_it_priced() -> None:
+    times = tuple(f"{hour:02d}00" for hour in range(6, 19))
+    steps = plan_day_run(_slot_list(*times))
+    steps = _set(_set(steps, "0600", *DONE4), "0700", *DONE4)
+    steps = _set(steps, "0800", StepState.DONE, StepState.RUNNING)
+    requeued = requeue_after_interruption(_run("d1", RunState.RUNNING, 1, steps))
+    cancelled = cancel_scoped_run(requeued, later(9))
+    assert (cancelled.started_at, cancelled.attempt) == (None, 2)
+
+    assert _state([cancelled], {"0600", "0700"}, times=times) == ("result", None, None, 2, 13)
+    slots = merged_slots([f"{V}.{t}" for t in times], [cancelled], {f"{V}.0600", f"{V}.0700"})
+    assert slots[2].state == "failed"
+    assert slots[2].failure is not None
+    assert slots[2].failure.code == "stopped"
+    assert {item.state for item in slots[3:]} == {"not_run"}
 
 
 DEFAULT_TIMES = [f"{hour:02d}00" for hour in range(6, 19)]

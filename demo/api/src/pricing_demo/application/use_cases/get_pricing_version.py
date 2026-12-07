@@ -20,9 +20,10 @@ class GetPricingVersion:
         version = self._pricing.get(version_id)
         if version is None:
             raise PricingVersionNotFound(version_id)
-        for item in self._pricing.list_for(version.instance_version_id):
-            if item.version.id == version_id:
-                return build_view(
-                    item.version, item.state, self._instances, self._pricing, self._pair_constants
-                )
-        raise PricingVersionNotFound(version_id)
+        return build_view(
+            version,
+            self._pricing.version_state(version_id),
+            self._instances,
+            self._pricing,
+            self._pair_constants,
+        )

@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
+from typing import Any
 
 import pytest
 from sqlalchemy import Engine
@@ -10,6 +11,8 @@ from pricing_demo.application.ports.artifacts import Artifact, Artifacts
 from pricing_demo.application.ports.city_instances import CityInstances
 from pricing_demo.application.ports.pricing_versions import PricingVersions
 from pricing_demo.application.ports.run_repository import RunRepository
+from pricing_demo.application.ports.simulations import Simulations
+from pricing_demo.application.ports.solves import Solves
 from pricing_demo.domain.builds import DraftChanged, RunActive
 from pricing_demo.domain.city_instances import (
     CityInstance,
@@ -28,6 +31,7 @@ from pricing_demo.domain.pricing_versions import (
     Slot,
     UnknownBasedOn,
     VersionDay,
+    VersionState,
     new_draft_goals,
 )
 from pricing_demo.domain.runs import (
@@ -46,6 +50,12 @@ from pricing_demo.infrastructure.fakes.city_instances import InMemoryCityInstanc
 from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPRINT
 from pricing_demo.infrastructure.fakes.pricing_versions import FakePricingVersions
 from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
+from pricing_demo.infrastructure.fakes.simulations import InMemorySimulations
+from pricing_demo.infrastructure.fakes.solves import InMemorySolves
+from tests.contract.test_simulations import link as simulation_link
+from tests.contract.test_simulations import stored as stored_simulation
+from tests.contract.test_solves import a_solve
+from tests.contract.test_solves import artifact as solve_artifact
 from tests.support.pricing_versions import ONE_SLOT_DAY
 from tests.support.runs import T0, later, make_run, step
 
@@ -66,7 +76,21 @@ class Env:
     runs: RunRepository
     instances: CityInstances
     artifacts: Artifacts
+    solves: Solves
+    simulations: Simulations
     engine: Engine | None = None
+
+    def price(self, version_id: str, schemes: tuple[str, ...] = ("model_prices", "flat")) -> None:
+        """Store a solve with a solution of the version's one slot and its simulations of
+        `schemes` under one rule."""
+        slot = slot_of(version_id)
+        key = f"{version_id}-solve".ljust(64, "k")
+        self.solves.store(solve_artifact(key), a_solve(), version_id, slot, T0)
+        sims = [stored_simulation(f"{version_id}-{scheme}", scheme) for scheme in schemes]
+        links = [
+            simulation_link(version_id, f"{version_id}-{scheme}", scheme) for scheme in schemes
+        ]
+        self.simulations.store(sims, links)
 
     def draft(self, name: str | None = None) -> str:
         return self.pricing.create_draft(VERSION, name, GOALS, ONE_SLOT_DAY, None, T0).id
@@ -93,7 +117,10 @@ class Env:
         state: RunState,
         at: int = 1,
         kind: RunKind = RunKind.PRICING,
+        **fields: Any,
     ) -> None:
+        """A run of the version; one that is not queued was claimed (it started)."""
+        claimed = None if state is RunState.QUEUED else later(at)
         self.runs.add(
             make_run(
                 run_id,
@@ -101,6 +128,7 @@ class Env:
                 subject_id=version_id,
                 state=state,
                 queued_at=later(at),
+                **{"started_at": claimed, **fields},
             )
         )
 
@@ -125,8 +153,17 @@ def env(request: pytest.FixtureRequest) -> Iterator[Env]:
         instances = InMemoryCityInstances()
         instances.create(instance, replace(draft, status="draft"), first_period(VERSION, DATASET))
         artifacts = InMemoryArtifacts()
+        solves = InMemorySolves(artifacts)
+        simulations = InMemorySimulations()
         yield Env(
-            FakePricingVersions(runs, instances, artifacts=artifacts), runs, instances, artifacts
+            FakePricingVersions(
+                runs, instances, solves=solves, simulations=simulations, artifacts=artifacts
+            ),
+            runs,
+            instances,
+            artifacts,
+            solves,
+            simulations,
         )
         return
     from pricing_demo.infrastructure.persistence.artifacts import PostgresArtifacts
@@ -137,6 +174,8 @@ def env(request: pytest.FixtureRequest) -> Iterator[Env]:
     )
     from pricing_demo.infrastructure.persistence.pricing_versions import PostgresPricingVersions
     from pricing_demo.infrastructure.persistence.run_repository import PostgresRunRepository
+    from pricing_demo.infrastructure.persistence.simulations import PostgresSimulations
+    from pricing_demo.infrastructure.persistence.solves import PostgresSolves
 
     engine: Engine = request.getfixturevalue("migrated_database")
     PostgresCityDatasets(engine).add(DATASET)
@@ -148,6 +187,8 @@ def env(request: pytest.FixtureRequest) -> Iterator[Env]:
         PostgresRunRepository(engine),
         stored,
         PostgresArtifacts(engine),
+        PostgresSolves(engine),
+        PostgresSimulations(engine),
         engine,
     )
 
@@ -237,17 +278,76 @@ def test_the_previous_sealed_version_is_the_highest_letter_that_is_sealed(env: E
     assert stored(env, third).status == "draft"
 
 
-def test_the_state_is_derived_from_the_status_and_the_last_run(env: Env) -> None:
-    draft, running, done = env.draft(), env.draft(), env.draft()
-    env.seal(running)
-    env.seal(done)
+def test_the_state_is_derived_by_version_state(env: Env) -> None:
+    draft, running, done, failed, queued = (env.draft() for _ in range(5))
+    for version in (running, done, failed, queued):
+        env.seal(version)
     env.run("r-old", done, RunState.FAILED, at=1)
     env.run("r-new", done, RunState.SUCCEEDED, at=2)
-    env.run("r-run", running, RunState.RUNNING)
+    env.price(done)
+    env.run("r-failed", failed, RunState.SUCCEEDED, at=3)
+    env.run("r-run", running, RunState.RUNNING, at=4)
+    env.run("r-other", draft, RunState.QUEUED, at=5)
+    env.run("r-queued", queued, RunState.QUEUED, at=6)
 
-    states = {item.version.id: item.state for item in env.pricing.list_for(VERSION)}
+    states = {item.version.id: item.version_state for item in env.pricing.list_for(VERSION)}
 
-    assert states == {draft: "draft", running: "running", done: "result"}
+    assert states == {
+        draft: VersionState("draft", None, None, 0, 1),
+        running: VersionState("running", None, 0, 0, 1),
+        done: VersionState("result", None, None, 1, 1),
+        # Its day run ended and no slot is priced: no solve was stored.
+        failed: VersionState("failed", None, None, 0, 1),
+        queued: VersionState("queued", 2, None, 0, 1),
+    }
+    assert {item.version.id: item.state for item in env.pricing.list_for(VERSION)}[done] == (
+        "result"
+    )
+    for version, state in states.items():
+        assert env.pricing.version_state(version) == state
+
+
+def test_the_state_of_an_unknown_version_is_not_found(env: Env) -> None:
+    with pytest.raises(PricingVersionNotFound):
+        env.pricing.version_state("geneva-3km.v1.Q")
+
+
+def test_a_sealed_version_whose_only_run_was_cancelled_unclaimed_is_cancelled(env: Env) -> None:
+    version = env.draft()
+    env.seal(version)
+    env.run("r1", version, RunState.CANCELLED, started_at=None)
+
+    assert env.pricing.version_state(version).state == "cancelled"
+
+
+def test_the_pricing_runs_are_every_scope_in_queue_order_with_their_steps(env: Env) -> None:
+    version = env.draft()
+    env.seal(version)
+    slot = slot_of(version)
+    steps = plan_day_run([Slot(slot, "0830", 100, True)])
+    env.run("r-day", version, RunState.FAILED, at=1, steps=steps)
+    env.run("r-sim", version, RunState.SUCCEEDED, at=2, kind=RunKind.SIMULATION)
+    env.run("r-slot", version, RunState.QUEUED, at=3, steps=steps, scope=RunScope.SLOT, slot=slot)
+
+    found = env.pricing.pricing_runs(version)
+
+    assert [(run.id, run.scope) for run in found] == [
+        ("r-day", RunScope.DAY),
+        ("r-slot", RunScope.SLOT),
+    ]
+    assert found[1].slot == slot
+    assert [item.slot for item in found[0].steps] == [slot] * 4
+    assert env.pricing.pricing_runs("geneva-3km.v1.Q") == []
+
+
+def test_a_slot_is_priced_with_a_solution_and_both_schemes_under_one_rule(env: Env) -> None:
+    priced, one_scheme, nothing = env.draft(), env.draft(), env.draft()
+    env.price(priced)
+    env.price(one_scheme, ("flat",))
+
+    assert env.pricing.priced_slots(priced) == frozenset({slot_of(priced)})
+    assert env.pricing.priced_slots(one_scheme) == frozenset()
+    assert env.pricing.priced_slots(nothing) == frozenset()
 
 
 def test_deleting_removes_the_version_its_slots_and_its_finished_runs(env: Env) -> None:
@@ -402,6 +502,7 @@ def test_the_state_derives_from_the_pricing_runs_only(env: Env) -> None:
     version = env.draft()
     env.seal(version)
     env.run("r-pricing", version, RunState.SUCCEEDED, at=1)
+    env.price(version)
     env.run("r-sim", version, RunState.RUNNING, at=2, kind=RunKind.SIMULATION)
 
     assert [item.state for item in env.pricing.list_for(VERSION)] == ["result"]

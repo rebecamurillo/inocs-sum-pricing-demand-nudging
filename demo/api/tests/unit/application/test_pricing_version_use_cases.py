@@ -23,6 +23,7 @@ from pricing_demo.domain.pricing_versions import (
     PricingVersionNotFound,
     UnknownBasedOn,
     VersionDay,
+    VersionState,
 )
 from pricing_demo.domain.runs import RunState
 from pricing_demo.domain.system_status import ComponentName
@@ -90,7 +91,7 @@ def test_a_draft_takes_the_next_letter_and_the_defaults() -> None:
         "Version A",
     )
     assert (second.version.letter, second.version.name) == ("B", "Cheaper")
-    assert first.state == "draft"
+    assert first.state == VersionState("draft", None, None, 0, 13)
     assert (first.version.goals.cost_bike_chf, first.version.goals.ridership_weight) == (0.6, 8.0)
     # The default day: no date, 06:00 to 18:00 every hour, 13 slots at 100 %.
     assert (first.version.origin, first.version.day) == (
@@ -195,21 +196,26 @@ def test_an_unknown_pricing_version_is_refused() -> None:
 @pytest.mark.parametrize(
     ("run", "state"),
     [
-        (RunState.QUEUED, "queued"),
-        (RunState.RUNNING, "running"),
-        (RunState.FAILED, "failed"),
-        (RunState.CANCELLED, "cancelled"),
-        (RunState.SUCCEEDED, "result"),
+        (RunState.QUEUED, VersionState("queued", 1, None, 0, 13)),
+        (RunState.RUNNING, VersionState("running", None, 0, 0, 13)),
+        (RunState.FAILED, VersionState("failed", None, None, 0, 13)),
+        (RunState.CANCELLED, VersionState("cancelled", None, None, 0, 13)),
+        (RunState.SUCCEEDED, VersionState("result", None, None, 13, 13)),
     ],
 )
-def test_the_state_follows_the_last_run(run: RunState, state: str) -> None:
+def test_the_state_follows_the_day_run_and_the_priced_slots(
+    run: RunState, state: VersionState
+) -> None:
     rig = Rig()
     rig.create.execute(VERSION, None, None)
     draft = rig.create.execute(VERSION, None, None)
-    sealed_pricing_version(rig.rig, draft.version.id, run)
+    sealed_pricing_version(rig.rig, draft.version.id, run, priced=run is RunState.SUCCEEDED)
 
     assert rig.get.execute(draft.version.id).state == state
-    assert [view.state for view in rig.list.execute(VERSION)] == ["draft", state]
+    assert [view.state for view in rig.list.execute(VERSION)] == [
+        VersionState("draft", None, None, 0, 13),
+        state,
+    ]
 
 
 def test_the_list_needs_an_instance_version() -> None:

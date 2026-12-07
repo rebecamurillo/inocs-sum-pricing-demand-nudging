@@ -12,7 +12,9 @@ from pricing_demo.application.use_cases.list_hub_results import ListHubResults
 from pricing_demo.application.use_cases.list_pricing_version_simulations import (
     ListPricingVersionSimulations,
 )
+from pricing_demo.application.use_cases.list_pricing_version_slots import ListPricingVersionSlots
 from pricing_demo.application.use_cases.list_pricing_versions import ListPricingVersions
+from pricing_demo.application.use_cases.run_pricing_slot import RunPricingSlot
 from pricing_demo.application.use_cases.run_pricing_version import RunPricingVersion
 from pricing_demo.application.use_cases.simulate_pricing_version import SimulatePricingVersion
 from pricing_demo.application.use_cases.update_pricing_version import UpdatePricingVersion
@@ -28,6 +30,7 @@ from pricing_demo.interface.http.schemas import (
     PricingVersionResource,
     PricingVersionSimulationList,
     PricingVersionSimulationResource,
+    PricingVersionSlotList,
     ProblemDetails,
     RunResource,
     slot_selection,
@@ -87,6 +90,8 @@ def build_pricing_versions_router(
     get_result: GetPricingResult,
     list_hub_pair_results: ListHubPairResults,
     list_hub_results: ListHubResults,
+    list_slots: ListPricingVersionSlots,
+    run_slot: RunPricingSlot,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1", tags=["pricing-versions"])
 
@@ -202,7 +207,8 @@ def build_pricing_versions_router(
     @router.post(
         "/pricing-versions/{pricing_version_id}/runs",
         operation_id="runPricingVersion",
-        summary="Seal a draft and queue its pricing run, or queue the run again after a failure",
+        summary="Seal a draft and queue its day run (a slot runs again alone, through its slot's "
+        "runs)",
         status_code=202,
         response_model=RunResource,
         responses={
@@ -219,8 +225,9 @@ def build_pricing_versions_router(
             409: _problem(
                 "`rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its "
                 "goal and value), `date_not_set` (the version's day has no date), `run_active` "
-                "(`run_id` is the run), `already_run` or `bike_feed_live` (the trip planner the "
-                "worker reports reads a live bike feed)"
+                "(`run_id` is the run), `already_run` (the version has a day run, or was priced "
+                "as one period) or `bike_feed_live` (the trip planner the worker reports reads a "
+                "live bike feed)"
             ),
             503: _problem(
                 "`component_unavailable`: `reasons` names each component the run needs and lacks"
@@ -230,6 +237,49 @@ def build_pricing_versions_router(
     )
     def run_route(pricing_version_id: str, response: Response) -> RunResource:
         run = run_version.execute(pricing_version_id)
+        response.headers["Location"] = f"/api/v1/runs/{run.id}"
+        return RunResource.from_view(get_run.execute(run.id))
+
+    @router.get(
+        "/pricing-versions/{pricing_version_id}/slots",
+        operation_id="listPricingVersionSlots",
+        summary="Every slot of a version with its state merged across its pricing runs, and the "
+        "version's state",
+        response_model=PricingVersionSlotList,
+        responses={**NOT_FOUND, **UNEXPECTED},
+    )
+    def list_slots_route(pricing_version_id: str) -> PricingVersionSlotList:
+        return PricingVersionSlotList.from_view(list_slots.execute(pricing_version_id))
+
+    @router.post(
+        "/pricing-versions/{pricing_version_id}/slots/{slot}/runs",
+        operation_id="runPricingVersionSlot",
+        summary="Queue a run of one slot of a version whose day run has ended",
+        status_code=202,
+        response_model=RunResource,
+        responses={
+            202: {
+                "description": "The slot's run is queued (scope `slot`); the body is the run",
+                "headers": {"Location": {"description": "The run", "schema": {"type": "string"}}},
+            },
+            **NOT_FOUND,
+            409: _problem(
+                "The first in this order: `no_day_run` (a draft, or no ended day run), "
+                "`date_not_served` (the day run failed: the trip planner does not serve its "
+                "date), `run_active` (`run_id` is the run), `slot_priced`, `graph_changed` (the "
+                "trip planner's graph is not the one the day run used, or none is known)"
+            ),
+            422: _problem("`slot_unknown`: `slot` names no slot of the version"),
+            503: _problem(
+                "`component_unavailable`: the worker has not reported the trip planner (before "
+                "`graph_changed`), or a component a pricing run needs is not available; "
+                "`reasons` names each"
+            ),
+            **UNEXPECTED,
+        },
+    )
+    def run_slot_route(pricing_version_id: str, slot: str, response: Response) -> RunResource:
+        run = run_slot.execute(pricing_version_id, slot)
         response.headers["Location"] = f"/api/v1/runs/{run.id}"
         return RunResource.from_view(get_run.execute(run.id))
 

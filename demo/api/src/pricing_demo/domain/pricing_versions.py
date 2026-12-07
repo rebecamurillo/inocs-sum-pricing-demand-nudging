@@ -1,15 +1,17 @@
 """Pricing versions: the goals of one built instance version, saved under a letter."""
 
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Literal
 
 from pricing_demo.domain.city_instances import Number, VersionStatus
 from pricing_demo.domain.day_grid import day_grid
+from pricing_demo.domain.day_runs import RUN_CANCELLED, slot_groups, slot_state
 from pricing_demo.domain.errors import DomainError
-from pricing_demo.domain.runs import RunState
+from pricing_demo.domain.runs import Run, RunState, RunStep, StepState
+from pricing_demo.domain.slot_states import MergedSlot, day_run_of, merged_slots
 
 # The package's `OptimizerParams` defaults (cost, lowest price, ridership weight, station
 # balance weight), provisional until the author answers follow-up Q-17.
@@ -35,14 +37,6 @@ PricingState = Literal["draft", "queued", "running", "failed", "cancelled", "res
 # one-slot day; `day`: a version set up as a day.
 Origin = Literal["one_period", "day"]
 ORIGINS: tuple[Origin, ...] = ("one_period", "day")
-
-_RUN_STATES: dict[RunState, PricingState] = {
-    RunState.QUEUED: "queued",
-    RunState.RUNNING: "running",
-    RunState.FAILED: "failed",
-    RunState.CANCELLED: "cancelled",
-    RunState.SUCCEEDED: "result",
-}
 
 
 class PricingVersionNotFound(DomainError):
@@ -76,11 +70,55 @@ class HasPricingVersions(DomainError):
 
 
 class AlreadyRun(DomainError):
-    """The version is sealed and its last run succeeded: its result exists."""
+    """The version is sealed and has a day run (or was priced as one period): a slot is run
+    again alone, never the day."""
 
     def __init__(self, version_id: str) -> None:
         self.version_id = version_id
-        super().__init__(f"The pricing version {version_id} already has its result.")
+        super().__init__(f"The pricing version {version_id} already has its day run.")
+
+
+class NoDayRun(DomainError):
+    """A slot is run again only on a sealed version whose day run has ended."""
+
+    def __init__(self, version_id: str, slot: str) -> None:
+        self.version_id = version_id
+        self.slot = slot
+        super().__init__(f"The pricing version {version_id} has no ended day run.")
+
+
+class DateNotServed(DomainError):
+    """The version's day run failed because the trip planner does not serve its date: no slot
+    of that day can run on it."""
+
+    def __init__(self, version_id: str, slot: str) -> None:
+        self.version_id = version_id
+        self.slot = slot
+        super().__init__(
+            f"The day run of the pricing version {version_id} failed: the trip planner does not "
+            "serve its date."
+        )
+
+
+class SlotPriced(DomainError):
+    """The slot already has its solve and both simulations."""
+
+    def __init__(self, version_id: str, slot: str) -> None:
+        self.version_id = version_id
+        self.slot = slot
+        super().__init__(f"The slot {slot} of the pricing version {version_id} is priced.")
+
+
+class GraphChanged(DomainError):
+    """The trip planner's graph is not the one the version's day run recorded (or none is
+    known): a slot run again on it would be priced on another graph."""
+
+    def __init__(self, version_id: str, slot: str) -> None:
+        self.version_id = version_id
+        self.slot = slot
+        super().__init__(
+            f"The trip planner's graph is not the one the day run of {version_id} used."
+        )
 
 
 class NoResult(DomainError):
@@ -183,14 +221,6 @@ class DateNotOffered(DomainError):
         super().__init__(f"The date {day_date.isoformat()} is not among the dates offered.")
 
 
-class SealedWithoutRun(DomainError):
-    """A sealed pricing version always has a run: sealing and queueing are one transaction."""
-
-    def __init__(self, version_id: str) -> None:
-        self.version_id = version_id
-        super().__init__(f"The pricing version {version_id} is sealed and has no run.")
-
-
 @dataclass(frozen=True)
 class PricingGoals:
     """The eight values of a pricing version. Whatever was sent is kept: a value that breaks a
@@ -284,11 +314,27 @@ class PricingVersion:
 
 
 @dataclass(frozen=True)
+class VersionState:
+    """A version's state with its counts: `queue_position` only when `queued`, `slots_ended`
+    only when `running`."""
+
+    state: PricingState
+    queue_position: int | None
+    slots_ended: int | None
+    slots_priced: int
+    slots_total: int
+
+
+@dataclass(frozen=True)
 class PricingVersionSummary:
-    """A version with the state of its last run, as the list shows it."""
+    """A version with its state (`version_state`), as the list shows it."""
 
     version: PricingVersion
-    state: PricingState
+    version_state: VersionState
+
+    @property
+    def state(self) -> PricingState:
+        return self.version_state.state
 
 
 def pricing_letter(index: int) -> str:
@@ -333,14 +379,72 @@ def duplicated_goals(source: PricingGoals) -> PricingGoals:
     return replace(source)
 
 
-def pricing_version_state(
-    status: VersionStatus, last_run_state: RunState | None, version_id: str
-) -> PricingState:
+def draft_state(slots_total: int) -> VersionState:
+    return VersionState("draft", None, None, 0, slots_total)
+
+
+def _slot_ended(steps: Sequence[RunStep], run_state: RunState) -> bool:
+    """A slot ended when it is done, or failed by a step whose code is not `run_cancelled` (the
+    slot a cancel stopped has not ended); a failed slot with no failed step has ended."""
+    found = slot_state(steps, run_state).state
+    if found == "done":
+        return True
+    if found != "failed":
+        return False
+    failed = next((item for item in steps if item.state is StepState.FAILED), None)
+    return failed is None or failed.failure_code != RUN_CANCELLED
+
+
+def _ended_slots(day_run: Run) -> int:
+    groups = slot_groups([item for item in day_run.steps if item.slot is not None])
+    return sum(1 for group in groups if _slot_ended(group, day_run.state))
+
+
+def version_state(
+    status: VersionStatus,
+    day_run: Run | None,
+    slots: Sequence[MergedSlot],
+    active: Run | None,
+    queue_position: int | None,
+) -> VersionState:
+    """The version's state from its day run, its merged slots and its active run, the first
+    rule that holds: `draft`; `queued` or `running` while its day run is; `result` when a slot
+    is priced; `cancelled` when it has no day run or its day run was cancelled before any of
+    its own slots ended; `failed`. Slot re-runs never enter the last two rules.
+    `queue_position` is the active run's place in the queue."""
+    total = len(slots)
+    priced = sum(1 for item in slots if item.priced)
     if status == "draft":
-        return "draft"
-    if last_run_state is None:
-        raise SealedWithoutRun(version_id)
-    return _RUN_STATES[last_run_state]
+        return draft_state(total)
+    if day_run is not None and day_run.state is RunState.QUEUED:
+        position = queue_position if active is not None and active.id == day_run.id else None
+        return VersionState("queued", position, None, priced, total)
+    if day_run is not None and day_run.state is RunState.RUNNING:
+        return VersionState("running", None, _ended_slots(day_run), priced, total)
+    if priced > 0:
+        return VersionState("result", None, None, priced, total)
+    if day_run is None or (day_run.state is RunState.CANCELLED and _ended_slots(day_run) == 0):
+        return VersionState("cancelled", None, None, 0, total)
+    return VersionState("failed", None, None, 0, total)
+
+
+def state_of_version(
+    status: VersionStatus,
+    slot_ids: Sequence[str],
+    runs: Sequence[Run],
+    priced: Collection[str],
+    queue_positions: Mapping[str, int],
+) -> VersionState:
+    """`version_state` from what an adapter reads: the version's slot ids, its pricing runs,
+    its priced slots and the queue position of each queued run."""
+    active = next((run for run in runs if run.state in (RunState.QUEUED, RunState.RUNNING)), None)
+    return version_state(
+        status,
+        day_run_of(runs),
+        merged_slots(slot_ids, runs, priced),
+        active,
+        None if active is None else queue_positions.get(active.id),
+    )
 
 
 def default_day() -> DraftDay:

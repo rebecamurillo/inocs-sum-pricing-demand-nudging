@@ -23,7 +23,11 @@ class ListPricingVersions:
             raise InstanceVersionNotFound(instance_version_id)
         return [
             build_view(
-                item.version, item.state, self._instances, self._pricing, self._pair_constants
+                item.version,
+                item.version_state,
+                self._instances,
+                self._pricing,
+                self._pair_constants,
             )
             for item in self._pricing.list_for(instance_version_id)
         ]

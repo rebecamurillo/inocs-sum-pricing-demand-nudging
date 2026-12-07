@@ -27,6 +27,7 @@ from pricing_demo.application.use_cases.list_hub_pair_results import ListHubPair
 from pricing_demo.application.use_cases.list_hub_pairs import ListHubPairs
 from pricing_demo.application.use_cases.list_hub_results import ListHubResults
 from pricing_demo.application.use_cases.list_hubs import ListHubs
+from pricing_demo.application.use_cases.list_pricing_version_slots import ListPricingVersionSlots
 from pricing_demo.application.use_cases.list_pricing_versions import ListPricingVersions
 from pricing_demo.application.use_cases.list_route_failures import ListRouteFailures
 from pricing_demo.application.use_cases.list_route_pairs import ListRoutePairs
@@ -358,6 +359,8 @@ class CityInstancesApp:
                             lookup, self.rig.solves, self.rig.artifacts, self.rig.read_model
                         ),
                         ListHubResults(lookup, self.rig.artifacts, self.rig.read_model),
+                        ListPricingVersionSlots(self.rig.pricing),
+                        self.rig.run_pricing_slot,
                     ),
                     build_showcase_router(
                         MarkShowcase(lookup, self.rig.showcase, self.clock),
@@ -421,6 +424,8 @@ class ResultsApp:
                         self.results.result,
                         self.results.hub_pairs,
                         self.results.hubs,
+                        ListPricingVersionSlots(rig.pricing),
+                        rig.run_pricing_slot,
                     ),
                     build_comparisons_router(self.results.compare),
                     build_showcase_router(self.results.mark, self.results.get_showcase),

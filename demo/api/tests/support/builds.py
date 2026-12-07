@@ -28,6 +28,7 @@ from pricing_demo.application.use_cases.list_pricing_version_simulations import 
 )
 from pricing_demo.application.use_cases.record_pair_constants import RecordPairConstants
 from pricing_demo.application.use_cases.run_build_step import BuildStepExecutor
+from pricing_demo.application.use_cases.run_pricing_slot import RunPricingSlot
 from pricing_demo.application.use_cases.run_pricing_version import RunPricingVersion
 from pricing_demo.application.use_cases.simulate_pricing_version import SimulatePricingVersion
 from pricing_demo.domain.build_plan import BUILD_STEPS, STEP_OUTPUTS
@@ -50,6 +51,7 @@ from pricing_demo.infrastructure.fakes.city_datasets import InMemoryCityDatasets
 from pricing_demo.infrastructure.fakes.city_instances import InMemoryCityInstances
 from pricing_demo.infrastructure.fakes.city_preparation import FakeCityPreparation
 from pricing_demo.infrastructure.fakes.clock import FixedClock
+from pricing_demo.infrastructure.fakes.component_reports import InMemoryComponentReports
 from pricing_demo.infrastructure.fakes.fake_settings import InMemoryFakeSettings
 from pricing_demo.infrastructure.fakes.feed_shapes import FakeFeedShapes
 from pricing_demo.infrastructure.fakes.graph_fingerprints import FAKE_GRAPH_MANIFEST
@@ -160,6 +162,11 @@ class MemoryBuilds:
         )
         self.run_pricing = RunPricingVersion(
             self.pricing, self.status, self.ids, self.clock, self.reported
+        )
+        # The components the worker reported, which `RunPricingSlot` reads for the trip planner.
+        self.reports = InMemoryComponentReports()
+        self.run_pricing_slot = RunPricingSlot(
+            self.pricing, self.sources, self.reports, self.status, self.ids, self.clock
         )
         self.simulate = SimulatePricingVersion(
             self.pricing, self.simulations, self.status, self.ids, self.clock

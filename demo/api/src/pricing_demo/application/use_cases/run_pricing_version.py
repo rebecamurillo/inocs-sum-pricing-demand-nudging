@@ -21,6 +21,7 @@ from pricing_demo.domain.runs import (
     Subject,
     SubjectType,
 )
+from pricing_demo.domain.slot_states import day_run_of
 from pricing_demo.domain.system_status import SystemStatus
 from pricing_demo.domain.trip_planner_graph import bike_feed_is_frozen
 
@@ -31,8 +32,8 @@ ATTEMPTS = 3
 
 class RunPricingVersion:
     """Validate a draft, seal it and queue its day run; or queue the day run of a sealed version
-    whose last run failed or was cancelled (the resume: steps whose artefact is stored come back
-    `kept`).
+    that has none (every day run it had was cancelled while queued and never claimed). Once a
+    version has a day run, a slot is run again alone (`RunPricingSlot`), never the day.
 
     A day run has four steps per slot, the slots in time order (`plan_day_run`): routes,
     travellers and bikes, the pricing model, the traveller simulation. Each is queued with no
@@ -40,7 +41,8 @@ class RunPricingVersion:
 
     The refusals come in this order: the version is unknown; a rule of the draft is broken; its
     day has no date; a run of the version is queued or running; the version already has its
-    result; the manifest the worker reports names a live bike feed (`sources`; no manifest is
+    day run (or, sealed, was priced as one period, `one_period`: its slot can never run again);
+    the manifest the worker reports names a live bike feed (`sources`; no manifest is
     not a refusal); a component the run needs is not available (the solver, the package, the
     runner, storage; not the trip planner: each slot's routes step fails on its own when it is
     down).
@@ -78,10 +80,13 @@ class RunPricingVersion:
                 raise PricingRuleBroken(failing)
         if version.day is None or version.day.date is None:
             raise DateNotSet(version_id)
-        latest = self._pricing_versions.latest_run(version_id)
+        runs = self._pricing_versions.pricing_runs(version_id)
+        latest = max(runs, key=lambda run: (run.queued_at, run.id), default=None)
         if latest is not None and latest.state in (RunState.QUEUED, RunState.RUNNING):
             raise RunActive(latest.id)
-        if latest is not None and latest.state is RunState.SUCCEEDED:
+        if version.status == "sealed" and (
+            version.origin == "one_period" or day_run_of(runs) is not None
+        ):
             raise AlreadyRun(version_id)
         manifest = self._sources.graph_manifest()
         if manifest is not None and not bike_feed_is_frozen(manifest):

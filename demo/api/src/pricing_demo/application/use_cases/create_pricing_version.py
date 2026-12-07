@@ -97,4 +97,4 @@ class CreatePricingVersion:
             self._clock.now(),
             kept_from_id,
         )
-        return build_view(version, "draft", self._instances, self._pricing, self._pair_constants)
+        return build_view(version, None, self._instances, self._pricing, self._pair_constants)

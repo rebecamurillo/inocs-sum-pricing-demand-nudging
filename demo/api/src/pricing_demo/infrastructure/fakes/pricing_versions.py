@@ -15,11 +15,13 @@ from pricing_demo.domain.pricing_versions import (
     Slot,
     UnknownBasedOn,
     VersionDay,
+    VersionState,
     pricing_letter,
     pricing_version_id,
-    pricing_version_state,
+    state_of_version,
 )
-from pricing_demo.domain.runs import Run, RunKind, RunState, StepName, StepState
+from pricing_demo.domain.runs import Run, RunKind, RunState, StepName, StepState, queue_positions
+from pricing_demo.domain.slot_states import SlotSimulation, is_priced
 from pricing_demo.infrastructure.fakes.artifacts import InMemoryArtifacts
 from pricing_demo.infrastructure.fakes.city_instances import InMemoryCityInstances
 from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
@@ -112,9 +114,43 @@ class FakePricingVersions:
         """Set the version's origin, nothing else (the e2e suite's seam)."""
         self._versions[version_id] = replace(self._versions[version_id], origin=origin)
 
-    def _last_run_state(self, version_id: str) -> RunState | None:
-        latest = self.latest_run(version_id)
-        return None if latest is None else latest.state
+    def pricing_runs(self, version_id: str) -> Sequence[Run]:
+        return sorted(
+            (
+                run
+                for run in self._runs.list_by_states(list(RunState))
+                if run.kind is RunKind.PRICING and run.subject.id == version_id
+            ),
+            key=lambda run: (run.queued_at, run.id),
+        )
+
+    def priced_slots(self, version_id: str) -> frozenset[str]:
+        if self._solves is None:
+            return frozenset()
+        links = [] if self._simulations is None else self._simulations.links_of(version_id)
+        priced = set()
+        for slot in self.slot_ids(version_id):
+            solve = self._solves.solve_of(version_id, slot)
+            simulations = [
+                SlotSimulation(item.price_scheme, item.rule_id, item.rule_version)
+                for item in links
+                if item.slot_id == slot
+            ]
+            if is_priced(solve is not None and solve.quality.sol_count > 0, simulations):
+                priced.add(slot)
+        return frozenset(priced)
+
+    def version_state(self, version_id: str) -> VersionState:
+        version = self._versions.get(version_id)
+        if version is None:
+            raise PricingVersionNotFound(version_id)
+        return state_of_version(
+            version.status,
+            self.slot_ids(version_id),
+            self.pricing_runs(version_id),
+            self.priced_slots(version_id),
+            queue_positions(self._runs.list_by_states([RunState.QUEUED])),
+        )
 
     def latest_run(self, version_id: str) -> Run | None:
         runs = [
@@ -147,10 +183,7 @@ class FakePricingVersions:
 
     def list_for(self, instance_version_id: str) -> Sequence[PricingVersionSummary]:
         return [
-            PricingVersionSummary(
-                version,
-                pricing_version_state(version.status, self._last_run_state(version.id), version.id),
-            )
+            PricingVersionSummary(version, self.version_state(version.id))
             for version in self._of(instance_version_id)
         ]
 

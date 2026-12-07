@@ -4,6 +4,7 @@ from datetime import date, datetime
 
 from sqlalchemy import Engine, insert, select, update
 
+from pricing_demo.application.ports.artifacts import Artifact, StoredFile
 from pricing_demo.domain.city_instances import InstanceVersion
 from pricing_demo.domain.pricing_versions import (
     DraftDay,
@@ -13,7 +14,10 @@ from pricing_demo.domain.pricing_versions import (
     new_draft_goals,
     pricing_version_id,
 )
-from pricing_demo.domain.runs import RunKind, RunState
+from pricing_demo.domain.runs import RunKind, RunState, StepName
+from pricing_demo.domain.solves import Solve, SolveProvenance, SolveQuality, SolveRow
+from pricing_demo.domain.traveller_simulation import BalancedScore
+from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPRINT
 from pricing_demo.infrastructure.persistence.pricing_versions import (
     pricing_version_values,
     slot_values,
@@ -25,6 +29,7 @@ from pricing_demo.infrastructure.persistence.tables import (
 from tests.support.builds import MemoryBuilds
 from tests.support.instances import ensure_instance_versions
 from tests.support.runs import T0, later, make_run
+from tests.support.simulations import simulate_under
 
 # The day of one slot at the fake data set's routing moment: what a period was.
 ONE_SLOT_DAY = DraftDay(date(2025, 3, 10), "0830", "0830", 60, (DraftSlot("0830", 100, True),))
@@ -86,8 +91,12 @@ def built_in_memory(rig: MemoryBuilds, state: RunState = RunState.SUCCEEDED) -> 
     return sealed
 
 
-def sealed_pricing_version(rig: MemoryBuilds, version_id: str, run_state: RunState) -> None:
-    """Seal a pricing version of the rig and give it a run in `run_state`."""
+def sealed_pricing_version(
+    rig: MemoryBuilds, version_id: str, run_state: RunState, priced: bool = False
+) -> None:
+    """Seal a pricing version of the rig and give it a day run in `run_state`, claimed unless it
+    is queued. With `priced`, every slot of the version is priced: a solve with a solution and
+    the two simulations under rule v1."""
     rig.pricing.seal(version_id, datetime(2026, 11, 27, tzinfo=T0.tzinfo))
     rig.runs.add(
         make_run(
@@ -96,5 +105,36 @@ def sealed_pricing_version(rig: MemoryBuilds, version_id: str, run_state: RunSta
             subject_id=version_id,
             state=run_state,
             queued_at=later(2),
+            started_at=None if run_state is RunState.QUEUED else later(3),
         )
+    )
+    if not priced:
+        return
+    for slot in rig.pricing.slot_ids(version_id):
+        key = f"solve-{slot}"
+        rig.solves.store(_solve_artifact(key), _a_solution(), version_id, slot, T0)
+        simulate_under(rig.simulations, version_id, slot, BalancedScore())
+
+
+def _solve_artifact(key: str) -> Artifact:
+    return Artifact(
+        input_key=key,
+        step=StepName.PRICING_MODEL,
+        inputs={"step": "pricing_model"},
+        files=(StoredFile("solution.json", "ab" * 32, 10),),
+        path=f"artifacts/pricing_model/{key}",
+        package_fingerprint=FAKE_FINGERPRINT.fingerprint,
+        created_at=T0,
+    )
+
+
+def _a_solution() -> Solve:
+    """A solve with one solution and one row."""
+    return Solve(
+        SolveQuality(2, "OPTIMAL", 12.5, 0.0, 1.5, 1, False),
+        SolveProvenance(
+            "11.0.3", "full", {}, FAKE_FINGERPRINT.fingerprint, "0.1.0", "c" * 64, "linux"
+        ),
+        (SolveRow("1b", "A", "B", "PT+Bike", 1.0, 4.0, 1.5, 3.5, 0.0, 0.0),),
+        (),
     )

@@ -58,19 +58,22 @@ from pricing_demo.domain.pricing_rules import PricingRuleBroken
 from pricing_demo.domain.pricing_versions import (
     AlreadyRun,
     DateNotOffered,
+    DateNotServed,
     DateNotSet,
+    GraphChanged,
     HasPricingVersions,
     InstanceNotBuilt,
     IsShowcase,
     LevelNotAllowed,
+    NoDayRun,
     NoResult,
     NoShowcase,
     NotOnePeriodShape,
     PricingVersionNotFound,
     ResultNotFound,
-    SealedWithoutRun,
     SimulationCurrent,
     SlotNotOnGrid,
+    SlotPriced,
     TimeNotAllowed,
     UnknownBasedOn,
 )
@@ -181,7 +184,15 @@ DOMAIN_PROBLEMS: Mapping[type[DomainError], Problem] = {
     RunActive: Problem(409, "run_active", "The version has a queued or running run"),
     AlreadyBuilt: Problem(409, "already_built", "The version is already built"),
     PricingRuleBroken: Problem(409, "rule_broken", "The pricing draft breaks a rule"),
-    AlreadyRun: Problem(409, "already_run", "The pricing version already has its result"),
+    AlreadyRun: Problem(409, "already_run", "The pricing version already has its day run"),
+    NoDayRun: Problem(409, "no_day_run", "The pricing version has no ended day run"),
+    DateNotServed: Problem(
+        409, "date_not_served", "The trip planner does not serve the day run's date"
+    ),
+    SlotPriced: Problem(409, "slot_priced", "The slot is priced"),
+    GraphChanged: Problem(
+        409, "graph_changed", "The trip planner's graph is not the one the day run used"
+    ),
     NoResult: Problem(409, "no_result", "The pricing version has no result yet"),
     ResultNotFound: Problem(404, "no_result", "The pricing version has no result yet"),
     DifferentInstances: Problem(
@@ -225,8 +236,6 @@ DOMAIN_PROBLEMS: Mapping[type[DomainError], Problem] = {
     HasPricingVersions: Problem(
         409, "has_pricing_versions", "The version has pricing versions that go with it"
     ),
-    # Sealing and queueing the run are one transaction: a sealed version without a run is a bug.
-    SealedWithoutRun: INTERNAL_ERROR,
     ComponentUnavailable: Problem(
         503, "component_unavailable", "A component the action needs is not available"
     ),

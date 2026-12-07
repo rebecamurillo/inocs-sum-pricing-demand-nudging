@@ -42,6 +42,7 @@ from pricing_demo.application.use_cases.list_place_names import ListPlaceNames
 from pricing_demo.application.use_cases.list_pricing_version_simulations import (
     ListPricingVersionSimulations,
 )
+from pricing_demo.application.use_cases.list_pricing_version_slots import ListPricingVersionSlots
 from pricing_demo.application.use_cases.list_pricing_versions import ListPricingVersions
 from pricing_demo.application.use_cases.list_route_failures import ListRouteFailures
 from pricing_demo.application.use_cases.list_route_options import ListRouteOptions
@@ -51,6 +52,7 @@ from pricing_demo.application.use_cases.list_service_dates import ListServiceDat
 from pricing_demo.application.use_cases.list_stations import ListStations
 from pricing_demo.application.use_cases.mark_showcase import MarkShowcase
 from pricing_demo.application.use_cases.quote_trip import QuoteTrip
+from pricing_demo.application.use_cases.run_pricing_slot import RunPricingSlot
 from pricing_demo.application.use_cases.run_pricing_version import RunPricingVersion
 from pricing_demo.application.use_cases.simulate_pricing_version import SimulatePricingVersion
 from pricing_demo.application.use_cases.update_instance_version import UpdateInstanceVersion
@@ -302,6 +304,15 @@ def create_application(settings: Settings) -> FastAPI:
                 get_result,
                 ListHubPairResults(lookup, solves, artifacts, read_model),
                 ListHubResults(lookup, artifacts, read_model),
+                ListPricingVersionSlots(pricing_versions),
+                RunPricingSlot(
+                    pricing_versions,
+                    PostgresBuildSources(engine),
+                    PostgresComponentReports(engine),
+                    get_system_status.execute,
+                    UuidV7Source(),
+                    clock,
+                ),
             ),
             build_comparisons_router(
                 ComparePricingVersions(pricing_versions, get_result, solves, instances, lookup)

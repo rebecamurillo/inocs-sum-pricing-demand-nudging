@@ -9,6 +9,7 @@ from pricing_demo.domain.pricing_versions import (
     PricingVersion,
     PricingVersionSummary,
     Slot,
+    VersionState,
 )
 from pricing_demo.domain.runs import Run
 
@@ -45,7 +46,23 @@ class PricingVersions(Protocol):
         ...
 
     def list_for(self, instance_version_id: str) -> Sequence[PricingVersionSummary]:
-        """The instance version's pricing versions in letter order, with their state."""
+        """The instance version's pricing versions in letter order, each with its state by
+        `version_state` (its day run, its slots merged across its pricing runs, its active run
+        and that run's queue position)."""
+        ...
+
+    def pricing_runs(self, version_id: str) -> Sequence[Run]:
+        """Every run of kind `pricing` of the version, any scope, with its steps, by
+        `(queued_at, id)`."""
+        ...
+
+    def priced_slots(self, version_id: str) -> frozenset[str]:
+        """The ids of the version's slots for which `is_priced` holds: its solve of the slot has
+        a solution (`sol_count > 0`) and both schemes are simulated under one same rule."""
+        ...
+
+    def version_state(self, version_id: str) -> VersionState:
+        """The state `list_for` gives the version. Raises `PricingVersionNotFound`."""
         ...
 
     def previous_sealed(self, instance_version_id: str) -> PricingVersion | None:

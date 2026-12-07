@@ -8,13 +8,13 @@ from pricing_demo.application.ports.pair_constants import PairConstantsStore
 from pricing_demo.application.ports.pricing_versions import PricingVersions
 from pricing_demo.domain.pair_constants import SlotTravellers, baseline_bounds, travellers_at
 from pricing_demo.domain.pricing_rules import PricingRuleResult, check_pricing_rules
-from pricing_demo.domain.pricing_versions import PricingState, PricingVersion, Slot
+from pricing_demo.domain.pricing_versions import PricingVersion, Slot, VersionState, draft_state
 
 
 @dataclass(frozen=True)
 class PricingVersionView:
     version: PricingVersion
-    state: PricingState
+    state: VersionState
     slots: tuple[Slot, ...]
     rules: tuple[PricingRuleResult, ...]
     kept_from: tuple[str, str] | None  # id and letter of the version the kept values came from
@@ -25,13 +25,14 @@ class PricingVersionView:
 
 def build_view(
     version: PricingVersion,
-    state: PricingState,
+    state: VersionState | None,
     instances: CityInstances,
     pricing: PricingVersions,
     pair_constants: PairConstantsStore,
 ) -> PricingVersionView:
     """The version as read, each slot with its travellers: per hub pair at the baseline
-    bounds of the instance version, and the sum over its stored pair constants."""
+    bounds of the instance version, and the sum over its stored pair constants. A state of
+    None is a draft's."""
     slots = tuple(pricing.slots_of(version.id))
     kept = pricing.get(version.kept_from_id) if version.kept_from_id else None
     instance_version = instances.get_version(version.instance_version_id)
@@ -52,7 +53,7 @@ def build_view(
         travellers = tuple(travellers_at(item.level, bounds, baselines) for item in slots)
     return PricingVersionView(
         version,
-        state,
+        draft_state(len(slots)) if state is None else state,
         slots,
         tuple(check_pricing_rules(version.goals)),
         (kept.id, kept.letter) if kept else None,

@@ -59,4 +59,4 @@ class UpdatePricingVersion:
                 if day.date not in offered:
                     raise DateNotOffered(day.date)
         updated = self._pricing.update_draft(version_id, changes, name, new_day)
-        return build_view(updated, "draft", self._instances, self._pricing, self._pair_constants)
+        return build_view(updated, None, self._instances, self._pricing, self._pair_constants)
