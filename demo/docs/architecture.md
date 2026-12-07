@@ -514,9 +514,12 @@ port first and refuse with `IsShowcase` when the showcased version is below the 
 `PUT /showcase` committed between the two would still be cascaded away.
 
 The result routes (`GET /pricing-versions/{id}/result`, `/hub-pair-results`, `/hub-results`) read
-the stored summary, never recompute it: `ResultLookup` says a slot has a result when the version's
-latest pricing run succeeded, the slot's solve has a summary of the current derivation version and
-both schemes have a simulation of the slot. `?period=` names the slot through the one slot parser,
+the stored summary, never recompute it: `ResultLookup` says a slot has a result when it is priced
+(`is_priced`, the predicate the version's state reads), a pricing run priced it (`priced_by`, the
+run its provenance names), the slot's solve has a summary of the current derivation version and
+both schemes have a simulation of the slot. The version's latest pricing run never decides it: a
+slot run again (queued, running, failed or cancelled) or a day run cancelled after a slot ended
+leaves every priced slot its result. `?period=` names the slot through the one slot parser,
 `resolve_slot` (`domain/slots.py`): an `HHMM` of the version's slots; on a version of origin
 `one_period` also its legacy period id `{instance version}.mon-08` or the key `mon-08`
 (`slot_resolved_from_legacy`); anything else is `SlotUnknown` (`422 slot_unknown`). Absent selects
@@ -879,7 +882,9 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   `running`, `failed`, `cancelled` or `result` (a `draft` keeps `PricingGoalsForm`; a `result`
   version shows `PricingResultView` on the result route); `PricingRunView` reads the version and
   the instance view and renders `DayRunView` in every state. The version carries `run_id` (its
-  latest pricing run; null for a draft) and the state counts `slots_ended`, `slots_priced` and
+  latest pricing run; null for a draft), `day_run_id` (its day run, `day_run_of`: a slot run again
+  never replaces it; the failed or cancelled card reads it, so a slot re-run that failed or was
+  cancelled leaves the day's strip, failed lines and re-run buttons) and the state counts `slots_ended`, `slots_priced` and
   `slots_total`; the view follows that run with `useRun` and the version's slots
   (`GET /pricing-versions/{id}/slots`, `usePricingSlots`, each slot with its state, its failure
   and its `mean_bike_price` at the current derivation version) every 2 s while the run is queued

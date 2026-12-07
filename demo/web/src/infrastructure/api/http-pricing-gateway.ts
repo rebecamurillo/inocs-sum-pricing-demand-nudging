@@ -61,6 +61,7 @@ function toVersion(wire: Schemas['PricingVersionResource']): PricingVersion {
     state: wire.state,
     basedOnId: wire.based_on_id,
     runId: wire.run_id,
+    dayRunId: wire.day_run_id,
     day: {
       date: wire.day.date,
       from: wire.day.from,

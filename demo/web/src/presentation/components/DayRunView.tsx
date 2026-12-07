@@ -89,6 +89,10 @@ const seconds = (from: Date, to: Date) => (to.getTime() - from.getTime()) / 1000
 export function DayRunView(props: DayRunViewProps) {
   const { version, instanceVersionId, instanceId, number, onNavigate } = props;
   const { run, answeredAt, isError, error } = useRun(version.runId);
+  // The day run, when a slot run again is the latest run: the failed or cancelled card reads
+  // the day, never a slot re-run (retro H2 F-2).
+  const separateDayRun = version.dayRunId !== null && version.dayRunId !== version.runId;
+  const dayRunQuery = useRun(separateDayRun ? version.dayRunId : null);
   const { runs: activeRuns } = useActiveRuns();
   const menu = useInstanceMenu().data ?? [];
   const active = run !== null && isActive(run);
@@ -110,6 +114,11 @@ export function DayRunView(props: DayRunViewProps) {
   );
 
   if (isError) return <p className={styles.error}>The run could not be read: {error?.message}</p>;
+  if (dayRunQuery.isError) {
+    return (
+      <p className={styles.error}>The day run could not be read: {dayRunQuery.error?.message}</p>
+    );
+  }
   if (slotsQuery.isError) {
     return <p className={styles.error}>The slots could not be read: {slotsQuery.error.message}</p>;
   }
@@ -488,10 +497,14 @@ export function DayRunView(props: DayRunViewProps) {
       },
     );
   };
-  const unserved = run.failure?.code === 'date_not_served';
-  const cancelledUnclaimed = run.state === 'cancelled' && neverClaimed(run);
+  // The card is the day run's: a slot re-run that failed or was cancelled leaves the day as it
+  // was, its strip, its failed slots and their re-run buttons.
+  const card = separateDayRun ? dayRunQuery.run : run;
+  if (card === null) return <LoadingCard />;
+  const unserved = card.failure?.code === 'date_not_served';
+  const cancelledUnclaimed = card.state === 'cancelled' && neverClaimed(card);
   const withStrip = !unserved && !cancelledUnclaimed;
-  const failure = run.failure;
+  const failure = card.failure;
   return (
     <div className={styles.view}>
       {head(PRICING_BRIEF, <p className={own.dayLine}>{menuDayLine(version)}</p>)}
@@ -500,9 +513,9 @@ export function DayRunView(props: DayRunViewProps) {
           {unservedDateLine(version.day.date)}
         </p>
       )}
-      {run.state === 'cancelled' && !cancelledUnclaimed && (
+      {card.state === 'cancelled' && !cancelledUnclaimed && (
         <p className={styles.sentence}>
-          {cancelledCard(STEP_NAMES[stoppedStep(run.steps)], run.finishedAt ?? run.serverTime)}
+          {cancelledCard(STEP_NAMES[stoppedStep(card.steps)], card.finishedAt ?? card.serverTime)}
         </p>
       )}
       {withStrip &&
@@ -513,12 +526,12 @@ export function DayRunView(props: DayRunViewProps) {
         ))}
       {withStrip && strip(true)}
       {withStrip && refusalLines(null)}
-      {run.state === 'failed' && props.advancedView && failure !== null && (
+      {card.state === 'failed' && props.advancedView && failure !== null && (
         <p className={styles.reason}>
           {failure.reason}{' '}
           <a
             className={styles.link}
-            href={`/api/v1/runs/${encodeURIComponent(run.id)}/log`}
+            href={`/api/v1/runs/${encodeURIComponent(card.id)}/log`}
             target="_blank"
             rel="noreferrer"
           >
@@ -527,7 +540,7 @@ export function DayRunView(props: DayRunViewProps) {
         </p>
       )}
       <div className={styles.actions}>
-        {cancelledUnclaimed && offersRunAgain(run, version) && (
+        {cancelledUnclaimed && offersRunAgain(card, version) && (
           <button
             type="button"
             className={styles.primary}

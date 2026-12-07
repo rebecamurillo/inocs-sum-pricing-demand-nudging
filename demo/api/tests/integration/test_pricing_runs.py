@@ -16,11 +16,15 @@ from pricing_demo.application.ingest_step import StepIngestion
 from pricing_demo.application.ports.artifacts import Artifact
 from pricing_demo.application.ports.read_model import IngestionBatch
 from pricing_demo.application.ports.worker_registry import WorkerIdentity
+from pricing_demo.application.result_lookup import ResultLookup
 from pricing_demo.application.step_registry import StepRegistry
 from pricing_demo.application.use_cases.build_instance_version import BuildInstanceVersion
 from pricing_demo.application.use_cases.collect_unreferenced import CollectUnreferenced
+from pricing_demo.application.use_cases.compare_pricing_versions import ComparePricingVersions
 from pricing_demo.application.use_cases.delete_city_instance import DeleteCityInstance
 from pricing_demo.application.use_cases.delete_instance_version import DeleteInstanceVersion
+from pricing_demo.application.use_cases.get_pricing_result import GetPricingResult
+from pricing_demo.application.use_cases.mark_showcase import MarkShowcase
 from pricing_demo.application.use_cases.process_next_run import ProcessNextRun
 from pricing_demo.application.use_cases.record_pair_constants import RecordPairConstants
 from pricing_demo.application.use_cases.run_build_step import BuildStepExecutor
@@ -42,6 +46,7 @@ from pricing_demo.domain.city_instances import (
     first_period,
     parameters_from_defaults,
 )
+from pricing_demo.domain.day_runs import cancel_scoped_run
 from pricing_demo.domain.derived_result import DERIVATION_VERSION
 from pricing_demo.domain.pricing_keys import KEPT_SOLVE_REASON
 from pricing_demo.domain.pricing_versions import (
@@ -49,6 +54,7 @@ from pricing_demo.domain.pricing_versions import (
     DraftDay,
     DraftSlot,
     IsShowcase,
+    ResultNotFound,
     SimulationCurrent,
     new_draft_goals,
 )
@@ -1000,3 +1006,174 @@ def test_a_setting_written_back_keeps_a_query_recorded_after_the_api_read_the_ro
 
     assert rig.settings.trip_planner_queries() == [query]
     assert rig.settings.read()["released_runs"] == ["run-1"]
+
+
+# ---- a slot's result follows its priced-ness (retro H2 F-1, action A-1) -----------------------
+
+RESULT_SLOTS = DraftDay(
+    date(2025, 3, 10),
+    SLOT,
+    "0930",
+    60,
+    (DraftSlot(SLOT, 100, False), DraftSlot("0930", 100, True)),
+)
+
+
+@dataclass
+class Readers:
+    lookup: ResultLookup
+    result: GetPricingResult
+    compare: ComparePricingVersions
+    mark: MarkShowcase
+
+
+def readers(rig: Rig) -> Readers:
+    lookup = ResultLookup(rig.pricing, rig.solves, rig.simulations)
+    result = GetPricingResult(
+        lookup,
+        rig.simulations,
+        rig.instances,
+        PostgresCityDatasets(rig.engine),
+        rig.artifacts,
+        PostgresPackageFingerprints(rig.engine),
+        all_available,
+        PostgresReadModel(rig.engine),
+    )
+    return Readers(
+        lookup,
+        result,
+        ComparePricingVersions(rig.pricing, result, rig.solves, rig.instances, lookup),
+        MarkShowcase(lookup, PostgresShowcase(rig.engine), rig.clock),
+    )
+
+
+def a_day_with_a_failed_slot(rig: Rig) -> tuple[str, Run]:
+    """A version of two slots whose day run ended: 08:30 priced, 09:30 failed by the solver; the
+    day run carrying the trip planner's manifest hash, so 09:30 can run again."""
+    version = rig.pricing.create_draft(
+        INSTANCE_VERSION, None, new_draft_goals(None), RESULT_SLOTS, None, T0
+    ).id
+    rig.settings.set_pricing_model(
+        {"fail_at": {"step": "pricing_model", "code": "solver_no_solution", "slot": "0930"}}
+    )
+    day_run = rig.run(version)
+    # The rig's trip planner report (with its manifest) stands; its worker records no hash at
+    # the claim.
+    rig.runs.update(
+        day_run.id,
+        lambda run: replace(run, graph_manifest_sha256=graph_manifest_sha256(FAKE_GRAPH_MANIFEST)),
+    )
+    return version, rig.stored(day_run.id)
+
+
+def run_slot_again(rig: Rig, version: str) -> Run:
+    return RunPricingSlot(
+        rig.pricing,
+        PostgresBuildSources(rig.engine),
+        PostgresComponentReports(rig.engine),
+        all_available,
+        UuidV7Source(),
+        rig.clock,
+    ).execute(version, "0930")
+
+
+def claim(run: Run) -> Run:
+    """The queued run as a worker holds it: claimed, its first step running."""
+    first = min(run.steps, key=lambda item: item.position)
+    return replace(
+        run,
+        state=RunState.RUNNING,
+        started_at=T0,
+        worker_id="w-1",
+        steps=tuple(
+            replace(item, state=StepState.RUNNING, started_at=T0) if item is first else item
+            for item in run.steps
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "case", ["queued", "running", "failed", "cancelled before claim", "cancelled after claim"]
+)
+def test_a_slot_rerun_as_the_latest_run_leaves_the_priced_slot_its_result_on_postgres(
+    rig: Rig, case: str
+) -> None:
+    other = rig.version()
+    rig.settings.set_pricing_model(None)
+    rig.run(other)
+    version, day_run = a_day_with_a_failed_slot(rig)
+
+    rerun = run_slot_again(rig, version)
+    if case in ("running", "cancelled after claim"):
+        rig.runs.update(rerun.id, claim)
+    if case == "failed":
+        assert rig.process.execute() is True
+    if case == "cancelled before claim":
+        rig.runs.update(rerun.id, lambda run: cancel_scoped_run(run, T0))
+    if case == "cancelled after claim":
+        rig.runs.update(rerun.id, lambda run: cancel_scoped_run(run, T0))
+
+    latest = rig.pricing.latest_run(version)
+    assert latest is not None
+    assert latest.id == rerun.id
+    assert latest.state is not RunState.SUCCEEDED
+    assert rig.pricing.version_state(version).state == "result"
+    read = readers(rig)
+    assert read.lookup.priced_times(version) == [SLOT]
+    result = read.result.execute(version)
+    assert (result.slot.time, result.provenance.run_id) == (SLOT, day_run.id)
+    compared = read.compare.execute([version, other], SLOT).versions
+    assert {item.version.id for item in compared} == {version, other}
+    assert read.mark.execute(version).slot_id == f"{version}.{SLOT}"
+
+
+def test_a_day_run_cancelled_after_a_slot_ended_leaves_that_slot_its_result_on_postgres(
+    rig: Rig,
+) -> None:
+    version, day_run = a_day_with_a_failed_slot(rig)
+    second = f"{version}.0930"
+
+    # The day run as it stood while 09:30's pricing model ran (08:30 done), then cancelled.
+    def back_to_running(run: Run) -> Run:
+        return replace(
+            run,
+            state=RunState.RUNNING,
+            finished_at=None,
+            failure=None,
+            steps=tuple(
+                replace(
+                    item,
+                    state=StepState.RUNNING
+                    if item.step is StepName.PRICING_MODEL
+                    else StepState.PENDING,
+                    finished_at=None,
+                    failure_code=None,
+                    reason=None,
+                )
+                if item.slot == second
+                and item.step in (StepName.PRICING_MODEL, StepName.TRAVELLER_SIMULATION)
+                else item
+                for item in run.steps
+            ),
+        )
+
+    rig.runs.update(day_run.id, back_to_running)
+    rig.runs.update(day_run.id, lambda run: cancel_scoped_run(run, T0))
+    assert rig.stored(day_run.id).state is RunState.CANCELLED
+
+    state = rig.pricing.version_state(version)
+    assert (state.state, state.slots_priced, state.slots_total) == ("result", 1, 2)
+    read = readers(rig)
+    assert read.result.execute(version).provenance.run_id == day_run.id
+    assert read.mark.execute(version).slot_id == f"{version}.{SLOT}"
+
+
+def test_a_version_with_no_priced_slot_has_no_result_on_postgres(rig: Rig) -> None:
+    version = rig.version()
+    rig.settings.set_pricing_model(
+        {"fail_at": {"step": "pricing_model", "code": "solver_no_solution"}}
+    )
+    assert rig.run(version).state is RunState.FAILED
+
+    with pytest.raises(ResultNotFound):
+        readers(rig).result.execute(version)

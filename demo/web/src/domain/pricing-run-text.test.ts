@@ -45,6 +45,7 @@ function samplePricingDraft(
     state: 'result',
     basedOnId: null,
     runId: null,
+    dayRunId: null,
     keptFrom: null,
     goals: { ...GOALS, ...goals },
     day: { date: null, from: '0600', to: '1800', every: 60 },

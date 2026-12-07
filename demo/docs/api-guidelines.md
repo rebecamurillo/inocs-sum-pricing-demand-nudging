@@ -105,8 +105,10 @@ Every error body is a problem document (RFC 9457, `application/problem+json`):
   member. `no_result` (409 on `/simulations`: the version has
   no priced slot) and `simulation_current` (409: every priced slot has both schemes under the
   current rule) have none either. `no_result` is also a 404, on the three
-  result routes (`/result`, `/hub-pair-results`, `/hub-results`): the version's latest pricing run
-  has not succeeded, or its solve, its summary or one of its two simulations is missing.
+  result routes (`/result`, `/hub-pair-results`, `/hub-results`): the version has no priced slot
+  (`is_priced`), or its solve, its summary or one of its two simulations is missing. The
+  version's latest pricing run never decides it: a slot run again, queued, running, failed or
+  cancelled, leaves every priced slot its result.
   `is_showcase` (409) refuses the deletion of the showcased pricing version, of its instance version and of its city instance (before `run_active` and `has_pricing_versions`); `no_showcase` (404)
   answers `GET /showcase` when none is marked. Neither has an extension member.
   `GET /comparisons` answers `409 different_instances` (the versions belong to different instance

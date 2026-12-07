@@ -13,7 +13,8 @@ from pricing_demo.domain.pricing_versions import (
     PricingVersionNotFound,
     ResultNotFound,
 )
-from pricing_demo.domain.runs import Run, RunState
+from pricing_demo.domain.runs import Run
+from pricing_demo.domain.slot_states import priced_by
 from pricing_demo.domain.slots import ResolvedSlot, parse_slot, resolve_slot, slot_id
 
 SCHEMES = ("model_prices", "flat")
@@ -37,8 +38,12 @@ class FoundResult:
 
 
 class ResultLookup:
-    """A slot has a result when the version's latest pricing run succeeded, the slot's solve is
-    stored with a summary of the current derivation version, and both schemes are simulated."""
+    """A slot has a result when it is priced (`is_priced`, the one predicate of
+    ARCHITECTURE.md § 3.3: the version's state reads it too), a pricing run of the version
+    priced it, its solve is stored with a summary of the current derivation version, and both
+    schemes are simulated. The version's latest pricing run never decides it: a slot re-run
+    queued, running, failed or cancelled, or a day run cancelled after some slots ended, leaves
+    every priced slot its result."""
 
     def __init__(self, pricing: PricingVersions, solves: Solves, simulations: Simulations) -> None:
         self._pricing = pricing
@@ -88,13 +93,19 @@ class ResultLookup:
 
     def _results(self, version: PricingVersion, times: list[str]) -> dict[str, FoundResult]:
         """The result of each of `times` that has one."""
-        run = self._pricing.latest_run(version.id)
-        if run is None or run.state is not RunState.SUCCEEDED:
+        priced = self._pricing.priced_slots(version.id)
+        if not priced:
             return {}
+        runs = self._pricing.pricing_runs(version.id)
         links = self._simulations.links_of(version.id)
         found: dict[str, FoundResult] = {}
         for time in times:
             slot = slot_id(version.id, time)
+            if slot not in priced:
+                continue
+            run = priced_by(slot, runs)
+            if run is None:
+                continue
             solve = self._solves.solve_of(version.id, slot)
             summary = (
                 None if solve is None else self._solves.summary_of(solve.key, DERIVATION_VERSION)

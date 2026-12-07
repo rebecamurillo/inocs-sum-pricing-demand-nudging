@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from pricing_demo.domain.day_runs import SOLVER_NO_SOLUTION
 from pricing_demo.domain.derived_result import DERIVATION_VERSION
 from pricing_demo.domain.pricing_versions import (
     PricingVersionNotFound,
@@ -229,13 +230,22 @@ def test_a_draft_has_no_result(rig: ResultRig, use_case: str) -> None:
 
 
 @pytest.mark.parametrize("state", [RunState.QUEUED, RunState.RUNNING, RunState.FAILED])
-def test_a_version_whose_latest_run_did_not_succeed_has_no_result(
-    rig: ResultRig, state: RunState
-) -> None:
-    version = rig.finished()
-    run = rig.rig.pricing.latest_run(version)
-    assert run is not None
-    rig.rig.runs.update(run.id, lambda item: replace(item, state=state))
+def test_a_version_with_no_priced_slot_has_no_result(rig: ResultRig, state: RunState) -> None:
+    # A slot's result follows its priced-ness, never the latest run's state (retro H2 F-1): a
+    # version whose day run is queued, running, or failed with nothing priced has none.
+    version = rig.version()
+    if state is RunState.FAILED:
+        rig.settings.set_pricing_model(
+            {"fail_at": {"step": "pricing_model", "code": SOLVER_NO_SOLUTION}}
+        )
+        assert rig.run(version).state is RunState.FAILED
+    else:
+        queued = rig.rig.run_pricing.execute(version)
+        if state is RunState.RUNNING:
+            rig.rig.runs.update(
+                queued.id, lambda item: replace(item, state=state, started_at=T0, worker_id="w-1")
+            )
+    assert rig.rig.pricing.priced_slots(version) == frozenset()
 
     with pytest.raises(ResultNotFound):
         rig.result.execute(version)

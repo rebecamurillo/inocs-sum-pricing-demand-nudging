@@ -1322,6 +1322,12 @@ class PricingVersionResource(BaseModel):
     run_id: str | None = Field(
         description="The id of the version's latest pricing run; null for a draft."
     )
+    day_run_id: str | None = Field(
+        description="The id of the version's day run: its latest pricing run of scope `day` "
+        "that a worker claimed or that is still queued. Null for a draft, and for a version "
+        "whose only day run was cancelled while queued and never claimed. A slot run again "
+        "never replaces it."
+    )
     kept_from: PricingVersionRef | None = Field(
         description="The sealed version whose fare, parking fee, options shown and flat price "
         "this draft kept; null when it started from the default values."
@@ -1357,6 +1363,7 @@ class PricingVersionResource(BaseModel):
             slots_total=view.state.slots_total,
             based_on_id=version.based_on_id,
             run_id=view.run_id,
+            day_run_id=view.day_run_id,
             kept_from=(
                 PricingVersionRef(id=view.kept_from[0], letter=view.kept_from[1])
                 if view.kept_from

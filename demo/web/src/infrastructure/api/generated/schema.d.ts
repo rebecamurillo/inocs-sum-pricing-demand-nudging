@@ -1701,6 +1701,11 @@ export interface components {
              */
             created_at: string;
             day: components["schemas"]["PricingDayResource"];
+            /**
+             * Day Run Id
+             * @description The id of the version's day run: its latest pricing run of scope `day` that a worker claimed or that is still queued. Null for a draft, and for a version whose only day run was cancelled while queued and never claimed. A slot run again never replaces it.
+             */
+            day_run_id: string | null;
             goals: components["schemas"]["PricingGoalsResource"];
             /** Id */
             id: string;

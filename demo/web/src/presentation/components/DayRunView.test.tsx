@@ -749,3 +749,139 @@ describe('DayRunView failed or cancelled (criterion 7)', () => {
     expect(screen.getByRole('button', { name: 'Duplicate' })).toBeVisible();
   });
 });
+
+describe('DayRunView failed or cancelled with a slot re-run as the latest run (retro H2 F-2)', () => {
+  // The card reads the version's day run, never the slot re-run that ended after it.
+  const failedDay = sampleDayRun(
+    [
+      { slot: '0830', state: 'failed', failure: solverFailure },
+      { slot: '0930', state: 'failed', failure: solverFailure },
+      { slot: '1030', state: 'not_run' },
+    ],
+    { state: 'failed', finishedAt: AT },
+  );
+  const cancelledDay = sampleDayRun(
+    [
+      { slot: '0830', state: 'failed', failure: stoppedFailure(), stepCode: 'run_cancelled' },
+      { slot: '0930', state: 'not_run' },
+      { slot: '1030', state: 'not_run' },
+    ],
+    { state: 'cancelled', finishedAt: AT },
+  );
+  /** A re-run of 08:30 cancelled while queued, never claimed: it touched no slot. */
+  const neverClaimed: Run = {
+    ...sampleSlotRerun('0830', 'queued'),
+    state: 'cancelled',
+    queuePosition: null,
+    finishedAt: AT,
+  };
+  /** A re-run of 08:30 cancelled during its routes step: the slot fails `stopped`. */
+  const stoppedRerun = sampleDayRun(
+    [
+      {
+        slot: '0830',
+        state: 'failed',
+        failure: stoppedFailure('routes'),
+        stepCode: 'run_cancelled',
+      },
+    ],
+    { id: 'run-slot-A-0830', scope: 'slot', slot: '0830', state: 'cancelled', finishedAt: AT },
+  );
+  /** A re-run of 08:30 that failed: the solver found no solution again. */
+  const failedRerun = sampleDayRun([{ slot: '0830', state: 'failed', failure: solverFailure }], {
+    id: 'run-slot-A-0830',
+    scope: 'slot',
+    slot: '0830',
+    state: 'failed',
+    finishedAt: AT,
+  });
+  const onTheRerun = (day: Run, rerun: Run, state: 'failed' | 'cancelled') => {
+    const version = versionA({ state, slotsPriced: 0, runId: rerun.id, dayRunId: day.id });
+    const fromDay = slotsOf(version, day);
+    // A claimed re-run is the latest run that touched 08:30: its slot reads the re-run.
+    const touched = rerun.startedAt !== null;
+    const slots: PricingVersionSlots = {
+      ...fromDay,
+      slots: fromDay.slots.map((item) =>
+        item.slot === '0830' && touched
+          ? {
+              ...item,
+              state: 'failed',
+              runId: rerun.id,
+              failure: rerun.slots?.[0]?.failure ?? null,
+            }
+          : item,
+      ),
+    };
+    return { version, slots };
+  };
+  const expectTheDaysStripAndNoDayRunAgain = () => {
+    expect(screen.getByRole('list', { name: 'Time slots of the day' })).toBeVisible();
+    expect(screen.getAllByRole('button', { name: 'Run this slot again' })).toHaveLength(3);
+    expect(screen.queryByRole('button', { name: 'Run again' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Duplicate' })).toBeVisible();
+  };
+
+  it("keeps a failed day's strip, failed lines and slot re-runs when the re-run was cancelled before a claim", async () => {
+    const { version, slots } = onTheRerun(failedDay, neverClaimed, 'failed');
+    mount({ version, runs: [failedDay, neverClaimed], slots });
+
+    const lines = await screen.findAllByRole('alert');
+    expect(lines.map((line) => line.textContent)).toEqual([
+      '08:30 failed: the pricing model found no solution.',
+      '09:30 failed: the pricing model found no solution.',
+    ]);
+    expectTheDaysStripAndNoDayRunAgain();
+    expect(screen.queryByText(/Run cancelled during/)).not.toBeInTheDocument();
+  });
+
+  it('keeps a failed day\'s card when the re-run was cancelled after its claim, the slot reading "the run stopped"', async () => {
+    const { version, slots } = onTheRerun(failedDay, stoppedRerun, 'failed');
+    mount({ version, runs: [failedDay, stoppedRerun], slots });
+
+    const lines = await screen.findAllByRole('alert');
+    expect(lines.map((line) => line.textContent)).toEqual([
+      '08:30 failed: the run stopped.',
+      '09:30 failed: the pricing model found no solution.',
+    ]);
+    expectTheDaysStripAndNoDayRunAgain();
+    // The re-run's cancel is no sentence of a failed day.
+    expect(screen.queryByText(/Run cancelled during/)).not.toBeInTheDocument();
+  });
+
+  it("keeps a failed day's card when the re-run failed", async () => {
+    const { version, slots } = onTheRerun(failedDay, failedRerun, 'failed');
+    mount({ version, runs: [failedDay, failedRerun], slots });
+
+    expect(
+      await screen.findByText('08:30 failed: the pricing model found no solution.'),
+    ).toBeVisible();
+    expectTheDaysStripAndNoDayRunAgain();
+  });
+
+  it('keeps a cancelled day\'s sentence and strip, never "Run again", when the re-run was cancelled before a claim', async () => {
+    const { version, slots } = onTheRerun(cancelledDay, neverClaimed, 'cancelled');
+    mount({ version, runs: [cancelledDay, neverClaimed], slots });
+
+    expect(
+      await screen.findByText(
+        'Run cancelled during Pricing model on 27 Nov 2026. Steps before it are kept.',
+      ),
+    ).toBeVisible();
+    expectTheDaysStripAndNoDayRunAgain();
+  });
+
+  it('writes where the day stopped, not the re-run, when the re-run was cancelled after its claim', async () => {
+    const { version, slots } = onTheRerun(cancelledDay, stoppedRerun, 'cancelled');
+    mount({ version, runs: [cancelledDay, stoppedRerun], slots });
+
+    expect(
+      await screen.findByText(
+        'Run cancelled during Pricing model on 27 Nov 2026. Steps before it are kept.',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/Run cancelled during Routes/)).not.toBeInTheDocument();
+    expect(screen.getByText('08:30 failed: the run stopped.')).toBeVisible();
+    expectTheDaysStripAndNoDayRunAgain();
+  });
+});

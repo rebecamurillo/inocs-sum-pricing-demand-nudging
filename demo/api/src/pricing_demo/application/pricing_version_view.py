@@ -9,6 +9,7 @@ from pricing_demo.application.ports.pricing_versions import PricingVersions
 from pricing_demo.domain.pair_constants import SlotTravellers, baseline_bounds, travellers_at
 from pricing_demo.domain.pricing_rules import PricingRuleResult, check_pricing_rules
 from pricing_demo.domain.pricing_versions import PricingVersion, Slot, VersionState, draft_state
+from pricing_demo.domain.slot_states import day_run_of
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,9 @@ class PricingVersionView:
     last_duration_s: float | None  # the last pricing model step on this data set and radius
     run_id: str | None = None  # the version's latest pricing run
     travellers: tuple[SlotTravellers, ...] = ()  # one per slot, in the order of `slots`
+    # The version's day run (`day_run_of`): S-2's failed or cancelled card reads it, since the
+    # latest pricing run may be a slot re-run.
+    day_run_id: str | None = None
 
 
 def build_view(
@@ -45,6 +49,7 @@ def build_view(
         else None
     )
     latest_run = pricing.latest_run(version.id)
+    day_run = day_run_of(pricing.pricing_runs(version.id))
     travellers: tuple[SlotTravellers, ...] = ()
     if instance_version is not None:
         parameters = instance_version.parameters
@@ -60,4 +65,5 @@ def build_view(
         duration,
         latest_run.id if latest_run else None,
         travellers,
+        day_run.id if day_run else None,
     )

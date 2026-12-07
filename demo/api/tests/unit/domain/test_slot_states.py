@@ -22,6 +22,7 @@ from pricing_demo.domain.slot_states import (
     is_priced,
     merged_slot_state,
     merged_slots,
+    priced_by,
     touched,
 )
 from tests.support.runs import T0, later, make_run
@@ -340,3 +341,56 @@ def test_the_merged_slots_come_in_the_order_given() -> None:
         (S0900, "done", True),
         (S1000, "failed", False),
     ]
+
+
+def test_a_slot_is_priced_by_the_latest_ended_run_in_which_its_steps_all_ended_done() -> None:
+    steps = _with(plan_day_run(_slots("0900", "1000")), S0900, *DONE4)
+    steps = _with(steps, S1000, *FAILED_AT_MODEL, code="solver_no_solution")
+    first = day_run("d1", RunState.SUCCEEDED, 1, steps)
+    again = slot_rerun(
+        "s1",
+        RunState.SUCCEEDED,
+        2,
+        S1000,
+        StepState.KEPT,
+        StepState.KEPT,
+        StepState.DONE,
+        StepState.DONE,
+    )
+
+    assert priced_by(S0900, [first, again]) == first
+    assert priced_by(S1000, [first, again]) == again
+    assert priced_by(S1000, [first]) is None
+
+
+def test_no_active_failed_cancelled_or_simulation_run_prices_a_slot() -> None:
+    first = day_run("d1", RunState.SUCCEEDED, 1, _with(plan_day_run(_slots("0900")), S0900, *DONE4))
+    queued = slot_rerun("s1", RunState.QUEUED, 2, S0900)
+    running = slot_rerun("s2", RunState.RUNNING, 3, S0900, StepState.KEPT, StepState.RUNNING)
+    failed = slot_rerun(
+        "s3", RunState.FAILED, 4, S0900, StepState.FAILED, StepState.CANCELLED, code="x"
+    )
+    stopped = cancel_scoped_run(
+        slot_rerun("s4", RunState.RUNNING, 5, S0900, StepState.DONE, StepState.RUNNING), later(6)
+    )
+    simulation = make_run(
+        "sim",
+        kind=RunKind.SIMULATION,
+        subject_id=VERSION,
+        state=RunState.SUCCEEDED,
+        queued_at=later(7),
+        started_at=later(7),
+        steps=_with(plan_day_run(_slots("0900")), S0900, *DONE4),
+    )
+
+    assert priced_by(S0900, [first, queued, running, failed, stopped, simulation]) == first
+
+
+def test_a_day_run_cancelled_after_a_slot_ended_priced_that_slot() -> None:
+    steps = _with(plan_day_run(_slots("0900", "1000")), S0900, *DONE4)
+    steps = _with(steps, S1000, StepState.DONE, StepState.RUNNING)
+    cancelled = cancel_scoped_run(day_run("d1", RunState.RUNNING, 1, steps), later(2))
+
+    assert cancelled.state is RunState.CANCELLED
+    assert priced_by(S0900, [cancelled]) == cancelled
+    assert priced_by(S1000, [cancelled]) is None

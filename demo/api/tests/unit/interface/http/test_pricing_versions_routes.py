@@ -11,7 +11,7 @@ from pricing_demo.domain.build_plan import graph_manifest_sha256
 from pricing_demo.domain.derived_result import DERIVATION_VERSION, ResultNumbers
 from pricing_demo.domain.numbers import Number
 from pricing_demo.domain.pair_constants import PairConstant
-from pricing_demo.domain.runs import Run, RunFailure, RunKind, RunState, StepState
+from pricing_demo.domain.runs import Run, RunFailure, RunKind, RunState, StepState, cancel_queued
 from pricing_demo.domain.system_status import ComponentName, ComponentStatus, SystemStatus
 from pricing_demo.domain.traveller_simulation import BalancedScore, SimulationRule
 from pricing_demo.infrastructure.fakes.component_reports import InMemoryComponentReports
@@ -1071,6 +1071,36 @@ def test_running_a_slot_again_answers_202_with_the_run_and_its_location(
         ("pricing_model", "0830"),
         ("traveller_simulation", "0830"),
     ]
+
+
+def test_day_run_id_names_the_day_run_and_a_slot_run_again_never_replaces_it(
+    instances_app: CityInstancesApp,
+) -> None:
+    # Retro H2 F-2: S-2's failed or cancelled card reads the day run, not the latest run.
+    version = a_failed_day(instances_app)
+    path = f"/api/v1/pricing-versions/{version}"
+    day_run = instances_app.client.get(path).json()["run_id"]
+
+    rerun = instances_app.client.post(slot_runs_path(version, "0830")).json()["id"]
+    instances_app.rig.runs.update(rerun, lambda run: cancel_queued(run, run.queued_at))
+
+    body = instances_app.client.get(path).json()
+    assert (body["run_id"], body["day_run_id"]) == (rerun, day_run)
+
+
+def test_a_day_run_cancelled_while_queued_and_never_claimed_is_no_day_run(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_draft(instances_app)
+    path = f"/api/v1/pricing-versions/{version}"
+    assert instances_app.client.get(path).json()["day_run_id"] is None
+    queued = instances_app.client.post(runs_path(version)).json()["id"]
+    assert instances_app.client.get(path).json()["day_run_id"] == queued
+
+    instances_app.rig.runs.update(queued, lambda run: cancel_queued(run, run.queued_at))
+
+    body = instances_app.client.get(path).json()
+    assert (body["run_id"], body["day_run_id"]) == (queued, None)
 
 
 def test_running_a_slot_again_answers_404_and_422_for_an_unknown_version_and_slot(

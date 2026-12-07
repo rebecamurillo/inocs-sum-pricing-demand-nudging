@@ -451,6 +451,7 @@ describe('menu rows', () => {
     state: 'draft',
     basedOnId: null,
     runId: null,
+    dayRunId: null,
     keptFrom: null,
     goals: defaults,
     day: { date: null, from: '0600', to: '1800', every: 60 },

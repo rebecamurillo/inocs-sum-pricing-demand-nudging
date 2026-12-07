@@ -79,6 +79,12 @@ export interface PricingVersion {
   readonly basedOnId: string | null;
   /** The version's latest pricing run; null for a draft. */
   readonly runId: string | null;
+  /**
+   * The version's day run: its latest pricing run of scope `day` that a worker claimed or that
+   * is still queued; null for a draft and when its only day run was cancelled never claimed. A
+   * slot run again never replaces it.
+   */
+  readonly dayRunId: string | null;
   /** The sealed version whose fare, parking fee, options and flat price this draft kept. */
   readonly keptFrom: { readonly id: string; readonly letter: string } | null;
   readonly goals: PricingGoals;

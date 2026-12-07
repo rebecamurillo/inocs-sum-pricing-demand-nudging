@@ -2923,6 +2923,18 @@
           "day": {
             "$ref": "#/components/schemas/PricingDayResource"
           },
+          "day_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The id of the version's day run: its latest pricing run of scope `day` that a worker claimed or that is still queued. Null for a draft, and for a version whose only day run was cancelled while queued and never claimed. A slot run again never replaces it.",
+            "title": "Day Run Id"
+          },
           "goals": {
             "$ref": "#/components/schemas/PricingGoalsResource"
           },
@@ -3082,6 +3094,7 @@
           "slots_total",
           "based_on_id",
           "run_id",
+          "day_run_id",
           "kept_from",
           "last_duration_s",
           "created_at",

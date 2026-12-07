@@ -199,6 +199,7 @@ export function samplePricingDraft(
     state: 'draft',
     basedOnId: null,
     runId: null,
+    dayRunId: null,
     keptFrom: { id: 'geneva-3km.v1.C', letter: 'C' },
     goals,
     // A version priced as the one period: the traveller view offers it.
@@ -1063,7 +1064,7 @@ export function fakePricing(
         });
       }
       const runId = `run-pricing-${found.letter}`;
-      replace({ ...found, status: 'sealed', state: 'queued', runId });
+      replace({ ...found, status: 'sealed', state: 'queued', runId, dayRunId: runId });
       return Promise.resolve({ kind: 'queued', runId });
     },
     slots: (id) => {
@@ -1085,7 +1086,8 @@ export function fakePricing(
           item.slot === slot ? { ...item, state: 'waiting', runId, failure: null } : item,
         ),
       });
-      replace({ ...found, runId });
+      // A slot run again never replaces the version's day run.
+      replace({ ...found, runId, dayRunId: found.dayRunId ?? found.runId });
       return Promise.resolve({ kind: 'queued', runId });
     },
     simulate: (id) => {

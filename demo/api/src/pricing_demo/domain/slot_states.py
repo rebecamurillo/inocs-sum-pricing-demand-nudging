@@ -84,6 +84,19 @@ def touched(run: Run, slot_id: str) -> bool:
     )
 
 
+def priced_by(slot_id: str, runs: Iterable[Run]) -> Run | None:
+    """The run a priced slot's result comes from: the latest ended pricing run that a worker
+    claimed and in which every step of the slot is done or kept; None when no run did. A
+    simulation run, an active run and a run whose slot failed or stopped are never it."""
+    return _latest(
+        run
+        for run in runs
+        if run.kind is RunKind.PRICING
+        and touched(run, slot_id)
+        and slot_state(_steps_of(run, slot_id), run.state).state == "done"
+    )
+
+
 @dataclass(frozen=True)
 class MergedSlot:
     """A slot's state across the version's pricing runs."""
