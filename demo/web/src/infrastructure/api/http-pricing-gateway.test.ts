@@ -517,6 +517,7 @@ describe('HttpPricingGateway', () => {
       expect(fetchImpl.mock.calls[0]?.[0]).toBe('/api/v1/pricing-versions/x.v1.B/result');
       expect(result?.pricingVersionId).toBe('x.v1.B');
       expect([result?.slot, result?.date]).toEqual(['0830', '2025-03-10']);
+      expect([result?.slotDefaulted, result?.slotNotPriced]).toEqual([true, null]);
       expect(result?.simulations.modelPrices).toEqual({
         ruleId: 'balanced-score',
         ruleVersion: 1,
@@ -538,6 +539,21 @@ describe('HttpPricingGateway', () => {
       expect(result?.goals.cost.flat).toBeNull();
       expect(result?.headline.profit?.value).toBe(4175);
       expect(result?.headline).not.toHaveProperty('revenue');
+    });
+
+    it('maps the slot a link named and not priced, and the slot shown in its place', async () => {
+      const fallback = { ...body, slot_defaulted: false, slot_not_priced: '0900' };
+
+      const result = await new HttpPricingGateway(answering(200, fallback)).result(
+        'x.v1.B',
+        '0900',
+      );
+
+      expect([result?.slot, result?.slotDefaulted, result?.slotNotPriced]).toEqual([
+        '0830',
+        false,
+        '0900',
+      ]);
     });
 
     it("maps the open slot's hub pairs with routes, or null when the slot has none", async () => {

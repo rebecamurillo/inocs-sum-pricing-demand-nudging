@@ -114,7 +114,8 @@ test.describe('Traveller view', () => {
     await page.goto(`/#/lab/${built.version}/result/B`);
     await page.reload();
     await page.getByRole('button', { name: 'Open in the traveller view' }).click();
-    await expect(page).toHaveURL(new RegExp(`#/lab/traveller/${built.version}/B$`));
+    // At the slot L-3 showed.
+    await expect(page).toHaveURL(new RegExp(`#/lab/traveller/${built.version}/B\\?period=0830$`));
     await expect(versions).toHaveValue(`${built.version}.B`);
 
     // The messages part runs from stored data: the solver and the trip planner are unavailable.

@@ -7,9 +7,16 @@ import { periodTravellers, sumModes, type PricingResult } from '../../domain/pri
 import { initialLetters } from '../../domain/comparison';
 import { COMPARE_VERSIONS } from '../../domain/comparison-text';
 import { pricingVersionId, type PricingVersion } from '../../domain/pricing-version';
-import { compareRoute, serialiseRoute, travellerRoute, type LabRoute } from '../../domain/route';
+import {
+  compareRoute,
+  dayRoute,
+  serialiseRoute,
+  travellerRoute,
+  type LabRoute,
+} from '../../domain/route';
 import { OPEN_IN_TRAVELLER_VIEW } from '../../domain/traveller';
 import {
+  BACK_TO_FULL_DAY,
   GOALS_TITLE,
   MODEL_SPLIT_TITLE,
   NO_STORED_RESULT,
@@ -24,8 +31,13 @@ import {
   flatBarLabel,
   goalTiles,
   insightTitle,
+  lastSlotLine,
   modelBarLabel,
+  noSlotLine,
+  notPricedLine,
+  resultTitle,
   scopeLine,
+  scopeSlotOf,
   versionBarLabel,
 } from '../../domain/result-text';
 import {
@@ -58,7 +70,6 @@ import {
   usePricingVersion,
   useSimulationEnd,
 } from '../hooks/usePricingVersions';
-import { slotLabel } from '../../domain/slot-text';
 import { useActiveRuns, useNow } from '../hooks/useRuns';
 import { useSetShowcase, useShowcase } from '../hooks/useShowcase';
 import { useCurrentSimulationRule, useSystemStatus } from '../hooks/useSystemStatus';
@@ -237,21 +248,30 @@ function ResultCard({
     instance: { instanceId, version: number },
     period: null,
   };
+  const instance = { instanceId, version: number };
+  // Every time the view names is the slot the API answered (XD-8).
+  const scope = scopeSlotOf(version, result.slot);
+  const infoLines = [
+    scope.last ? lastSlotLine(result.slot) : null,
+    result.slotDefaulted ? noSlotLine(result.slot) : null,
+    result.slotNotPriced === null ? null : notPricedLine(result.slotNotPriced, result.slot),
+  ].filter((line): line is string => line !== null);
 
   return (
     <div className={styles.view}>
-      <p className={styles.brief}>
+      <div className={styles.brief}>
         <span className={styles.rhythm}>{RESULT_BRIEF}</span>
-        <span>{RESULT_SENTENCE}</span>
-      </p>
+        <h2 className={styles.title}>{resultTitle(version.letter, result.slot)}</h2>
+        <p className={styles.sentence}>{RESULT_SENTENCE}</p>
+      </div>
       <p className={styles.scope}>
-        {scopeLine(
-          version.letter,
-          pricingVersionName(version),
-          instanceLabel,
-          slotLabel(result.date, result.slot),
-        )}
+        {scopeLine(version.letter, pricingVersionName(version), instanceLabel, scope)}
       </p>
+      {infoLines.map((line) => (
+        <p key={line} className={styles.info} role="note">
+          {line}
+        </p>
+      ))}
       {showcase?.pricingVersionId === id && (
         <p className={styles.small}>
           <a href="#/">{ON_THE_HOME_PAGE}</a>
@@ -382,6 +402,15 @@ function ResultCard({
       <div className={styles.actions}>
         <button
           type="button"
+          className={styles.secondary}
+          onClick={() => {
+            onNavigate(dayRoute(instance, version.letter, result.slot));
+          }}
+        >
+          {BACK_TO_FULL_DAY}
+        </button>
+        <button
+          type="button"
           className={styles.primary}
           disabled={list.data === undefined}
           onClick={() => {
@@ -393,11 +422,7 @@ function ResultCard({
               return;
             }
             onNavigate(
-              compareRoute(
-                { instanceId, version: number },
-                initialLetters(finished, version.letter),
-                null,
-              ),
+              compareRoute(instance, initialLetters(finished, version.letter), result.slot),
             );
           }}
         >
@@ -407,7 +432,7 @@ function ResultCard({
           type="button"
           className={styles.secondary}
           onClick={() => {
-            onNavigate(travellerRoute({ instanceId, version: number }, version.letter, null));
+            onNavigate(travellerRoute(instance, version.letter, result.slot));
           }}
         >
           {OPEN_IN_TRAVELLER_VIEW}

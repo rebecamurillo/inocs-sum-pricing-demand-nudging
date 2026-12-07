@@ -24,7 +24,7 @@ import { dateOption, everyLabel } from './day-text';
 import { groupThousands } from './l1-text';
 import { pricingBreadcrumb } from './pricing-goals-text';
 import type { ModeCounts } from './pricing-result';
-import { formatAmount, roundHalfAway } from './result-text';
+import { RESULT_VIEW_TITLE, formatAmount, roundHalfAway } from './result-text';
 import { formatDuration } from './run-text';
 import { slotTime } from './slot-text';
 
@@ -41,6 +41,15 @@ export function dayTitle(letter: string, name: string): string {
 /** The built pricing crumb followed by " › Results for full day". */
 export function dayBreadcrumb(instanceName: string, number: number, versionName: string): string {
   return `${pricingBreadcrumb(instanceName, number, versionName)} › ${DAY_VIEW_TITLE}`;
+}
+
+/** The built pricing crumb followed by " › Results per time slot". */
+export function resultBreadcrumb(
+  instanceName: string,
+  number: number,
+  versionName: string,
+): string {
+  return `${pricingBreadcrumb(instanceName, number, versionName)} › ${RESULT_VIEW_TITLE}`;
 }
 
 /** A slot priced by the model, with or without a current summary. */

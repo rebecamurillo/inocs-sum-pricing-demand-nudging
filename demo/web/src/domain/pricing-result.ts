@@ -111,6 +111,10 @@ export interface PricingResult {
   /** The slot shown, `HHMM`, and the version's date (null when it has none). */
   readonly slot: string;
   readonly date: string | null;
+  /** True when the link named no slot and the API answered the first priced slot. */
+  readonly slotDefaulted: boolean;
+  /** The `HHMM` the link named when that slot is not priced and the first priced slot is shown; else null. */
+  readonly slotNotPriced: string | null;
   readonly simulations: {
     /** The traveller simulation with the pricing model's prices. */
     readonly modelPrices: SimulationOutcome;

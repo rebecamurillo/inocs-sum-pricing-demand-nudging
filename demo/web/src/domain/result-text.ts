@@ -1,4 +1,8 @@
-/** Every wording of L-3 (the result of a pricing version), verbatim from UX-SPEC.md, and the arithmetic behind it. */
+/**
+ * Every wording of Results per time slot (L-3 as changed by S-4), verbatim from UX-SPEC.md § S-4
+ * and § Route and ARCHITECTURE.md § 10.1, and the arithmetic behind it. Every time is read from the
+ * slot shown.
+ */
 import { groupThousands } from './l1-text';
 import {
   BALANCE_FIELD,
@@ -17,12 +21,13 @@ import {
   type ResultNumber,
   type SimulationOutcome,
 } from './pricing-result';
-import type { PricingVersion } from './pricing-version';
-import { slotSpan } from './slot-text';
+import type { PricingOrigin, PricingVersion } from './pricing-version';
+import { shortDate, slotSpan, slotTime } from './slot-text';
 
-export const RESULT_BRIEF = 'Result · pipeline step 6';
+export const RESULT_VIEW_TITLE = 'Results per time slot';
+export const RESULT_BRIEF = `${RESULT_VIEW_TITLE} · pipeline step 6`;
 export const RESULT_SENTENCE =
-  "The pricing model's prices for the period, and the same travellers simulated twice: with these prices and with a flat bike price.";
+  "The pricing model's prices for this time slot, and the same travellers simulated twice: with these prices and with a flat bike price.";
 export const SIMULATION_TAG = 'SIMULATION';
 export const SIMULATION_SOURCE =
   'Simulated travellers · placeholder rule: half price, half travel time';
@@ -48,14 +53,99 @@ export const SOURCE_LABELS: Readonly<Record<ResultSource, string>> = {
 };
 export const NO_STORED_RESULT = 'The result could not be read: no stored result.';
 
-/** `slotText` names the slot shown: "Mon 10 Mar 2025 · 08:30". */
+/** The action back to the version's Results for full day, at the slot shown. */
+export const BACK_TO_FULL_DAY = '← Results for full day';
+
+/** "Results per time slot · Version C at 08:00". */
+export function resultTitle(letter: string, slot: string): string {
+  return `${RESULT_VIEW_TITLE} · Version ${letter} at ${slotTime(slot)}`;
+}
+
+/** What the scope reads of the slot shown, from the version's day and slots. */
+export interface ScopeSlot {
+  /** The version's date (ISO); null when it has none. */
+  readonly date: string | null;
+  readonly slot: string;
+  /** The next slot of the version's grid, priced or not; null for the last slot. */
+  readonly next: string | null;
+  /** The last slot of a day version (never of a migrated one). */
+  readonly last: boolean;
+  readonly level: number | null;
+  readonly perPairLow: number | null;
+  readonly perPairHigh: number | null;
+  readonly origin: PricingOrigin;
+}
+
+export function scopeSlotOf(
+  version: Pick<PricingVersion, 'day' | 'slots' | 'origin'>,
+  slot: string,
+): ScopeSlot {
+  const slots = [...version.slots].sort((a, b) => (a.slot < b.slot ? -1 : a.slot > b.slot ? 1 : 0));
+  const at = slots.findIndex((item) => item.slot === slot);
+  const found = slots[at];
+  const next = at < 0 ? null : (slots[at + 1]?.slot ?? null);
+  return {
+    date: version.day.date,
+    slot,
+    next,
+    last: version.origin !== 'one_period' && found !== undefined && next === null,
+    level: found?.level ?? null,
+    perPairLow: found?.travellers.perPairLow ?? null,
+    perPairHigh: found?.travellers.perPairHigh ?? null,
+    origin: version.origin,
+  };
+}
+
+/** "· departures at 18:00 only" or "· prices hold until 09:00", then the slot's demand. */
+function slotScope(scope: ScopeSlot): string {
+  const time = slotTime(scope.slot);
+  const hold =
+    scope.last || scope.next === null
+      ? `departures at ${time} only`
+      : `prices hold until ${slotTime(scope.next)}`;
+  const demand =
+    scope.level === null || scope.perPairLow === null || scope.perPairHigh === null
+      ? []
+      : [
+          `demand ${String(scope.level)}% of the baseline, ${groupThousands(scope.perPairLow)} to ${groupThousands(scope.perPairHigh)} travellers per hub pair`,
+        ];
+  return [time, hold, ...demand].join(' · ');
+}
+
+/**
+ * "Version C · Day, incentive · Geneva 3 km v1 · Tue 11 Mar 2025 · 08:00 · prices hold until 09:00
+ * · demand 150% of the baseline, 15 to 105 travellers per hub pair"; the last slot reads "· 18:00 ·
+ * departures at 18:00 only"; a migrated version reads the § 10.1 label from the slot's time on.
+ */
 export function scopeLine(
   letter: string,
   name: string,
   instanceLabel: string,
-  slotText: string,
+  scope: ScopeSlot,
 ): string {
-  return `Version ${letter} · ${name} · ${instanceLabel} · ${slotText}`;
+  const head = [`Version ${letter}`, name, instanceLabel];
+  if (scope.date !== null) head.push(shortDate(scope.date));
+  const tail =
+    scope.origin === 'one_period'
+      ? `Earlier one-period result · routes asked as arriving by ${slotTime(scope.slot)} · travellers drawn by the package`
+      : slotScope(scope);
+  return [...head, tail].join(' · ');
+}
+
+/** The info line under the scope of the last slot (AC-13). */
+export function lastSlotLine(slot: string): string {
+  const time = slotTime(slot);
+  return `${time} is the last slot of the day: its prices cover departures at ${time} only.`;
+}
+
+/** The info line of a link without `?period=`: `slot` is the slot the API answered. */
+export function noSlotLine(slot: string): string {
+  return `The link names no time slot: this is ${slotTime(slot)}, the first priced slot of the version. Choose another in the bar above.`;
+}
+
+/** The info line of a link naming a slot not priced: the slot asked, then the slot shown. */
+export function notPricedLine(asked: string, shown: string): string {
+  return `${slotTime(asked)} is not priced in this version: showing ${slotTime(shown)}.`;
 }
 
 export const versionBarLabel = (letter: string): string => `With Version ${letter}'s prices`;
@@ -98,7 +188,7 @@ export function captionParts(
   flatSim: SimulationOutcome,
 ): readonly CaptionPart[] {
   return [
-    `Each of the ${groupThousands(periodTravellers(versionSim))} travellers of the period takes the option that scores best on half price, half travel time, while a bike and a dock remain at its stations. ${groupThousands(versionSim.displaced)} did not get their first choice (no bike or dock); ${groupThousands(flatSim.displaced)} with the flat price. Travellers left with no option: `,
+    `Each of the ${groupThousands(periodTravellers(versionSim))} travellers of the slot takes the option that scores best on half price, half travel time, while a bike and a dock remain at its stations. ${groupThousands(versionSim.displaced)} did not get their first choice (no bike or dock); ${groupThousands(flatSim.displaced)} with the flat price. Travellers left with no option: `,
     { unserved: versionSim.unserved },
     ' · ',
     { unserved: flatSim.unserved },
@@ -265,17 +355,10 @@ export function goalTiles(
       ? null
       : { figure: empty.figure + full.figure, flat: empty.flat + full.flat };
   const balance = figures(balanceSums, 0);
-  const { stations_empty_start: startEmpty, stations_full_start: startFull } = result.headline;
   const line =
     balanceSums === null
       ? null
-      : [
-          `${balance.figure} of ${groupThousands(bikeStations)} stations empty or full at the end of the ${slotSpan(result.slot)}`,
-          `${balance.flat ?? ''} with the flat price`,
-          ...(startEmpty === undefined || startFull === undefined
-            ? []
-            : [`${amount(startEmpty.value + startFull.value, 0)} at its start`]),
-        ].join(' · ');
+      : `${balance.figure} of ${groupThousands(bikeStations)} stations empty or full at the end of the ${slotSpan(result.slot)} · ${balance.flat ?? ''} with the flat price`;
 
   return [
     {

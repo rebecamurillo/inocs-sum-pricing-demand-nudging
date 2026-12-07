@@ -753,6 +753,13 @@ test.describe('S-3 · Results for full day', () => {
         `#/lab/${escaped(version.instanceVersion)}/result/${version.letter}\\?period=1000$`,
       ),
     );
+    await expect(main.getByText('Results per time slot · pipeline step 6')).toBeVisible();
+    await expect(
+      main.getByRole('heading', {
+        level: 2,
+        name: `Results per time slot · Version ${version.letter} at 10:00`,
+      }),
+    ).toBeVisible();
 
     // A migrated version: its slot-by-slot row shows no "only" last-slot text.
     const migrated = await seedOnePeriodVersion(request, version.instanceVersion, 'Migrated');

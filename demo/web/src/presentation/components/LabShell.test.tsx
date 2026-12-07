@@ -14,7 +14,11 @@ import {
 import {
   fakePricing,
   fakePricingGateway,
+  SAMPLE_DAY,
   sampleDayPricing,
+  sampleDay,
+  sampleDayRunningAgain,
+  sampleDaySlots,
   samplePricingDraft,
   samplePricingResult,
   sampleSealedPricing,
@@ -34,6 +38,7 @@ import {
 import type { RunGateway } from '../../application/ports/run-gateway';
 import { DEFAULT_LAYOUT, type LayoutPreferencesValue } from '../../domain/layout';
 import type { CityDataset } from '../../domain/map';
+import type { Day } from '../../domain/day';
 import type { Run } from '../../domain/run';
 import type { SystemStatus } from '../../domain/system-status';
 import { GatewaysProvider } from '../hooks/gateways';
@@ -1380,17 +1385,17 @@ describe('LabShell · pricing versions', () => {
   it('opens the result card on the result route of a finished version', async () => {
     open('#/lab/geneva-3km.v1/result/A');
 
-    expect(await screen.findByLabelText('Breadcrumb')).toHaveTextContent(
-      'Geneva 3 km v1 › Pricing versions › Version A',
+    expect(await screen.findByText('Results per time slot · pipeline step 6')).toBeVisible();
+    expect(screen.getByLabelText('Breadcrumb').textContent).toBe(
+      'Geneva 3 km v1 › Pricing versions › Version A › Results per time slot',
     );
-    expect(await screen.findByText('Result · pipeline step 6')).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'Pricing goals' })).not.toBeInTheDocument();
     expect(screen.queryByText(/Nothing at this link/)).not.toBeInTheDocument();
   });
 
   it('shows the map on L-3 of a finished version, at 36 % under its own key, with Hide map', async () => {
     const { saved } = open('#/lab/geneva-3km.v1/result/A');
-    await screen.findByText('Result · pipeline step 6');
+    await screen.findByText('Results per time slot · pipeline step 6');
 
     expect(screen.getByRole('button', { name: 'Hide map' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Map' })).toBeInTheDocument();
@@ -1407,7 +1412,7 @@ describe('LabShell · pricing versions', () => {
       ...DEFAULT_LAYOUT,
       mapShare: { instance: 60, result: 30 },
     });
-    await screen.findByText('Result · pipeline step 6');
+    await screen.findByText('Results per time slot · pipeline step 6');
     expect(grip()).toHaveAttribute('aria-valuenow', '30');
 
     await userEvent.click(screen.getByRole('button', { name: 'Hide map' }));
@@ -1459,12 +1464,12 @@ describe('LabShell · pricing versions', () => {
     expect(
       await screen.findByText(/^Run cancelled during Pricing model on 27 Nov 2026\./),
     ).toBeVisible();
-    expect(screen.queryByText('Result · pipeline step 6')).not.toBeInTheDocument();
+    expect(screen.queryByText('Results per time slot · pipeline step 6')).not.toBeInTheDocument();
     cleanup();
 
     open('#/lab/geneva-3km.v1/result/D');
     expect(await screen.findByRole('heading', { name: 'Pricing goals' })).toBeVisible();
-    expect(screen.queryByText('Result · pipeline step 6')).not.toBeInTheDocument();
+    expect(screen.queryByText('Results per time slot · pipeline step 6')).not.toBeInTheDocument();
   });
 
   it('reads "Available when the instance is built." at the L-2 route of a version that is not built', async () => {
@@ -1621,8 +1626,9 @@ describe('LabShell · compare versions (L-4)', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Compare versions →' }));
 
+    // At the slot the result shows.
     await waitFor(() => {
-      expect(window.location.hash).toBe('#/lab/geneva-3km.v1/compare/A,B,C');
+      expect(window.location.hash).toBe('#/lab/geneva-3km.v1/compare/A,B,C?period=0830');
     });
     cleanup();
 
@@ -1770,5 +1776,186 @@ describe('LabShell · trip options and prices (L-5)', () => {
     cleanup();
     open('#/lab/traveller/geneva-3km.v1/B', [version('B', 'draft')]);
     expect(await screen.findByText('Run a pricing version first.')).toBeVisible();
+  });
+});
+
+describe('LabShell · the slot selector (S-4)', () => {
+  const DAY = { date: '2025-03-11', from: '0600', to: '1800', every: 60 };
+  /** Version C: 13 slots, 06:00 to 18:00 every 1 h, 09:00 not priced. */
+  const dayVersion = (letter: string) =>
+    sampleDayPricing({
+      id: `geneva-3km.v1.${letter}`,
+      letter,
+      name: 'Day, incentive',
+      day: DAY,
+      slots: sampleDaySlots(DAY),
+      slotsPriced: 12,
+      slotsTotal: 13,
+    });
+  const C = dayVersion('C');
+  const D = dayVersion('D');
+  const notPriced = { '0900': { priced: false, state: 'failed' as const } };
+
+  function open(hash: string, result = samplePricingResult({ slot: '0800', date: DAY.date })) {
+    window.location.hash = hash;
+    const draft = samplePricingDraft({ id: 'geneva-3km.v1.E', letter: 'E', name: 'Version E' });
+    const fake = fakePricing(
+      [C, D, draft],
+      {
+        [C.id]: { ...result, pricingVersionId: C.id },
+        [D.id]: { ...result, pricingVersionId: D.id },
+      },
+      {
+        slots: {
+          [C.id]: sampleVersionSlots(C, notPriced),
+          [D.id]: sampleVersionSlots(D, notPriced),
+        },
+        days: {
+          [C.id]: SAMPLE_DAY,
+          [D.id]: { ...SAMPLE_DAY, pricingVersionId: D.id, letter: 'D' },
+        },
+      },
+    );
+    renderShell(DEFAULT_LAYOUT, fakeCityInstances(), [], fakeRunGateway(), fake.gateway);
+    return fake;
+  }
+  const selector = () => screen.findByRole('group', { name: 'Time slot' });
+
+  it('shows "{date} · ‹ {slot} ▾ ›" on Results per time slot, at the slot the result shows', async () => {
+    open('#/lab/geneva-3km.v1/result/C');
+
+    const group = await selector();
+    await waitFor(() => {
+      expect(group.textContent).toBe('Tue 11 Mar 2025 · ‹08:00 ▾›');
+    });
+    expect(within(group).getByRole('button', { name: 'Previous slot' })).toBeEnabled();
+    expect(screen.getByLabelText('Breadcrumb').textContent).toBe(
+      'Geneva 3 km v1 › Pricing versions › Day, incentive › Results per time slot',
+    );
+    // The link is left as opened: the selector names the slot answered, the hash stays.
+    expect(window.location.hash).toBe('#/lab/geneva-3km.v1/result/C');
+  });
+
+  it('writes ?period= to the link when a slot is chosen, stepping over a slot not priced', async () => {
+    open('#/lab/geneva-3km.v1/result/C');
+    const user = userEvent.setup();
+    const group = await selector();
+    await waitFor(() => {
+      expect(within(group).getByRole('button', { name: 'Next slot' })).toBeEnabled();
+    });
+
+    await user.click(within(group).getByRole('button', { name: 'Next slot' }));
+    expect(window.location.hash).toBe('#/lab/geneva-3km.v1/result/C?period=1000');
+
+    await user.click(within(group).getByRole('button', { name: '08:00' }));
+    const list = screen.getByRole('listbox', { name: 'Time slot' });
+    expect(within(list).getByRole('option', { name: '09:00 · not priced' })).toBeDisabled();
+    expect(
+      within(list).getByRole('option', { name: '18:00 · departures at 18:00 only' }),
+    ).toBeEnabled();
+    await user.click(within(list).getByRole('option', { name: '14:00' }));
+    expect(window.location.hash).toBe('#/lab/geneva-3km.v1/result/C?period=1400');
+  });
+
+  it("is the S-3 chart's selected slot on Results for full day, both ways", async () => {
+    open('#/lab/geneva-3km.v1/day/C?period=1100');
+    const user = userEvent.setup();
+
+    const group = await selector();
+    await waitFor(() => {
+      expect(group.textContent).toBe('Tue 11 Mar 2025 · ‹11:00 ▾›');
+    });
+    await user.click(within(group).getByRole('button', { name: 'Previous slot' }));
+    expect(window.location.hash).toBe('#/lab/geneva-3km.v1/day/C?period=1000');
+    expect(await screen.findByText(/^10:00 · /)).toBeVisible();
+    await waitFor(() => {
+      expect(group.textContent).toBe('Tue 11 Mar 2025 · ‹10:00 ▾›');
+    });
+  });
+
+  it('reads the slots again when a slot run again on Results for full day ends, so it can be chosen', async () => {
+    window.location.hash = '#/lab/geneva-3km.v1/day/C?period=0800';
+    // 09:00 runs again while the day is open; the menu, which reads the slots again on a run's
+    // end, is closed.
+    const days: Record<string, Day> = { [C.id]: sampleDayRunningAgain('running_again') };
+    const fake = fakePricing(
+      [C],
+      {
+        [C.id]: {
+          ...samplePricingResult({ slot: '0800', date: DAY.date }),
+          pricingVersionId: C.id,
+        },
+      },
+      { slots: { [C.id]: sampleVersionSlots(C, notPriced) }, days },
+    );
+    renderShell(
+      { ...DEFAULT_LAYOUT, menuOpen: false },
+      fakeCityInstances(),
+      [],
+      fakeRunGateway(),
+      fake.gateway,
+    );
+    const user = userEvent.setup();
+    const group = await selector();
+    await waitFor(() => {
+      expect(group.textContent).toBe('Tue 11 Mar 2025 · ‹08:00 ▾›');
+    });
+
+    // The run ends: 09:00 is priced; the day, polled while it runs, reads it.
+    days[C.id] = sampleDay({ from: '0600', to: '1800', every: 60 });
+    fake.put(C, sampleVersionSlots(C));
+
+    await user.click(within(group).getByRole('button', { name: '08:00' }));
+    await waitFor(
+      () => {
+        expect(
+          within(screen.getByRole('listbox', { name: 'Time slot' })).getByRole('option', {
+            name: '09:00',
+          }),
+        ).toBeEnabled();
+      },
+      { timeout: 5000 },
+    );
+  }, 10000);
+
+  it('lists the union of the compared versions with the letters as its date part on Compare', async () => {
+    open('#/lab/geneva-3km.v1/compare/C,D?period=0800');
+
+    const group = await selector();
+    await waitFor(() => {
+      expect(group.textContent).toMatch(/^C and D · ‹/);
+    });
+    await userEvent.click(await within(group).findByRole('button', { name: /^\d\d:\d\d$/ }));
+    const options = within(screen.getByRole('listbox', { name: 'Time slot' })).getAllByRole(
+      'option',
+    );
+    expect(options).toHaveLength(13);
+    await userEvent.click(
+      within(screen.getByRole('listbox')).getByRole('option', { name: '12:00' }),
+    );
+    expect(window.location.hash).toBe('#/lab/geneva-3km.v1/compare/C,D?period=1200');
+  });
+
+  it('is absent from L-1, L-2, the traveller view and the empty Lab', async () => {
+    open('#/lab/geneva-3km.v1');
+    expect(await screen.findByRole('button', { name: 'Edit as a new version' })).toBeVisible();
+    expect(screen.queryByRole('group', { name: 'Time slot' })).toBeNull();
+    cleanup();
+
+    open('#/lab/geneva-3km.v1/pricing/E');
+    expect(await screen.findByRole('heading', { name: 'Pricing goals' })).toBeVisible();
+    expect(screen.queryByRole('group', { name: 'Time slot' })).toBeNull();
+    cleanup();
+
+    open('#/lab/traveller/geneva-3km.v1/C');
+    await waitFor(() => {
+      expect(screen.getByLabelText('Breadcrumb')).toHaveTextContent('Trip options and prices');
+    });
+    expect(screen.queryByRole('group', { name: 'Time slot' })).toBeNull();
+    cleanup();
+
+    open('#/lab');
+    expect(await screen.findByText('Dynamic pricing · Lab')).toBeVisible();
+    expect(screen.queryByRole('group', { name: 'Time slot' })).toBeNull();
   });
 });

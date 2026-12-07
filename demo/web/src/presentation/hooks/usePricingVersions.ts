@@ -1,4 +1,10 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { compareVersions } from '../../application/use-cases/compare-versions';
 import {
@@ -13,6 +19,7 @@ import {
 import type { PricingChanges, PricingVersion } from '../../domain/pricing-version';
 import { useGateways } from './gateways';
 import { INSTANCE_MENU_KEY } from './useCityInstances';
+import type { Day } from '../../domain/day';
 import type { Run } from '../../domain/run';
 import { ACTIVE_RUNS_KEY, RUN_POLL_MS, useActiveRuns } from './useRuns';
 
@@ -65,6 +72,39 @@ export function usePricingSlots(id: string | null, active: boolean) {
     enabled: id !== null,
     refetchInterval: active ? RUN_POLL_MS : false,
     retry: false,
+  });
+}
+
+/**
+ * Reads a version's slots (`GET …/slots`) again when the states of its day's slots change (a slot
+ * run again queued, running or ended), so that what reads `priced` from them follows the day.
+ */
+export function useSlotsFollowDay(id: string, day: Day | null | undefined) {
+  const client = useQueryClient();
+  const states =
+    day == null ? null : day.slots.map((item) => `${item.slot}:${item.state}`).join(',');
+  const seen = useRef(states);
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = states;
+    if (before === null || states === null || before === states) return;
+    void client.invalidateQueries({ queryKey: pricingSlotsKey(id) });
+  }, [client, id, states]);
+}
+
+/**
+ * The slots of several versions (`GET …/slots`), each under the key `usePricingSlots` reads, in
+ * the order of `ids`; an entry is undefined until its version's slots are read.
+ */
+export function usePricingSlotsOf(ids: readonly string[]) {
+  const { pricing } = useGateways();
+  return useQueries({
+    queries: ids.map((id) => ({
+      queryKey: pricingSlotsKey(id),
+      queryFn: () => pricing.slots(id),
+      retry: false,
+    })),
+    combine: (results) => results.map((item) => item.data ?? undefined),
   });
 }
 

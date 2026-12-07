@@ -21,9 +21,15 @@ from pricing_demo.infrastructure.fakes.graph_fingerprints import (
     OTHER_GTFS_SHA256,
 )
 from tests.support.builds import unavailable
+from tests.support.day_slots import TIMES as DAY_TIMES
+from tests.support.day_slots import (
+    a_day_with_0900_failed,
+    rerun_failing,
+    simulate_under_a_later_rule,
+)
 from tests.support.pricing_versions import built_in_memory, sealed_pricing_version
 from tests.support.simulations import simulate_under
-from tests.unit.interface.http.conftest import CityInstancesApp
+from tests.unit.interface.http.conftest import CityInstancesApp, ResultsApp
 
 VERSION = "geneva-3km.v1"
 LIST = f"/api/v1/instance-versions/{VERSION}/pricing-versions"
@@ -1334,3 +1340,27 @@ def test_the_slots_of_an_unknown_version_answer_404(instances_app: CityInstances
     response = instances_app.client.get("/api/v1/pricing-versions/geneva-3km.v1.Q/slots")
 
     assert (response.status_code, response.json()["code"]) == (404, "pricing_version_not_found")
+
+
+def test_the_slots_priced_are_the_slots_the_result_routes_answer(
+    results_app: ResultsApp,
+) -> None:
+    # Story h4-1, criterion 1: one "priced" predicate. A day of thirteen slots whose 09:00
+    # failed, ran again and failed again; 10:00 simulated again under a later rule.
+    rig = results_app.results
+    version = a_day_with_0900_failed(rig)
+    simulate_under_a_later_rule(rig, version, "1000")
+    rerun_failing(rig, version, "0900")
+
+    body = results_app.client.get(f"/api/v1/pricing-versions/{version}/slots").json()
+
+    assert all(isinstance(item["priced"], bool) for item in body["slots"])
+    assert [(item["slot"], item["priced"]) for item in body["slots"]] == [
+        (time, time != "0900") for time in DAY_TIMES
+    ]
+    assert body["slots_priced"] == len(DAY_TIMES) - 1
+    for item in body["slots"]:
+        answered = results_app.client.get(
+            f"/api/v1/pricing-versions/{version}/result", params={"period": item["slot"]}
+        ).json()
+        assert (answered["slot"] == item["slot"]) is item["priced"]

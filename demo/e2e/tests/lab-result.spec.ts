@@ -1,6 +1,7 @@
 import { buildFakeInstance } from '../support/build';
 import { expect, test } from '../support/fixtures';
 import {
+  clock,
   createPricingVersion,
   hubPairResultsOf,
   hubResultsOf,
@@ -9,17 +10,25 @@ import {
   offeredOptionsOf,
   optionNameOf,
   priceCellOf,
+  runDayWithFailedSlot,
   runToResult,
+  seedOnePeriodVersion,
   simulationOf,
+  slotScopeOf,
   travellersOf,
+  versionSlotsOf,
   waitForRun,
   waitForSimulationRule,
+  type PricingResultAnswer,
 } from '../support/pricing';
 
 // Its own distance, so no other scenario's build finds this one's routes already computed.
 const RESULT_DISTANCE_M = 930;
 const PAIRS_DISTANCE_M = 940;
 const OLDER_RULE_DISTANCE_M = 935;
+// S-4 (story h4-1): a day of 13 slots whose 09:00 failed, one instance each.
+const SELECTOR_DISTANCE_M = 931;
+const LINKS_DISTANCE_M = 932;
 
 /** 72240 → "72 240": a plain space groups the thousands. */
 const grouped = (n: number) => String(Math.trunc(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
@@ -44,25 +53,38 @@ test.describe('Result', () => {
     await page.reload();
     const main = page.getByRole('main');
 
-    // The brief, its sentence, the scope; no tag heads the screen.
-    await expect(main.getByText('Result · pipeline step 6')).toBeVisible();
+    // The brief, its title and sentence, the scope; no tag heads the screen.
+    await expect(main.getByText('Results per time slot · pipeline step 6')).toBeVisible();
+    await expect(
+      main.getByRole('heading', { level: 2, name: 'Results per time slot · Version A at 08:30' }),
+    ).toBeVisible();
     await expect(
       main.getByText(
-        "The pricing model's prices for the period, and the same travellers simulated twice: with these prices and with a flat bike price.",
+        "The pricing model's prices for this time slot, and the same travellers simulated twice: with these prices and with a flat bike price.",
       ),
     ).toBeVisible();
-    // The scope names the slot shown: its date and time.
+    // The scope names the slot shown: its date and time; the one slot is the last of its day.
     expect([result.slot, result.date]).toEqual(['0830', '2025-03-10']);
+    const scope = `Version A · Incentive · Geneva 3 km v1 · Mon 10 Mar 2025 · ${slotScopeOf(await versionSlotsOf(request, draft.id), '0830')}`;
+    expect(scope).toContain('· 08:30 · departures at 08:30 only · demand 100% of the baseline');
+    await expect(main.getByText(scope, { exact: true })).toBeVisible();
     await expect(
-      main.getByText('Version A · Incentive · Geneva 3 km v1 · Mon 10 Mar 2025 · 08:30'),
+      main.getByText(
+        '08:30 is the last slot of the day: its prices cover departures at 08:30 only.',
+      ),
+    ).toBeVisible();
+    // The link names no slot: the first priced slot, said so.
+    await expect(
+      main.getByText(
+        'The link names no time slot: this is 08:30, the first priced slot of the version. Choose another in the bar above.',
+      ),
     ).toBeVisible();
 
     // A link naming the slot (`?period=HHMM`) opens the same result, its scope naming that slot.
     await page.goto(`/#/lab/${built.version}/result/${draft.letter}?period=0830`);
     await page.reload();
-    await expect(
-      main.getByText('Version A · Incentive · Geneva 3 km v1 · Mon 10 Mar 2025 · 08:30'),
-    ).toBeVisible();
+    await expect(main.getByText(scope, { exact: true })).toBeVisible();
+    await expect(main.getByText(/^The link names no time slot/)).toHaveCount(0);
 
     // The SIMULATION group.
     const simulation = page.getByTestId('simulation-group');
@@ -99,7 +121,7 @@ test.describe('Result', () => {
     ]);
     const caption = simulation.getByText(/^Each of the /);
     await expect(caption).toHaveText(
-      `Each of the ${grouped(travellers)} travellers of the period takes the option that scores best on half price, half travel time, while a bike and a dock remain at its stations. ${grouped(withPrices.displaced)} did not get their first choice (no bike or dock); ${grouped(flat.displaced)} with the flat price. Travellers left with no option: ${grouped(withPrices.unserved)} · ${grouped(flat.unserved)}. A placeholder until the model's author defines the simulation. The pricing model prices a shared bike only together with a public transport trip: trips by shared bike alone are not part of these results.`,
+      `Each of the ${grouped(travellers)} travellers of the slot takes the option that scores best on half price, half travel time, while a bike and a dock remain at its stations. ${grouped(withPrices.displaced)} did not get their first choice (no bike or dock); ${grouped(flat.displaced)} with the flat price. Travellers left with no option: ${grouped(withPrices.unserved)} · ${grouped(flat.unserved)}. A placeholder until the model's author defines the simulation. The pricing model prices a shared bike only together with a public transport trip: trips by shared bike alone are not part of these results.`,
     );
 
     // The model's own split: blue tag, title, one bar on the same scale, the sentence.
@@ -131,6 +153,7 @@ test.describe('Result', () => {
     await expect(profit).toContainText('weight 1 · fixed');
     await expect(ridershipTile).toContainText('weight 8.00');
     await expect(balance).toContainText('stations empty or full at the end of the 08:30 slot');
+    await expect(balance).not.toContainText('at its start');
     await expect(price).toContainText('Average bike price');
     await expect(
       main.getByText('simulated travellers · placeholder rule', { exact: true }),
@@ -518,5 +541,221 @@ test.describe('Result', () => {
     await main.getByRole('button', { name: 'Keep' }).click();
     await expect(main.getByRole('button', { name: 'Delete Version A' })).toHaveCount(0);
     expect((await request.get(`/api/v1/pricing-versions/${draft.id}`)).status()).toBe(200);
+  });
+
+  test('S-4 · the slot selector steps over priced slots, lists 09:00 as not priced and writes ?period=; Results per time slot names only the slot shown', async ({
+    page,
+    request,
+    control,
+  }) => {
+    const built = await buildFakeInstance(request, control, SELECTOR_DISTANCE_M);
+    const version = await runDayWithFailedSlot(request, control, built.version, {
+      name: 'Day, incentive',
+    });
+    const slots = await versionSlotsOf(request, version.id);
+
+    // The three result routes and `/slots` agree on what is priced (H1's parser, one predicate).
+    const read = async (name: string, params: Record<string, string> = {}) =>
+      request.get(`/api/v1/pricing-versions/${version.id}/${name}`, { params });
+    for (const name of ['result', 'hub-pair-results', 'hub-results']) {
+      const flags = async (params: Record<string, string> = {}) => {
+        const body = (await (await read(name, params)).json()) as PricingResultAnswer;
+        return [body.slot, body.slot_defaulted, body.slot_not_priced];
+      };
+      expect(await flags({ period: '0800' })).toEqual(['0800', false, null]);
+      expect(await flags({ period: '0900' })).toEqual(['0600', false, '0900']);
+      expect(await flags()).toEqual(['0600', true, null]);
+      const unknown = await read(name, { period: '0730' });
+      expect([unknown.status(), ((await unknown.json()) as { code: string }).code]).toEqual([
+        422,
+        'slot_unknown',
+      ]);
+    }
+    const listed = (await (await read('slots')).json()) as {
+      slots: { slot: string; priced: boolean }[];
+    };
+    expect(listed.slots.filter((item) => !item.priced).map((item) => item.slot)).toEqual(['0900']);
+
+    await page.goto(`/#/lab/${built.version}/result/${version.letter}?period=0800`);
+    await page.reload();
+    const main = page.getByRole('main');
+    const selector = page.getByRole('group', { name: 'Time slot' });
+    const title = main.getByRole('heading', { level: 2, name: /^Results per time slot · / });
+    const legend = page.getByRole('group', { name: 'Map legend' });
+    const balance = page.getByTestId('tile-station_balance');
+    const scopeAt = (slot: string) =>
+      main.getByText(
+        `Version ${version.letter} · Day, incentive · Geneva 3 km v1 · Mon 10 Mar 2025 · ${slotScopeOf(slots, slot)}`,
+        { exact: true },
+      );
+    /** Every label that names a time names `slot`, and none names another. */
+    const namesOnly = async (slot: string) => {
+      const time = clock(slot);
+      await expect(selector).toHaveText(`Mon 10 Mar 2025 · ‹${time} ▾›`);
+      await expect(title).toHaveText(
+        `Results per time slot · Version ${version.letter} at ${time}`,
+      );
+      await expect(scopeAt(slot)).toBeVisible();
+      await expect(balance).toContainText(`stations empty or full at the end of the ${time} slot`);
+      await expect(legend).toContainText(`Bike rides starting at each hub, ${time} slot · `);
+      // The scope names the next slot too: "prices hold until {next}".
+      const next = clock(
+        must(slots[slots.findIndex((item) => item.slot === slot) + 1], 'the next slot').slot,
+      );
+      const others = ['08:00', '09:00', '10:00', '14:00'].filter(
+        (item) => item !== time && item !== next,
+      );
+      const text = (await main.textContent()) ?? '';
+      for (const other of others) expect(text).not.toContain(other);
+      expect(text).not.toMatch(/at \d\d:\d\d · at \d\d:\d\d/);
+    };
+
+    await expect(page.getByLabel('Breadcrumb')).toHaveText(
+      'Geneva 3 km v1 › Pricing versions › Day, incentive › Results per time slot',
+    );
+    await expect(main.getByText('Results per time slot · pipeline step 6')).toBeVisible();
+    await namesOnly('0800');
+    // No info line: the slot named is priced and is not the last.
+    await expect(main.getByRole('note')).toHaveCount(0);
+
+    // › steps over 09:00, not priced.
+    await selector.getByRole('button', { name: 'Next slot' }).click();
+    await expect(page).toHaveURL(/\?period=1000$/);
+    await namesOnly('1000');
+    await selector.getByRole('button', { name: 'Previous slot' }).click();
+    await expect(page).toHaveURL(/\?period=0800$/);
+    await namesOnly('0800');
+
+    // ▾ lists every slot: 09:00 struck through and written "not priced", the last slot its
+    // departures only.
+    await selector.getByRole('button', { name: '08:00' }).click();
+    const list = page.getByRole('listbox', { name: 'Time slot' });
+    await expect(list.getByRole('option')).toHaveCount(13);
+    const notPriced = list.getByRole('option', { name: '09:00 · not priced' });
+    await expect(notPriced).toBeDisabled();
+    expect(await notPriced.evaluate((item) => getComputedStyle(item).textDecorationLine)).toBe(
+      'line-through',
+    );
+    await expect(
+      list.getByRole('option', { name: '18:00 · departures at 18:00 only' }),
+    ).toBeEnabled();
+    await expect(list.getByRole('option', { name: '08:00' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await list.getByRole('option', { name: '14:00' }).click();
+    await expect(page).toHaveURL(/\?period=1400$/);
+    await expect(list).toHaveCount(0);
+    await namesOnly('1400');
+
+    // ‹ is off on the first priced slot, › on the last.
+    await page.goto(`/#/lab/${built.version}/result/${version.letter}?period=0600`);
+    await expect(selector.getByRole('button', { name: 'Previous slot' })).toBeDisabled();
+    await page.goto(`/#/lab/${built.version}/result/${version.letter}?period=1800`);
+    await expect(selector.getByRole('button', { name: 'Next slot' })).toBeDisabled();
+    await page.goto(`/#/lab/${built.version}/result/${version.letter}?period=1400`);
+    await namesOnly('1400');
+
+    // Back to Results for full day at the slot shown; the selector is the chart's slot.
+    await main.getByRole('button', { name: '← Results for full day' }).click();
+    await expect(page).toHaveURL(new RegExp(`/day/${version.letter}\\?period=1400$`));
+    await expect(selector).toHaveText('Mon 10 Mar 2025 · ‹14:00 ▾›');
+    const lead = main.getByRole('region', { name: 'Bike price per ride, slot by slot' });
+    await expect(lead.getByRole('button', { name: /^14:00 · / })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await lead.getByRole('button', { name: /^11:00 · / }).click();
+    await expect(selector).toHaveText('Mon 10 Mar 2025 · ‹11:00 ▾›');
+    await selector.getByRole('button', { name: 'Next slot' }).click();
+    await expect(page).toHaveURL(/\?period=1200$/);
+    await expect(lead.getByRole('button', { name: /^12:00 · / })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    // Back and reload keep the slot.
+    await page.goBack();
+    await expect(selector).toHaveText('Mon 10 Mar 2025 · ‹11:00 ▾›');
+    await page.reload();
+    await expect(selector).toHaveText('Mon 10 Mar 2025 · ‹11:00 ▾›');
+  });
+
+  test('S-4 · a link without a slot opens the first priced slot and says so; a link to 09:00 shows 06:00 with its note; the last slot covers its departures only; a migrated result carries its label', async ({
+    page,
+    request,
+    control,
+  }) => {
+    const built = await buildFakeInstance(request, control, LINKS_DISTANCE_M);
+    const version = await runDayWithFailedSlot(request, control, built.version, {
+      name: 'Day, incentive',
+    });
+    const slots = await versionSlotsOf(request, version.id);
+    const main = page.getByRole('main');
+    const selector = page.getByRole('group', { name: 'Time slot' });
+    const title = main.getByRole('heading', { level: 2, name: /^Results per time slot · / });
+    const notes = main.getByRole('note');
+    const base = `/#/lab/${built.version}/result/${version.letter}`;
+
+    // No `?period=`: the first priced slot, said so; the link is left as opened.
+    await page.goto(base);
+    await page.reload();
+    await expect(title).toHaveText(`Results per time slot · Version ${version.letter} at 06:00`);
+    await expect(notes).toHaveText([
+      'The link names no time slot: this is 06:00, the first priced slot of the version. Choose another in the bar above.',
+    ]);
+    await expect(selector).toHaveText('Mon 10 Mar 2025 · ‹06:00 ▾›');
+    expect(page.url()).toMatch(new RegExp(`/result/${version.letter}$`));
+
+    // A link to 09:00, not priced: 06:00 with its note; the link stays.
+    await page.goto(`${base}?period=0900`);
+    await page.reload();
+    await expect(title).toHaveText(`Results per time slot · Version ${version.letter} at 06:00`);
+    await expect(notes).toHaveText(['09:00 is not priced in this version: showing 06:00.']);
+    await expect(selector).toHaveText('Mon 10 Mar 2025 · ‹06:00 ▾›');
+    expect(page.url()).toMatch(/\?period=0900$/);
+
+    // The last slot covers its departures only.
+    await page.goto(`${base}?period=1800`);
+    await page.reload();
+    await expect(title).toHaveText(`Results per time slot · Version ${version.letter} at 18:00`);
+    const lastScope = `Version ${version.letter} · Day, incentive · Geneva 3 km v1 · Mon 10 Mar 2025 · ${slotScopeOf(slots, '1800')}`;
+    expect(lastScope).toContain('· 18:00 · departures at 18:00 only · ');
+    await expect(main.getByText(lastScope, { exact: true })).toBeVisible();
+    await expect(notes).toHaveText([
+      '18:00 is the last slot of the day: its prices cover departures at 18:00 only.',
+    ]);
+
+    // A migrated version: the § 10.1 label in place of the slot's part, no last-slot text.
+    const migrated = await seedOnePeriodVersion(request, built.version, 'Migrated');
+    await page.goto(`/#/lab/${built.version}/result/${migrated.letter}`);
+    await page.reload();
+    await expect(
+      main.getByText(
+        `Version ${migrated.letter} · Migrated · Geneva 3 km v1 · Mon 10 Mar 2025 · Earlier one-period result · routes asked as arriving by 08:30 · travellers drawn by the package`,
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(title).toHaveText(`Results per time slot · Version ${migrated.letter} at 08:30`);
+    await expect(page.getByTestId('tile-station_balance')).toContainText(
+      'stations empty or full at the end of the 08:30 slot',
+    );
+    await expect(page.getByRole('group', { name: 'Map legend' })).toContainText(
+      'Bike rides starting at each hub, 08:30 slot · ',
+    );
+    await expect(main.getByText(/is the last slot of the day/)).toHaveCount(0);
+    await expect(main.getByText(/departures at .* only/)).toHaveCount(0);
+    await selector.getByRole('button', { name: '08:30' }).click();
+    const list = page.getByRole('listbox', { name: 'Time slot' });
+    await expect(list.getByRole('option')).toHaveText(['08:30']);
+    await expect(list.getByText(/only/)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(list).toHaveCount(0);
+
+    // A legacy link opens the one slot through the API's slot parser.
+    await page.goto(`/#/lab/${built.version}/result/${migrated.letter}?period=mon-08`);
+    await page.reload();
+    await expect(title).toHaveText(`Results per time slot · Version ${migrated.letter} at 08:30`);
+    await expect(selector).toHaveText('Mon 10 Mar 2025 · ‹08:30 ▾›');
   });
 });

@@ -3,6 +3,13 @@ from typing import Any
 import pytest
 
 from pricing_demo.domain.pricing_versions import Slot
+from tests.support.day_slots import TIMES as DAY_TIMES
+from tests.support.day_slots import (
+    a_day_with_0900_failed,
+    a_day_with_no_priced_slot,
+    rerun_failing,
+    simulate_under_a_later_rule,
+)
 from tests.unit.interface.http.conftest import ResultsApp
 
 NUMBER_KEYS = {"value", "unit", "source", "group"}
@@ -256,3 +263,55 @@ def test_a_slot_without_a_result_answers_the_first_slot_with_one(
         "0730",
         False,
     )
+
+
+# Story h4-1, criterion 1: a sealed day of thirteen slots, 06:00 to 18:00, whose 09:00 failed.
+
+
+@pytest.mark.parametrize("name", ["result", "hub-pair-results", "hub-results"])
+def test_each_result_route_answers_the_slot_asked_its_default_or_its_not_priced_fallback(
+    results_app: ResultsApp, name: str
+) -> None:
+    version = a_day_with_0900_failed(results_app.results)
+    flags = ("slot", "slot_defaulted", "slot_not_priced")
+
+    def answered(**params: str) -> tuple[object, ...]:
+        response = results_app.client.get(path(version, name), params=params)
+        assert response.status_code == 200
+        body = response.json()
+        return tuple(body[key] for key in flags)
+
+    assert answered(period="0800") == ("0800", False, None)
+    assert answered(period="0900") == ("0600", False, "0900")
+    assert answered() == ("0600", True, None)
+    unknown = results_app.client.get(path(version, name), params={"period": "0730"})
+    assert (unknown.status_code, unknown.json()["code"]) == (422, "slot_unknown")
+
+
+@pytest.mark.parametrize("name", ["result", "hub-pair-results", "hub-results"])
+def test_each_result_route_of_a_day_with_no_priced_slot_answers_404_no_result(
+    results_app: ResultsApp, name: str
+) -> None:
+    version = a_day_with_no_priced_slot(results_app.results)
+
+    for params in ({}, {"period": "0800"}):
+        response = results_app.client.get(path(version, name), params=params)
+        assert (response.status_code, response.json()["code"]) == (404, "no_result")
+
+
+@pytest.mark.parametrize("name", ["result", "hub-pair-results", "hub-results"])
+def test_each_result_route_chooses_exactly_the_slots_priced_on_the_slots_list(
+    results_app: ResultsApp, name: str
+) -> None:
+    rig = results_app.results
+    version = a_day_with_0900_failed(rig)
+    simulate_under_a_later_rule(rig, version, "1000")
+    rerun_failing(rig, version, "0900")
+    listed = results_app.client.get(path(version, "slots")).json()["slots"]
+    priced = [item["slot"] for item in listed if item["priced"]]
+
+    assert priced == [time for time in DAY_TIMES if time != "0900"]
+    for item in listed:
+        body = results_app.client.get(path(version, name), params={"period": item["slot"]}).json()
+        assert (body["slot"] == item["slot"]) is item["priced"]
+        assert body["slot_not_priced"] == (None if item["priced"] else item["slot"])

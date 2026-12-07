@@ -57,7 +57,8 @@ test.describe('Compare versions', () => {
     await expect(compare).toBeVisible();
     await expect(main.getByRole('button', { name: 'Duplicate' })).toBeVisible();
     await compare.click();
-    await expect(page).toHaveURL(new RegExp(`#/lab/${built.version}/compare/A,B,C$`));
+    // At the slot L-3 showed.
+    await expect(page).toHaveURL(new RegExp(`#/lab/${built.version}/compare/A,B,C\\?period=0830$`));
 
     // The brief, the picker, the scope, no screen-wide tag, no date chip in the top bar.
     await expect(main.getByText('Versions of one city instance, side by side')).toBeVisible();
@@ -173,7 +174,7 @@ test.describe('Compare versions', () => {
     // Unticking a version rewrites the route in place and the columns follow.
     const history = await page.evaluate(() => window.history.length);
     await picker.getByRole('button', { name: '✓ B · Heavier ridership' }).click();
-    await expect(page).toHaveURL(new RegExp(`#/lab/${built.version}/compare/A,C$`));
+    await expect(page).toHaveURL(new RegExp(`#/lab/${built.version}/compare/A,C\\?period=0830$`));
     expect(await page.evaluate(() => window.history.length)).toBe(history);
     await expect(table.getByRole('columnheader')).toHaveText([
       'Row',
@@ -197,7 +198,7 @@ test.describe('Compare versions', () => {
 
     // Reticking restores the third column.
     await picker.getByRole('button', { name: 'B · Heavier ridership' }).click();
-    await expect(page).toHaveURL(new RegExp(`#/lab/${built.version}/compare/A,B,C$`));
+    await expect(page).toHaveURL(new RegExp(`#/lab/${built.version}/compare/A,B,C\\?period=0830$`));
     await expect(table.getByRole('columnheader')).toHaveCount(5);
 
     // A letter that is not a finished version is an unknown link.

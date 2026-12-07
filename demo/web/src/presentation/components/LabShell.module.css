@@ -181,9 +181,14 @@
 }
 
 .breadcrumb {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   color: var(--ink-2);
+}
+
+/* Between the crumb (and the slot selector) and the bar's buttons. */
+.spacer {
+  flex: 1;
 }
 
 .card {

@@ -8,6 +8,8 @@ import {
   finishVersion,
   putShowcase,
   runPricingVersion,
+  clock,
+  runDayWithFailedSlot,
   runToResult,
   seedOnePeriodVersion,
   setOnePeriodOrigin,
@@ -163,6 +165,62 @@ function s3Holds(page: Page) {
   };
 
   return { main, lead, heading, holdsAtS3Sizes };
+}
+
+/**
+ * S-4 with the slot selector's list open, at 1440 px, 1024 px and 1024 px with Aa: no page scroll;
+ * the footer, the run line, the selector, the title and the selected option in view, that option
+ * within its list (a 25-slot list scrolls to it). The list closes on any click outside it, Aa
+ * included: it is opened again at each size and closed after.
+ */
+async function s4HoldsWithListOpen(page: Page, slot: string) {
+  const aa = page.getByRole('button', { name: 'Larger text for a projector' });
+  const selector = page.getByRole('group', { name: 'Time slot' });
+  const list = page.getByRole('listbox', { name: 'Time slot' });
+  const title = page
+    .getByRole('main')
+    .getByRole('heading', { level: 2, name: /^Results per time slot · / });
+  const holds = async (large: boolean) => {
+    await expect(aa).toHaveAttribute('aria-pressed', String(large));
+    await selector.getByRole('button', { name: clock(slot) }).click();
+    await expect(list).toBeVisible();
+    const size = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      scrollHeight: document.documentElement.scrollHeight,
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+    }));
+    expect(size.scrollWidth).toBeLessThanOrEqual(size.innerWidth);
+    expect(size.scrollHeight).toBeLessThanOrEqual(size.innerHeight);
+    await expect(page.getByRole('contentinfo')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText('No run in progress')).toBeInViewport({ ratio: 1 });
+    await expect(selector).toBeInViewport({ ratio: 1 });
+    await expect(title).toBeInViewport();
+    const selected = list.getByRole('option', { selected: true });
+    await expect(selected).toHaveText(new RegExp(`^${clock(slot)}`));
+    await expect(selected).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(() =>
+        selected.evaluate((option) => {
+          const outer = option.parentElement?.getBoundingClientRect();
+          const inner = option.getBoundingClientRect();
+          return (
+            outer !== undefined && inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1
+          );
+        }),
+      )
+      .toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(list).toHaveCount(0);
+  };
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await holds(false);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await holds(false);
+  await aa.click();
+  await holds(true);
+  await aa.click();
+  await expect(aa).toHaveAttribute('aria-pressed', 'false');
 }
 
 // One scenario per group of states, each with its own data: a scenario that held every view
@@ -343,16 +401,16 @@ test.describe('Lab', () => {
     await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible();
     await holdsAtEverySize(page, page.getByRole('main'), 'No run in progress', false);
     release?.();
-    await expect(page.getByText('Result · pipeline step 6')).toBeVisible();
+    await expect(page.getByText('Results per time slot · pipeline step 6')).toBeVisible();
     await expect(page.getByRole('status', { name: 'Loading' })).toHaveCount(0);
     // The action bar with "Use on the home page" between "Duplicate" and "Delete…".
     await expect(
       page.getByRole('main').getByRole('button', { name: 'Use on the home page' }),
     ).toBeVisible();
     await holdsAtEverySize(page, page.getByRole('main'));
-    // The five-second test at 1280 × 720 without Aa: the insight title and both simulated bars
-    // are in view without scrolling the card.
-    await page.setViewportSize({ width: 1280, height: 720 });
+    // The five-second test at 1024 px without Aa: the insight title and both simulated bars are
+    // in view without scrolling the card.
+    await page.setViewportSize({ width: 1024, height: 768 });
     const simulation = page.getByTestId('simulation-group');
     await expect(simulation.getByRole('heading', { level: 2 })).toBeInViewport({ ratio: 1 });
     for (const bar of await simulation.getByRole('img').all()) {
@@ -384,7 +442,7 @@ test.describe('Lab', () => {
     await runToResult(request, finished.id);
     await page.goto(`/#/lab/${version}/result/${finished.letter}`);
     await page.reload();
-    await expect(page.getByText('Result · pipeline step 6')).toBeVisible();
+    await expect(page.getByText('Results per time slot · pipeline step 6')).toBeVisible();
 
     // L-3 hub pairs: the table open with a row open, then the map hidden.
     await page.getByRole('button', { name: /^Price and flow per hub pair \(/ }).click();
@@ -1353,6 +1411,76 @@ test.describe('Lab', () => {
     await tablesHoldAt1024(25);
   });
 
+  test('Lab · S-4 results per time slot and the slot selector hold at 1440, 1024 and 1024 with Aa', async ({
+    page,
+    request,
+    control,
+  }) => {
+    const { version } = await buildFakeInstance(request, control, 933);
+    // 13 slots, 06:00 to 18:00 every hour, and 25 every 30 min, each with 09:00 failed.
+    const thirteen = await runDayWithFailedSlot(request, control, version, { name: 'Day' });
+    const many = await runDayWithFailedSlot(request, control, version, {
+      name: 'Half-hourly',
+      day: { date: '2025-03-10', from: '0600', to: '1800', every: 30 },
+    });
+    const main = page.getByRole('main');
+    const notes = main.getByRole('note');
+    const base = `/#/lab/${version}/result/${thirteen.letter}`;
+
+    // 08:00 chosen.
+    await page.goto(`${base}?period=0800`);
+    await page.reload();
+    await expect(main.getByText('Results per time slot · pipeline step 6')).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Time slot' })).toHaveText(
+      'Mon 10 Mar 2025 · ‹08:00 ▾›',
+    );
+    await holdsAtEverySize(page, main);
+    await s4HoldsWithListOpen(page, '0800');
+    // "not priced" is struck through and written, never colour alone.
+    await page
+      .getByRole('group', { name: 'Time slot' })
+      .getByRole('button', { name: '08:00' })
+      .click();
+    const notPriced = page.getByRole('option', { name: '09:00 · not priced' });
+    expect(await notPriced.evaluate((item) => getComputedStyle(item).textDecorationLine)).toBe(
+      'line-through',
+    );
+    await page.keyboard.press('Escape');
+    // The five-second test at 1024 px: the insight title and both simulated bars in view.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    const simulation = page.getByTestId('simulation-group');
+    await expect(simulation.getByRole('heading', { level: 2 })).toBeInViewport({ ratio: 1 });
+    for (const bar of await simulation.getByRole('img').all()) {
+      await expect(bar).toBeInViewport({ ratio: 1 });
+    }
+
+    // The last slot, 18:00, with its info line.
+    await page.goto(`${base}?period=1800`);
+    await page.reload();
+    await expect(notes).toHaveText([
+      '18:00 is the last slot of the day: its prices cover departures at 18:00 only.',
+    ]);
+    await holdsAtEverySize(page, main);
+    await s4HoldsWithListOpen(page, '1800');
+
+    // A link without a slot.
+    await page.goto(base);
+    await page.reload();
+    await expect(notes).toHaveText([
+      'The link names no time slot: this is 06:00, the first priced slot of the version. Choose another in the bar above.',
+    ]);
+    await holdsAtEverySize(page, main);
+    await s4HoldsWithListOpen(page, '0600');
+
+    // 25 slots: the list keeps the selected slot, the last, in view.
+    await page.goto(`/#/lab/${version}/result/${many.letter}?period=1800`);
+    await page.reload();
+    await expect(page.getByRole('group', { name: 'Time slot' })).toHaveText(
+      'Mon 10 Mar 2025 · ‹18:00 ▾›',
+    );
+    await s4HoldsWithListOpen(page, '1800');
+  });
+
   test('Lab · under reduced motion the shell has no transition or animation time', async ({
     browser,
     baseURL,
@@ -1465,8 +1593,17 @@ test.describe('Lab', () => {
     await page.getByRole('switch', { name: 'Advanced view' }).click();
     await page.goto(`/#/lab/${version}/result/A`);
     await page.reload();
-    await expect(page.getByText('Result · pipeline step 6')).toBeVisible();
+    await expect(page.getByText('Results per time slot · pipeline step 6')).toBeVisible();
     await noTime();
+    // S-4: the slot selector's list opens without a transition or animation.
+    await page
+      .getByRole('group', { name: 'Time slot' })
+      .getByRole('button', { name: '08:30' })
+      .click();
+    await expect(page.getByRole('listbox', { name: 'Time slot' })).toBeVisible();
+    await noTime();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('listbox', { name: 'Time slot' })).toHaveCount(0);
     // L-3 hub pairs: the table, a row and the map open without a transition.
     await page.getByRole('button', { name: /^Price and flow per hub pair \(/ }).click();
     await page.getByRole('row', { expanded: false }).first().click();

@@ -398,6 +398,8 @@ export function samplePricingResult(overrides: Partial<PricingResult> = {}): Pri
     pricingVersionId: 'geneva-3km.v1.A',
     slot: '0830',
     date: '2025-03-10',
+    slotDefaulted: false,
+    slotNotPriced: null,
     simulations: {
       modelPrices: outcome(30000, 30000, 12240, 1240, 12000, 11544.4, 7369),
       flat: outcome(33000, 28000, 11240, 2115, 11000, 11269.2, 7369),

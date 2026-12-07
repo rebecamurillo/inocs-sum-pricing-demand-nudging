@@ -864,7 +864,8 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   shows the skeleton, when its read fails "The city instance could not be read: {message}", and
   "Nothing at this link" only once it has answered without the version), shows `InstanceMenu`
   once the menu has answered ("No instance yet" only for an empty list), puts no date chip in
-  the top bar (each view names its own date and slot), and gives
+  the top bar (each view names its own date and slot; Results for full day, Results per time slot
+  and Compare carry the slot selector instead, below), and gives
   `InstanceView` the card: it shows the skeleton while its reads are pending, declares
   `l1Layers(...)` and the study circle's fit, and, for "Show on map" on a route failure, the dotted
   red `unroutedPairLayer(...)` and a legend entry (`useMapLegend`) that `MapPane` lists over the
@@ -999,8 +1000,15 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   generated `PricingResultResponse` to the domain type `domain/pricing-result.ts`, which holds only
   what L-3 shows) by `usePricingResult` (keeps the previous result as placeholder data;
   invalidated with the pricing version). On `#/lab/{instance version}/result/{letter}`, `LabShell`
-  shows `PricingResultView` for a `result` version, `PricingGoalsForm` for a draft and
-  `PricingRunView` for a queued, running, failed or cancelled one. Every wording, the insight
+  shows `PricingResultView` for a `result` version (the crumb is `resultBreadcrumb`, "… › Results
+  per time slot"), `PricingGoalsForm` for a draft and `PricingRunView` for a queued, running,
+  failed or cancelled one. The view reads the link's `?period=` and names only the slot the API
+  answered (S-4): the title "Results per time slot · Version {letter} at {HH:MM}", the scope with
+  the slot's next slot, level and travellers per hub pair (`scopeSlotOf`, `scopeLine`; the last
+  slot reads "departures at {HH:MM} only", a migrated version the § 10.1 label), the station line,
+  the map legend; one info line each for the last slot, for `slotDefaulted` (the link names no
+  slot) and for `slotNotPriced` (the slot named is not priced); the link is never rewritten. Every
+  wording, the insight
   rounding (`carShareChangePoints`, also for Home's tile), the caption, the tile arithmetic (the
   change is the difference of the shown figures, so figure − change = flat holds on screen) and the
   tile lines are pure functions of `domain/result-text.ts`; the three modes, their order, colours
@@ -1046,12 +1054,26 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   `PricingGateway.simulate` (a simulation run, no solve); while that run is queued or running the
   box shows its line from `useActiveRuns`, the menu row `● simulating` (`pricingMenuState`), and
   the end is seen by `usePricingList`, which reads the result again. L-3's action bar holds
-  "Compare versions →" (primary), "Duplicate", "Use on the home page" (`PricingGateway.setShowcase`
+  "← Results for full day" (the day route at the slot shown), "Compare versions →" (primary; it
+  and "Open in the traveller view" carry `?period=` of the slot shown), "Duplicate", "Use on the home page" (`PricingGateway.setShowcase`
   through `useSetShowcase`, shown while the version is not the showcase) and `PricingVersionDelete`, which wraps `DeleteConfirm` (its
   `blockedNote` shows the showcase note without a confirmation; its `refusalNote` maps `run_active` and
   `is_showcase`) over `PricingGateway.remove`; `VersionDelete` and the menu row do the same with
   `useShowcaseHold` for the instance version and the instance; the failed and cancelled cards of
   `PricingRunView` carry the same "Delete…".
+- The slot selector (S-4, UX-SPEC § Route, Top bar). On the day, result and compare routes of a
+  built instance version `LabShell` puts `SlotSelector` in the top bar after the crumb: "{date} · ‹
+  {HH:MM} ▾ ›", a group named "Time slot" whose ‹ and › ("Previous slot", "Next slot") step over
+  the priced slots and are off at the ends, and whose ▾ opens a listbox of every slot in time
+  order (a slot not priced struck through, written "not priced" and disabled; the last slot "·
+  departures at {HH:MM} only" unless the version is migrated; the selected slot scrolled into
+  view). Its options, steps and date part are pure functions of `domain/slot-selector.ts`, read
+  from each version's `GET …/slots` (`priced`) and `GET …/{id}` (grid, `is_last`, date, origin);
+  on Compare it lists the union of the compared versions' times (`usePricingSlotsOf`), a time
+  choosable when one of them prices it, and its date part joins the letters ("C and D"). The slot
+  it shows is the view's: the result's `slot` (the same `usePricingResult` query), the S-3 chart's
+  `selectedSlot`, or the comparison's `slot`. Choosing writes the route's `period` through
+  `navigate`, so reload and back keep it; L-1, L-2, the traveller view and Home have none.
 - Comparing versions (L-4). The route `#/lab/{instance version}/compare/{letters}` is a view,
   `CompareView`, built from one `GET /comparisons` answer: `PricingGateway.compare` (the HTTP
   adapter maps the generated `ComparisonResponse` to `domain/comparison.ts`; the fake builds the

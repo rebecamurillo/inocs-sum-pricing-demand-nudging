@@ -392,6 +392,8 @@ function toResult(wire: Schemas['PricingResultResponse']): PricingResult {
     pricingVersionId: wire.pricing_version_id,
     slot: wire.slot,
     date: wire.date,
+    slotDefaulted: wire.slot_defaulted,
+    slotNotPriced: wire.slot_not_priced,
     simulations: { modelPrices: simulation('model_prices'), flat: simulation('flat') },
     modelSplit: modes(wire.model_split, (mode) => `travellers_${mode}`),
     goals,

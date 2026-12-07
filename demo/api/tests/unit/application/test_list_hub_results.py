@@ -2,8 +2,15 @@ from pathlib import Path
 
 import pytest
 
+from pricing_demo.domain.pricing_versions import ResultNotFound
 from pricing_demo.domain.runs import StepName
-from pricing_demo.domain.slots import ResolvedSlot
+from pricing_demo.domain.slots import ResolvedSlot, SlotUnknown
+from tests.support.day_slots import (
+    FAILED,
+    a_day_with_0900_failed,
+    a_day_with_no_priced_slot,
+    slots_priced,
+)
 from tests.support.results import SLOT, ResultRig, slot_id_of
 
 
@@ -88,3 +95,34 @@ def test_each_hub_is_listed_by_id_with_its_centre_and_rides(rig: ResultRig) -> N
         assert item.numbers.rides_ending.value >= 0
     assert any(item.numbers.rides_starting.value > 0 for item in items)
     assert any(item.numbers.mean_bike_price is not None for item in items)
+
+
+# Story h4-1, criterion 1: the slot `/hub-results` answers on a day of thirteen slots whose
+# 09:00 failed, read by the one slot parser over the `priced` of `/slots`.
+
+
+def test_the_hubs_of_the_slot_named_its_default_or_its_not_priced_fallback(
+    rig: ResultRig,
+) -> None:
+    version = a_day_with_0900_failed(rig)
+
+    assert rig.hubs.execute(version, "0800")[0].slot == ResolvedSlot("0800")
+    assert rig.hubs.execute(version, FAILED)[0].slot == ResolvedSlot("0600", not_priced=FAILED)
+    assert rig.hubs.execute(version)[0].slot == ResolvedSlot("0600", defaulted=True)
+    assert rig.hubs.execute(version, "0800")[1]
+    assert rig.lookup.priced_times(version) == slots_priced(rig, version)
+
+
+def test_the_hubs_of_a_time_that_is_no_slot_is_slot_unknown(rig: ResultRig) -> None:
+    version = a_day_with_0900_failed(rig)
+
+    with pytest.raises(SlotUnknown):
+        rig.hubs.execute(version, "0730")
+
+
+def test_the_hubs_of_a_day_with_no_priced_slot_are_no_result(rig: ResultRig) -> None:
+    version = a_day_with_no_priced_slot(rig)
+
+    for key in (None, "0800"):
+        with pytest.raises(ResultNotFound):
+            rig.hubs.execute(version, key)

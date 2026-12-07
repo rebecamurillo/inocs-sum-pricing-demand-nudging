@@ -1,4 +1,5 @@
 import { expect, type APIRequestContext } from '@playwright/test';
+import type { TestControl } from './test-control';
 
 export interface CreatedPricingVersion {
   /** The pricing version's id, `geneva-3km.v1.A`. */
@@ -397,6 +398,76 @@ export async function seedOnePeriodVersion(
   await runToResult(request, created.id);
   await setOnePeriodOrigin(request, created.id);
   return created;
+}
+
+/** Thirteen slots, 06:00 to 18:00 every hour, on a date the fake trip planner serves. */
+export const THIRTEEN_SLOT_DAY: PricingDay = {
+  date: '2025-03-10',
+  from: '0600',
+  to: '1800',
+  every: 60,
+};
+
+/**
+ * A version of `day` run to the end of its day run with the slot `failed` failing at the pricing
+ * model (`solver_no_solution`, through test control); the fake model is reset afterwards.
+ */
+export async function runDayWithFailedSlot(
+  request: APIRequestContext,
+  control: TestControl,
+  instanceVersionId: string,
+  body: { name?: string; day?: PricingDay } = {},
+  failed = '0900',
+): Promise<CreatedPricingVersion> {
+  await control.setPricingModel({
+    fail_at: { step: 'pricing_model', code: 'solver_no_solution', slot: failed },
+  });
+  const created = await createPricingVersion(request, instanceVersionId, {
+    day: THIRTEEN_SLOT_DAY,
+    ...body,
+  });
+  const queued = await request.post(`/api/v1/pricing-versions/${created.id}/runs`);
+  expect(queued.status()).toBe(202);
+  await waitForRun(request, ((await queued.json()) as { id: string }).id, 'succeeded');
+  await control.setPricingModel({});
+  return created;
+}
+
+/** One slot of `GET /pricing-versions/{id}`: its time, level and travellers per hub pair. */
+export interface VersionSlotAnswer {
+  slot: string;
+  level: number;
+  is_last: boolean;
+  travellers: { per_pair_low: number; per_pair_high: number; total: number | null };
+}
+
+/** The slots of a version as `GET /pricing-versions/{id}` answers them, in time order. */
+export async function versionSlotsOf(
+  request: APIRequestContext,
+  id: string,
+): Promise<VersionSlotAnswer[]> {
+  const answer = await request.get(`/api/v1/pricing-versions/${id}`);
+  expect(answer.status()).toBe(200);
+  return ((await answer.json()) as { slots: VersionSlotAnswer[] }).slots;
+}
+
+/** `HHMM` → `HH:MM`. */
+export const clock = (slot: string) => `${slot.slice(0, 2)}:${slot.slice(2, 4)}`;
+
+/**
+ * The part of S-4's scope from the slot's time on: "08:00 · prices hold until 09:00 · demand
+ * 100% of the baseline, 10 to 70 travellers per hub pair"; the last slot reads "· departures at
+ * 18:00 only" in place of "prices hold until …".
+ */
+export function slotScopeOf(slots: VersionSlotAnswer[], slot: string): string {
+  const at = slots.findIndex((item) => item.slot === slot);
+  const found = must(slots[at], `the slot ${slot}`);
+  const next = slots[at + 1];
+  const hold =
+    next === undefined
+      ? `departures at ${clock(slot)} only`
+      : `prices hold until ${clock(next.slot)}`;
+  return `${clock(slot)} · ${hold} · demand ${String(found.level)}% of the baseline, ${String(found.travellers.per_pair_low)} to ${String(found.travellers.per_pair_high)} travellers per hub pair`;
 }
 
 /** The simulation of a scheme and its travellers per mode, `[car, pt_only, pt_bike]`. */

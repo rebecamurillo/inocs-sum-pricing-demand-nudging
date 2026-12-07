@@ -6,8 +6,10 @@ import type {
   ResultNumber,
   SimulationOutcome,
 } from './pricing-result';
+import { mapLegend } from './hub-pair-table';
 import { GOAL_NAMES } from './pricing-result';
-import type { PricingVersion } from './pricing-version';
+import { slotSpan } from './slot-text';
+import type { PricingSlot, PricingVersion } from './pricing-version';
 import {
   COMPUTED_LABEL,
   GOALS_TITLE,
@@ -16,6 +18,7 @@ import {
   PLACEHOLDER_SENTENCE,
   RESULT_BRIEF,
   RESULT_SENTENCE,
+  RESULT_VIEW_TITLE,
   SIMULATED_LABEL,
   SIMULATION_SOURCE,
   SOURCE_LABELS,
@@ -29,9 +32,14 @@ import {
   formatChange,
   goalTiles,
   insightTitle,
+  lastSlotLine,
   modeSummary,
   modelBarLabel,
+  noSlotLine,
+  notPricedLine,
+  resultTitle,
   scopeLine,
+  scopeSlotOf,
   segmentShare,
   versionBarLabel,
 } from './result-text';
@@ -68,6 +76,8 @@ function result(overrides: Partial<PricingResult> = {}): PricingResult {
     pricingVersionId: 'geneva-3km.v1.B',
     slot: '0830',
     date: '2025-03-10',
+    slotDefaulted: false,
+    slotNotPriced: null,
     simulations: { modelPrices: sim(), flat: sim({ displaced: 2115 }) },
     modelSplit: null,
     goals,
@@ -101,9 +111,10 @@ const version = {
 
 describe('the fixed wordings', () => {
   it('read as UX-SPEC L-3 writes them', () => {
-    expect(RESULT_BRIEF).toBe('Result · pipeline step 6');
+    expect(RESULT_VIEW_TITLE).toBe('Results per time slot');
+    expect(RESULT_BRIEF).toBe('Results per time slot · pipeline step 6');
     expect(RESULT_SENTENCE).toBe(
-      "The pricing model's prices for the period, and the same travellers simulated twice: with these prices and with a flat bike price.",
+      "The pricing model's prices for this time slot, and the same travellers simulated twice: with these prices and with a flat bike price.",
     );
     expect(SIMULATION_TAG).toBe('SIMULATION');
     expect(SIMULATION_SOURCE).toBe(
@@ -125,10 +136,7 @@ describe('the fixed wordings', () => {
     expect(COMPUTED_LABEL).toBe("computed from the model's flows");
   });
 
-  it('show the scope and the bar labels', () => {
-    expect(scopeLine('B', 'Incentive', 'Geneva 3 km v1', 'Monday 08:00–09:00')).toBe(
-      'Version B · Incentive · Geneva 3 km v1 · Monday 08:00–09:00',
-    );
+  it('show the bar labels', () => {
     expect(versionBarLabel('B')).toBe("With Version B's prices");
     expect(flatBarLabel(1)).toBe('With a flat price 1.00 CHF');
     expect(flatBarLabel(0.6)).toBe('With a flat price 0.60 CHF');
@@ -193,7 +201,7 @@ describe('the caption', () => {
       ),
     );
     expect(text).toBe(
-      'Each of the 72 240 travellers of the period takes the option that scores best on half price, half travel time, while a bike and a dock remain at its stations. 1 240 did not get their first choice (no bike or dock); 2 115 with the flat price. Travellers left with no option: 0 · 0.',
+      'Each of the 72 240 travellers of the slot takes the option that scores best on half price, half travel time, while a bike and a dock remain at its stations. 1 240 did not get their first choice (no bike or dock); 2 115 with the flat price. Travellers left with no option: 0 · 0.',
     );
   });
 
@@ -325,7 +333,7 @@ describe('the goal tiles', () => {
     const [profit, ridership, balance, price] = goalTiles(full, cost, 118);
     expect(balance?.figure).toBe('22');
     expect(balance?.line).toBe(
-      '22 of 118 stations empty or full at the end of the 08:30 slot · 26 with the flat price · 7 at its start',
+      '22 of 118 stations empty or full at the end of the 08:30 slot · 26 with the flat price',
     );
     expect(balance?.model).toEqual({
       before: 'Pricing model: 22',
@@ -380,5 +388,115 @@ describe('the source labels', () => {
       package_summary: 'package_summary',
       trip_planner: 'trip_planner',
     });
+  });
+});
+
+/** A day of 13 slots, 06:00 to 18:00 every 1 h, at 150 % but 14:00 at 120 %. */
+const daySlots: PricingSlot[] = Array.from({ length: 13 }, (_, at) => {
+  const slot = `${String(6 + at).padStart(2, '0')}00`;
+  const level = slot === '1400' ? 120 : 150;
+  return {
+    slot,
+    level,
+    isLast: at === 12,
+    travellers: { perPairLow: level / 10, perPairHigh: (7 * level) / 10, total: null },
+  };
+});
+const dayVersion = {
+  ...version,
+  letter: 'C',
+  origin: 'day',
+  day: { date: '2025-03-11', from: '0600', to: '1800', every: 60 },
+  slots: daySlots,
+} as unknown as PricingVersion;
+const migrated = {
+  letter: 'A',
+  origin: 'one_period',
+  day: { date: '2025-03-10', from: '0830', to: '0830', every: 60 },
+  slots: [
+    {
+      slot: '0830',
+      level: 100,
+      isLast: true,
+      travellers: { perPairLow: 10, perPairHigh: 70, total: null },
+    },
+  ],
+} as unknown as PricingVersion;
+const scopeOf = (version: PricingVersion, slot: string) =>
+  scopeLine(version.letter, 'Day, incentive', 'Geneva 3 km v1', scopeSlotOf(version, slot));
+
+describe('Results per time slot (S-4)', () => {
+  it('titles the view with the version and the slot shown', () => {
+    expect(resultTitle('C', '0800')).toBe('Results per time slot · Version C at 08:00');
+  });
+
+  it('scopes a slot that is not the last with the next slot, its demand and travellers', () => {
+    expect(scopeOf(dayVersion, '0800')).toBe(
+      'Version C · Day, incentive · Geneva 3 km v1 · Tue 11 Mar 2025 · 08:00 · prices hold until 09:00 · demand 150% of the baseline, 15 to 105 travellers per hub pair',
+    );
+  });
+
+  it('names the next slot of the grid, priced or not', () => {
+    expect(scopeSlotOf(dayVersion, '0800').next).toBe('0900');
+  });
+
+  it('scopes the last slot as covering its departures only', () => {
+    expect(scopeOf(dayVersion, '1800')).toBe(
+      'Version C · Day, incentive · Geneva 3 km v1 · Tue 11 Mar 2025 · 18:00 · departures at 18:00 only · demand 150% of the baseline, 15 to 105 travellers per hub pair',
+    );
+    expect(lastSlotLine('1800')).toBe(
+      '18:00 is the last slot of the day: its prices cover departures at 18:00 only.',
+    );
+  });
+
+  it('scopes a migrated version with its earlier one-period label and no last-slot text', () => {
+    const scope = scopeOf(migrated, '0830');
+
+    expect(scope).toBe(
+      'Version A · Day, incentive · Geneva 3 km v1 · Mon 10 Mar 2025 · Earlier one-period result · routes asked as arriving by 08:30 · travellers drawn by the package',
+    );
+    expect(scope).not.toMatch(/only/);
+    expect(scopeSlotOf(migrated, '0830').last).toBe(false);
+    expect(scopeSlotOf(dayVersion, '1800').last).toBe(true);
+  });
+
+  it('says when the link named no slot, or a slot not priced', () => {
+    expect(noSlotLine('0600')).toBe(
+      'The link names no time slot: this is 06:00, the first priced slot of the version. Choose another in the bar above.',
+    );
+    expect(noSlotLine('0700')).toMatch(/this is 07:00, the first priced slot/);
+    expect(notPricedLine('0900', '0600')).toBe(
+      '09:00 is not priced in this version: showing 06:00.',
+    );
+  });
+
+  it('names 14:00 and its next slot only at 14:00, never 08:00 or 09:00', () => {
+    const at = result({
+      slot: '1400',
+      goals: Object.fromEntries(
+        GOAL_NAMES.map((name) => [
+          name,
+          name === 'stations_empty' || name === 'stations_full'
+            ? { ...emptyGoal, modelPrices: num(3), flat: num(4) }
+            : emptyGoal,
+        ]),
+      ) as Record<GoalName, GoalComparison>,
+    });
+    const title = resultTitle('C', at.slot);
+    const scope = scopeOf(dayVersion, at.slot);
+    const station = goalTiles(at, dayVersion, 118)[2]?.line ?? '';
+    const caption = captionText(captionParts(sim(), sim()));
+    const legend = mapLegend('ridesStarting', slotSpan(at.slot));
+
+    expect(title).toBe('Results per time slot · Version C at 14:00');
+    expect(scope).toContain('· 14:00 · prices hold until 15:00 · demand 120% of the baseline');
+    expect(station).toBe(
+      '6 of 118 stations empty or full at the end of the 14:00 slot · 8 with the flat price',
+    );
+    expect(legend).toMatch(/^Bike rides starting at each hub, 14:00 slot · /);
+    for (const text of [title, scope, station, legend, caption, RESULT_SENTENCE, RESULT_BRIEF]) {
+      expect(text).not.toMatch(/08:00|09:00/);
+    }
+    expect(caption).toMatch(/travellers of the slot/);
   });
 });
