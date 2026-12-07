@@ -99,7 +99,7 @@ const choiceLabels: Readonly<Record<MenuChoice, string>> = {
 
 const cardTexts: Readonly<Record<MenuChoice, string>> = {
   instances:
-    'No city instance yet. Create one from the Geneva data: it prepares the area, the hubs, the routes and the travellers of one period.',
+    "No city instance yet. Create one from the Geneva data: it prepares the area, the hubs and the travellers' baseline.",
   compare: 'Compare needs two pricing versions of this city instance.',
   traveller: RUN_A_PRICING_VERSION_FIRST,
 };

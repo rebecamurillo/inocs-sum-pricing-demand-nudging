@@ -17,7 +17,6 @@ VersionStatus = Literal["draft", "sealed"]
 
 # Provisional until the author answers follow-up Q-29: one period, Monday 08:00-09:00.
 FIRST_PERIOD_KEY = "mon-08"
-FIRST_PERIOD_LABEL = "Monday 08:00–09:00"  # noqa: RUF001  # the en dash of the product text
 # The package's default seed is None and the column is not null: the demonstrator shows 42.
 DEFAULT_SEED = 42
 
@@ -132,7 +131,6 @@ class InstancePeriod:
     id: str
     instance_version_id: str
     key: str
-    label: str
     weekday: int
     start_time: time
     end_time: time
@@ -175,7 +173,6 @@ def first_period(version: str, dataset: CityDataset) -> InstancePeriod:
         id=f"{version}.{FIRST_PERIOD_KEY}",
         instance_version_id=version,
         key=FIRST_PERIOD_KEY,
-        label=FIRST_PERIOD_LABEL,
         weekday=0,
         start_time=time(8),
         end_time=time(9),

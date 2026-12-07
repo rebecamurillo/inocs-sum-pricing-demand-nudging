@@ -146,9 +146,8 @@ export async function putShowcase(
   pricingVersionId: string,
   slot: string,
 ): Promise<void> {
-  // The request field keeps its name `period_id` until it is renamed `slot`.
   const marked = await request.put('/api/v1/showcase', {
-    data: { pricing_version_id: pricingVersionId, period_id: slot },
+    data: { pricing_version_id: pricingVersionId, slot },
   });
   expect(marked.status()).toBe(200);
 }

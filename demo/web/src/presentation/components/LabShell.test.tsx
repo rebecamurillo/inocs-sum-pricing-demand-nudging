@@ -136,7 +136,7 @@ describe('LabShell · the empty Lab', () => {
     expect(screen.getByRole('button', { name: 'Larger text for a projector' })).toBeInTheDocument();
     expect(
       screen.getByText(
-        'No city instance yet. Create one from the Geneva data: it prepares the area, the hubs, the routes and the travellers of one period.',
+        "No city instance yet. Create one from the Geneva data: it prepares the area, the hubs and the travellers' baseline.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Map' })).toContainElement(
@@ -549,7 +549,7 @@ describe('LabShell · creating and editing', () => {
     expect(screen.getByText('No instance yet')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'No city instance yet. Create one from the Geneva data: it prepares the area, the hubs, the routes and the travellers of one period.',
+        "No city instance yet. Create one from the Geneva data: it prepares the area, the hubs and the travellers' baseline.",
       ),
     ).toBeInTheDocument();
     await waitFor(() => {

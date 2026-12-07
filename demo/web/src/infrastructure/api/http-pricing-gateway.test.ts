@@ -1076,7 +1076,7 @@ describe('HttpPricingGateway', () => {
       expect(init?.method).toBe('PUT');
       expect(JSON.parse(init?.body as string)).toEqual({
         pricing_version_id: 'x.v1.B',
-        period_id: '0830',
+        slot: '0830',
       });
     });
 

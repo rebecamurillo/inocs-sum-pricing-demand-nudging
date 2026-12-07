@@ -3039,13 +3039,13 @@ export interface components {
         };
         /** ShowcaseRequest */
         ShowcaseRequest: {
-            /**
-             * Period Id
-             * @description The slot to show, read as `?period=` is: its `HHMM`, or on a version priced as one period its legacy period id or `mon-08`; the first slot with a result when absent. A slot without a result is refused, never replaced.
-             */
-            period_id?: string | null;
             /** Pricing Version Id */
             pricing_version_id: string;
+            /**
+             * Slot
+             * @description The slot's `HHMM`, read as `?period=` is; on a migrated version its legacy key resolves. A slot without a result is refused, never replaced.
+             */
+            slot: string;
         };
         /** ShowcaseResponse */
         ShowcaseResponse: {
@@ -5573,7 +5573,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description `slot_unknown`: `period_id` names no slot of the version */
+            /** @description `slot_unknown`: `slot` names no slot of the version, or `slot` is missing */
             422: {
                 headers: {
                     [name: string]: unknown;

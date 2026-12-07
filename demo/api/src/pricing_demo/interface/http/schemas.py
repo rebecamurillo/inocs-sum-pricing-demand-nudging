@@ -2420,11 +2420,9 @@ class HubResultList(SlotSelection):
 
 class ShowcaseRequest(BaseModel):
     pricing_version_id: str
-    period_id: str | None = Field(
-        default=None,
-        description="The slot to show, read as `?period=` is: its `HHMM`, or on a version "
-        "priced as one period its legacy period id or `mon-08`; the first slot with a result "
-        "when absent. A slot without a result is refused, never replaced.",
+    slot: str = Field(
+        description="The slot's `HHMM`, read as `?period=` is; on a migrated version its legacy "
+        "key resolves. A slot without a result is refused, never replaced.",
     )
 
 

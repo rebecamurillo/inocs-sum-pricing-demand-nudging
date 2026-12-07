@@ -304,19 +304,35 @@ describe('aboutRows', () => {
   const provenance = sampleProvenance;
 
   it('words every line of the block', () => {
-    const rows = aboutRows(provenance, 'OPTIMAL');
+    const rows = aboutRows(provenance, 'OPTIMAL', 'day');
 
     expect(rows.map((row) => [row.label, row.value])).toEqual([
       ['Pricing model', 'package 0.4.2 · commit 0123456'],
       ['Solver', 'Gurobi 12.0.1 · full licence · status optimal'],
       [
         'Timetable',
-        'tpg · valid 15 Dec 2024 to 13 Dec 2025 · routes planned for Monday 10 March 2025, arrive by 08:30 · provisional',
+        'tpg · valid 15 Dec 2024 to 13 Dec 2025 · Monday 10 March 2025, routes asked as leaving at 08:30 · provisional',
       ],
       ['Bike stations', 'stables.donkey.bike · fetched 10 Nov 2026'],
       ['Simulation', 'balanced-score v1 · 10 Nov 2026'],
       ['Demonstrator', '0.1.0'],
     ]);
+  });
+
+  it('asks the routes of a migrated version as arriving by its routing time', () => {
+    const rows = aboutRows(provenance, 'OPTIMAL', 'one_period');
+
+    expect(rows[2]?.value).toBe(
+      'tpg · valid 15 Dec 2024 to 13 Dec 2025 · Monday 10 March 2025, routes asked as arriving by 08:30 · provisional',
+    );
+  });
+
+  it('leaves out " · provisional" when the routing date is not provisional', () => {
+    const rows = aboutRows({ ...provenance, routingDateProvisional: false }, 'OPTIMAL', 'day');
+
+    expect(rows[2]?.value).toBe(
+      'tpg · valid 15 Dec 2024 to 13 Dec 2025 · Monday 10 March 2025, routes asked as leaving at 08:30',
+    );
   });
 
   it('reads "not recorded" for every missing value', () => {
@@ -337,6 +353,7 @@ describe('aboutRows', () => {
         simulations: [],
       },
       'TIME_LIMIT',
+      'day',
     );
 
     expect(rows.map((row) => row.value)).toEqual([
@@ -350,7 +367,7 @@ describe('aboutRows', () => {
   });
 
   it('keeps a source address that does not parse as written', () => {
-    const rows = aboutRows({ ...provenance, bikeStationsSourceUrl: 'not a url' }, 'OPTIMAL');
+    const rows = aboutRows({ ...provenance, bikeStationsSourceUrl: 'not a url' }, 'OPTIMAL', 'day');
 
     expect(rows[3]?.value).toBe('not a url · fetched 10 Nov 2026');
   });
@@ -375,6 +392,7 @@ describe('aboutRows', () => {
         ],
       },
       'OPTIMAL',
+      'day',
     );
 
     expect(rows[4]?.value).toBe('balanced-score v2 · 9 Nov 2026');
@@ -382,7 +400,7 @@ describe('aboutRows', () => {
 
   it('shows no "time limit" or bracketed reference in any produced text', () => {
     const texts = [
-      ...aboutRows(provenance, 'TIME_LIMIT'),
+      ...aboutRows(provenance, 'TIME_LIMIT', 'day'),
       ...solverRows(
         { solverStatusName: 'TIME_LIMIT', numbers: { time_limit_reached: num(1) } },
         1,

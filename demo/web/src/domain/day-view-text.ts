@@ -451,21 +451,6 @@ export function modalTableHeaders(letter: string): readonly string[] {
   ];
 }
 
-/**
- * The words and figures § S-3 "Never on this screen" forbids (PRD § 4.3 F, AC-10), lower case:
- * the view's tests read its whole text against them.
- */
-export const NEVER_ON_THIS_SCREEN = [
-  'peak',
-  'rush hour',
-  'demand curve',
-  'per km',
-  'objective',
-  'time limit',
-  'carried over',
-  'weekday',
-] as const;
-
 // ---- level 2 (story h3-4) ---------------------------------------------------------------------------
 
 export const DAY_MODAL_TITLE = 'Modal split over the day';

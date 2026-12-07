@@ -1141,7 +1141,7 @@ def test_a_slot_rerun_as_the_latest_run_leaves_the_priced_slot_its_result_on_pos
     assert (result.slot.time, result.provenance.run_id) == (SLOT, day_run.id)
     compared = read.compare.execute([version, other], SLOT).versions
     assert {item.version.id for item in compared} == {version, other}
-    assert read.mark.execute(version).slot_id == f"{version}.{SLOT}"
+    assert read.mark.execute(version, SLOT).slot_id == f"{version}.{SLOT}"
 
 
 def test_a_day_run_cancelled_after_a_slot_ended_leaves_that_slot_its_result_on_postgres(
@@ -1182,7 +1182,7 @@ def test_a_day_run_cancelled_after_a_slot_ended_leaves_that_slot_its_result_on_p
     assert (state.state, state.slots_priced, state.slots_total) == ("result", 1, 2)
     read = readers(rig)
     assert read.result.execute(version).provenance.run_id == day_run.id
-    assert read.mark.execute(version).slot_id == f"{version}.{SLOT}"
+    assert read.mark.execute(version, SLOT).slot_id == f"{version}.{SLOT}"
 
 
 def test_a_version_with_no_priced_slot_has_no_result_on_postgres(rig: Rig) -> None:

@@ -160,7 +160,7 @@ describe('rules', () => {
         { name: 'lowest bikes', value: -0.2, unit: 'share of docks' },
         { name: 'highest bikes', value: 1.5, unit: 'share of docks' },
       ),
-    ).toBe('Bikes at 08:00: between 0 and 100 % of docks: now -20 % against 150 %');
+    ).toBe('Bikes at the stations: between 0 and 100 % of docks: now -20 % against 150 %');
     expect(
       line(
         'travellers_lowest_not_above_highest',
@@ -184,7 +184,7 @@ describe('rules', () => {
         { name: 'highest parking time', value: 5, unit: 'min' },
       ),
     ).toBe(
-      'Bikes at 08:00 and car parking search: lowest is not above highest: now 6 min against 5 min',
+      'Bikes at the stations and car parking search: lowest is not above highest: now 6 min against 5 min',
     );
     expect(
       line(

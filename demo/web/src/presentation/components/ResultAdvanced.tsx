@@ -26,6 +26,7 @@ import {
 } from '../../domain/advanced-text';
 import { bikeOptionsOffered } from '../../domain/hub-pair-table';
 import type { HubPairResult, PricingResult, StoredSimulation } from '../../domain/pricing-result';
+import type { PricingOrigin } from '../../domain/pricing-version';
 import { SourceTag } from './SourceTag';
 import styles from './ResultAdvanced.module.css';
 
@@ -37,6 +38,8 @@ interface ResultAdvancedProps {
   readonly hubPairResults: readonly HubPairResult[] | null;
   /** Every stored simulation of the version; null while not read. */
   readonly stored: readonly StoredSimulation[] | null;
+  /** How the version was priced: it words how the routes were asked (default a day). */
+  readonly origin?: PricingOrigin;
 }
 
 function Rows({ rows }: { readonly rows: readonly AdvancedRow[] }) {
@@ -94,6 +97,7 @@ export function ResultAdvanced({
   hubPairs,
   hubPairResults,
   stored,
+  origin = 'day',
 }: ResultAdvancedProps) {
   const { advanced, simulations, provenance } = result;
   const objective = objectiveRows(advanced);
@@ -142,7 +146,7 @@ export function ResultAdvanced({
         {result.coefficients !== null && <Rows rows={coefficientRows(result.coefficients)} />}
       </Group>
       <Group heading={ABOUT_HEADING}>
-        <Rows rows={aboutRows(provenance, advanced.solverStatusName)} />
+        <Rows rows={aboutRows(provenance, advanced.solverStatusName, origin)} />
       </Group>
     </section>
   );

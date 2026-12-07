@@ -202,7 +202,7 @@ describe('DraftForm · the edit form', () => {
     expect(input('Travellers per hub pair, lowest')).toHaveValue('10');
     expect(input('Travellers per hub pair, highest')).toHaveValue('70');
     // The package keeps a share of docks: the form writes it in percent.
-    expect(input('Bikes at 08:00, highest')).toHaveValue('100');
+    expect(input('Bikes at the stations, highest')).toHaveValue('100');
     expect(screen.getAllByText('% of docks')).toHaveLength(2);
     expect(input('Random seed')).toHaveValue('42');
     expect(button('Save and build')).toBeInTheDocument();
@@ -442,8 +442,8 @@ describe('DraftForm · autosave', () => {
 
     await user.clear(input('Radius'));
     await user.type(input('Radius'), '3.5');
-    await user.clear(input('Bikes at 08:00, highest'));
-    await user.type(input('Bikes at 08:00, highest'), '80');
+    await user.clear(input('Bikes at the stations, highest'));
+    await user.type(input('Bikes at the stations, highest'), '80');
     await act(async () => {
       await vi.advanceTimersByTimeAsync(500);
     });

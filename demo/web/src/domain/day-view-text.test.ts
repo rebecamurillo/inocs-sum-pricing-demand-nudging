@@ -20,7 +20,6 @@ import {
   DAY_MODAL_TITLE,
   DAY_NOTE,
   DAY_VIEW_TITLE,
-  NEVER_ON_THIS_SCREEN,
   NOT_COMPUTED_YET,
   RELIABILITY_HEADING,
   SLOT_BY_SLOT_HEADERS,
@@ -59,6 +58,18 @@ import {
   stationsTableRows,
 } from './day-view-text';
 import { pricingBreadcrumb } from './pricing-goals-text';
+
+/** The words and figures § S-3 "Never on this screen" forbids (PRD § 4.3 F, AC-10), lower case. */
+const NEVER_ON_THIS_SCREEN = [
+  'peak',
+  'rush hour',
+  'demand curve',
+  'per km',
+  'objective',
+  'time limit',
+  'carried over',
+  'weekday',
+] as const;
 
 // ---- a day as `GET …/day` answers it (the domain's tests build their own; the fakes live in application) ----
 
@@ -527,16 +538,6 @@ describe('never on this screen', () => {
     for (const word of NEVER_ON_THIS_SCREEN) {
       expect(texts.toLowerCase()).not.toContain(word);
     }
-    expect(NEVER_ON_THIS_SCREEN).toEqual([
-      'peak',
-      'rush hour',
-      'demand curve',
-      'per km',
-      'objective',
-      'time limit',
-      'carried over',
-      'weekday',
-    ]);
   });
 });
 

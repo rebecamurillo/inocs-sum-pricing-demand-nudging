@@ -517,6 +517,7 @@ function ResultCard({
           hubPairs={hubPairsWithRoutes}
           hubPairResults={hubPairs}
           stored={stored}
+          origin={version.origin}
         />
       )}
       <PackageMetricsTable metrics={result.advanced.packageMetrics} />

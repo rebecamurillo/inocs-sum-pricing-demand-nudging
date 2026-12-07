@@ -6,8 +6,6 @@ import type { StepName } from './city-instance';
 import type { Run, RunStep } from './run';
 import { failureReason, formatDuration, STEP_NAMES } from './run-text';
 
-export const PRICING_RUN_BRIEF =
-  'The pricing model is setting the bike prices for Monday 08:00–09:00; then the travellers are simulated.';
 export const RESULT_OPENS = 'The result opens when both steps are done.';
 export const CONTINUES =
   'It continues if you open another page, and you can queue another version meanwhile.';

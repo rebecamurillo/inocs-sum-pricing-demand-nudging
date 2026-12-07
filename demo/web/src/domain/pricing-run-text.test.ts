@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import * as pricingRunText from './pricing-run-text';
 import {
-  PRICING_RUN_BRIEF,
   RESULT_OPENS,
   CONTINUES,
   RUNNING_LABEL,
@@ -74,10 +74,8 @@ const step = (overrides: Partial<RunStep>): RunStep => ({
 });
 
 describe('the fixed sentences', () => {
-  it('writes the brief, the closing lines and the bar', () => {
-    expect(PRICING_RUN_BRIEF).toBe(
-      'The pricing model is setting the bike prices for Monday 08:00–09:00; then the travellers are simulated.',
-    );
+  it('writes the closing lines and the bar, and no brief naming a fixed period', () => {
+    expect('PRICING_RUN_BRIEF' in pricingRunText).toBe(false);
     expect(RESULT_OPENS).toBe('The result opens when both steps are done.');
     expect(CONTINUES).toBe(
       'It continues if you open another page, and you can queue another version meanwhile.',

@@ -190,12 +190,13 @@ The maintainer replaces it by `EN-Co-Funded-by-the-EU_POS-1.png` and updates the
 
 ## The showcase
 
-`PUT /api/v1/showcase` with `{"pricing_version_id": "...", "period_id": "..."}` (the period is
-optional) marks one finished pricing version and period as the showcase, replacing an earlier
-mark; `409 no_result` when the version has no result or does not price the period. `GET
-/api/v1/showcase` answers what Home draws: the marked version's id and period, its instance
+`PUT /api/v1/showcase` with `{"pricing_version_id": "...", "slot": "HHMM"}` (the slot is
+required; a missing one is `422`) marks one finished pricing version and slot as the showcase,
+replacing an earlier mark; `409 no_result` when the version has no result at that slot (it is
+never replaced by another), `422 slot_unknown` when the slot is not one of the version's. `GET
+/api/v1/showcase` answers what Home draws: the marked version's id and slot, its instance
 version's name, its letter, the headline numbers of its result, the scope (data set, city,
-radius, period label), the car share simulated with the flat price and with the version's prices
+radius), the car share simulated with the flat price and with the version's prices
 and their difference in points, the flat price, the simulation rule with `rule_current`, the study
 circle, the hubs and, per hub pair with bike rides, its two hub centres, mean bike price and bike
 rides (each number `{value, unit, source, group}`), or `404 no_showcase`. The Lab's

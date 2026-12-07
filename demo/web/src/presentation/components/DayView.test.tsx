@@ -17,10 +17,21 @@ import { fakeRunGateway } from '../../application/ports/fake-run-gateway';
 import type { Gateways } from '../../application/ports/gateways';
 import type { Day } from '../../domain/day';
 import type { HubPairSlotPrices } from '../../domain/hub-pair-slot-table';
-import { NEVER_ON_THIS_SCREEN } from '../../domain/day-view-text';
 import { GatewaysProvider } from '../hooks/gateways';
 import { useLabRoute } from '../hooks/useHashRoute';
 import { DayView } from './DayView';
+
+/** The words and figures § S-3 "Never on this screen" forbids (PRD § 4.3 F, AC-10), lower case. */
+const NEVER_ON_THIS_SCREEN = [
+  'peak',
+  'rush hour',
+  'demand curve',
+  'per km',
+  'objective',
+  'time limit',
+  'carried over',
+  'weekday',
+] as const;
 
 afterEach(() => {
   window.location.hash = '';

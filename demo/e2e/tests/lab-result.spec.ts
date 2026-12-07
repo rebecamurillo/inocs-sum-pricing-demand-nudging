@@ -427,7 +427,7 @@ test.describe('Result', () => {
       ),
     );
     await expect(cell(about, 'Timetable')).toHaveText(
-      /^tpg · valid .+ to .+ · routes planned for /,
+      /^tpg · valid .+ to .+ · .+, routes asked as /,
     );
     await expect(cell(about, 'Bike stations')).toHaveText(
       new RegExp(

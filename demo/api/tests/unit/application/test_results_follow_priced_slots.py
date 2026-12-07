@@ -148,7 +148,7 @@ def test_a_slot_rerun_as_the_latest_run_leaves_the_priced_slot_its_result(
     comparison = rig.compare.execute([version, other], PRICED)
     # Compared in letter order: `other` was created first.
     assert [item.version.id for item in comparison.versions] == [other, version]
-    mark = rig.mark.execute(version)
+    mark = rig.mark.execute(version, PRICED)
     assert mark.slot_id == f"{version}.{PRICED}"
     assert rig.get_showcase.execute().mark == mark
     assert rig.hub_pairs.execute(version, None)[0].slot.time == PRICED
@@ -200,7 +200,7 @@ def test_a_day_run_cancelled_after_a_slot_ended_leaves_that_slot_its_result(
     assert result.provenance.run_id == day_run.id
     compared = rig.compare.execute([version, other], PRICED).versions
     assert [item.version.id for item in compared] == [other, version]
-    mark = rig.mark.execute(version)
+    mark = rig.mark.execute(version, PRICED)
     assert mark.slot_id == f"{version}.{PRICED}"
     assert rig.get_showcase.execute().mark == mark
 

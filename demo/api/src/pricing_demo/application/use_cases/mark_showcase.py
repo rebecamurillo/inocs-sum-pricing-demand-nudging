@@ -5,16 +5,17 @@ from pricing_demo.domain.pricing_versions import NoResult, ResultNotFound
 
 
 class MarkShowcase:
-    """Makes a finished pricing version and slot the showcase. The slot is read by the one slot
-    parser and never replaced by another: refused (`NoResult`) for a version without a result
-    or a slot without one, `SlotUnknown` for a key that names no slot of the version."""
+    """Makes a finished pricing version and the slot it names the showcase. The slot is
+    required, read by the one slot parser and never replaced by another: refused (`NoResult`)
+    for a version without a result or a slot without one, `SlotUnknown` for a key that names
+    no slot of the version."""
 
     def __init__(self, lookup: ResultLookup, showcase: Showcase, clock: Clock) -> None:
         self._lookup = lookup
         self._showcase = showcase
         self._clock = clock
 
-    def execute(self, version_id: str, slot: str | None = None) -> ShowcaseMark:
+    def execute(self, version_id: str, slot: str) -> ShowcaseMark:
         try:
             found = self._lookup.find_exact(version_id, slot)
         except ResultNotFound as error:

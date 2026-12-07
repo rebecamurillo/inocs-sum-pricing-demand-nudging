@@ -73,8 +73,8 @@ export const PARAMETER_LABELS: Readonly<Record<ParameterName, string>> = {
   min_demand: 'Travellers per hub pair, lowest',
   max_demand: 'Travellers per hub pair, highest',
   fixed_capacity: 'Docks per station',
-  min_inventory_pct: 'Bikes at 08:00, lowest',
-  max_inventory_pct: 'Bikes at 08:00, highest',
+  min_inventory_pct: 'Bikes at the stations, lowest',
+  max_inventory_pct: 'Bikes at the stations, highest',
   min_park_time_min: 'Car parking search, lowest',
   max_park_time_min: 'Car parking search, highest',
   seed: 'Random seed',
@@ -148,8 +148,8 @@ export const FIELD_INPUTS: Readonly<Record<string, readonly DraftInput[]>> = {
   ],
   fixed_capacity: [{ param: 'fixed_capacity', label: 'Docks per station', unit: null }],
   'min_inventory_pct · max_inventory_pct': [
-    { param: 'min_inventory_pct', label: 'Bikes at 08:00, lowest', unit: '% of docks' },
-    { param: 'max_inventory_pct', label: 'Bikes at 08:00, highest', unit: '% of docks' },
+    { param: 'min_inventory_pct', label: 'Bikes at the stations, lowest', unit: '% of docks' },
+    { param: 'max_inventory_pct', label: 'Bikes at the stations, highest', unit: '% of docks' },
   ],
   'min_park_time_min · max_park_time_min': [
     { param: 'min_park_time_min', label: 'Car parking search, lowest', unit: 'min' },
@@ -178,12 +178,12 @@ export const RULE_TEXTS: Readonly<Record<string, string>> = {
   min_trip_distance_above_grouping: 'Minimum trip distance is greater than the grouping distance',
   radius_1_to_5_km: 'Radius between 1 and 5 km',
   travellers_lowest_not_above_highest: 'Travellers per hub pair: lowest is not above highest',
-  bikes_0_to_100_pct: 'Bikes at 08:00: between 0 and 100 % of docks',
+  bikes_0_to_100_pct: 'Bikes at the stations: between 0 and 100 % of docks',
   centre_inside_area: 'The centre is inside the area of the Geneva data',
   routing_date_inside_timetable: 'Routing date inside the timetable',
   docks_at_least_1: 'Docks per station: at least 1',
   bikes_and_parking_lowest_not_above_highest:
-    'Bikes at 08:00 and car parking search: lowest is not above highest',
+    'Bikes at the stations and car parking search: lowest is not above highest',
   seed_whole_number: 'Random seed: a whole number, 0 or more',
   grouping_above_0_margin_0_or_more: 'Grouping distance above 0; outline margin 0 or more',
 };

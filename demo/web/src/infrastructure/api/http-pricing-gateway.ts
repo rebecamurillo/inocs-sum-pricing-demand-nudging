@@ -703,11 +703,7 @@ export class HttpPricingGateway implements PricingGateway {
 
   async setShowcase(pricingVersionId: string, slot: string): Promise<void> {
     const path = `${apiRoot}/showcase`;
-    // The request field keeps its name until it is renamed `slot`; it takes the slot's HHMM.
-    const answer = await this.call('PUT', path, {
-      pricing_version_id: pricingVersionId,
-      period_id: slot,
-    });
+    const answer = await this.call('PUT', path, { pricing_version_id: pricingVersionId, slot });
     if (answer.status < 200 || answer.status > 299) {
       throw unexpected(answer.status, answer.body, path);
     }
