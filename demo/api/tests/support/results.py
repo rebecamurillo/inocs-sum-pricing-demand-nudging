@@ -51,17 +51,17 @@ class ResultRig(PricingRig):
             base.status,
             base.read_model,
         )
+        # The day of a version, under the rule `current_rule` sets.
+        self.day = GetDay(
+            base.pricing, base.status, base.slot_summaries, base.runs, base.solves, base.builds
+        )
         self.compare = ComparePricingVersions(
-            base.pricing, self.result, base.solves, base.instances, self.lookup
+            base.pricing, self.result, base.solves, base.instances, self.lookup, self.day
         )
         self.hub_pairs = ListHubPairResults(
             self.lookup, base.solves, base.artifacts, base.read_model
         )
         self.hubs = ListHubResults(self.lookup, base.artifacts, base.read_model)
-        # The day of a version, under the rule `current_rule` sets.
-        self.day = GetDay(
-            base.pricing, base.status, base.slot_summaries, base.runs, base.solves, base.builds
-        )
         self.hub_pair_slot_prices = ListHubPairSlotPrices(
             base.pricing,
             base.runs,

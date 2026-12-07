@@ -313,3 +313,46 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* S-5: versions on different dates, the link without a slot, a version without the slot. */
+.datesNote,
+.noSlotLine {
+  margin: 0 0 0.5rem;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.9em;
+  border-radius: 10px;
+}
+
+.datesNote {
+  background: #fff3cf;
+}
+
+.noSlotLine {
+  background: var(--blue-tint);
+}
+
+.noSlot {
+  margin: 0.75rem 0 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+}
+
+.noSlotTitle {
+  margin: 0;
+  font-size: 1em;
+}
+
+.noSlotText {
+  margin: 0.25rem 0;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.9em;
+  background: var(--blue-tint);
+  border-radius: 10px;
+}
+
+.noSlotActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

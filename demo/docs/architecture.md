@@ -580,18 +580,28 @@ solve's quality, the objective's terms and the package summary (`advanced.packag
 metric of `domain/package_metrics.py` in the notebook's order) are in the advanced group only.
 
 `GET /api/v1/comparisons?pricing_versions=a,b[,c,d]&period=` (`ComparePricingVersions`) puts two to
-four finished versions of one instance version side by side at one slot. It checks, in this order,
-the count (`VersionCountOutOfRange`, `422 version_count_out_of_range`), that each id exists
-(`404`), that the versions share an instance version (`DifferentInstances`, `409
-different_instances`), that `period` names a slot of every version (`422 slot_unknown`; each
-version reads a legacy key as above) and that each has a result there (`409 no_result`, never a
-fallback per version). Without `period` it compares the earliest `HHMM` with a result in every
-version (`slot_defaulted`), `409 no_result` when there is none. Nothing is stored: the
-rows, the best values, the flat references (one per flat simulation key and cost of one ride:
-two references may read the same stored flat simulation, each with its profit computed from its
-own cost), the identical-solve
-groups and the per-pair and per-hub differences are computed in `domain/comparison.py` from the
-stored results on each request.
+four finished versions of one instance version side by side at one time of day, across dates and
+slot grids. It checks, in this order, the count (`VersionCountOutOfRange`, `422
+version_count_out_of_range`), that each id exists (`404`), that the versions share an instance
+version (`DifferentInstances`, `409 different_instances`), that each has a priced slot
+(`lookup.priced_times`; `409 no_result`) and the time asked: a well-formed `HHMM` is read in every
+version, whether or not it is a slot of it; a legacy key (`mon-08` or the period id) reads `0830`
+in every version (`slot_resolved_from_legacy`) when one of them has the origin `one_period`
+(the slot parser `parse_slot` of that version); anything else is `422 slot_unknown`. Without
+`period` it compares the earliest priced slot time among the versions (`slot_defaulted`). Each
+version is read once through `GetDay` (the reading of a version's day, never a second one): its
+`slot_present`, its `slot_state` (`priced` for a `summarised` or `not_summarised` slot, else
+`not_priced`), its `nearest_slots` (`nearest_slots` of `domain/comparison.py`: the latest priced
+slot before the time and the earliest after it) and its `day_line` (every slot, `priced` with the
+slot summary's mean bike price, `not_summarised` or `not_priced`). Only the versions priced at the
+time enter the table: their results (`ResultLookup.find_exact`), rows, best values, flat references
+(one per flat simulation key and cost of one ride: two references may read the same stored flat
+simulation, each with its profit computed from its own cost) and identical-solve groups; the
+per-pair and per-hub differences are those of the last two of them, none (and
+`pair_differences.a`, `.b` null) with fewer than two. A version without the time, or not pricing
+it, is never refused for it; a time no version prices answers every version with an empty table.
+Nothing is stored: all of it is computed in `domain/comparison.py` from the stored results on each
+request.
 
 ### The traveller view's reads
 
@@ -992,8 +1002,10 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   only when a followed run changes state): {p} is its pair count, "—" while it is read or when the
   read fails, and the panel shows that same answer, or its loading or error line, on every open.
   These tables keep 13 slots at 1024 px, their cells wrapping between words, and scroll sideways
-  inside their box above that (25 slots, or 13 with Aa). The card's foot has one action, "Open
-  {slot} · results per time slot", which opens the selected slot's result route. Every string of
+  inside their box above that (25 slots, or 13 with Aa). The card's foot has two actions, "Open
+  {slot} · results per time slot", which opens the selected slot's result route, and "Compare
+  versions →", which opens Compare with this version picked at the selected slot (L-4's off state
+  with fewer than two finished versions). Every string of
   these parts is a pure function of `domain/day-view-text.ts`.
 - Reading the result (L-3). `GET /pricing-versions/{id}/result` is read through
   `PricingGateway.result` (`null` on the API's 404 `no_result`; `HttpPricingGateway` maps the
@@ -1074,6 +1086,19 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   it shows is the view's: the result's `slot` (the same `usePricingResult` query), the S-3 chart's
   `selectedSlot`, or the comparison's `slot`. Choosing writes the route's `period` through
   `navigate`, so reload and back keep it; L-1, L-2, the traveller view and Home have none.
+- Comparing versions at a slot (S-5). The pills name each version's date ("✓ C · Tue 11 Mar
+  2025"), a note names the dates when they differ, and the scope line keeps the date only when the
+  versions share one. `CompareDayLines` draws, above the insight title, one step line per version
+  on clock time from its `dayLine` (a slot not priced, not summarised or over no ride is a break,
+  never a zero; last slots as dots; each line labelled "{letter} · {date}"), the flat prices
+  dashed and the selector's slot as a green line, with its Table view; above 25 slot times it
+  scrolls sideways with that line in view. The table, the bars and the insight title ("At
+  {slot}, …") read only the versions priced at the slot (`pricedVersions`); with fewer than two
+  there is no title, no differences and no `CompareMap`. A version without a column gets a panel
+  under the table, in letter order: "No slot at {time} in Version {x}: …" with "Compare at" its
+  nearest slots (`?period=` through the route), or "{time} is not priced in Version {x}.". A link
+  without `?period=` says which slot it shows (`slotDefaulted`). Results for full day (S-3) ends
+  with "Compare versions →" after its open-slot action, at the selected slot.
 - Comparing versions (L-4). The route `#/lab/{instance version}/compare/{letters}` is a view,
   `CompareView`, built from one `GET /comparisons` answer: `PricingGateway.compare` (the HTTP
   adapter maps the generated `ComparisonResponse` to `domain/comparison.ts`; the fake builds the

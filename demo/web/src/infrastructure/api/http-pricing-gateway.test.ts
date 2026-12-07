@@ -817,7 +817,24 @@ describe('HttpPricingGateway', () => {
           id: 'geneva-3km.v1.A',
           letter: 'A',
           name: 'Cheap',
+          origin: 'day',
+          day: { date: '2025-03-11', from: '0700', to: '0900', every: 60 },
+          date: '2025-03-11',
           goals: { flat_price_per_ride_chf: number(1, 'chf', 'input') },
+          slot_present: true,
+          slot_state: 'priced',
+          slot_level: 150,
+          nearest_slots: { before: '0700', after: null },
+          day_line: [
+            {
+              slot: '0700',
+              is_last: false,
+              state: 'priced',
+              mean_bike_price: number(1.25, 'chf_per_bike_leg', 'derived'),
+            },
+            { slot: '0800', is_last: false, state: 'not_priced', mean_bike_price: null },
+            { slot: '0900', is_last: true, state: 'not_summarised', mean_bike_price: null },
+          ],
           flat_reference: 'flat-1',
           model_split: {},
           package: { commit: 'abcdef0123456', fingerprint: 'fp' },
@@ -832,6 +849,25 @@ describe('HttpPricingGateway', () => {
             },
           ],
           solve_key: 'solve-a',
+        },
+        {
+          id: 'geneva-3km.v1.B',
+          letter: 'B',
+          name: 'Saturday',
+          origin: 'one_period',
+          day: { date: '2025-03-15', from: '0830', to: '0830', every: 60 },
+          date: '2025-03-15',
+          goals: { flat_price_per_ride_chf: number(1, 'chf', 'input') },
+          slot_present: false,
+          slot_state: null,
+          slot_level: null,
+          nearest_slots: { before: null, after: '0830' },
+          day_line: [],
+          flat_reference: null,
+          model_split: null,
+          package: null,
+          simulations: [],
+          solve_key: null,
         },
       ],
       flat_references: [
@@ -918,12 +954,44 @@ describe('HttpPricingGateway', () => {
         '/api/v1/comparisons?pricing_versions=geneva-3km.v1.A,geneva-3km.v1.B&period=0830',
       );
       expect(found.instanceVersion.name).toBe('Geneva 3 km v1');
-      expect([found.slot, found.date]).toEqual(['0830', '2025-03-10']);
+      expect([found.slot, found.date, found.slotDefaulted]).toEqual(['0830', '2025-03-10', false]);
       expect(found.versions[0]).toMatchObject({
         letter: 'A',
+        origin: 'day',
+        date: '2025-03-11',
+        every: 60,
+        slotPresent: true,
+        slotState: 'priced',
+        levelPercent: 150,
+        nearestSlots: { before: '0700', after: null },
         flatReference: 'flat-1',
         packageCommit: 'abcdef0123456',
+        packageFingerprint: 'fp',
         simulations: [{ priceScheme: 'flat', ruleCurrent: false, ruleVersion: 1 }],
+      });
+      expect(found.versions[0]?.dayLine).toEqual([
+        {
+          slot: '0700',
+          isLast: false,
+          state: 'priced',
+          meanBikePrice: number(1.25, 'chf_per_bike_leg', 'derived'),
+        },
+        { slot: '0800', isLast: false, state: 'not_priced', meanBikePrice: null },
+        { slot: '0900', isLast: true, state: 'not_summarised', meanBikePrice: null },
+      ]);
+      expect(found.versions[1]).toMatchObject({
+        letter: 'B',
+        origin: 'one_period',
+        date: '2025-03-15',
+        slotPresent: false,
+        slotState: null,
+        levelPercent: null,
+        nearestSlots: { before: null, after: '0830' },
+        flatReference: null,
+        packageCommit: null,
+        packageFingerprint: null,
+        simulations: [],
+        solveKey: null,
       });
       expect(found.flatReferences[0]).toEqual({
         id: 'flat-1',
@@ -961,6 +1029,23 @@ describe('HttpPricingGateway', () => {
         priceDifference: null,
         priceBMinusFlat: null,
       });
+    });
+
+    it('maps null pair-difference letters to a and b null, with no pairs', async () => {
+      const one = {
+        ...comparison,
+        slot_defaulted: true,
+        pair_differences: { a: null, b: null, pairs: [] },
+        hub_differences: [],
+      };
+
+      const found = await new HttpPricingGateway(answering(200, one)).compare(
+        ['geneva-3km.v1.A', 'geneva-3km.v1.B'],
+        null,
+      );
+
+      expect(found.pairDifferences).toEqual({ a: null, b: null, pairs: [] });
+      expect(found.slotDefaulted).toBe(true);
     });
 
     it('leaves the period out when none is given and throws the API problem otherwise', async () => {

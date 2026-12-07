@@ -4,7 +4,9 @@ import {
   initialLetters,
   olderRuleOf,
   packageCommits,
+  pricedVersions,
   topPairDifferences,
+  versionsWithoutSlot,
   type ComparedVersion,
   type Comparison,
   type ComparisonColumn,
@@ -21,16 +23,22 @@ import {
   buildsNotice,
   columnLabel,
   columnShares,
+  compareAtLabel,
+  compareNoSlotLine,
   compareScopeLine,
+  differentDatesNote,
   flatColumnHeader,
   flatPill,
   insightTitle,
+  noSlotSentence,
+  notPricedSentence,
   olderRuleNotice,
   olderRuleSuffix,
   pillLabel,
   sharesSummary,
   simulateLetterAgain,
   tableGroups,
+  versionHeader,
   type CompareMeasure,
   type TableCell,
 } from '../../domain/comparison-text';
@@ -41,7 +49,7 @@ import {
   simulationOffReason,
   STORED_RESULTS_STAY,
 } from '../../domain/older-rule-text';
-import { NEW_PRICING_VERSION, pricingVersionName } from '../../domain/pricing-goals-text';
+import { NEW_PRICING_VERSION } from '../../domain/pricing-goals-text';
 import { compareRoute, type LabRoute } from '../../domain/route';
 import { elapsedSeconds, queuedSentence, subjectName } from '../../domain/run-text';
 import { PLACEHOLDER_SENTENCE, THREE_MODES_SENTENCE } from '../../domain/result-text';
@@ -58,12 +66,12 @@ import {
 import { saveTextFile } from '../download';
 import { useActiveRuns, useNow } from '../hooks/useRuns';
 import { useSystemStatus } from '../hooks/useSystemStatus';
+import { CompareDayLines } from './CompareDayLines';
 import { CompareDifferences } from './CompareDifferences';
 import { CompareMap } from './CompareMap';
 import { LoadingCard } from './LoadingCard';
 import { Legend, BarList, StackedBar } from './StackedBars';
 import { SourceTag } from './SourceTag';
-import { slotLabel } from '../../domain/slot-text';
 import styles from './CompareView.module.css';
 
 const NO_HUBS: readonly InstanceHub[] = [];
@@ -177,13 +185,65 @@ function Cell({ cell }: { cell: TableCell }) {
   );
 }
 
+/**
+ * A version without a column at the slot: "No slot at 07:30 in Version C: …" with "Compare at"
+ * its nearest slots, or "09:00 is not priced in Version C.".
+ */
+function NoSlotPanel({
+  version,
+  slot,
+  onCompareAt,
+}: {
+  readonly version: ComparedVersion;
+  readonly slot: string;
+  readonly onCompareAt: (slot: string) => void;
+}) {
+  const nearest = [version.nearestSlots.before, version.nearestSlots.after].flatMap((item) =>
+    item === null ? [] : [item],
+  );
+  return (
+    <section
+      className={styles.noSlot}
+      aria-label={pillLabel(version.letter, version.date, false)}
+      data-testid={`no-slot-${version.letter}`}
+    >
+      <h3 className={styles.noSlotTitle}>{pillLabel(version.letter, version.date, false)}</h3>
+      {version.slotPresent ? (
+        <p className={styles.noSlotText}>{notPricedSentence(slot, version.letter)}</p>
+      ) : (
+        <>
+          <p className={styles.noSlotText}>
+            {noSlotSentence(slot, version.letter, version.every, version.nearestSlots)}
+          </p>
+          <div className={styles.noSlotActions}>
+            {nearest.map((time) => (
+              <button
+                key={time}
+                type="button"
+                className={styles.secondary}
+                onClick={() => {
+                  onCompareAt(time);
+                }}
+              >
+                {compareAtLabel(time)}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 interface CardProps {
   readonly comparison: Comparison;
-  readonly versions: readonly { letter: string; name: string }[];
+  readonly versions: readonly { letter: string; date: string | null }[];
   readonly ticked: readonly string[];
   readonly advancedView: boolean;
   readonly onAdvancedView: (on: boolean) => void;
   readonly onToggle: (letter: string) => void;
+  /** "Compare at {time}": writes `?period={HHMM}` as the selector does. */
+  readonly onCompareAt: (slot: string) => void;
   /** The instance version's study circle and hubs, which the map and the difference table read. */
   /** Null when the instance version could not be read: the map then draws nothing. */
   readonly circle: { readonly centre: GeoPoint; readonly radiusM: number } | null;
@@ -202,6 +262,7 @@ function CompareCard({
   advancedView,
   onAdvancedView,
   onToggle,
+  onCompareAt,
   circle,
   hubs,
   measure,
@@ -233,6 +294,9 @@ function CompareCard({
   });
   const full = ticked.length >= 4;
   const least = ticked.length <= 2;
+  const priced = pricedVersions(comparison).length;
+  const datesNote = differentDatesNote(comparison.versions);
+  const { a, b } = comparison.pairDifferences;
 
   return (
     <div className={styles.view}>
@@ -252,7 +316,7 @@ function CompareCard({
                   onToggle(item.letter);
                 }}
               >
-                {pillLabel(item.letter, item.name, on)}
+                {pillLabel(item.letter, item.date, on)}
               </button>
             </li>
           );
@@ -264,11 +328,18 @@ function CompareCard({
         ))}
       </ul>
 
+      {datesNote !== null && (
+        <p className={styles.datesNote} role="note">
+          {datesNote}
+        </p>
+      )}
+
       <div className={styles.scopeRow}>
         <p className={styles.scope}>
           {compareScopeLine(
             comparison.instanceVersion.name,
-            slotLabel(comparison.date, comparison.slot),
+            comparison.versions.map((version) => version.date),
+            comparison.slot,
           )}
         </p>
         <button
@@ -297,149 +368,171 @@ function CompareCard({
         );
       })}
 
-      <section className={styles.group} data-testid="simulation-bars">
-        <div className={styles.tagRow}>
-          <SourceTag kind="simulation" />
-          <p className={styles.source}>
-            {SIMULATION_SOURCE}
-            {suffix}
-          </p>
-        </div>
-        <h2 className={styles.insight}>{insightTitle(comparison)}</h2>
-        <BarList label={BARS_TITLE} className={styles.bars}>
-          {bars.map(({ column, shares }) => (
-            <StackedBar
-              key={column.kind === 'flat' ? `flat-${column.reference.id}` : column.version.letter}
-              label={columnLabel(column, comparison.flatReferences)}
-              counts={{
-                car: 100 * shares.car,
-                ptOnly: 100 * shares.ptOnly,
-                ptBike: 100 * shares.ptBike,
-              }}
-              total={100}
-              summary={sharesSummary(shares)}
-              stale={isStale(column)}
-            />
-          ))}
-        </BarList>
-        <Legend />
-        <p className={styles.caption}>
-          {PLACEHOLDER_SENTENCE} {THREE_MODES_SENTENCE}
+      {comparison.slotDefaulted && (
+        <p className={styles.noSlotLine} role="note">
+          {compareNoSlotLine(comparison.slot)}
         </p>
-      </section>
+      )}
 
-      <div
-        className={styles.tableWrap}
-        role="region"
-        aria-label="Comparison of the versions"
-        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be reachable by keyboard
-        tabIndex={0}
-        data-testid="compare-table"
-      >
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th className={styles.rowLabel} scope="col">
-                <span className={styles.hidden}>Row</span>
-              </th>
-              {columns.map((column) => (
-                <th
-                  key={
-                    column.kind === 'flat' ? `flat-${column.reference.id}` : column.version.letter
-                  }
-                  scope="col"
-                  data-stale={isStale(column) ? '' : undefined}
-                  data-column={column.kind}
-                >
-                  {column.kind === 'flat'
-                    ? flatColumnHeader(column.reference, comparison.flatReferences)
-                    : `Version ${column.version.letter} · ${column.version.name}`}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          {groups.map((group) => (
-            <tbody key={group.name} data-group={group.name} data-testid={`group-${group.name}`}>
+      <CompareDayLines versions={comparison.versions} slot={comparison.slot} />
+
+      {priced > 0 && (
+        <section className={styles.group} data-testid="simulation-bars">
+          <div className={styles.tagRow}>
+            <SourceTag kind="simulation" />
+            <p className={styles.source}>
+              {SIMULATION_SOURCE}
+              {suffix}
+            </p>
+          </div>
+          {priced >= 2 && <h2 className={styles.insight}>{insightTitle(comparison)}</h2>}
+          <BarList label={BARS_TITLE} className={styles.bars}>
+            {bars.map(({ column, shares }) => (
+              <StackedBar
+                key={column.kind === 'flat' ? `flat-${column.reference.id}` : column.version.letter}
+                label={columnLabel(column, comparison.flatReferences)}
+                counts={{
+                  car: 100 * shares.car,
+                  ptOnly: 100 * shares.ptOnly,
+                  ptBike: 100 * shares.ptBike,
+                }}
+                total={100}
+                summary={sharesSummary(shares)}
+                stale={isStale(column)}
+              />
+            ))}
+          </BarList>
+          <Legend />
+          <p className={styles.caption}>
+            {PLACEHOLDER_SENTENCE} {THREE_MODES_SENTENCE}
+          </p>
+        </section>
+      )}
+
+      {priced > 0 && (
+        <div
+          className={styles.tableWrap}
+          role="region"
+          aria-label="Comparison of the versions"
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be reachable by keyboard
+          tabIndex={0}
+          data-testid="compare-table"
+        >
+          <table className={styles.table}>
+            <thead>
               <tr>
-                <th
-                  className={[styles.rowLabel, styles.groupHead].join(' ')}
-                  scope="rowgroup"
-                  data-testid={`group-head-${group.name}`}
-                >
-                  <span className={styles.tagRow}>
-                    {group.tag !== null && <SourceTag kind={group.tag} />}
-                    <span>{group.title}</span>
-                  </span>
-                  {group.source !== null && (
-                    <span className={styles.rowNote}>
-                      {group.source}
-                      {suffix}
-                    </span>
-                  )}
+                <th className={styles.rowLabel} scope="col">
+                  <span className={styles.hidden}>Row</span>
                 </th>
-                <td className={styles.groupFill} colSpan={columns.length} />
-              </tr>
-              {group.rows.map((row) => (
-                <tr key={row.key} data-row={row.key} data-testid={`row-${group.name}-${row.key}`}>
+                {columns.map((column) => (
                   <th
-                    className={styles.rowLabel}
-                    scope="row"
-                    data-testid={`row-label-${group.name}-${row.key}`}
+                    key={
+                      column.kind === 'flat' ? `flat-${column.reference.id}` : column.version.letter
+                    }
+                    scope="col"
+                    data-stale={isStale(column) ? '' : undefined}
+                    data-column={column.kind}
                   >
-                    {row.label}
-                    {row.tag !== null && (
-                      <>
-                        {' '}
-                        <SourceTag kind="model" />
-                      </>
-                    )}
-                    {row.note !== null && <span className={styles.rowNote}>{row.note}</span>}
+                    {column.kind === 'flat'
+                      ? flatColumnHeader(column.reference, comparison.flatReferences)
+                      : versionHeader(column.version.letter, column.version.date)}
                   </th>
-                  {row.cells.map((cell, at) => (
-                    <Cell key={at} cell={cell} />
-                  ))}
+                ))}
+              </tr>
+            </thead>
+            {groups.map((group) => (
+              <tbody key={group.name} data-group={group.name} data-testid={`group-${group.name}`}>
+                <tr>
+                  <th
+                    className={[styles.rowLabel, styles.groupHead].join(' ')}
+                    scope="rowgroup"
+                    data-testid={`group-head-${group.name}`}
+                  >
+                    <span className={styles.tagRow}>
+                      {group.tag !== null && <SourceTag kind={group.tag} />}
+                      <span>{group.title}</span>
+                    </span>
+                    {group.source !== null && (
+                      <span className={styles.rowNote}>
+                        {group.source}
+                        {suffix}
+                      </span>
+                    )}
+                  </th>
+                  <td className={styles.groupFill} colSpan={columns.length} />
                 </tr>
-              ))}
-            </tbody>
-          ))}
-        </table>
-      </div>
-      <p className={styles.caption}>{TABLE_CAPTION}</p>
+                {group.rows.map((row) => (
+                  <tr key={row.key} data-row={row.key} data-testid={`row-${group.name}-${row.key}`}>
+                    <th
+                      className={styles.rowLabel}
+                      scope="row"
+                      data-testid={`row-label-${group.name}-${row.key}`}
+                    >
+                      {row.label}
+                      {row.tag !== null && (
+                        <>
+                          {' '}
+                          <SourceTag kind="model" />
+                        </>
+                      )}
+                      {row.note !== null && <span className={styles.rowNote}>{row.note}</span>}
+                    </th>
+                    {row.cells.map((cell, at) => (
+                      <Cell key={at} cell={cell} />
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            ))}
+          </table>
+        </div>
+      )}
+      {priced > 0 && <p className={styles.caption}>{TABLE_CAPTION}</p>}
+      {versionsWithoutSlot(comparison).map((version) => (
+        <NoSlotPanel
+          key={version.letter}
+          version={version}
+          slot={comparison.slot}
+          onCompareAt={onCompareAt}
+        />
+      ))}
       <CompareDifferences
         comparison={comparison}
         hubLabels={hubLabels}
         shownPair={shownPair}
         onShowOnMap={setShownPair}
       />
-      {circle !== null && (
+      {circle !== null && a !== null && b !== null && (
         <CompareMap
           centre={circle.centre}
           radiusM={circle.radiusM}
           hubs={hubs}
           differences={comparison.hubDifferences}
-          a={comparison.pairDifferences.a}
-          b={comparison.pairDifferences.b}
+          a={a}
+          b={b}
           measure={measure}
           onMeasure={setMeasure}
           shownPair={shown}
         />
       )}
-      <div className={styles.actions}>
-        <span className={styles.note}>{SAME_BASIS_NOTE}</span>
-        <button
-          type="button"
-          className={styles.secondary}
-          onClick={() => {
-            saveTextFile(
-              comparisonCsvFileName(comparison),
-              buildComparisonCsv(comparison, advancedView),
-              'text/csv;charset=utf-8',
-            );
-          }}
-        >
-          {EXPORT_CSV}
-        </button>
-      </div>
+      {priced > 0 && (
+        <div className={styles.actions}>
+          <span className={styles.note}>{SAME_BASIS_NOTE}</span>
+          <button
+            type="button"
+            className={styles.secondary}
+            onClick={() => {
+              saveTextFile(
+                comparisonCsvFileName(comparison),
+                buildComparisonCsv(comparison, advancedView),
+                'text/csv;charset=utf-8',
+              );
+            }}
+          >
+            {EXPORT_CSV}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -524,7 +617,7 @@ export function CompareView(props: CompareViewProps) {
       : [...sorted, letter];
     onReplace(compareRoute(instance, next, period));
   };
-  const ab = `${comparison.data.pairDifferences.a},${comparison.data.pairDifferences.b}`;
+  const ab = [comparison.data.pairDifferences.a, comparison.data.pairDifferences.b].join(',');
   const card = (
     <CompareCard
       measure={measure}
@@ -534,11 +627,17 @@ export function CompareView(props: CompareViewProps) {
         setPicked(key === null ? null : { ab, key });
       }}
       comparison={comparison.data}
-      versions={finished.map((item) => ({ letter: item.letter, name: pricingVersionName(item) }))}
+      versions={finished.map((item) => ({
+        letter: item.letter,
+        date: item.day.date,
+      }))}
       ticked={sorted}
       advancedView={props.advancedView}
       onAdvancedView={props.onAdvancedView}
       onToggle={toggle}
+      onCompareAt={(slot) => {
+        onNavigate(compareRoute(instance, sorted, slot));
+      }}
       circle={
         view.data === undefined || view.data === null
           ? null

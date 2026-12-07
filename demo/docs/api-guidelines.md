@@ -115,9 +115,12 @@ Every error body is a problem document (RFC 9457, `application/problem+json`):
   `is_showcase` (409) refuses the deletion of the showcased pricing version, of its instance version and of its city instance (before `run_active` and `has_pricing_versions`); `no_showcase` (404)
   answers `GET /showcase` when none is marked. Neither has an extension member.
   `GET /comparisons` answers `409 different_instances` (the versions belong to different instance
-  versions), `409 no_result` (a version has no result; the three result routes answer `404`
-  instead) and `422 version_count_out_of_range` (fewer than two or more than four ids). None has
-  an extension member.
+  versions), `409 no_result` (a version has no priced slot; the three result routes answer `404`
+  instead), `422 version_count_out_of_range` (fewer than two or more than four ids) and `422
+  slot_unknown` (`period` is neither an `HHMM` nor the legacy key of a version priced as one
+  period). A well-formed `HHMM` that is not a slot of a version, or not priced in it, is never
+  refused: that version answers `slot_present: false` or `slot_state: "not_priced"`. None has an
+  extension member.
   A pricing version's day is refused, on `POST` and `PATCH`, with the first of `422
   time_not_allowed`, `every_not_allowed`, `to_not_after_from`, `slot_not_on_grid`,
   `level_not_allowed`, then (only when the request sets another date) the four 409 codes of the

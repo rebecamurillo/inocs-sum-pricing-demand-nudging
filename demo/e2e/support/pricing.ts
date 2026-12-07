@@ -362,6 +362,27 @@ export async function finishVersion(
 }
 
 /**
+ * Starts a draft with this `day` (its date, grid and slots) and runs it as it is to the end of
+ * its day run; the versions of two such calls can be on two dates and two slot grids.
+ */
+export async function finishVersionOn(
+  request: APIRequestContext,
+  instanceVersionId: string,
+  day: PricingDay,
+  name?: string,
+): Promise<CreatedPricingVersion> {
+  const created = await createPricingVersion(
+    request,
+    instanceVersionId,
+    name === undefined ? { day } : { name, day },
+  );
+  const queued = await request.post(`/api/v1/pricing-versions/${created.id}/runs`);
+  expect(queued.status()).toBe(202);
+  await waitForRun(request, ((await queued.json()) as { id: string }).id, 'succeeded');
+  return created;
+}
+
+/**
  * Gives a sealed version whose day is one slot at its data set's routing moment the origin
  * `one_period`, as the migration gives the versions priced before days (test control only).
  */

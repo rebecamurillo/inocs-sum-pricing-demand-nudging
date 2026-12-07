@@ -15,8 +15,8 @@ from pricing_demo.application.instance_version_view import BaselineView, Instanc
 from pricing_demo.application.pricing_version_view import PricingVersionView
 from pricing_demo.application.run_view import RunView
 from pricing_demo.application.use_cases.compare_pricing_versions import (
-    ComparedVersionView,
     Comparison,
+    VersionAtSlot,
 )
 from pricing_demo.application.use_cases.get_day import DaySlot, DayView
 from pricing_demo.application.use_cases.get_pricing_result import (
@@ -60,9 +60,11 @@ from pricing_demo.domain.city_instances import (
 from pricing_demo.domain.comparison import (
     ComparisonGroup,
     ComparisonRow,
+    DayLinePoint,
     FlatReference,
     HubDifference,
     PairDifference,
+    goal_numbers,
 )
 from pricing_demo.domain.compute_time import ComputeCell, ComputeRow, ComputeTime
 from pricing_demo.domain.day_figures import (
@@ -2577,45 +2579,113 @@ class ComparedSimulationResource(BaseModel):
     rule_current: bool
 
 
+class NearestSlotsResource(BaseModel):
+    before: str | None = Field(
+        description="The latest priced slot before the time compared, `HHMM`; null when none."
+    )
+    after: str | None = Field(
+        description="The earliest priced slot after the time compared, `HHMM`; null when none."
+    )
+
+
+class DayLinePointResource(BaseModel):
+    slot: str = Field(description="The slot's time, `HHMM`.")
+    is_last: bool
+    state: Literal["priced", "not_priced", "not_summarised"] = Field(
+        description="`priced` with its current summary, `not_summarised` (priced, without a "
+        "summary under the current rule) or `not_priced` (a re-run queued or running included)."
+    )
+    mean_bike_price: OptionalNumberResource | None = Field(
+        description="At a `priced` point, the slot's ride-weighted mean bike price (its value "
+        "null over no ride); null at the others."
+    )
+
+    @classmethod
+    def from_domain(cls, item: DayLinePoint) -> "DayLinePointResource":
+        return cls(
+            slot=item.slot,
+            is_last=item.is_last,
+            state=item.state,
+            mean_bike_price=None
+            if item.mean_bike_price is None
+            else OptionalNumberResource.from_domain(item.mean_bike_price),
+        )
+
+
 class ComparedVersionResource(BaseModel):
     id: str
     letter: str
     name: str
+    origin: Literal["one_period", "day"]
+    day: PricingDayResource
+    date: OptionalDate = Field(description="The version's date; null when it has none.")
     goals: dict[str, NumberResource] = Field(
         description="The eight goals of the version, keyed by goal name."
     )
-    package: PackageResource
-    simulations: list[ComparedSimulationResource] = Field(
-        description="`model_prices`, then `flat`."
+    slot_present: bool = Field(description="True when the time compared is a slot of its day.")
+    slot_state: Literal["priced", "not_priced"] | None = Field(
+        description="Whether that slot is priced; null when the time is not a slot of its day."
     )
-    model_split: dict[str, NumberResource]
-    flat_reference: str = Field(description="The `id` of its entry in `flat_references`.")
-    solve_key: str
+    slot_level: int | None = Field(
+        description="That slot's demand level, in percent; null when the time is not a slot."
+    )
+    nearest_slots: NearestSlotsResource
+    day_line: list[DayLinePointResource] = Field(description="Every slot of its day, in order.")
+    package: PackageResource | None = Field(description="Null when not priced at the slot.")
+    simulations: list[ComparedSimulationResource] = Field(
+        description="`model_prices`, then `flat`; empty when not priced at the slot."
+    )
+    model_split: dict[str, NumberResource] | None = Field(
+        description="Null when not priced at the slot."
+    )
+    flat_reference: str | None = Field(
+        description="The `id` of its entry in `flat_references`; null when not priced at the slot."
+    )
+    solve_key: str | None = Field(description="Null when not priced at the slot.")
 
     @classmethod
-    def from_view(cls, view: ComparedVersionView) -> "ComparedVersionResource":
+    def from_domain(cls, item: VersionAtSlot) -> "ComparedVersionResource":
+        version, view = item.version, item.view
+        day = version.day
         return cls(
-            id=view.version.id,
-            letter=view.version.letter,
-            name=view.version.name,
-            goals=_numbers(view.goals),
-            package=PackageResource(
-                fingerprint=view.package_fingerprint, commit=view.package_commit
+            id=version.id,
+            letter=version.letter,
+            name=version.name,
+            origin=version.origin,
+            day=PricingDayResource(
+                date=None if day is None else day.date,
+                from_="" if day is None else day.from_,
+                to="" if day is None else day.to,
+                every=0 if day is None else day.every,
             ),
-            simulations=[
+            date=item.date,
+            goals=_numbers(goal_numbers(version.goals)),
+            slot_present=item.slot_present,
+            slot_state=item.slot_state,
+            slot_level=item.slot_level,
+            nearest_slots=NearestSlotsResource(
+                before=item.nearest_slots.before, after=item.nearest_slots.after
+            ),
+            day_line=[DayLinePointResource.from_domain(point) for point in item.day_line],
+            package=None
+            if view is None
+            else PackageResource(fingerprint=view.package_fingerprint, commit=view.package_commit),
+            simulations=[]
+            if view is None
+            else [
                 ComparedSimulationResource(
-                    price_scheme=item.link.price_scheme,
-                    simulation_key=item.link.simulation_key,
-                    rule_id=item.link.rule_id,
-                    rule_version=item.link.rule_version,
-                    rule_parameters=dict(item.summary.rule_parameters),
-                    rule_current=item.rule_current,
+                    price_scheme=sim.link.price_scheme,
+                    simulation_key=sim.link.simulation_key,
+                    rule_id=sim.link.rule_id,
+                    rule_version=sim.link.rule_version,
+                    rule_parameters=dict(sim.summary.rule_parameters),
+                    rule_current=sim.rule_current,
                 )
-                for item in view.result.simulations
+                for sim in view.result.simulations
             ],
-            model_split=_numbers(view.result.model_split),
-            flat_reference=view.flat_reference,
-            solve_key=view.result.provenance.solve_key,
+            model_split=None if view is None else _numbers(view.result.model_split),
+            flat_reference=None if view is None else view.flat_reference,
+            solve_key=None if view is None else view.result.provenance.solve_key,
         )
 
 
@@ -2718,8 +2788,14 @@ class PairDifferenceResource(BaseModel):
 
 
 class PairDifferences(BaseModel):
-    a: str = Field(description="The letter of the version before the last.")
-    b: str = Field(description="The letter of the last version; differences are `b` minus `a`.")
+    a: str | None = Field(
+        description="The letter of the version before the last priced at the slot; null, with "
+        "`b`, when fewer than two versions are priced there."
+    )
+    b: str | None = Field(
+        description="The letter of the last version priced at the slot; differences are `b` "
+        "minus `a`."
+    )
     pairs: list[PairDifferenceResource]
 
 
@@ -2751,10 +2827,15 @@ class HubDifferenceResource(BaseModel):
 
 class ComparisonResponse(SlotSelection):
     instance_version: ComparisonInstanceVersion
-    versions: list[ComparedVersionResource] = Field(description="In letter order.")
-    flat_references: list[FlatReferenceResource]
+    versions: list[ComparedVersionResource] = Field(
+        description="Every compared version, in letter order, each at the slot compared."
+    )
+    flat_references: list[FlatReferenceResource] = Field(
+        description="Of the versions priced at the slot."
+    )
     groups: list[ComparisonGroupResource] = Field(
-        description="`simulated`, `model`, `derived`, `goals_that_differ`, `solver`."
+        description="`simulated`, `model`, `derived`, `goals_that_differ`, `solver`, over the "
+        "versions priced at the slot; empty when none is."
     )
     pair_differences: PairDifferences
     hub_differences: list[HubDifferenceResource]
@@ -2769,14 +2850,14 @@ class ComparisonResponse(SlotSelection):
                 id=item.instance_version_id, name=item.instance_version_name
             ),
             **slot_selection(item.slot, item.date),
-            versions=[ComparedVersionResource.from_view(view) for view in item.versions],
+            versions=[ComparedVersionResource.from_domain(version) for version in item.at_slot],
             flat_references=[
                 FlatReferenceResource.from_domain(ref) for ref in item.flat_references
             ],
             groups=[ComparisonGroupResource.from_domain(group) for group in item.groups],
             pair_differences=PairDifferences(
-                a=item.pair_difference_letters[0],
-                b=item.pair_difference_letters[1],
+                a=None if item.pair_difference_letters is None else item.pair_difference_letters[0],
+                b=None if item.pair_difference_letters is None else item.pair_difference_letters[1],
                 pairs=[PairDifferenceResource.from_domain(pair) for pair in item.pair_differences],
             ),
             hub_differences=[

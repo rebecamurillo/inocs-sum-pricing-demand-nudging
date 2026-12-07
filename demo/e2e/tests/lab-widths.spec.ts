@@ -6,6 +6,7 @@ import { pairWithOtherBikeOptions, pricedPair, sameHubPair } from '../support/tr
 import {
   createPricingVersion,
   finishVersion,
+  finishVersionOn,
   putShowcase,
   runPricingVersion,
   clock,
@@ -219,6 +220,73 @@ async function s4HoldsWithListOpen(page: Page, slot: string) {
   await holds(false);
   await aa.click();
   await holds(true);
+  await aa.click();
+  await expect(aa).toHaveAttribute('aria-pressed', 'false');
+}
+
+/**
+ * S-5 at 1440 px, 1024 px and 1024 px with Aa: no page scroll; the footer and the run line in
+ * view; the day lines' axis on one line, scrolling sideways (`scrolls`) with the green slot line
+ * in view; at 1024 px (without Aa) the five-second test: the day lines with their flat line and
+ * the insight title (when `titled`) in view without scrolling the card.
+ */
+async function s5Holds(page: Page, scrolls: boolean, titled: boolean) {
+  const aa = page.getByRole('button', { name: 'Larger text for a projector' });
+  const main = page.getByRole('main');
+  const dayLines = main.getByTestId('compare-day-lines');
+  const holds = async (large: boolean, wide: boolean) => {
+    await expect(aa).toHaveAttribute('aria-pressed', String(large));
+    const size = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      scrollHeight: document.documentElement.scrollHeight,
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+    }));
+    expect(size.scrollWidth).toBeLessThanOrEqual(size.innerWidth);
+    expect(size.scrollHeight).toBeLessThanOrEqual(size.innerHeight);
+    await expect(page.getByRole('contentinfo')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText('No run in progress')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('group', { name: 'Time slot' })).toBeInViewport({ ratio: 1 });
+    // The axis: every slot time on one line; the chart's box scrolls sideways or not, the
+    // green slot line in it either way.
+    const axis = await dayLines.evaluate((element) => {
+      const box = element.querySelector('[data-kind="slot"]')?.closest('div');
+      const line = element.querySelector('[data-kind="slot"]')?.getBoundingClientRect();
+      const outer = box?.getBoundingClientRect();
+      const tops = Array.from(element.querySelectorAll('[data-kind="time"]')).map((item) =>
+        Math.round(item.getBoundingClientRect().top),
+      );
+      return {
+        lines: new Set(tops).size,
+        scrolls: box === null || box === undefined ? false : box.scrollWidth > box.clientWidth,
+        slotInBox:
+          line !== undefined &&
+          outer !== undefined &&
+          line.left >= outer.left - 1 &&
+          line.right <= outer.right + 1,
+      };
+    });
+    expect(axis).toEqual({ lines: 1, scrolls, slotInBox: true });
+    if (!wide && !large) {
+      // The five-second test at 1024 px: the chart with its flat line, the green line and the
+      // insight title in view without scrolling the card.
+      const inView = await dayLines.evaluate((element) =>
+        ['[data-kind="flat"]', '[data-kind="slot"]'].map((selector) => {
+          const rect = element.querySelector(selector)?.getBoundingClientRect();
+          return rect !== undefined && rect.top >= 0 && rect.bottom <= window.innerHeight;
+        }),
+      );
+      expect(inView).toEqual([true, true]);
+      if (titled)
+        await expect(main.getByRole('heading', { level: 2 })).toBeInViewport({ ratio: 1 });
+    }
+  };
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await holds(false, true);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await holds(false, false);
+  await aa.click();
+  await holds(true, false);
   await aa.click();
   await expect(aa).toHaveAttribute('aria-pressed', 'false');
 }
@@ -487,7 +555,9 @@ test.describe('Lab', () => {
     await page.goto(`/#/lab/${version}/compare/A,B`);
     await page.reload();
     await expect(main.getByTestId('compare-table')).toBeVisible();
-    await expect(main.getByRole('heading', { level: 2 })).toHaveText(/^In the simulation, /);
+    await expect(main.getByRole('heading', { level: 2 })).toHaveText(
+      /^At 08:30, in the simulation, /,
+    );
     await holdsAtEverySize(page, main);
   });
 
@@ -1481,6 +1551,52 @@ test.describe('Lab', () => {
     await s4HoldsWithListOpen(page, '1800');
   });
 
+  test('Lab · S-5 compare at a slot, with and without the slot, holds at 1440, 1024 and 1024 with Aa', async ({
+    page,
+    request,
+    control,
+  }) => {
+    const { version } = await buildFakeInstance(request, control, 988);
+    // A: 13 slots every hour on a Tuesday, 09:00 failed; B: every 30 min on a Saturday; C: every
+    // 15 min on the Tuesday morning, so the three together have more than 25 slot times.
+    await runDayWithFailedSlot(request, control, version, {
+      name: 'Day',
+      day: { date: '2025-03-11', from: '0600', to: '1800', every: 60 },
+    });
+    await finishVersionOn(request, version, {
+      date: '2025-03-15',
+      from: '0700',
+      to: '1200',
+      every: 30,
+    });
+    await finishVersionOn(request, version, {
+      date: '2025-03-11',
+      from: '0600',
+      to: '1200',
+      every: 15,
+    });
+    const main = page.getByRole('main');
+
+    // 08:00, both versions, on two dates: 13 + 5 slot times fit on one line.
+    await page.goto(`/#/lab/${version}/compare/A,B?period=0800`);
+    await page.reload();
+    await expect(main.getByText(/^Versions A and B are on different dates: /)).toBeVisible();
+    await expect(main.getByRole('heading', { level: 2 })).toHaveText(/^At 08:00, /);
+    await s5Holds(page, false, true);
+
+    // 07:30, one version has no slot: its panel under the table.
+    await page.goto(`/#/lab/${version}/compare/A,B?period=0730`);
+    await page.reload();
+    await expect(main.getByText(/^No slot at 07:30 in Version A: /)).toBeVisible();
+    await s5Holds(page, false, false);
+
+    // Three versions: 31 slot times, the axis scrolls sideways with the slot kept in view.
+    await page.goto(`/#/lab/${version}/compare/A,B,C?period=1100`);
+    await page.reload();
+    await expect(main.getByRole('heading', { level: 2 })).toHaveText(/^At 11:00, /);
+    await s5Holds(page, true, true);
+  });
+
   test('Lab · under reduced motion the shell has no transition or animation time', async ({
     browser,
     baseURL,
@@ -1640,6 +1756,16 @@ test.describe('Lab', () => {
     await page.goto(`/#/lab/traveller/${version}/A`);
     await page.reload();
     await expect(page.getByRole('combobox', { name: 'Point A' })).toBeVisible();
+    await noTime();
+    // S-5: Compare at a slot, its day lines and their Table view, without a transition.
+    await finishVersion(request, version, 'Second');
+    await page.goto(`/#/lab/${version}/compare/A,B?period=0830`);
+    await page.reload();
+    const dayLines = page.getByTestId('compare-day-lines');
+    await expect(dayLines).toBeVisible();
+    await noTime();
+    await dayLines.getByRole('button', { name: 'Table' }).click();
+    await expect(dayLines.getByRole('table')).toBeVisible();
     await noTime();
     await context.close();
   });

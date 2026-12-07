@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeCityInstances, sampleMenu } from '../../application/ports/fake-city-instance-gateway';
 import {
   fakePricing,
+  sampleDayPricing,
   samplePairDifference,
   samplePricingDraft,
   sampleSealedPricing,
@@ -54,6 +55,7 @@ function mount(
     details?: Parameters<typeof fakePricing>[2];
     advancedView?: boolean;
     hubs?: { id: string; label: string; lat: number; lon: number }[];
+    period?: string | null;
   } = {},
 ) {
   const fake = fakePricing(
@@ -95,7 +97,7 @@ function mount(
               instanceId="geneva-3km"
               number={1}
               letters={letters}
-              period={null}
+              period={options.period ?? null}
               advancedView={options.advancedView ?? false}
               onAdvancedView={onAdvancedView}
               onNavigate={onNavigate}
@@ -142,9 +144,9 @@ describe('CompareView', () => {
     const picker = screen.getByRole('list', { name: 'Versions to compare' });
     const pills = within(picker).getAllByRole('button');
     expect(pills.map((pill) => pill.textContent)).toEqual([
-      '✓ A · Version A',
-      '✓ B · Version B',
-      '✓ C · Version C',
+      '✓ A · Mon 10 Mar 2025',
+      '✓ B · Mon 10 Mar 2025',
+      '✓ C · Mon 10 Mar 2025',
     ]);
     expect(pills.every((pill) => pill.getAttribute('aria-pressed') === 'true')).toBe(true);
     expect(
@@ -154,7 +156,7 @@ describe('CompareView', () => {
     expect(screen.getByRole('switch', { name: 'Advanced view' })).toBeVisible();
     // Only the bars' source block and the table's group carry a SIMULATION tag.
     const insight = screen.getByRole('heading', { level: 2 });
-    expect(insight.textContent).toMatch(/^In the simulation, /);
+    expect(insight.textContent).toMatch(/^At 08:30, in the simulation, /);
   });
 
   it('draws one bar per column, flat first, with three legend keys and the three-mode sentence', async () => {
@@ -165,12 +167,7 @@ describe('CompareView', () => {
 
     expect(
       bars.getAllByRole('img').map((bar) => bar.getAttribute('aria-label')?.split(':')[0]),
-    ).toEqual([
-      'Flat price 1.00 CHF',
-      'Version A · Version A',
-      'Version B · Version B',
-      'Version C · Version C',
-    ]);
+    ).toEqual(['Flat price 1.00 CHF', 'A · Mon 10 Mar', 'B · Mon 10 Mar', 'C · Mon 10 Mar']);
     expect(
       within(screen.getByRole('list', { name: 'Modes' })).getAllByRole('listitem'),
     ).toHaveLength(3);
@@ -190,12 +187,7 @@ describe('CompareView', () => {
         .getAllByRole('columnheader')
         .map((header) => header.textContent)
         .slice(1),
-    ).toEqual([
-      'Flat price 1.00 CHF',
-      'Version A · Version A',
-      'Version B · Version B',
-      'Version C · Version C',
-    ]);
+    ).toEqual(['Flat price 1.00 CHF', 'A · Mon 10 Mar', 'B · Mon 10 Mar', 'C · Mon 10 Mar']);
     expect(
       grid
         .getAllByRole('rowheader')
@@ -367,7 +359,7 @@ describe('CompareView', () => {
       const headers = grid.getAllByRole('columnheader');
       // The flat column of the older rule is separate and greyed; so is the version's.
       expect(headers.filter((h) => h.hasAttribute('data-stale')).map((h) => h.textContent)).toEqual(
-        ['Flat price 1.00 CHF · for B', 'Version B · Version B'],
+        ['Flat price 1.00 CHF · for B', 'B · Mon 10 Mar'],
       );
       expect(
         screen.getByText(
@@ -387,7 +379,7 @@ describe('CompareView', () => {
   describe('the picker', () => {
     it('rewrites the route in place when a version is unticked, and ticks it again', async () => {
       const { onReplace, rerender } = mount();
-      await userEvent.click(await screen.findByRole('button', { name: '✓ B · Version B' }));
+      await userEvent.click(await screen.findByRole('button', { name: '✓ B · Mon 10 Mar 2025' }));
       expect(onReplace).toHaveBeenLastCalledWith({
         kind: 'compare',
         instance: { instanceId: 'geneva-3km', version: 1 },
@@ -396,12 +388,12 @@ describe('CompareView', () => {
       });
 
       rerender(['A', 'C']);
-      expect(await screen.findByRole('button', { name: 'B · Version B' })).toHaveAttribute(
+      expect(await screen.findByRole('button', { name: 'B · Mon 10 Mar 2025' })).toHaveAttribute(
         'aria-pressed',
         'false',
       );
-      expect(screen.queryByRole('columnheader', { name: /Version B/ })).toBeNull();
-      await userEvent.click(screen.getByRole('button', { name: 'B · Version B' }));
+      expect(screen.queryByRole('columnheader', { name: /^B · / })).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'B · Mon 10 Mar 2025' }));
       expect(onReplace).toHaveBeenLastCalledWith(
         expect.objectContaining({ letters: ['A', 'B', 'C'] }),
       );
@@ -410,15 +402,15 @@ describe('CompareView', () => {
     it('disables the ticked pills while two are ticked and the unticked ones while four are', async () => {
       const versions = ['A', 'B', 'C', 'D', 'E'].map((letter) => finished(letter));
       const two = mount({ versions, letters: ['A', 'B'] });
-      expect(await screen.findByRole('button', { name: '✓ A · Version A' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: '✓ B · Version B' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'C · Version C' })).toBeEnabled();
+      expect(await screen.findByRole('button', { name: '✓ A · Mon 10 Mar 2025' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: '✓ B · Mon 10 Mar 2025' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'C · Mon 10 Mar 2025' })).toBeEnabled();
 
       two.rerender(['A', 'B', 'C', 'D']);
       await waitFor(() => {
-        expect(screen.getByRole('button', { name: 'E · Version E' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'E · Mon 10 Mar 2025' })).toBeDisabled();
       });
-      expect(screen.getByRole('button', { name: '✓ D · Version D' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: '✓ D · Mon 10 Mar 2025' })).toBeEnabled();
     });
 
     it('writes the one spelling of a route whose letters are out of order', async () => {
@@ -563,7 +555,7 @@ describe('CompareView', () => {
       ).toBeVisible();
       expect(screen.queryByText(/Hub pairs where the mean bike price differs most/)).toBeNull();
       expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(
-        /^Versions B and C have the same prices; against a flat price of 1\.00 instead of 1\.00, their simulated car share is /,
+        /^At 08:30, versions B and C have the same prices; against a flat price of 1\.00 instead of 1\.00, their simulated car share is /,
       );
     });
 
@@ -617,6 +609,123 @@ describe('CompareView', () => {
       });
       expect(await first()).toHaveAttribute('aria-pressed', 'false');
       expect(ids()).not.toContain('l3-selected-pair');
+    });
+  });
+
+  describe('S-5 · at a slot, across slot grids and dates', () => {
+    const dayA = () =>
+      sampleDayPricing({
+        id: 'geneva-3km.v1.A',
+        letter: 'A',
+        name: 'Version A',
+        day: { date: '2025-03-11', from: '0830', to: '1030', every: 60 },
+      });
+    const saturdayB = () =>
+      finished('B', { day: { date: '2025-03-15', from: '0830', to: '0830', every: 60 } });
+    const hubs = ['H4', 'H9', 'H12'].map((id, at) => ({
+      id,
+      label: id,
+      lat: 46.2,
+      lon: 6.14 + at / 100,
+    }));
+
+    it('names the dates on the pills, notes that they differ and leaves the date out of the scope', async () => {
+      mount({ versions: [dayA(), saturdayB()], letters: ['A', 'B'], period: '0830' });
+
+      expect(await screen.findByRole('button', { name: '✓ A · Tue 11 Mar 2025' })).toBeVisible();
+      expect(screen.getByRole('button', { name: '✓ B · Sat 15 Mar 2025' })).toBeVisible();
+      expect(
+        screen.getByText(
+          'Versions A and B are on different dates: Tue 11 Mar 2025 and Sat 15 Mar 2025. The date changes only the timetable the trip options are queried on, not the demand.',
+        ),
+      ).toBeVisible();
+      expect(screen.getByText('Geneva 3 km v1 · 08:30')).toBeVisible();
+      const grid = await table();
+      expect(
+        grid
+          .getAllByRole('columnheader')
+          .map((header) => header.textContent)
+          .slice(1),
+      ).toEqual(['Flat price 1.00 CHF', 'A · Tue 11 Mar', 'B · Sat 15 Mar']);
+      expect(
+        within(screen.getByTestId('row-simulated-slot_level'))
+          .getAllByRole('cell')
+          .map((cell) => cell.textContent),
+      ).toEqual(['—', '100%', '100%']);
+      expect(screen.getByRole('heading', { level: 2 }).textContent).toMatch(
+        /^At 08:30, in the simulation, /,
+      );
+      expect(screen.getByTestId('compare-day-lines')).toBeVisible();
+    });
+
+    it('gives a version without the slot a panel with its nearest slot, and no column, title, differences or map', async () => {
+      const { onNavigate, map } = mount({
+        versions: [dayA(), saturdayB()],
+        letters: ['A', 'B'],
+        period: '0930',
+        hubs,
+      });
+      const grid = await table();
+
+      expect(
+        grid
+          .getAllByRole('columnheader')
+          .map((header) => header.textContent)
+          .slice(1),
+      ).toEqual(['Flat price 1.00 CHF', 'A · Tue 11 Mar']);
+      const panel = within(screen.getByTestId('no-slot-B'));
+      expect(
+        panel.getByText(
+          'No slot at 09:30 in Version B: it prices every 1 h. Its nearest slot is 08:30.',
+        ),
+      ).toBeVisible();
+      expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
+      expect(screen.queryByTestId('compare-differences')).toBeNull();
+      expect(screen.queryByRole('group', { name: 'Map legend' })).toBeNull();
+      expect(map?.layers.filter((layer) => layer.id.startsWith('l4-')) ?? []).toEqual([]);
+
+      await userEvent.click(panel.getByRole('button', { name: 'Compare at 08:30' }));
+      expect(onNavigate).toHaveBeenLastCalledWith({
+        kind: 'compare',
+        instance: { instanceId: 'geneva-3km', version: 1 },
+        letters: ['A', 'B'],
+        period: '0830',
+      });
+    });
+
+    it('shows only the panels and the day lines at a time no version prices', async () => {
+      mount({
+        versions: [dayA(), saturdayB()],
+        letters: ['A', 'B'],
+        period: '0930',
+        details: { comparison: { notPriced: { 'geneva-3km.v1.A': ['0930'] } } },
+      });
+
+      expect(await screen.findByText('09:30 is not priced in Version A.')).toBeVisible();
+      expect(screen.getByTestId('no-slot-B')).toBeVisible();
+      expect(
+        screen.getByTestId('no-slot-A').compareDocumentPosition(screen.getByTestId('no-slot-B')) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(screen.getByTestId('compare-day-lines')).toBeVisible();
+      expect(screen.queryByTestId('compare-table')).toBeNull();
+      expect(screen.queryByTestId('simulation-bars')).toBeNull();
+      expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
+      expect(screen.queryByText('Export the table (CSV)')).toBeNull();
+    });
+
+    it('says which slot a link without one shows, and only then', async () => {
+      mount({ versions: [dayA(), saturdayB()], letters: ['A', 'B'] });
+
+      expect(
+        await screen.findByText(
+          'The link names no time slot: this is 08:30, the earliest priced slot of the versions compared. Choose another in the bar above.',
+        ),
+      ).toBeVisible();
+      cleanup();
+      mount({ versions: [dayA(), saturdayB()], letters: ['A', 'B'], period: '0830' });
+      await table();
+      expect(screen.queryByText(/^The link names no time slot/)).toBeNull();
     });
   });
 });

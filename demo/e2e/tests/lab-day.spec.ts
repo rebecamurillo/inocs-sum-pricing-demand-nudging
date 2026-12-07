@@ -740,11 +740,19 @@ test.describe('S-3 · Results for full day', () => {
     await expect(link).toHaveAttribute('aria-expanded', 'false');
     await expect(panel).toHaveCount(0);
 
-    // The card's one action opens the selected slot; nothing else is offered.
-    await expect(
-      main.getByRole('button', { name: 'Open 08:00 · results per time slot' }),
-    ).toBeVisible();
-    await expect(main.getByText('Compare versions →')).toHaveCount(0);
+    // The card's actions: open the selected slot, then Compare at it (its link is asserted in
+    // compare-versions.spec.ts); no traveller view yet.
+    const openSlot = main.getByRole('button', { name: 'Open 08:00 · results per time slot' });
+    await expect(openSlot).toBeVisible();
+    const compareAction = main.getByRole('button', { name: 'Compare versions →' });
+    await expect(compareAction).toBeVisible();
+    expect(
+      await openSlot.evaluate((button) =>
+        Array.from(button.parentElement?.querySelectorAll('button') ?? []).map(
+          (item) => item.textContent,
+        ),
+      ),
+    ).toEqual(['Open 08:00 · results per time slot', 'Compare versions →']);
     await expect(main.getByText('Open in the traveller view')).toHaveCount(0);
     await leadColumn(page, '10:00').click();
     await main.getByRole('button', { name: 'Open 10:00 · results per time slot' }).click();

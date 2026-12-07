@@ -6,6 +6,7 @@ import {
   type ComparisonColumn,
   type ComparisonGroup,
   type ComparisonRow,
+  type DayLinePoint,
   type FlatReference,
   type GroupName,
   type HubDifference,
@@ -25,6 +26,7 @@ import {
   formatChange,
   toChangeUnits,
 } from './result-text';
+import { shortDate, slotTime } from './slot-text';
 
 export const COMPARE_BRIEF = 'Versions of one city instance, side by side';
 export const COMPARE_VERSIONS = 'Compare versions →';
@@ -49,12 +51,37 @@ export const GROUP_TITLES: Readonly<Record<GroupName, string>> = {
   solver: 'What the solver maximised and how it ran',
 };
 
-export function pillLabel(letter: string, name: string, ticked: boolean): string {
-  return `${ticked ? '✓ ' : ''}${letter} · ${name}`;
+/** "Tue 11 Mar": a date without its year. */
+export function dateWithoutYear(date: string): string {
+  return shortDate(date).replace(/ \d+$/, '');
 }
 
-export const versionHeader = (letter: string, name: string): string =>
+/** "✓ C · Tue 11 Mar 2025" ticked, "C · Tue 11 Mar 2025" not; the letter alone without a date. */
+export function pillLabel(letter: string, date: string | null, ticked: boolean): string {
+  return `${ticked ? '✓ ' : ''}${date === null ? letter : `${letter} · ${shortDate(date)}`}`;
+}
+
+/** "C · Tue 11 Mar": a version's column header, in the table and in the CSV; its day line's label. */
+export const versionHeader = (letter: string, date: string | null): string =>
+  date === null ? letter : `${letter} · ${dateWithoutYear(date)}`;
+
+/** "Version C · Day, incentive": the CSV's one record naming each version. */
+export const versionRecord = (letter: string, name: string): string =>
   `Version ${letter} · ${name}`;
+
+/**
+ * "Versions C and D are on different dates: Tue 11 Mar 2025 and Sat 15 Mar 2025. …", when the
+ * versions' dates differ; null when they share one. Letters and dates in letter order.
+ */
+export function differentDatesNote(
+  versions: readonly { readonly letter: string; readonly date: string | null }[],
+): string | null {
+  const dated = [...versions]
+    .sort((a, b) => a.letter.localeCompare(b.letter))
+    .flatMap((item) => (item.date === null ? [] : [{ letter: item.letter, date: item.date }]));
+  if (new Set(versions.map((item) => item.date)).size <= 1 || dated.length < 2) return null;
+  return `Versions ${joinAnd(dated.map((item) => item.letter))} are on different dates: ${joinAnd(dated.map((item) => shortDate(item.date)))}. The date changes only the timetable the trip options are queried on, not the demand.`;
+}
 
 export const flatPill = (reference: Pick<FlatReference, 'flatPrice'>): string =>
   `Flat price ${formatAmount(reference.flatPrice, 2)} CHF · simulated · always shown`;
@@ -79,9 +106,135 @@ export function flatColumnHeader(reference: FlatReference, all: readonly FlatRef
   return parts.join(' · ');
 }
 
-/** "Geneva 3 km v1 · Mon 10 Mar 2025 · 08:30": the instance version and the slot compared. */
-export const compareScopeLine = (instanceLabel: string, slotText: string): string =>
-  `${instanceLabel} · ${slotText}`;
+/**
+ * "Geneva 3 km v1 · Mon 10 Mar 2025 · 08:30": the instance version and the slot compared, with
+ * the versions' one date; "Geneva 3 km v1 · 08:30" when their dates differ (the pills name them).
+ */
+export function compareScopeLine(
+  instanceLabel: string,
+  dates: readonly (string | null)[],
+  slot: string,
+): string {
+  const [date = null] = dates;
+  const one = new Set(dates).size <= 1 && date !== null;
+  return one
+    ? `${instanceLabel} · ${shortDate(date)} · ${slotTime(slot)}`
+    : `${instanceLabel} · ${slotTime(slot)}`;
+}
+
+/** "At 08:00, in the simulation, …": a built insight title read at the slot. */
+export function atSlot(slot: string, title: string): string {
+  return `At ${slotTime(slot)}, ${title.charAt(0).toLowerCase()}${title.slice(1)}`;
+}
+
+// ---- the day lines --------------------------------------------------------------------------
+
+export const DAY_LINES_TITLE = "Mean bike price per slot, each version's day";
+export const DAY_LINES_SOURCE = "computed from the model's flows";
+export const DAY_LINES_TABLE = 'Table';
+export const DAY_LINES_SLOT_HEADER = 'Slot';
+const NOT_PRICED = 'not priced';
+const NOT_COMPUTED_YET = 'not computed yet';
+
+/** "15 min", "30 min", "1 h", "2 h": the minutes between two slots. */
+export function everyText(minutes: number): string {
+  return minutes < 60 ? `${String(minutes)} min` : `${String(minutes / 60)} h`;
+}
+
+/** "flat price 1.00": the dashed line's label. */
+export const flatLineLabel = (price: number): string => `flat price ${formatAmount(price, 2)}`;
+
+export interface DayLinesVersion {
+  readonly letter: string;
+  readonly date: string | null;
+  readonly origin: 'one_period' | 'day';
+  readonly every: number;
+  readonly dayLine: readonly DayLinePoint[];
+}
+
+/** "C every 1 h from 06:00 to 18:00 (09:00 not priced)"; "C · Earlier one-period result · Mon 10 Mar 2025" when migrated. */
+function captionPart(version: DayLinesVersion): string {
+  if (version.origin === 'one_period') {
+    const date = version.date === null ? '' : ` · ${shortDate(version.date)}`;
+    return `${version.letter} · Earlier one-period result${date}`;
+  }
+  const first = version.dayLine[0]?.slot;
+  const last = version.dayLine.at(-1)?.slot;
+  const range =
+    first === undefined || last === undefined
+      ? ''
+      : ` from ${slotTime(first)} to ${slotTime(last)}`;
+  const missing = version.dayLine
+    .filter((point) => point.state === 'not_priced')
+    .map((point) => slotTime(point.slot));
+  const notPriced = missing.length === 0 ? '' : ` (${missing.join(', ')} not priced)`;
+  return `${version.letter} every ${everyText(version.every)}${range}${notPriced}`;
+}
+
+/** "On clock time: C every 1 h from 06:00 to 18:00 (09:00 not priced), D every 30 min … The green line is the slot compared below." */
+export function dayLinesCaption(versions: readonly DayLinesVersion[]): string {
+  const parts = [...versions].sort((a, b) => a.letter.localeCompare(b.letter)).map(captionPart);
+  return `On clock time: ${parts.join(', ')}. The green line is the slot compared below.`;
+}
+
+/** A Table view cell: the mean ("1.25"), "not priced", "not computed yet", or — (no such slot, or no ride). */
+export function dayLineCell(point: DayLinePoint | undefined): string {
+  if (point === undefined) return DASH;
+  if (point.state === 'not_priced') return NOT_PRICED;
+  if (point.state === 'not_summarised') return NOT_COMPUTED_YET;
+  const value = point.meanBikePrice?.value ?? null;
+  return value === null ? DASH : formatAmount(value, 2);
+}
+
+/** The Table view: one row per slot time of the union, one column per version. */
+export function dayLinesTable(versions: readonly DayLinesVersion[]): {
+  readonly headers: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+} {
+  const sorted = [...versions].sort((a, b) => a.letter.localeCompare(b.letter));
+  const times = [
+    ...new Set(sorted.flatMap((item) => item.dayLine.map((point) => point.slot))),
+  ].sort();
+  return {
+    headers: [
+      DAY_LINES_SLOT_HEADER,
+      ...sorted.map((item) => versionHeader(item.letter, item.date)),
+    ],
+    rows: times.map((time) => [
+      slotTime(time),
+      ...sorted.map((item) => dayLineCell(item.dayLine.find((point) => point.slot === time))),
+    ]),
+  };
+}
+
+// ---- a version without the slot ------------------------------------------------------------
+
+/** "No slot at 07:30 in Version C: it prices every 1 h. Its nearest slots are 07:00 and 08:00." */
+export function noSlotSentence(
+  slot: string,
+  letter: string,
+  every: number,
+  nearest: { readonly before: string | null; readonly after: string | null },
+): string {
+  const head = `No slot at ${slotTime(slot)} in Version ${letter}: it prices every ${everyText(every)}.`;
+  const times = [nearest.before, nearest.after].flatMap((item) =>
+    item === null ? [] : [slotTime(item)],
+  );
+  if (times.length === 2) return `${head} Its nearest slots are ${joinAnd(times)}.`;
+  if (times.length === 1) return `${head} Its nearest slot is ${times.join('')}.`;
+  return head;
+}
+
+/** "09:00 is not priced in Version C." */
+export const notPricedSentence = (slot: string, letter: string): string =>
+  `${slotTime(slot)} is not priced in Version ${letter}.`;
+
+/** "Compare at 07:00". */
+export const compareAtLabel = (slot: string): string => `Compare at ${slotTime(slot)}`;
+
+/** The link named no slot (ARCHITECTURE.md § 10.1, F-64 as amended 2026-12-05). */
+export const compareNoSlotLine = (slot: string): string =>
+  `The link names no time slot: this is ${slotTime(slot)}, the earliest priced slot of the versions compared. Choose another in the bar above.`;
 
 function joinAnd(items: readonly string[]): string {
   const last = items[items.length - 1] ?? '';
@@ -139,8 +292,12 @@ function winners(
 
 const MINUS = '\u2212';
 
-/** "Versions B and D have the same prices; against a flat price of 1.50 instead of 1.00, their simulated car share is 6 pts lower instead of 4". */
+/** "At 08:00, versions B and D have the same prices; against a flat price of 1.50 instead of 1.00, their simulated car share is 6 pts lower instead of 4". */
 export function identicalInsightTitle(comparison: Comparison, x: string, y: string): string {
+  return atSlot(comparison.slot, identicalTitle(comparison, x, y));
+}
+
+function identicalTitle(comparison: Comparison, x: string, y: string): string {
   const flatOf = (letter: string): number | null => {
     const reference = comparison.versions.find((item) => item.letter === letter)?.flatReference;
     return comparison.flatReferences.find((item) => item.id === reference)?.flatPrice ?? null;
@@ -167,10 +324,14 @@ export function identicalInsightTitle(comparison: Comparison, x: string, y: stri
   return `${head}, their simulated car share is ${String(pts)} ${pts === 1 ? 'pt' : 'pts'} ${direction(second)} instead of ${earlier}`;
 }
 
-/** "In the simulation, Version B has the lowest car share; Version C has the highest profit and …". */
+/** "At 08:00, in the simulation, Version B has the lowest car share; Version C has the highest profit and …". */
 export function insightTitle(comparison: Comparison): string {
   const identical = identicalPair(comparison);
   if (identical !== null) return identicalInsightTitle(comparison, ...identical.letters);
+  return atSlot(comparison.slot, simulationTitle(comparison));
+}
+
+function simulationTitle(comparison: Comparison): string {
   const simulated = comparison.groups.find((group) => group.name === 'simulated');
   const subjects: { letters: readonly string[]; texts: string[] }[] = [];
   for (const clause of CLAUSES) {
@@ -225,7 +386,7 @@ export function sharesSummary(shares: ModeCounts): string {
 export function columnLabel(column: ComparisonColumn, all: readonly FlatReference[]): string {
   return column.kind === 'flat'
     ? flatColumnHeader(column.reference, all)
-    : versionHeader(column.version.letter, column.version.name);
+    : versionHeader(column.version.letter, column.version.date);
 }
 
 // ---- the table ------------------------------------------------------------------------------
@@ -292,6 +453,7 @@ const ROW_LABELS: Readonly<Record<string, string>> = {
   gap_pct: 'Optimality gap',
   solver_status: 'Status',
   hub_pairs_with_bike_option: 'Hub pairs · bike options offered',
+  slot_level: 'Demand level of the slot',
 };
 
 const SHARE_KEYS = ['share_car', 'share_pt_only', 'share_pt_bike'];
@@ -385,6 +547,7 @@ const CSV_UNITS: Readonly<Record<string, string>> = {
   stations_empty_or_full: 'stations',
   displaced: 'travellers',
   solution_time_s: 's',
+  slot_level: '%',
 };
 
 const GROUP_SOURCES: Readonly<Record<GroupName, ResultSource>> = {
@@ -549,6 +712,24 @@ function pairsRow(group: ComparisonGroup, columns: readonly ComparisonColumn[]):
   };
 }
 
+/** "Demand level of the slot": "{level}%" per version, — in the flat-price columns. */
+function levelRow(columns: readonly ComparisonColumn[]): TableRow {
+  const cells = columns.map((column): TableCell => {
+    const level = column.kind === 'flat' ? null : column.version.levelPercent;
+    const text = level === null ? DASH : `${String(level)}%`;
+    return { ...NO_CELL, text, csv: level === null ? DASH : String(level) };
+  });
+  return {
+    key: 'slot_level',
+    label: ROW_LABELS.slot_level ?? '',
+    note: null,
+    tag: null,
+    unit: CSV_UNITS.slot_level ?? null,
+    source: 'input',
+    cells,
+  };
+}
+
 /** The groups of the table, in the API's order; the solver's only with the Advanced view on. */
 export function tableGroups(
   comparison: Comparison,
@@ -579,6 +760,7 @@ export function tableGroups(
       }
       rows.push(rowOf(group, row, columns, comparison));
     }
+    if (group.name === 'simulated') rows.push(levelRow(columns));
     return {
       name: group.name,
       title: GROUP_TITLES[group.name],

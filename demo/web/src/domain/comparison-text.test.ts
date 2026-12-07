@@ -16,12 +16,26 @@ import {
   flatPill,
   insightTitle,
   olderRuleNotice,
+  atSlot,
+  compareAtLabel,
+  compareNoSlotLine,
+  dayLineCell,
+  dayLinesCaption,
+  dayLinesTable,
+  differentDatesNote,
+  everyText,
+  flatLineLabel,
+  noSlotSentence,
+  notPricedSentence,
   pillLabel,
   tableGroups,
+  versionHeader,
+  versionRecord,
 } from './comparison-text';
 import {
   comparisonColumns,
   type Comparison,
+  type DayLinePoint,
   type FlatReference,
   type HubDifference,
   type PairDifference,
@@ -51,6 +65,7 @@ function comparisonOf(figures: Figures): Comparison {
     instanceVersion: { id: 'geneva-3km.v1', name: 'Geneva 3 km v1' },
     slot: '0830',
     date: '2025-03-10',
+    slotDefaulted: false,
     versions: [],
     flatReferences: [],
     identicalSolves: [],
@@ -75,14 +90,14 @@ describe('the insight title', () => {
       comparisonOf({ A: [0.5, 100, 9], B: [0.3, 90, 8], C: [0.4, 120, 7] }),
     );
     expect(title).toBe(
-      'In the simulation, Version B has the lowest car share; Version C has the highest profit and the fewest stations empty or full',
+      'At 08:30, in the simulation, Version B has the lowest car share; Version C has the highest profit and the fewest stations empty or full',
     );
   });
 
   it('joins the clauses of one version', () => {
     const title = insightTitle(comparisonOf({ A: [0.5, 100, 9], B: [0.3, 120, 7] }));
     expect(title).toBe(
-      'In the simulation, Version B has the lowest car share, the highest profit and the fewest stations empty or full',
+      'At 08:30, in the simulation, Version B has the lowest car share, the highest profit and the fewest stations empty or full',
     );
   });
 
@@ -91,7 +106,7 @@ describe('the insight title', () => {
       comparisonOf({ A: [0.5, 100, 9], B: [0.3, 90, 8], C: [0.3, 120, 8], D: [0.6, 80, 12] }),
     );
     expect(title).toBe(
-      'In the simulation, Versions B and C have the lowest car share and the fewest stations empty or full; Version C has the highest profit',
+      'At 08:30, in the simulation, Versions B and C have the lowest car share and the fewest stations empty or full; Version C has the highest profit',
     );
   });
 
@@ -104,7 +119,7 @@ describe('the insight title', () => {
 
   it('says the versions are level when nothing separates them', () => {
     expect(insightTitle(comparisonOf({ A: [0.5, 100, 9], B: [0.5, 100, 9] }))).toBe(
-      'In the simulation, the versions are level on car share, profit and stations empty or full',
+      'At 08:30, in the simulation, the versions are level on car share, profit and stations empty or full',
     );
   });
 });
@@ -156,8 +171,10 @@ describe('the flat-column headers', () => {
 
 describe('the small wordings', () => {
   it('writes the pills, the notices and the changes as the spec words them', () => {
-    expect(pillLabel('B', 'Cheaper', true)).toBe('✓ B · Cheaper');
-    expect(pillLabel('B', 'Cheaper', false)).toBe('B · Cheaper');
+    expect(pillLabel('C', '2025-03-11', true)).toBe('✓ C · Tue 11 Mar 2025');
+    expect(pillLabel('C', '2025-03-11', false)).toBe('C · Tue 11 Mar 2025');
+    expect(versionHeader('C', '2025-03-11')).toBe('C · Tue 11 Mar');
+    expect(versionRecord('C', 'Day, incentive')).toBe('Version C · Day, incentive');
     expect(buildsNotice(['aaaaaaa', 'bbbbbbb'])).toBe(
       "These versions were run with different builds of the pricing model (package commits aaaaaaa and bbbbbbb): a difference can come from the model's code, not only from the goals.",
     );
@@ -186,6 +203,14 @@ describe('the table', () => {
         id: `geneva-3km.v1.${letter}`,
         letter,
         name: `Version ${letter}`,
+        origin: 'day' as const,
+        date: '2025-03-10',
+        every: 60,
+        slotPresent: true,
+        slotState: 'priced' as const,
+        levelPercent: 100,
+        nearestSlots: { before: null, after: null },
+        dayLine: [],
         goals: {},
         flatReference: 'f',
         packageCommit: null,
@@ -263,6 +288,14 @@ describe('the table', () => {
         id: `geneva-3km.v1.${letter}`,
         letter,
         name: `Version ${letter}`,
+        origin: 'day' as const,
+        date: '2025-03-10',
+        every: 60,
+        slotPresent: true,
+        slotState: 'priced' as const,
+        levelPercent: 100,
+        nearestSlots: { before: null, after: null },
+        dayLine: [],
         goals: {},
         flatReference: 'f',
         packageCommit: null,
@@ -312,6 +345,14 @@ describe('the solver rows', () => {
         id: `geneva-3km.v1.${letter}`,
         letter,
         name: `Version ${letter}`,
+        origin: 'day' as const,
+        date: '2025-03-10',
+        every: 60,
+        slotPresent: true,
+        slotState: 'priced' as const,
+        levelPercent: 100,
+        nearestSlots: { before: null, after: null },
+        dayLine: [],
         goals: {},
         flatReference: 'f',
         packageCommit: null,
@@ -351,6 +392,14 @@ function identicalOf(changes: { B: number; D: number }, groups: string[][]): Com
     id: `geneva-3km.v1.${letter}`,
     letter,
     name: `Version ${letter}`,
+    origin: 'day' as const,
+    date: '2025-03-10',
+    every: 60,
+    slotPresent: true,
+    slotState: 'priced' as const,
+    levelPercent: 100,
+    nearestSlots: { before: null, after: null },
+    dayLine: [],
     goals: {},
     flatReference,
     packageCommit: null,
@@ -388,27 +437,29 @@ describe('the insight title of versions with the same result', () => {
   it('says what the flat price moves', () => {
     const title = insightTitle(identicalOf({ B: -4, D: -6 }, [['B', 'D']]));
     expect(title).toBe(
-      'Versions B and D have the same prices; against a flat price of 1.50 instead of 1.00, their simulated car share is 6 pts lower instead of 4',
+      'At 08:30, versions B and D have the same prices; against a flat price of 1.50 instead of 1.00, their simulated car share is 6 pts lower instead of 4',
     );
   });
 
   it('says higher by the sign and names the earlier direction when it differs', () => {
     expect(identicalInsightTitle(identicalOf({ B: -4, D: 2 }, [['B', 'D']]), 'B', 'D')).toBe(
-      'Versions B and D have the same prices; against a flat price of 1.50 instead of 1.00, their simulated car share is 2 pts higher instead of 4 lower',
+      'At 08:30, versions B and D have the same prices; against a flat price of 1.50 instead of 1.00, their simulated car share is 2 pts higher instead of 4 lower',
     );
     expect(identicalInsightTitle(identicalOf({ B: 3, D: 1 }, [['B', 'D']]), 'B', 'D')).toBe(
-      'Versions B and D have the same prices; against a flat price of 1.50 instead of 1.00, their simulated car share is 1 pt higher instead of 3',
+      'At 08:30, versions B and D have the same prices; against a flat price of 1.50 instead of 1.00, their simulated car share is 1 pt higher instead of 3',
     );
   });
 
   it('uses the first two letters of the first group when it does not hold both compared versions', () => {
     const found = identicalOf({ B: -4, D: -6 }, [['B', 'D']]);
     const title = insightTitle({ ...found, pairDifferences: { a: 'A', b: 'B', pairs: [] } });
-    expect(title.startsWith('Versions B and D have the same prices;')).toBe(true);
+    expect(title.startsWith('At 08:30, versions B and D have the same prices;')).toBe(true);
   });
 
   it('leaves the other title unchanged without a group', () => {
-    expect(insightTitle(identicalOf({ B: -4, D: -6 }, []))).toMatch(/^In the simulation, /);
+    expect(insightTitle(identicalOf({ B: -4, D: -6 }, []))).toMatch(
+      /^At 08:30, in the simulation, /,
+    );
   });
 });
 
@@ -505,6 +556,14 @@ describe('the export fields of the table', () => {
     id: `geneva-3km.v1.${letter}`,
     letter,
     name: `Version ${letter}`,
+    origin: 'day' as const,
+    date: '2025-03-10',
+    every: 60,
+    slotPresent: true,
+    slotState: 'priced' as const,
+    levelPercent: 100,
+    nearestSlots: { before: null, after: null },
+    dayLine: [],
     goals: {},
     flatReference: 'f',
     packageCommit: null,
@@ -534,8 +593,14 @@ describe('the export fields of the table', () => {
   });
 
   it('writes the scope line with the instance version and the slot compared', () => {
-    expect(compareScopeLine('Geneva 3 km v1', 'Mon 10 Mar 2025 · 08:30')).toBe(
+    expect(compareScopeLine('Geneva 3 km v1', ['2025-03-10', '2025-03-10'], '0830')).toBe(
       'Geneva 3 km v1 · Mon 10 Mar 2025 · 08:30',
+    );
+  });
+
+  it('leaves the date out of the scope line when the dates differ', () => {
+    expect(compareScopeLine('Geneva 3 km v1', ['2025-03-11', '2025-03-15'], '0800')).toBe(
+      'Geneva 3 km v1 · 08:00',
     );
   });
 
@@ -559,5 +624,150 @@ describe('the export fields of the table', () => {
     expect(derived?.rows[0]?.cells.map((cell) => cell.csv)).toEqual(['—', '—']);
     expect(derived?.rows[0]?.source).toBe('derived');
     expect(goals?.rows[0]?.source).toBe('input');
+  });
+});
+
+const point = (
+  slot: string,
+  state: DayLinePoint['state'] = 'priced',
+  mean: number | null = 1.2,
+  isLast = false,
+): DayLinePoint => ({
+  slot,
+  isLast,
+  state,
+  meanBikePrice:
+    state === 'priced'
+      ? { value: mean, unit: 'chf_per_bike_leg', source: 'derived', group: 'headline' }
+      : null,
+});
+
+const hourly = ['0600', '0700', '0800', '0900', '1000'];
+
+describe('S-5 at a slot', () => {
+  it('starts every built title with the slot', () => {
+    expect(atSlot('0800', 'In the simulation, Version C has the lowest car share')).toBe(
+      'At 08:00, in the simulation, Version C has the lowest car share',
+    );
+  });
+
+  it('notes versions on different dates, letters and dates in letter order', () => {
+    expect(
+      differentDatesNote([
+        { letter: 'D', date: '2025-03-15' },
+        { letter: 'C', date: '2025-03-11' },
+      ]),
+    ).toBe(
+      'Versions C and D are on different dates: Tue 11 Mar 2025 and Sat 15 Mar 2025. The date changes only the timetable the trip options are queried on, not the demand.',
+    );
+    expect(
+      differentDatesNote([
+        { letter: 'A', date: '2025-03-11' },
+        { letter: 'B', date: '2025-03-11' },
+        { letter: 'C', date: '2025-03-15' },
+      ]),
+    ).toBe(
+      'Versions A, B and C are on different dates: Tue 11 Mar 2025, Tue 11 Mar 2025 and Sat 15 Mar 2025. The date changes only the timetable the trip options are queried on, not the demand.',
+    );
+    expect(
+      differentDatesNote([
+        { letter: 'C', date: '2025-03-11' },
+        { letter: 'D', date: '2025-03-11' },
+      ]),
+    ).toBeNull();
+  });
+
+  it('writes the minutes between two slots', () => {
+    expect([15, 30, 60, 120].map(everyText)).toEqual(['15 min', '30 min', '1 h', '2 h']);
+    expect(flatLineLabel(1)).toBe('flat price 1.00');
+  });
+
+  it('captions the day lines on clock time, a slot not priced named', () => {
+    const caption = dayLinesCaption([
+      {
+        letter: 'D',
+        date: '2025-03-15',
+        origin: 'day',
+        every: 30,
+        dayLine: ['0700', '0730', '0800'].map((time) => point(time)),
+      },
+      {
+        letter: 'C',
+        date: '2025-03-11',
+        origin: 'day',
+        every: 60,
+        dayLine: hourly.map((time) => point(time, time === '0900' ? 'not_priced' : 'priced')),
+      },
+    ]);
+    expect(caption).toBe(
+      'On clock time: C every 1 h from 06:00 to 10:00 (09:00 not priced), D every 30 min from 07:00 to 08:00. The green line is the slot compared below.',
+    );
+  });
+
+  it('captions a migrated version as an earlier one-period result', () => {
+    const caption = dayLinesCaption([
+      {
+        letter: 'A',
+        date: '2025-03-10',
+        origin: 'one_period',
+        every: 60,
+        dayLine: [point('0830')],
+      },
+      { letter: 'B', date: '2025-03-10', origin: 'day', every: 60, dayLine: [point('0830')] },
+    ]);
+    expect(caption).toBe(
+      'On clock time: A · Earlier one-period result · Mon 10 Mar 2025, B every 1 h from 08:30 to 08:30. The green line is the slot compared below.',
+    );
+  });
+
+  it('tables the day lines over the union of slot times', () => {
+    const table = dayLinesTable([
+      {
+        letter: 'C',
+        date: '2025-03-11',
+        origin: 'day',
+        every: 60,
+        dayLine: [
+          point('0700', 'priced', 1.234),
+          point('0800', 'not_priced'),
+          point('0900', 'not_summarised'),
+        ],
+      },
+      {
+        letter: 'D',
+        date: '2025-03-15',
+        origin: 'day',
+        every: 30,
+        dayLine: [point('0730', 'priced', null), point('0800', 'priced', 0.9)],
+      },
+    ]);
+    expect(table.headers).toEqual(['Slot', 'C · Tue 11 Mar', 'D · Sat 15 Mar']);
+    expect(table.rows).toEqual([
+      ['07:00', '1.23', '—'],
+      ['07:30', '—', '—'],
+      ['08:00', 'not priced', '0.90'],
+      ['09:00', 'not computed yet', '—'],
+    ]);
+    expect(dayLineCell(undefined)).toBe('—');
+  });
+
+  it('words a version without the slot with two, one or no nearest slots', () => {
+    expect(noSlotSentence('0730', 'C', 60, { before: '0700', after: '0800' })).toBe(
+      'No slot at 07:30 in Version C: it prices every 1 h. Its nearest slots are 07:00 and 08:00.',
+    );
+    expect(noSlotSentence('0530', 'C', 60, { before: null, after: '0600' })).toBe(
+      'No slot at 05:30 in Version C: it prices every 1 h. Its nearest slot is 06:00.',
+    );
+    expect(noSlotSentence('1930', 'C', 60, { before: '1800', after: null })).toBe(
+      'No slot at 19:30 in Version C: it prices every 1 h. Its nearest slot is 18:00.',
+    );
+    expect(notPricedSentence('0900', 'C')).toBe('09:00 is not priced in Version C.');
+    expect(compareAtLabel('0700')).toBe('Compare at 07:00');
+  });
+
+  it('names the earliest priced slot when the link names none', () => {
+    expect(compareNoSlotLine('0600')).toBe(
+      'The link names no time slot: this is 06:00, the earliest priced slot of the versions compared. Choose another in the bar above.',
+    );
   });
 });

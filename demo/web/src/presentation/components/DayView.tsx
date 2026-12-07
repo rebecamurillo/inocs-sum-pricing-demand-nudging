@@ -78,9 +78,11 @@ import { groupThousands, versionTag } from '../../domain/l1-text';
 import { MODES, sumModes } from '../../domain/pricing-result';
 import { pricingVersionId } from '../../domain/pricing-version';
 import { NO_STORED_RESULT, formatAmount } from '../../domain/result-text';
-import type { LabRoute } from '../../domain/route';
+import { initialLetters } from '../../domain/comparison';
+import { COMPARE_VERSIONS } from '../../domain/comparison-text';
+import { compareRoute, type LabRoute } from '../../domain/route';
 import { useInstanceView } from '../hooks/useCityInstances';
-import { useHubPairSlotPrices, usePricingDay } from '../hooks/usePricingVersions';
+import { useHubPairSlotPrices, usePricingDay, usePricingList } from '../hooks/usePricingVersions';
 import { HubPairSlotTable, type HubPairSlotState } from './HubPairSlotTable';
 import { LoadingCard } from './LoadingCard';
 import { SourceTag } from './SourceTag';
@@ -100,6 +102,8 @@ interface DayViewProps {
   readonly onNavigate: (route: LabRoute) => void;
   /** Writes the selected slot to the link in place: no history entry. */
   readonly onReplace: (route: LabRoute) => void;
+  /** "Compare versions →" with fewer than two finished versions: the shell shows L-4's off state. */
+  readonly onCompareOff?: () => void;
 }
 
 /** The three modes of a bar, top to bottom: public transport + shared bike, public transport, car. */
@@ -798,6 +802,14 @@ function DayCard({
   const selected = selectedSlot(day.slots, props.period);
   const detail = slotDetailLine(day, selected);
   const instance = { instanceId: props.instanceId, version: props.number };
+  const list = usePricingList(props.instanceVersionId);
+  // This version is finished (its day is shown): picked, with the other finished versions.
+  const finished = [
+    ...new Set([
+      ...(list.data ?? []).filter((item) => item.state === 'result').map((item) => item.letter),
+      props.letter,
+    ]),
+  ];
   const noteRest = DAY_NOTE.slice(AC14_SENTENCE.length);
 
   return (
@@ -895,6 +907,22 @@ function DayCard({
           >
             {openSlotAction(selected)}
           </button>
+          <button
+            type="button"
+            className={styles.secondary}
+            disabled={list.data === undefined}
+            onClick={() => {
+              if (finished.length < 2) {
+                props.onCompareOff?.();
+                return;
+              }
+              props.onNavigate(
+                compareRoute(instance, initialLetters(finished, props.letter), selected),
+              );
+            }}
+          >
+            {COMPARE_VERSIONS}
+          </button>
         </div>
       )}
     </div>
@@ -904,8 +932,8 @@ function DayCard({
 /**
  * Results for full day (S-3) of a pricing version with a result: the headline, the price tiles
  * against the flat price, the lead chart, the modal split per slot, level 2, the compute time of
- * every run and, with the Advanced view, the detail behind them; the one action at its foot opens
- * the selected slot. No map.
+ * every run and, with the Advanced view, the detail behind them; the actions at its foot open
+ * the selected slot and Compare at that slot. No map.
  */
 export function DayView(props: DayViewProps) {
   const day = usePricingDay(pricingVersionId(props.instanceVersionId, props.letter));

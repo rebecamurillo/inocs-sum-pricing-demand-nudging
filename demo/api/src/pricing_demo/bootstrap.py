@@ -244,6 +244,15 @@ def create_application(settings: Settings) -> FastAPI:
         get_system_status.execute,
         read_model,
     )
+    # The day of a version: its route, and the day lines of a comparison.
+    get_day = GetDay(
+        pricing_versions,
+        get_system_status.execute,
+        PostgresSlotSummaries(engine),
+        run_repository,
+        solves,
+        builds,
+    )
     return create_app(
         api_version=api_version,
         routers=[
@@ -316,20 +325,15 @@ def create_application(settings: Settings) -> FastAPI:
                     UuidV7Source(),
                     clock,
                 ),
-                GetDay(
-                    pricing_versions,
-                    get_system_status.execute,
-                    PostgresSlotSummaries(engine),
-                    run_repository,
-                    solves,
-                    builds,
-                ),
+                get_day,
                 ListHubPairSlotPrices(
                     pricing_versions, run_repository, solves, artifacts, read_model, pair_constants
                 ),
             ),
             build_comparisons_router(
-                ComparePricingVersions(pricing_versions, get_result, solves, instances, lookup)
+                ComparePricingVersions(
+                    pricing_versions, get_result, solves, instances, lookup, get_day
+                )
             ),
             build_trip_quotes_router(QuoteTrip(lookup, pricing_versions, solves, trips)),
             build_place_names_router(ListPlaceNames(instances, trips)),

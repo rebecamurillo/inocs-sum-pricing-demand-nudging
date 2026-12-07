@@ -11,6 +11,7 @@ import {
   sampleDayRunningAgain,
   sampleHubPairSlotPrices,
   sampleOnePeriodDay,
+  sampleSealedPricing,
 } from '../../application/ports/fake-pricing-gateway';
 import { fakeRunGateway } from '../../application/ports/fake-run-gateway';
 import type { Gateways } from '../../application/ports/gateways';
@@ -50,10 +51,12 @@ function mount(
     hash?: string;
     /** `GET …/hub-pair-slot-prices`; by default `sampleHubPairSlotPrices` of the day. */
     hubPairSlotPrices?: (id: string) => Promise<HubPairSlotPrices | null>;
+    /** The instance version's pricing versions; none by default. */
+    versions?: Parameters<typeof fakePricing>[0];
   } = {},
 ) {
   window.location.hash = options.hash ?? '#/lab/geneva-3km.v1/day/C';
-  const { gateway } = fakePricing([], {}, {});
+  const { gateway } = fakePricing(options.versions ?? [], {}, {});
   const read = typeof day === 'function' ? day : () => day;
   const hubPairSlotPrices = vi.fn(
     options.hubPairSlotPrices ?? (() => Promise.resolve(sampleHubPairSlotPrices(read()))),
@@ -651,7 +654,7 @@ describe('DayView · the hub pair × slot table', () => {
 });
 
 describe('DayView · the action', () => {
-  it('opens the selected slot in Results per time slot, and offers no other action', async () => {
+  it('opens the selected slot in Results per time slot, then offers Compare at that slot', async () => {
     const user = userEvent.setup();
     mount(SAMPLE_DAY, { advancedView: true });
     await screen.findByRole('heading', { name: /^Results for full day/ });
@@ -661,11 +664,25 @@ describe('DayView · the action', () => {
     ).toBeVisible();
     await user.click(slotButton('08:00'));
     const open = screen.getByRole('button', { name: 'Open 08:00 · results per time slot' });
-    expect(screen.queryByText('Compare versions →')).toBeNull();
+    const compare = screen.getByRole('button', { name: 'Compare versions →' });
+    expect(open.compareDocumentPosition(compare) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(open.parentElement?.querySelectorAll('button')).toHaveLength(2);
     expect(screen.queryByText('Open in the traveller view')).toBeNull();
-    expect(screen.queryByText(/Compare versions/)).toBeNull();
 
     await user.click(open);
     expect(window.location.hash).toBe('#/lab/geneva-3km.v1/result/C?period=0800');
+  });
+
+  it('opens Compare with this version picked at the selected slot', async () => {
+    const user = userEvent.setup();
+    const finished = (letter: string) =>
+      sampleSealedPricing({ id: `geneva-3km.v1.${letter}`, letter, name: `Version ${letter}` });
+    mount(SAMPLE_DAY, { versions: [finished('A'), finished('C')] });
+    await screen.findByRole('heading', { name: /^Results for full day/ });
+    await user.click(slotButton('08:00'));
+
+    await user.click(screen.getByRole('button', { name: 'Compare versions →' }));
+
+    expect(window.location.hash).toBe('#/lab/geneva-3km.v1/compare/A,C?period=0800');
   });
 });

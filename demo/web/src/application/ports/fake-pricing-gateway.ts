@@ -638,6 +638,8 @@ export interface FakeComparisonDetails {
   readonly pairDifferences?: readonly PairDifference[];
   /** Letters of versions sharing one stored solve; none by default. */
   readonly identicalSolves?: readonly (readonly string[])[];
+  /** The slots (`HHMM`) a version has but did not price, by version id; none by default. */
+  readonly notPriced?: Readonly<Record<string, readonly string[]>>;
 }
 
 /** A hub pair's figures in the two compared versions: `a` at `priceA`, `b` at `priceB`. */
@@ -673,8 +675,17 @@ const sim = (value: number, unit: string): ResultNumber => n(value, 'simulation'
 export function fakeComparison(
   versions: readonly PricingVersion[],
   details: FakeComparisonDetails = {},
+  period: string | null = null,
 ): Comparison {
-  const sorted = [...versions].sort((a, b) => a.letter.localeCompare(b.letter));
+  const all = [...versions].sort((a, b) => a.letter.localeCompare(b.letter));
+  const pricedTimes = (version: PricingVersion) =>
+    version.slots
+      .map((item) => item.slot)
+      .filter((time) => !(details.notPriced?.[version.id] ?? []).includes(time))
+      .sort();
+  // The time asked, or the earliest priced slot of the versions: as the API answers it.
+  const slot = period ?? all.flatMap(pricedTimes).sort().at(0) ?? '0830';
+  const sorted = all.filter((version) => pricedTimes(version).includes(slot));
   const letters = sorted.map((version) => version.letter);
   const older = (version: PricingVersion) => details.olderRule?.[version.id];
   const referenceId = (version: PricingVersion) =>
@@ -821,42 +832,79 @@ export function fakeComparison(
     },
   ];
   return {
-    instanceVersion: { id: sorted[0]?.instanceVersionId ?? '', name: 'Geneva 3 km v1' },
-    slot: '0830',
-    date: '2025-03-10',
-    versions: sorted.map((version) => ({
-      id: version.id,
-      letter: version.letter,
-      name: version.name,
-      goals: Object.fromEntries(
-        PRICING_GOAL_NAMES.map((name) => [name, goalNumber(version, name)]),
-      ),
-      flatReference: referenceId(version),
-      packageCommit:
-        version.id in (details.commits ?? {})
-          ? (details.commits?.[version.id] ?? null)
-          : 'aaaaaaa0000',
-      packageFingerprint: 'fingerprint',
-      simulations: (['model_prices', 'flat'] as const).map((priceScheme) => ({
-        priceScheme,
-        ruleCurrent: older(version) === undefined,
-        ruleVersion: older(version) ?? 2,
-      })),
-      solveKey: `solve-${version.letter}`,
-    })),
+    instanceVersion: { id: all[0]?.instanceVersionId ?? '', name: 'Geneva 3 km v1' },
+    slot,
+    date: all[0]?.day.date ?? null,
+    slotDefaulted: period === null,
+    versions: all.map((version) => {
+      const present = version.slots.find((item) => item.slot === slot);
+      const times = pricedTimes(version);
+      const priced = times.includes(slot);
+      const k = at(version.letter);
+      return {
+        id: version.id,
+        letter: version.letter,
+        name: version.name,
+        origin: version.origin,
+        date: version.day.date,
+        every: version.day.every,
+        goals: Object.fromEntries(
+          PRICING_GOAL_NAMES.map((name) => [name, goalNumber(version, name)]),
+        ),
+        slotPresent: present !== undefined,
+        slotState: present === undefined ? null : priced ? 'priced' : 'not_priced',
+        levelPercent: present?.level ?? null,
+        nearestSlots: {
+          before: times.filter((time) => time < slot).at(-1) ?? null,
+          after: times.find((time) => time > slot) ?? null,
+        },
+        dayLine: version.slots.map((item, index) => {
+          const on = times.includes(item.slot);
+          return {
+            slot: item.slot,
+            isLast: item.isLast,
+            state: on ? ('priced' as const) : ('not_priced' as const),
+            meanBikePrice: on
+              ? optional(
+                  Math.round(100 * (1.2 - 0.05 * k + 0.02 * (index % 3))) / 100,
+                  'chf_per_bike_leg',
+                )
+              : null,
+          };
+        }),
+        flatReference: priced ? referenceId(version) : null,
+        packageCommit: !priced
+          ? null
+          : version.id in (details.commits ?? {})
+            ? (details.commits?.[version.id] ?? null)
+            : 'aaaaaaa0000',
+        packageFingerprint: priced ? 'fingerprint' : null,
+        simulations: priced
+          ? (['model_prices', 'flat'] as const).map((priceScheme) => ({
+              priceScheme,
+              ruleCurrent: older(version) === undefined,
+              ruleVersion: older(version) ?? 2,
+            }))
+          : [],
+        solveKey: priced ? `solve-${version.letter}` : null,
+      };
+    }),
     flatReferences,
     groups,
     identicalSolves: details.identicalSolves ?? [],
     pairDifferences: {
-      a: letters.at(-2) ?? '',
-      b: letters.at(-1) ?? '',
-      pairs: details.pairDifferences ?? [
-        samplePairDifference('H4', 'H9', 0.95, 1.25, 1234, 2100),
-        samplePairDifference('H9', 'H4', 1.1, 0.9),
-        samplePairDifference('H4', 'H12', 1, 1),
-      ],
+      a: letters.length < 2 ? null : (letters.at(-2) ?? null),
+      b: letters.length < 2 ? null : (letters.at(-1) ?? null),
+      pairs:
+        letters.length < 2
+          ? []
+          : (details.pairDifferences ?? [
+              samplePairDifference('H4', 'H9', 0.95, 1.25, 1234, 2100),
+              samplePairDifference('H9', 'H4', 1.1, 0.9),
+              samplePairDifference('H4', 'H12', 1, 1),
+            ]),
     },
-    hubDifferences: sampleHubResults().map((hub, at): HubDifference => {
+    hubDifferences: (letters.length < 2 ? [] : sampleHubResults()).map((hub, at): HubDifference => {
       const price = (value: number) => n(value, 'derived', 'chf_per_bike_leg');
       const rides = (value: number) => n(value, 'derived', 'bike_rides');
       const priced = hub.meanBikePrice !== null;
@@ -1441,7 +1489,7 @@ export function fakePricing(
       const found = stored.find((version) => version.id === id);
       return Promise.resolve(found?.state === 'result' ? sampleStoredSimulations() : null);
     },
-    compare: (ids) => {
+    compare: (ids, period) => {
       const found = ids.map((id) => stored.find((version) => version.id === id));
       const missing = ids.filter((_, at) => found[at] === undefined);
       if (missing.length > 0) {
@@ -1451,6 +1499,7 @@ export function fakePricing(
         fakeComparison(
           found.filter((version): version is PricingVersion => version !== undefined),
           details.comparison,
+          period,
         ),
       );
     },

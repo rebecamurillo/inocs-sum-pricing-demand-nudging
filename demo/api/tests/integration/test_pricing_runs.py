@@ -23,6 +23,7 @@ from pricing_demo.application.use_cases.collect_unreferenced import CollectUnref
 from pricing_demo.application.use_cases.compare_pricing_versions import ComparePricingVersions
 from pricing_demo.application.use_cases.delete_city_instance import DeleteCityInstance
 from pricing_demo.application.use_cases.delete_instance_version import DeleteInstanceVersion
+from pricing_demo.application.use_cases.get_day import GetDay
 from pricing_demo.application.use_cases.get_pricing_result import GetPricingResult
 from pricing_demo.application.use_cases.mark_showcase import MarkShowcase
 from pricing_demo.application.use_cases.process_next_run import ProcessNextRun
@@ -95,6 +96,7 @@ from pricing_demo.infrastructure.persistence.route_failures import PostgresRoute
 from pricing_demo.infrastructure.persistence.run_repository import PostgresRunRepository
 from pricing_demo.infrastructure.persistence.showcase import PostgresShowcase
 from pricing_demo.infrastructure.persistence.simulations import PostgresSimulations
+from pricing_demo.infrastructure.persistence.slot_summaries import PostgresSlotSummaries
 from pricing_demo.infrastructure.persistence.solves import PostgresSolves
 from pricing_demo.infrastructure.persistence.worker_registry import PostgresWorkerRegistry
 from pricing_demo.infrastructure.worker_build_sources import WorkerBuildSources
@@ -1043,7 +1045,21 @@ def readers(rig: Rig) -> Readers:
     return Readers(
         lookup,
         result,
-        ComparePricingVersions(rig.pricing, result, rig.solves, rig.instances, lookup),
+        ComparePricingVersions(
+            rig.pricing,
+            result,
+            rig.solves,
+            rig.instances,
+            lookup,
+            GetDay(
+                rig.pricing,
+                all_available,
+                PostgresSlotSummaries(rig.engine),
+                rig.runs,
+                rig.solves,
+                PostgresBuilds(rig.engine),
+            ),
+        ),
         MarkShowcase(lookup, PostgresShowcase(rig.engine), rig.clock),
     )
 

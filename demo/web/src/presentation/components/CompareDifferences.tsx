@@ -19,7 +19,8 @@ interface CompareDifferencesProps {
 
 /**
  * L-4's hub pairs where the mean bike price differs most between the last two compared versions, or,
- * when the two share one solve, the sentence that no hub pair price differs.
+ * when the two share one solve, the sentence that no hub pair price differs. Nothing with fewer
+ * than two versions priced at the slot.
  */
 export function CompareDifferences({
   comparison,
@@ -28,6 +29,7 @@ export function CompareDifferences({
   onShowOnMap,
 }: CompareDifferencesProps) {
   const { a, b } = comparison.pairDifferences;
+  if (a === null || b === null) return null;
   const same = identicalPair(comparison);
   if (same?.coversAB === true) {
     const [x, y] = same.letters;

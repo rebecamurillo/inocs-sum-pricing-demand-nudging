@@ -7,6 +7,8 @@ import {
   initialLetters,
   olderRuleOf,
   packageCommits,
+  pricedVersions,
+  versionsWithoutSlot,
   type Comparison,
   type ComparedVersion,
   type FlatReference,
@@ -17,7 +19,15 @@ const version = (letter: string, over: Partial<ComparedVersion> = {}): ComparedV
   id: `geneva-3km.v1.${letter}`,
   letter,
   name: `Version ${letter}`,
+  origin: 'day',
+  date: '2025-03-10',
+  every: 60,
   goals: {},
+  slotPresent: true,
+  slotState: 'priced',
+  levelPercent: 100,
+  nearestSlots: { before: null, after: null },
+  dayLine: [],
   flatReference: 'flat-1',
   packageCommit: 'abcdef0123',
   packageFingerprint: 'fp',
@@ -44,6 +54,7 @@ const comparison = (over: Partial<Comparison>): Comparison => ({
   instanceVersion: { id: 'geneva-3km.v1', name: 'Geneva 3 km v1' },
   slot: '0830',
   date: '2025-03-10',
+  slotDefaulted: false,
   versions: [],
   flatReferences: [],
   groups: [],
@@ -70,6 +81,24 @@ describe('the columns of a comparison', () => {
         column.kind === 'flat' ? `flat ${column.reference.id}` : column.version.letter,
       ),
     ).toEqual(['flat f1', 'A', 'C', 'flat f2', 'B']);
+  });
+
+  it('gives a column only to the versions priced at the slot', () => {
+    const found = comparison({
+      versions: [
+        version('A', { flatReference: 'f1' }),
+        version('B', { slotPresent: false, slotState: null, flatReference: null }),
+        version('C', { slotState: 'not_priced', flatReference: null }),
+      ],
+      flatReferences: [flat('f1', ['A'])],
+    });
+    expect(
+      comparisonColumns(found).map((column) =>
+        column.kind === 'flat' ? `flat ${column.reference.id}` : column.version.letter,
+      ),
+    ).toEqual(['flat f1', 'A']);
+    expect(pricedVersions(found).map((item) => item.letter)).toEqual(['A']);
+    expect(versionsWithoutSlot(found).map((item) => item.letter)).toEqual(['B', 'C']);
   });
 });
 
@@ -165,5 +194,19 @@ describe('versions with the same solve', () => {
 
   it('is null when no versions share a solve', () => {
     expect(identicalPair(comparison({}))).toBeNull();
+  });
+});
+
+describe('fewer than two versions priced at the slot', () => {
+  it('finds no pair of identical versions without the letters a and b', () => {
+    const found = comparison({
+      identicalSolves: [],
+      pairDifferences: { a: null, b: null, pairs: [] },
+    });
+    expect(identicalPair(found)).toBeNull();
+    expect(identicalPair({ ...found, identicalSolves: [['A', 'B']] })).toEqual({
+      letters: ['A', 'B'],
+      coversAB: false,
+    });
   });
 });

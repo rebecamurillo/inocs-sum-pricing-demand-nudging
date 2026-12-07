@@ -330,10 +330,41 @@
       },
       "ComparedVersionResource": {
         "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version's date; null when it has none.",
+            "title": "Date"
+          },
+          "day": {
+            "$ref": "#/components/schemas/PricingDayResource"
+          },
+          "day_line": {
+            "description": "Every slot of its day, in order.",
+            "items": {
+              "$ref": "#/components/schemas/DayLinePointResource"
+            },
+            "title": "Day Line",
+            "type": "array"
+          },
           "flat_reference": {
-            "description": "The `id` of its entry in `flat_references`.",
-            "title": "Flat Reference",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `id` of its entry in `flat_references`; null when not priced at the slot.",
+            "title": "Flat Reference"
           },
           "goals": {
             "additionalProperties": {
@@ -352,37 +383,113 @@
             "type": "string"
           },
           "model_split": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/NumberResource"
-            },
-            "title": "Model Split",
-            "type": "object"
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/NumberResource"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when not priced at the slot.",
+            "title": "Model Split"
           },
           "name": {
             "title": "Name",
             "type": "string"
           },
+          "nearest_slots": {
+            "$ref": "#/components/schemas/NearestSlotsResource"
+          },
+          "origin": {
+            "enum": [
+              "one_period",
+              "day"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
           "package": {
-            "$ref": "#/components/schemas/PackageResource"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PackageResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when not priced at the slot."
           },
           "simulations": {
-            "description": "`model_prices`, then `flat`.",
+            "description": "`model_prices`, then `flat`; empty when not priced at the slot.",
             "items": {
               "$ref": "#/components/schemas/ComparedSimulationResource"
             },
             "title": "Simulations",
             "type": "array"
           },
+          "slot_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That slot's demand level, in percent; null when the time is not a slot.",
+            "title": "Slot Level"
+          },
+          "slot_present": {
+            "description": "True when the time compared is a slot of its day.",
+            "title": "Slot Present",
+            "type": "boolean"
+          },
+          "slot_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "priced",
+                  "not_priced"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether that slot is priced; null when the time is not a slot of its day.",
+            "title": "Slot State"
+          },
           "solve_key": {
-            "title": "Solve Key",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when not priced at the slot.",
+            "title": "Solve Key"
           }
         },
         "required": [
           "id",
           "letter",
           "name",
+          "origin",
+          "day",
+          "date",
           "goals",
+          "slot_present",
+          "slot_state",
+          "slot_level",
+          "nearest_slots",
+          "day_line",
           "package",
           "simulations",
           "model_split",
@@ -455,6 +562,7 @@
             "title": "Date"
           },
           "flat_references": {
+            "description": "Of the versions priced at the slot.",
             "items": {
               "$ref": "#/components/schemas/FlatReferenceResource"
             },
@@ -462,7 +570,7 @@
             "type": "array"
           },
           "groups": {
-            "description": "`simulated`, `model`, `derived`, `goals_that_differ`, `solver`.",
+            "description": "`simulated`, `model`, `derived`, `goals_that_differ`, `solver`, over the versions priced at the slot; empty when none is.",
             "items": {
               "$ref": "#/components/schemas/ComparisonGroupResource"
             },
@@ -521,7 +629,7 @@
             "type": "boolean"
           },
           "versions": {
-            "description": "In letter order.",
+            "description": "Every compared version, in letter order, each at the slot compared.",
             "items": {
               "$ref": "#/components/schemas/ComparedVersionResource"
             },
@@ -1150,6 +1258,48 @@
           "other_options_at_price"
         ],
         "title": "DayHighestResource",
+        "type": "object"
+      },
+      "DayLinePointResource": {
+        "properties": {
+          "is_last": {
+            "title": "Is Last",
+            "type": "boolean"
+          },
+          "mean_bike_price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptionalNumberResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At a `priced` point, the slot's ride-weighted mean bike price (its value null over no ride); null at the others."
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "state": {
+            "description": "`priced` with its current summary, `not_summarised` (priced, without a summary under the current rule) or `not_priced` (a re-run queued or running included).",
+            "enum": [
+              "priced",
+              "not_priced",
+              "not_summarised"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot",
+          "is_last",
+          "state",
+          "mean_bike_price"
+        ],
+        "title": "DayLinePointResource",
         "type": "object"
       },
       "DayLowestResource": {
@@ -2770,6 +2920,40 @@
         "title": "MenuVersion",
         "type": "object"
       },
+      "NearestSlotsResource": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The earliest priced slot after the time compared, `HHMM`; null when none.",
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest priced slot before the time compared, `HHMM`; null when none.",
+            "title": "Before"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "NearestSlotsResource",
+        "type": "object"
+      },
       "NumberResource": {
         "description": "A number with its unit and where it comes from.",
         "properties": {
@@ -3039,14 +3223,28 @@
       "PairDifferences": {
         "properties": {
           "a": {
-            "description": "The letter of the version before the last.",
-            "title": "A",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The letter of the version before the last priced at the slot; null, with `b`, when fewer than two versions are priced there.",
+            "title": "A"
           },
           "b": {
-            "description": "The letter of the last version; differences are `b` minus `a`.",
-            "title": "B",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The letter of the last version priced at the slot; differences are `b` minus `a`.",
+            "title": "B"
           },
           "pairs": {
             "items": {
@@ -7328,7 +7526,7 @@
             }
           },
           {
-            "description": "The slot, as `HHMM` (each version also reads its legacy period id or `mon-08` when priced as one period); it must be a slot of every version. Absent: the earliest slot with a result in every version.",
+            "description": "The time compared, as `HHMM`, read in every version: a version that has no slot at that time answers `slot_present: false`, one that does not price it `slot_state: not_priced`, and only the versions priced there enter the table and the differences. The legacy period id or `mon-08` reads `0830` in every version when one of them is priced as one period. Absent: the earliest priced slot time among the versions (`slot_defaulted`).",
             "in": "query",
             "name": "period",
             "required": false,
@@ -7341,7 +7539,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The slot, as `HHMM` (each version also reads its legacy period id or `mon-08` when priced as one period); it must be a slot of every version. Absent: the earliest slot with a result in every version.",
+              "description": "The time compared, as `HHMM`, read in every version: a version that has no slot at that time answers `slot_present: false`, one that does not price it `slot_state: not_priced`, and only the versions priced there enter the table and the differences. The legacy period id or `mon-08` reads `0830` in every version when one of them is priced as one period. Absent: the earliest priced slot time among the versions (`slot_defaulted`).",
               "title": "Period"
             }
           }
@@ -7375,7 +7573,7 @@
                 }
               }
             },
-            "description": "`different_instances`: the versions belong to different instance versions, or `no_result`: a version has no result at the slot asked, or no slot has a result in every version"
+            "description": "`different_instances`: the versions belong to different instance versions, or `no_result`: a version has no priced slot"
           },
           "422": {
             "content": {
@@ -7385,7 +7583,7 @@
                 }
               }
             },
-            "description": "`version_count_out_of_range`: fewer than two or more than four versions, `slot_unknown`: `period` names no slot of a version, or the request is not valid"
+            "description": "`version_count_out_of_range`: fewer than two or more than four versions, `slot_unknown`: `period` is neither an `HHMM` nor the legacy key of a version priced as one period, or the request is not valid"
           },
           "500": {
             "content": {

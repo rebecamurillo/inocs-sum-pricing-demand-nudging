@@ -1,9 +1,13 @@
 from dataclasses import replace
-from datetime import date
 from typing import Any
 
-from pricing_demo.domain.pricing_versions import DraftDay, DraftSlot, new_draft_goals
-from tests.support.runs import T0
+from pricing_demo.domain.traveller_simulation import BalancedScore
+from tests.support.day_slots import (
+    FAILED,
+    TIMES,
+    a_day_with_0900_failed,
+    a_day_with_no_priced_slot,
+)
 from tests.unit.interface.http.conftest import ResultsApp
 from tests.unit.interface.http.test_pricing_result_routes import NUMBER_KEYS, SOURCES, numbers_in
 
@@ -144,44 +148,117 @@ def test_the_contract_documents_the_route_with_200_404_409_and_422(
     assert {"200", "404", "409", "422"} <= set(operation["responses"])
 
 
-def two_slot_draft(app: ResultsApp) -> str:
-    """A version whose grid is 08:30 and 09:30, without a result."""
-    day = DraftDay(
-        date(2025, 3, 10),
-        "0830",
-        "0930",
-        60,
-        (DraftSlot("0830", 100, False), DraftSlot("0930", 100, True)),
-    )
-    return app.results.rig.pricing.create_draft(
-        "geneva-3km.v1", None, new_draft_goals(None), day, None, T0
-    ).id
-
-
-def test_a_slot_one_of_two_grids_lacks_is_422_slot_unknown(results_app: ResultsApp) -> None:
-    a, b = results_app.results.finished(), two_slot_draft(results_app)
-
-    response = compare(results_app, a, b, query="0930")
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "slot_unknown"
-
-
-def test_a_named_slot_without_a_result_in_one_version_is_409_no_result(
+def test_a_slot_one_of_two_grids_lacks_answers_200_with_slot_present_false(
     results_app: ResultsApp,
 ) -> None:
-    a, b = results_app.results.finished(), two_slot_draft(results_app)
+    a, b = results_app.results.finished(), a_day_with_0900_failed(results_app.results)
 
     response = compare(results_app, a, b, query="0830")
 
-    assert response.status_code == 409
-    assert response.json()["code"] == "no_result"
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["slot"], body["slot_defaulted"], body["slot_not_priced"]) == ("0830", False, None)
+    first, second = body["versions"]
+    assert (first["slot_present"], first["slot_state"], first["slot_level"]) == (
+        True,
+        "priced",
+        100,
+    )
+    assert (second["slot_present"], second["slot_state"], second["slot_level"]) == (
+        False,
+        None,
+        None,
+    )
+    assert second["nearest_slots"] == {"before": "0800", "after": "1000"}
+    assert first["nearest_slots"] == {"before": None, "after": None}
+    assert (second["flat_reference"], second["solve_key"], second["package"]) == (None, None, None)
+    assert (second["simulations"], second["model_split"]) == ([], None)
+    assert first["flat_reference"] is not None
+    assert [item["date"] for item in body["versions"]] == ["2025-03-10", "2025-03-10"]
+    assert second["day"] == {"date": "2025-03-10", "from": "0600", "to": "1800", "every": 60}
+    assert (first["origin"], second["origin"]) == ("day", "day")
+    assert body["pair_differences"] == {"a": None, "b": None, "pairs": []}
+    assert body["hub_differences"] == []
 
 
-def test_no_slot_with_a_result_in_both_grids_is_409_no_result(results_app: ResultsApp) -> None:
-    a, b = results_app.results.finished(), two_slot_draft(results_app)
+def test_a_slot_not_priced_in_one_version_answers_200_with_slot_state_not_priced(
+    results_app: ResultsApp,
+) -> None:
+    a, b = results_app.results.finished(), a_day_with_0900_failed(results_app.results)
 
-    response = compare(results_app, a, b)
+    response = compare(results_app, a, b, query=FAILED)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["slot"] == FAILED
+    assert [(item["slot_present"], item["slot_state"]) for item in body["versions"]] == [
+        (False, None),
+        (True, "not_priced"),
+    ]
+    # No version priced at 09:00: no table and no differences.
+    assert (body["groups"], body["flat_references"], body["identical_solves"]) == ([], [], [])
+    assert body["pair_differences"] == {"a": None, "b": None, "pairs": []}
+
+
+def test_each_version_answers_its_day_line_with_sourced_means(results_app: ResultsApp) -> None:
+    a, b = results_app.results.finished(), a_day_with_0900_failed(results_app.results)
+    results_app.results.current_rule(BalancedScore())
+
+    body = compare(results_app, a, b, query="0800").json()
+
+    line = body["versions"][1]["day_line"]
+    assert [item["slot"] for item in line] == list(TIMES)
+    assert set(line[0]) == {"slot", "is_last", "state", "mean_bike_price"}
+    assert line[-1]["is_last"] is True
+    failed = next(item for item in line if item["slot"] == FAILED)
+    assert (failed["state"], failed["mean_bike_price"]) == ("not_priced", None)
+    mean = line[0]["mean_bike_price"]
+    assert (line[0]["state"], mean["unit"], mean["source"]) == (
+        "priced",
+        "chf_per_bike_leg",
+        "derived",
+    )
+    assert body["versions"][0]["day_line"][0]["slot"] == "0830"
+
+
+def test_without_a_slot_the_earliest_priced_time_among_the_versions_is_defaulted(
+    results_app: ResultsApp,
+) -> None:
+    a, b = results_app.results.finished(), a_day_with_0900_failed(results_app.results)
+
+    body = compare(results_app, a, b).json()
+
+    assert (body["slot"], body["slot_defaulted"]) == ("0600", True)
+    assert [item["slot_present"] for item in body["versions"]] == [False, True]
+
+
+def test_a_value_neither_hhmm_nor_a_legacy_key_of_a_migrated_version_is_422_slot_unknown(
+    results_app: ResultsApp,
+) -> None:
+    a, b = results_app.results.finished(), a_day_with_0900_failed(results_app.results)
+
+    for key in ("sun-03", "mon-08", "2400"):
+        response = compare(results_app, a, b, query=key)
+        assert response.status_code == 422
+        assert response.json()["code"] == "slot_unknown"
+
+
+def test_a_legacy_key_reads_0830_in_every_version_when_one_is_migrated(
+    results_app: ResultsApp,
+) -> None:
+    a, b = results_app.results.finished(), a_day_with_0900_failed(results_app.results)
+    results_app.results.rig.pricing.set_origin(a, "one_period")
+
+    body = compare(results_app, a, b, query="mon-08").json()
+
+    assert (body["slot"], body["slot_resolved_from_legacy"]) == ("0830", True)
+    assert [item["slot_present"] for item in body["versions"]] == [True, False]
+
+
+def test_a_sealed_version_with_no_priced_slot_is_409_no_result(results_app: ResultsApp) -> None:
+    a, b = results_app.results.finished(), a_day_with_no_priced_slot(results_app.results)
+
+    response = compare(results_app, a, b, query="0830")
 
     assert response.status_code == 409
     assert response.json()["code"] == "no_result"
@@ -194,3 +271,4 @@ def test_a_named_slot_of_both_versions_is_compared(results_app: ResultsApp) -> N
     body = compare(results_app, a, b, query="0830").json()
 
     assert (body["slot"], body["slot_defaulted"]) == ("0830", False)
+    assert [item["slot_state"] for item in body["versions"]] == ["priced", "priced"]

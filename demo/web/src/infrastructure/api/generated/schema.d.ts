@@ -754,10 +754,21 @@ export interface components {
         /** ComparedVersionResource */
         ComparedVersionResource: {
             /**
-             * Flat Reference
-             * @description The `id` of its entry in `flat_references`.
+             * Date
+             * @description The version's date; null when it has none.
              */
-            flat_reference: string;
+            date: string | null;
+            day: components["schemas"]["PricingDayResource"];
+            /**
+             * Day Line
+             * @description Every slot of its day, in order.
+             */
+            day_line: components["schemas"]["DayLinePointResource"][];
+            /**
+             * Flat Reference
+             * @description The `id` of its entry in `flat_references`; null when not priced at the slot.
+             */
+            flat_reference: string | null;
             /**
              * Goals
              * @description The eight goals of the version, keyed by goal name.
@@ -769,20 +780,48 @@ export interface components {
             id: string;
             /** Letter */
             letter: string;
-            /** Model Split */
+            /**
+             * Model Split
+             * @description Null when not priced at the slot.
+             */
             model_split: {
                 [key: string]: components["schemas"]["NumberResource"];
-            };
+            } | null;
             /** Name */
             name: string;
-            package: components["schemas"]["PackageResource"];
+            nearest_slots: components["schemas"]["NearestSlotsResource"];
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "one_period" | "day";
+            /** @description Null when not priced at the slot. */
+            package: components["schemas"]["PackageResource"] | null;
             /**
              * Simulations
-             * @description `model_prices`, then `flat`.
+             * @description `model_prices`, then `flat`; empty when not priced at the slot.
              */
             simulations: components["schemas"]["ComparedSimulationResource"][];
-            /** Solve Key */
-            solve_key: string;
+            /**
+             * Slot Level
+             * @description That slot's demand level, in percent; null when the time is not a slot.
+             */
+            slot_level: number | null;
+            /**
+             * Slot Present
+             * @description True when the time compared is a slot of its day.
+             */
+            slot_present: boolean;
+            /**
+             * Slot State
+             * @description Whether that slot is priced; null when the time is not a slot of its day.
+             */
+            slot_state: ("priced" | "not_priced") | null;
+            /**
+             * Solve Key
+             * @description Null when not priced at the slot.
+             */
+            solve_key: string | null;
         };
         /** ComparisonGroupResource */
         ComparisonGroupResource: {
@@ -811,11 +850,14 @@ export interface components {
              * @description The pricing version's date; null when it has none.
              */
             date: string | null;
-            /** Flat References */
+            /**
+             * Flat References
+             * @description Of the versions priced at the slot.
+             */
             flat_references: components["schemas"]["FlatReferenceResource"][];
             /**
              * Groups
-             * @description `simulated`, `model`, `derived`, `goals_that_differ`, `solver`.
+             * @description `simulated`, `model`, `derived`, `goals_that_differ`, `solver`, over the versions priced at the slot; empty when none is.
              */
             groups: components["schemas"]["ComparisonGroupResource"][];
             /** Hub Differences */
@@ -849,7 +891,7 @@ export interface components {
             slot_resolved_from_legacy: boolean;
             /**
              * Versions
-             * @description In letter order.
+             * @description Every compared version, in letter order, each at the slot compared.
              */
             versions: components["schemas"]["ComparedVersionResource"][];
         };
@@ -1092,6 +1134,24 @@ export interface components {
              * @description The earliest slot at that price, `HHMM`.
              */
             slot: string | null;
+        };
+        /** DayLinePointResource */
+        DayLinePointResource: {
+            /** Is Last */
+            is_last: boolean;
+            /** @description At a `priced` point, the slot's ride-weighted mean bike price (its value null over no ride); null at the others. */
+            mean_bike_price: components["schemas"]["OptionalNumberResource"] | null;
+            /**
+             * Slot
+             * @description The slot's time, `HHMM`.
+             */
+            slot: string;
+            /**
+             * State
+             * @description `priced` with its current summary, `not_summarised` (priced, without a summary under the current rule) or `not_priced` (a re-run queued or running included).
+             * @enum {string}
+             */
+            state: "priced" | "not_priced" | "not_summarised";
         };
         /** DayLowestResource */
         DayLowestResource: {
@@ -1678,6 +1738,19 @@ export interface components {
              */
             status: "draft" | "sealed";
         };
+        /** NearestSlotsResource */
+        NearestSlotsResource: {
+            /**
+             * After
+             * @description The earliest priced slot after the time compared, `HHMM`; null when none.
+             */
+            after: string | null;
+            /**
+             * Before
+             * @description The latest priced slot before the time compared, `HHMM`; null when none.
+             */
+            before: string | null;
+        };
         /**
          * NumberResource
          * @description A number with its unit and where it comes from.
@@ -1779,14 +1852,14 @@ export interface components {
         PairDifferences: {
             /**
              * A
-             * @description The letter of the version before the last.
+             * @description The letter of the version before the last priced at the slot; null, with `b`, when fewer than two versions are priced there.
              */
-            a: string;
+            a: string | null;
             /**
              * B
-             * @description The letter of the last version; differences are `b` minus `a`.
+             * @description The letter of the last version priced at the slot; differences are `b` minus `a`.
              */
-            b: string;
+            b: string | null;
             /** Pairs */
             pairs: components["schemas"]["PairDifferenceResource"][];
         };
@@ -3578,7 +3651,7 @@ export interface operations {
             query: {
                 /** @description Two to four pricing version ids, separated by commas. */
                 pricing_versions: string;
-                /** @description The slot, as `HHMM` (each version also reads its legacy period id or `mon-08` when priced as one period); it must be a slot of every version. Absent: the earliest slot with a result in every version. */
+                /** @description The time compared, as `HHMM`, read in every version: a version that has no slot at that time answers `slot_present: false`, one that does not price it `slot_state: not_priced`, and only the versions priced there enter the table and the differences. The legacy period id or `mon-08` reads `0830` in every version when one of them is priced as one period. Absent: the earliest priced slot time among the versions (`slot_defaulted`). */
                 period?: string | null;
             };
             header?: never;
@@ -3605,7 +3678,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description `different_instances`: the versions belong to different instance versions, or `no_result`: a version has no result at the slot asked, or no slot has a result in every version */
+            /** @description `different_instances`: the versions belong to different instance versions, or `no_result`: a version has no priced slot */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3614,7 +3687,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description `version_count_out_of_range`: fewer than two or more than four versions, `slot_unknown`: `period` names no slot of a version, or the request is not valid */
+            /** @description `version_count_out_of_range`: fewer than two or more than four versions, `slot_unknown`: `period` is neither an `HHMM` nor the legacy key of a version priced as one period, or the request is not valid */
             422: {
                 headers: {
                     [name: string]: unknown;

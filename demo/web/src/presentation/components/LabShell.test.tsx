@@ -1568,18 +1568,18 @@ describe('LabShell · compare versions (L-4)', () => {
     const user = userEvent.setup();
     const before = window.history.length;
 
-    await user.click(await screen.findByRole('button', { name: '✓ B · Version B' }));
+    await user.click(await screen.findByRole('button', { name: '✓ B · Mon 10 Mar 2025' }));
 
     await waitFor(() => {
       expect(window.location.hash).toBe('#/lab/geneva-3km.v1/compare/A,C');
     });
     expect(window.history.length).toBe(before);
-    expect(await screen.findByRole('button', { name: 'B · Version B' })).toHaveAttribute(
+    expect(await screen.findByRole('button', { name: 'B · Mon 10 Mar 2025' })).toHaveAttribute(
       'aria-pressed',
       'false',
     );
     await waitFor(() => {
-      expect(screen.queryByRole('columnheader', { name: /Version B/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('columnheader', { name: /^B · / })).not.toBeInTheDocument();
     });
   });
 
@@ -1601,7 +1601,7 @@ describe('LabShell · compare versions (L-4)', () => {
     await waitFor(() => {
       expect(window.location.hash).toBe('#/lab/geneva-3km.v1/compare/A,B,C');
     });
-    expect(await screen.findByRole('button', { name: '✓ A · Version A' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: '✓ A · Mon 10 Mar 2025' })).toBeVisible();
   });
 
   it('shows the off state in place when the instance version has fewer than two finished versions', async () => {

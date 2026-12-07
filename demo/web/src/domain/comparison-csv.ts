@@ -1,6 +1,6 @@
 /** The comparison table as a CSV file: built from the comparison already loaded, as the screen shows it. */
-import { comparisonColumns, type Comparison } from './comparison';
-import { flatColumnHeader, tableGroups, versionHeader } from './comparison-text';
+import { comparisonColumns, pricedVersions, type Comparison } from './comparison';
+import { flatColumnHeader, tableGroups, versionHeader, versionRecord } from './comparison-text';
 import { SOURCE_LABELS } from './result-text';
 import { slotLabel } from './slot-text';
 
@@ -25,9 +25,12 @@ function csvField(text: string): string {
 
 const record = (fields: readonly string[]): string => fields.map(csvField).join(',');
 
-/** The file's text: a header block (versions, goals), an empty line, then the table with its `source` column. */
+/**
+ * The file's text: a header block (versions, slots, goals) of the versions the table shows (those
+ * priced at the slot), an empty line, then the table with its `source` column.
+ */
 export function buildComparisonCsv(comparison: Comparison, advancedView: boolean): string {
-  const { versions } = comparison;
+  const versions = pricedVersions(comparison);
   const same = (label: string, text: string): string =>
     record([label, ...versions.map(() => text)]);
   const goals = GOAL_RECORDS.map(({ key, label, chf }) =>
@@ -47,7 +50,7 @@ export function buildComparisonCsv(comparison: Comparison, advancedView: boolean
     ...columns.map((column) =>
       column.kind === 'flat'
         ? flatColumnHeader(column.reference, comparison.flatReferences)
-        : versionHeader(column.version.letter, column.version.name),
+        : versionHeader(column.version.letter, column.version.date),
     ),
     'source',
   ]);
@@ -62,12 +65,12 @@ export function buildComparisonCsv(comparison: Comparison, advancedView: boolean
     ),
   );
   const lines = [
-    record(['version', ...versions.map((v) => versionHeader(v.letter, v.name))]),
+    record(['version', ...versions.map((v) => versionRecord(v.letter, v.name))]),
     same(
       'instance version',
       `${comparison.instanceVersion.name} (${comparison.instanceVersion.id})`,
     ),
-    same('slot', slotLabel(comparison.date, comparison.slot)),
+    record(['slot', ...versions.map((v) => slotLabel(v.date, comparison.slot))]),
     ...goals,
     '',
     head,

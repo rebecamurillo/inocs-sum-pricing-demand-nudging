@@ -800,6 +800,9 @@ export function LabShell() {
                     period={route.period}
                     onNavigate={navigate}
                     onReplace={replace}
+                    onCompareOff={() => {
+                      setCompareFor(openVersion.versionId);
+                    }}
                   />
                 ) : pricingRoute.kind === 'result' && pricingOpen?.state === 'result' ? (
                   <PricingResultView

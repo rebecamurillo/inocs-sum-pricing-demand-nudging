@@ -1,11 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { buildFakeInstance } from '../support/build';
 import { expect, test } from '../support/fixtures';
-import { finishVersion } from '../support/pricing';
+import { finishVersion, finishVersionOn } from '../support/pricing';
 
 // Its own distance, so no other scenario's build finds this one's routes already computed.
 const COMPARE_DISTANCE_M = 925;
 const SAME_RESULT_DISTANCE_M = 930;
+const SLOT_GRIDS_DISTANCE_M = 987;
 
 const THREE_MODES =
   'The pricing model prices a shared bike only together with a public transport trip: trips by shared bike alone are not part of these results.';
@@ -64,9 +65,9 @@ test.describe('Compare versions', () => {
     await expect(main.getByText('Versions of one city instance, side by side')).toBeVisible();
     const picker = main.getByRole('list', { name: 'Versions to compare' });
     await expect(picker.getByRole('button')).toHaveText([
-      '✓ A · Baseline',
-      '✓ B · Heavier ridership',
-      '✓ C · Higher floor',
+      '✓ A · Mon 10 Mar 2025',
+      '✓ B · Mon 10 Mar 2025',
+      '✓ C · Mon 10 Mar 2025',
     ]);
     for (const pill of await picker.getByRole('button').all()) {
       await expect(pill).toHaveAttribute('aria-pressed', 'true');
@@ -75,7 +76,7 @@ test.describe('Compare versions', () => {
     await expect(main.getByText('Geneva 3 km v1 · Mon 10 Mar 2025 · 08:30')).toBeVisible();
     await expect(page.getByText('Mon 10 Mar 2025 · 08:30', { exact: true })).toHaveCount(0);
     const title = main.getByRole('heading', { level: 2 });
-    await expect(title).toHaveText(/^In the simulation, /);
+    await expect(title).toHaveText(/^At 08:30, in the simulation, /);
 
     // The bars: one per column, flat first; the three-mode sentence.
     const bars = main.getByRole('list', { name: 'Simulated split of the travellers' });
@@ -89,9 +90,9 @@ test.describe('Compare versions', () => {
     await expect(table.getByRole('columnheader')).toHaveText([
       'Row',
       'Flat price 1.00 CHF',
-      'Version A · Baseline',
-      'Version B · Heavier ridership',
-      'Version C · Higher floor',
+      'A · Mon 10 Mar',
+      'B · Mon 10 Mar',
+      'C · Mon 10 Mar',
     ]);
     await expect(table.getByTestId('group-head-simulated')).toContainText(
       'SIMULATIONSimulated travellers',
@@ -126,7 +127,9 @@ test.describe('Compare versions', () => {
     for (const at of [0, 1, 2]) {
       await expect(carCells.nth(at)).not.toHaveAttribute('data-best', '');
     }
-    await expect(title).toHaveText('In the simulation, Version C has the lowest car share');
+    await expect(title).toHaveText(
+      'At 08:30, in the simulation, Version C has the lowest car share',
+    );
 
     // Where prices differ: the heading, the caption and the map's selector and legend.
     await expect(
@@ -173,31 +176,31 @@ test.describe('Compare versions', () => {
 
     // Unticking a version rewrites the route in place and the columns follow.
     const history = await page.evaluate(() => window.history.length);
-    await picker.getByRole('button', { name: '✓ B · Heavier ridership' }).click();
+    await picker.getByRole('button', { name: '✓ B · Mon 10 Mar 2025' }).click();
     await expect(page).toHaveURL(new RegExp(`#/lab/${built.version}/compare/A,C\\?period=0830$`));
     expect(await page.evaluate(() => window.history.length)).toBe(history);
     await expect(table.getByRole('columnheader')).toHaveText([
       'Row',
       'Flat price 1.00 CHF',
-      'Version A · Baseline',
-      'Version C · Higher floor',
+      'A · Mon 10 Mar',
+      'C · Mon 10 Mar',
     ]);
     await expect(main.getByRole('heading', { level: 2 })).not.toContainText('Version B');
     // Two ticked: the ticked pills are disabled.
-    await expect(picker.getByRole('button', { name: '✓ A · Baseline' })).toBeDisabled();
-    await expect(picker.getByRole('button', { name: '✓ C · Higher floor' })).toBeDisabled();
+    await expect(picker.getByRole('button', { name: '✓ A · Mon 10 Mar 2025' })).toBeDisabled();
+    await expect(picker.getByRole('button', { name: '✓ C · Mon 10 Mar 2025' })).toBeDisabled();
 
     // A reload keeps the selection, read from the API alone.
     await page.reload();
     await expect(table.getByRole('columnheader')).toHaveText([
       'Row',
       'Flat price 1.00 CHF',
-      'Version A · Baseline',
-      'Version C · Higher floor',
+      'A · Mon 10 Mar',
+      'C · Mon 10 Mar',
     ]);
 
     // Reticking restores the third column.
-    await picker.getByRole('button', { name: 'B · Heavier ridership' }).click();
+    await picker.getByRole('button', { name: 'B · Mon 10 Mar 2025', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`#/lab/${built.version}/compare/A,B,C\\?period=0830$`));
     await expect(table.getByRole('columnheader')).toHaveCount(5);
 
@@ -239,20 +242,171 @@ test.describe('Compare versions', () => {
       0,
     );
     await expect(main.getByRole('heading', { level: 2 })).toHaveText(
-      /^Versions B and D have the same prices; against a flat price of 1\.50 instead of 1\.00, their simulated car share is /,
+      /^At 08:30, versions B and D have the same prices; against a flat price of 1\.50 instead of 1\.00, their simulated car share is /,
     );
     const table = main.getByTestId('compare-table');
     await expect(table.getByRole('columnheader')).toHaveText([
       'Row',
       'Flat price 1.00 CHF · for B',
-      'Version B · Heavier ridership',
+      'B · Mon 10 Mar',
       'Flat price 1.50 CHF · for D',
-      'Version D · Dearer flat price',
+      'D · Mon 10 Mar',
     ]);
     await expect(page.getByLabel('Map shows').getByRole('option')).toHaveText([
       'Mean bike price: D \u2212 B',
       'Mean bike price: D \u2212 flat price',
       'Bike rides starting: D \u2212 B',
     ]);
+  });
+
+  test("S-5 · versions of two dates compare at 08:00 with their day lines; at 07:30 the version without the slot names its nearest slots and 'Compare at 07:00' moves the selector", async ({
+    page,
+    request,
+    control,
+  }) => {
+    const built = await buildFakeInstance(request, control, SLOT_GRIDS_DISTANCE_M);
+    // A every hour on a Tuesday, B every 30 minutes on a Saturday.
+    await finishVersionOn(request, built.version, {
+      date: '2025-03-11',
+      from: '0600',
+      to: '1000',
+      every: 60,
+    });
+    await finishVersionOn(request, built.version, {
+      date: '2025-03-15',
+      from: '0700',
+      to: '0900',
+      every: 30,
+    });
+    const main = page.getByRole('main');
+    const selector = page.getByRole('group', { name: 'Time slot' });
+    const table = main.getByTestId('compare-table');
+    const dayLines = main.getByTestId('compare-day-lines');
+
+    // 08:00, both versions: dated pills, the different-dates note, the day lines and the table.
+    await page.goto(`/#/lab/${built.version}/compare/A,B?period=0800`);
+    await page.reload();
+    const picker = main.getByRole('list', { name: 'Versions to compare' });
+    await expect(picker.getByRole('button')).toHaveText([
+      '✓ A · Tue 11 Mar 2025',
+      '✓ B · Sat 15 Mar 2025',
+    ]);
+    await expect(
+      main.getByText(
+        'Versions A and B are on different dates: Tue 11 Mar 2025 and Sat 15 Mar 2025. The date changes only the timetable the trip options are queried on, not the demand.',
+      ),
+    ).toBeVisible();
+    await expect(main.getByText('Geneva 3 km v1 · 08:00', { exact: true })).toBeVisible();
+    await expect(selector).toHaveText('A and B · ‹08:00 ▾›');
+    await expect(
+      dayLines.getByRole('heading', { name: "Mean bike price per slot, each version's day" }),
+    ).toBeVisible();
+    await expect(dayLines.getByText("computed from the model's flows")).toBeVisible();
+    await expect(
+      dayLines.getByText(
+        'On clock time: A every 1 h from 06:00 to 10:00, B every 30 min from 07:00 to 09:00. The green line is the slot compared below.',
+      ),
+    ).toBeVisible();
+    const chart = dayLines.getByRole('img', {
+      name: "Mean bike price per slot, each version's day",
+    });
+    await expect(chart.getByText('A · Tue 11 Mar')).toBeVisible();
+    await expect(chart.getByText('B · Sat 15 Mar')).toBeVisible();
+    await expect(chart.getByText(/^flat price 1\.00$/)).toBeVisible();
+    await expect(main.getByRole('heading', { level: 2 })).toHaveText(
+      /^At 08:00, in the simulation, /,
+    );
+    const headers = table.getByRole('columnheader');
+    await expect(headers.filter({ hasText: /^[AB] · / })).toHaveText([
+      'A · Tue 11 Mar',
+      'B · Sat 15 Mar',
+    ]);
+    await expect(table.getByTestId('row-simulated-slot_level')).toContainText(
+      'Demand level of the slot',
+    );
+    // The day lines' Table view: the union of slot times, one column per version.
+    await dayLines.getByRole('button', { name: 'Table' }).click();
+    const lines = dayLines.getByRole('table', {
+      name: "Mean bike price per slot, each version's day",
+    });
+    await expect(lines.getByRole('columnheader')).toHaveText([
+      'Slot',
+      'A · Tue 11 Mar',
+      'B · Sat 15 Mar',
+    ]);
+    await expect(lines.getByRole('rowheader')).toHaveText([
+      '06:00',
+      '07:00',
+      '07:30',
+      '08:00',
+      '08:30',
+      '09:00',
+      '10:00',
+    ]);
+    await expect(
+      lines
+        .getByRole('row', { name: /^06:00/ })
+        .getByRole('cell')
+        .last(),
+    ).toHaveText('—');
+    await dayLines.getByRole('button', { name: 'Table' }).click();
+
+    // 07:30, chosen in the selector: A has no slot there and names its nearest slots.
+    await selector.getByRole('button', { name: '08:00' }).click();
+    await page
+      .getByRole('listbox', { name: 'Time slot' })
+      .getByRole('option', { name: '07:30' })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`#/lab/${built.version}/compare/A,B\\?period=0730$`));
+    const panel = main.getByTestId('no-slot-A');
+    await expect(
+      panel.getByText(
+        'No slot at 07:30 in Version A: it prices every 1 h. Its nearest slots are 07:00 and 08:00.',
+      ),
+    ).toBeVisible();
+    await expect(headers.filter({ hasText: /^[AB] · / })).toHaveText(['B · Sat 15 Mar']);
+    await expect(main.getByRole('heading', { level: 2 })).toHaveCount(0);
+    await expect(main.getByTestId('compare-differences')).toHaveCount(0);
+    // "Compare at" names the time before it is chosen; the selector names it after.
+    await panel.getByRole('button', { name: 'Compare at 07:00' }).click();
+    await expect(page).toHaveURL(new RegExp(`#/lab/${built.version}/compare/A,B\\?period=0700$`));
+    await expect(selector).toHaveText('A and B · ‹07:00 ▾›');
+    await expect(main.getByRole('heading', { level: 2 })).toHaveText(/^At 07:00, /);
+    await expect(headers.filter({ hasText: /^[AB] · / })).toHaveCount(2);
+
+    // A link at a time no version prices: the panels, the day lines and the selector, no table.
+    await page.goto(`/#/lab/${built.version}/compare/A,B?period=0530`);
+    await page.reload();
+    await expect(
+      main.getByText(
+        'No slot at 05:30 in Version A: it prices every 1 h. Its nearest slot is 06:00.',
+      ),
+    ).toBeVisible();
+    await expect(
+      main.getByText(
+        'No slot at 05:30 in Version B: it prices every 30 min. Its nearest slot is 07:00.',
+      ),
+    ).toBeVisible();
+    await expect(dayLines).toBeVisible();
+    await expect(table).toHaveCount(0);
+    await expect(main.getByRole('heading', { level: 2 })).toHaveCount(0);
+    await expect(selector).toHaveText('A and B · ‹05:30 ▾›');
+
+    // A link without a slot: the earliest priced slot of the versions, said so.
+    await page.goto(`/#/lab/${built.version}/compare/A,B`);
+    await page.reload();
+    await expect(
+      main.getByText(
+        'The link names no time slot: this is 06:00, the earliest priced slot of the versions compared. Choose another in the bar above.',
+      ),
+    ).toBeVisible();
+
+    // From Results for full day: "Compare versions →" opens Compare with this version picked
+    // at the selected slot.
+    await page.goto(`/#/lab/${built.version}/day/A?period=0800`);
+    await page.reload();
+    await main.getByRole('button', { name: 'Compare versions →' }).click();
+    await expect(page).toHaveURL(new RegExp(`#/lab/${built.version}/compare/A,B\\?period=0800$`));
+    await expect(picker.getByRole('button', { name: '✓ A · Tue 11 Mar 2025' })).toBeVisible();
   });
 });

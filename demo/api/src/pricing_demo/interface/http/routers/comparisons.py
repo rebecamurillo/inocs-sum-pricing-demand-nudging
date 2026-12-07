@@ -24,12 +24,12 @@ def build_comparisons_router(compare: ComparePricingVersions) -> APIRouter:
             404: _problem("`pricing_version_not_found`"),
             409: _problem(
                 "`different_instances`: the versions belong to different instance versions, or "
-                "`no_result`: a version has no result at the slot asked, or no slot has a result "
-                "in every version"
+                "`no_result`: a version has no priced slot"
             ),
             422: _problem(
                 "`version_count_out_of_range`: fewer than two or more than four versions, "
-                "`slot_unknown`: `period` names no slot of a version, or the request is not valid"
+                "`slot_unknown`: `period` is neither an `HHMM` nor the legacy key of a version "
+                "priced as one period, or the request is not valid"
             ),
             500: _problem("Unexpected error"),
         },
@@ -41,9 +41,12 @@ def build_comparisons_router(compare: ComparePricingVersions) -> APIRouter:
         period: Annotated[
             str | None,
             Query(
-                description="The slot, as `HHMM` (each version also reads its legacy period id "
-                "or `mon-08` when priced as one period); it must be a slot of every version. "
-                "Absent: the earliest slot with a result in every version."
+                description="The time compared, as `HHMM`, read in every version: a version "
+                "that has no slot at that time answers `slot_present: false`, one that does not "
+                "price it `slot_state: not_priced`, and only the versions priced there enter the "
+                "table and the differences. The legacy period id or `mon-08` reads `0830` in "
+                "every version when one of them is priced as one period. Absent: the earliest "
+                "priced slot time among the versions (`slot_defaulted`)."
             ),
         ] = None,
     ) -> ComparisonResponse:
