@@ -24,11 +24,18 @@ from pricing_demo.application.use_cases.delete_instance_version import DeleteIns
 from pricing_demo.application.use_cases.process_next_run import ProcessNextRun
 from pricing_demo.application.use_cases.record_pair_constants import RecordPairConstants
 from pricing_demo.application.use_cases.run_build_step import BuildStepExecutor
+from pricing_demo.application.use_cases.run_pricing_slot import RunPricingSlot
 from pricing_demo.application.use_cases.run_pricing_step import PricingModelStepExecutor
 from pricing_demo.application.use_cases.run_pricing_version import RunPricingVersion
 from pricing_demo.application.use_cases.run_simulation_step import TravellerSimulationStepExecutor
 from pricing_demo.application.use_cases.simulate_pricing_version import SimulatePricingVersion
-from pricing_demo.domain.build_plan import BUILD_STEPS, SLOT_STEPS, STEP_OUTPUTS, input_key
+from pricing_demo.domain.build_plan import (
+    BUILD_STEPS,
+    SLOT_STEPS,
+    STEP_OUTPUTS,
+    graph_manifest_sha256,
+    input_key,
+)
 from pricing_demo.domain.city_instances import (
     CityInstance,
     InstanceVersion,
@@ -37,7 +44,12 @@ from pricing_demo.domain.city_instances import (
 )
 from pricing_demo.domain.derived_result import DERIVATION_VERSION
 from pricing_demo.domain.pricing_keys import KEPT_SOLVE_REASON
-from pricing_demo.domain.pricing_versions import IsShowcase, SimulationCurrent, new_draft_goals
+from pricing_demo.domain.pricing_versions import (
+    AlreadyRun,
+    IsShowcase,
+    SimulationCurrent,
+    new_draft_goals,
+)
 from pricing_demo.domain.read_model import HubRow, RoutePairRow
 from pricing_demo.domain.runs import Run, RunState, RunStep, StepName, StepState
 from pricing_demo.domain.system_status import ComponentName, ComponentStatus, SystemStatus
@@ -475,8 +487,23 @@ def test_a_failure_of_the_solver_stores_nothing_and_run_again_succeeds(rig: Rig)
     assert [row for row in rig.rows("artifacts") if row[1] == "pricing_model"] == []
     assert [row for row in rig.rows("slot_steps") if row[1] == "pricing_model"] == []
     rig.settings.set_pricing_model(None)
+    # The failed slot runs again alone (story h2-4 criterion 1): the trip planner is reported
+    # by the rig; the rig's worker records no manifest hash at the claim, so it is seeded.
+    rig.runs.update(
+        failed.id,
+        lambda run: replace(run, graph_manifest_sha256=graph_manifest_sha256(FAKE_GRAPH_MANIFEST)),
+    )
 
-    again = rig.run(version)
+    queued = RunPricingSlot(
+        rig.pricing,
+        PostgresBuildSources(rig.engine),
+        PostgresComponentReports(rig.engine),
+        all_available,
+        UuidV7Source(),
+        rig.clock,
+    ).execute(version, SLOT)
+    assert rig.process.execute() is True
+    again = rig.stored(queued.id)
 
     assert again.state is RunState.SUCCEEDED
     assert [item.state for item in again.steps] == [
@@ -487,6 +514,9 @@ def test_a_failure_of_the_solver_stores_nothing_and_run_again_succeeds(rig: Rig)
     ]
     assert rig.count("solves") == 1
     assert rig.count("simulations") == 2
+    # The day ran once: running it again is refused (story h2-4 criterion 2).
+    with pytest.raises(AlreadyRun):
+        rig.run_pricing.execute(version)
 
 
 def test_run_again_after_a_cancelled_run_keeps_the_done_solve(rig: Rig) -> None:
@@ -499,13 +529,31 @@ def test_run_again_after_a_cancelled_run_keeps_the_done_solve(rig: Rig) -> None:
             text("UPDATE runs SET state = 'cancelled' WHERE id = :id"), {"id": first.id}
         )
         connection.execute(text("DELETE FROM pricing_version_simulations"))
+    # The cancelled slot runs again alone (story h2-4 criterion 1), on the day run's manifest
+    # hash, which the rig's worker does not record at the claim.
+    rig.runs.update(
+        first.id,
+        lambda run: replace(run, graph_manifest_sha256=graph_manifest_sha256(FAKE_GRAPH_MANIFEST)),
+    )
 
-    again = rig.run(version)
+    queued = RunPricingSlot(
+        rig.pricing,
+        PostgresBuildSources(rig.engine),
+        PostgresComponentReports(rig.engine),
+        all_available,
+        UuidV7Source(),
+        rig.clock,
+    ).execute(version, SLOT)
+    assert rig.process.execute() is True
+    again = rig.stored(queued.id)
 
     assert again.state is RunState.SUCCEEDED
     assert rig.slot_step(again, StepName.PRICING_MODEL).state is StepState.KEPT
     assert rig.slot_step(again, StepName.TRAVELLER_SIMULATION).state is StepState.KEPT
     assert set(rig.links(version)) == {"model_prices", "flat"}
+    # The day ran once: running it again is refused (story h2-4 criterion 2).
+    with pytest.raises(AlreadyRun):
+        rig.run_pricing.execute(version)
 
 
 def test_deleting_a_version_removes_its_solve_and_links_and_the_collection_frees_the_rest(
