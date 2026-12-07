@@ -66,6 +66,7 @@ from pricing_demo.application.use_cases.run_pricing_step import PricingModelStep
 from pricing_demo.application.use_cases.run_simulation_step import TravellerSimulationStepExecutor
 from pricing_demo.application.use_cases.run_worker import RunWorker
 from pricing_demo.application.use_cases.show_basemap_bounds import ShowBasemapBounds
+from pricing_demo.application.use_cases.start_day_run import StartDayRun
 from pricing_demo.application.use_cases.verify_build import VerifyBuild
 from pricing_demo.application.use_cases.verify_solve import VerifySolve
 from pricing_demo.domain.build_plan import BUILD_STEPS, SLOT_STEPS
@@ -398,6 +399,15 @@ def build_worker(settings: Settings) -> BuiltWorker:
             clock,
             waiter,
             record_pair_constants=pair_constants,
+            # A run with a scope records the graph the slot steps read and has its date checked.
+            start_day_run=StartDayRun(
+                repository,
+                WorkerBuildSources(fingerprint.current, graph),
+                PostgresPricingVersions(engine),
+                PostgresCityInstances(engine),
+                PostgresCityDatasets(engine),
+                clock,
+            ),
         ),
         ReportComponents(
             probes,

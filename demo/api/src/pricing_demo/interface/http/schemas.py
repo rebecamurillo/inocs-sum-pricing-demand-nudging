@@ -57,7 +57,13 @@ from pricing_demo.domain.comparison import (
     HubDifference,
     PairDifference,
 )
-from pricing_demo.domain.day_runs import SlotStateName, slot_state
+from pricing_demo.domain.day_runs import (
+    SlotFailure,
+    SlotStateName,
+    slot_counts,
+    slot_failure,
+    slot_state,
+)
 from pricing_demo.domain.failure_codes import FAILURE_CODES
 from pricing_demo.domain.instance_rules import RuleResult, RuleValue
 from pricing_demo.domain.numbers import Number as DomainNumber
@@ -303,6 +309,9 @@ class RunStepResource(BaseModel):
     progress: StepProgress | None
     last_duration_s: float | None  # the pricing model step of a pricing run; else null
     reason: str | None
+    failure_code: str | None = Field(
+        description="The failed step's own code; null on every other step."
+    )
 
     @classmethod
     def from_domain(cls, step: RunStep, last_duration_s: float | None = None) -> "RunStepResource":
@@ -321,6 +330,7 @@ class RunStepResource(BaseModel):
             else None,
             last_duration_s=last_duration_s,
             reason=step.reason,
+            failure_code=step.failure_code,
         )
 
 
@@ -334,6 +344,36 @@ class RunFailureResource(BaseModel):
         return cls(step=failure.step, code=failure.code, reason=failure.reason)
 
 
+class RunSlotFailureResource(BaseModel):
+    """Why a slot failed, read from its failed step; never stored on the slot."""
+
+    step: str
+    code: str = Field(
+        description="The slot code: `trip_planner_failures`, `solver_no_solution`, `stopped`, "
+        "`date_not_served`, `graph_changed` or `baseline_missing`."
+    )
+    reason: str
+    hub_pairs: int | None = Field(
+        description="The number of hub pairs the reason names (`trip_planner_failures`, "
+        "`baseline_missing`); null otherwise."
+    )
+
+    @classmethod
+    def from_domain(cls, failure: SlotFailure) -> "RunSlotFailureResource":
+        return cls(
+            step=failure.step,
+            code=failure.code,
+            reason=failure.reason,
+            hub_pairs=failure.hub_pairs,
+        )
+
+
+class RunSlotCountsResource(BaseModel):
+    done: int
+    failed: int
+    total: int
+
+
 class RunSlotResource(BaseModel):
     """One slot of a pricing or simulation run, read from the steps the run planned for it."""
 
@@ -344,7 +384,7 @@ class RunSlotResource(BaseModel):
     )
     started_at: datetime | None
     finished_at: datetime | None
-    failure: RunFailureResource | None
+    failure: RunSlotFailureResource | None
 
 
 def _slots_of(run: Run) -> list[RunSlotResource]:
@@ -363,11 +403,15 @@ def _slots_of(run: Run) -> list[RunSlotResource]:
                 current_step=state.current_step,
                 started_at=next((s.started_at for s in steps if s.started_at), None),
                 finished_at=steps[-1].finished_at,
-                # Story h2-3 reads the slot's failure from the run's.
-                failure=None,
+                failure=_slot_failure_of(steps, run),
             )
         )
     return found
+
+
+def _slot_failure_of(steps: list[RunStep], run: Run) -> RunSlotFailureResource | None:
+    found = slot_failure(steps, run.state, run.failure)
+    return RunSlotFailureResource.from_domain(found) if found is not None else None
 
 
 class RunResource(BaseModel):
@@ -394,6 +438,10 @@ class RunResource(BaseModel):
     slots: list[RunSlotResource] = Field(
         description="One entry per slot of the run, in slot order; empty for a build."
     )
+    slot_counts: RunSlotCountsResource | None = Field(
+        description="How many of the run's slots are done and failed, read from its steps; "
+        "null for a build.",
+    )
 
     @classmethod
     def from_view(cls, view: RunView) -> "RunResource":
@@ -419,7 +467,13 @@ class RunResource(BaseModel):
             scope=run.scope,
             slot=slot_time(run.slot) if run.slot is not None else None,
             slots=[] if run.kind is RunKind.BUILD else _slots_of(run),
+            slot_counts=None if run.kind is RunKind.BUILD else _slot_counts_of(run),
         )
+
+
+def _slot_counts_of(run: Run) -> RunSlotCountsResource:
+    counts = slot_counts(run)
+    return RunSlotCountsResource(done=counts.done, failed=counts.failed, total=counts.total)
 
 
 class RunList(BaseModel):

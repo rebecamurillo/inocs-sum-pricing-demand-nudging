@@ -494,4 +494,33 @@ describe('PricingRunView cancelled', () => {
     expect(screen.getByRole('button', { name: 'Delete…' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Running…' })).not.toBeInTheDocument();
   });
+
+  it('names the step the cancel stopped and writes its line as cancelled', async () => {
+    mount({
+      version: versionC({ state: 'cancelled' }),
+      runs: [
+        pricingRun({
+          state: 'cancelled',
+          finishedAt: new Date('2026-11-27T10:00:00Z'),
+          steps: [
+            sampleStep({
+              step: 'pricing_model',
+              number: 5,
+              state: 'failed',
+              failureCode: 'run_cancelled',
+            }),
+            sampleStep({ step: 'traveller_simulation', number: 6, state: 'cancelled' }),
+          ],
+        }),
+      ],
+    });
+
+    expect(
+      await screen.findByText(
+        'Run cancelled during Pricing model on 27 Nov 2026. Steps before it are kept.',
+      ),
+    ).toBeVisible();
+    expect(screen.getByText('5 Pricing model — cancelled')).toBeVisible();
+    expect(screen.queryByText(/Pricing model — ✕ failed/)).not.toBeInTheDocument();
+  });
 });

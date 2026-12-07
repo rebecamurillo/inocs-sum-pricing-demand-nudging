@@ -168,6 +168,7 @@ def run_values(run: Run) -> dict[str, Any]:
         "failure_pct": run.failure_pct,
         "scope": run.scope.value if run.scope is not None else None,
         "slot_id": run.slot,
+        "graph_manifest_sha256": run.graph_manifest_sha256,
     }
 
 
@@ -187,6 +188,7 @@ def step_values(run_id: str, step: RunStep) -> dict[str, Any]:
         "input_key": step.input_key,
         "peak_rss_bytes": step.peak_rss_bytes,
         "log_excerpt": step.log_excerpt,
+        "failure_code": step.failure_code,
     }
 
 
@@ -212,6 +214,7 @@ def _step_of(row: Any) -> RunStep:
         input_key=row["input_key"],
         peak_rss_bytes=row["peak_rss_bytes"],
         log_excerpt=row["log_excerpt"],
+        failure_code=row["failure_code"],
     )
 
 
@@ -243,4 +246,5 @@ def run_of(row: Any, steps: tuple[RunStep, ...]) -> Run:
         steps=steps,
         scope=RunScope(row["scope"]) if row["scope"] is not None else None,
         slot=row["slot_id"],
+        graph_manifest_sha256=row["graph_manifest_sha256"],
     )

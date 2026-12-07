@@ -20,6 +20,7 @@ const PACED_DISTANCE_M = 961;
 // The distance of the L-1 scenario this one replaced (lab-instance.spec.ts), so no stored routes
 // artefact is kept.
 const FAILING_DISTANCE_M = 950;
+const FAILED_SLOT_DISTANCE_M = 962;
 const RUN_TIMEOUT_MS = 60_000;
 
 /** Three slots, 08:00, 09:00 and 10:00, on a date the fake trip planner serves. */
@@ -29,6 +30,17 @@ const SLOT_STEPS = ['routes', 'travellers_and_bikes', 'pricing_model', 'travelle
 interface VersionAnswer {
   counts: Record<string, { value: number }> | null;
   routes: unknown;
+}
+
+/** What `GET /runs/{id}` adds for a failed slot (story h2-3). */
+interface SlotFailureAnswer {
+  slot_counts: { done: number; failed: number; total: number } | null;
+  steps: { step: string; slot: string | null; state: string; failure_code: string | null }[];
+  slots: {
+    slot: string;
+    state: string;
+    failure: { step: string; code: string; reason: string; hub_pairs: number | null } | null;
+  }[];
 }
 
 const runOf = async (request: APIRequestContext, id: string): Promise<PricingRunAnswer> =>
@@ -273,5 +285,49 @@ test.describe('Day run · API', () => {
     expect(pairs.has('H2→H6')).toBe(false);
     expect(pairs.has('H1→H2')).toBe(true);
     expect(pairs.has('H6→H1')).toBe(true);
+  });
+
+  test('Day run · a failed slot is recorded with its code and the day goes on to a result with the other slots', async ({
+    request,
+    control,
+  }) => {
+    const built = await buildFakeInstance(request, control, FAILED_SLOT_DISTANCE_M);
+    await control.setPricingModel({
+      fail_at: { step: 'pricing_model', code: 'solver_no_solution', slot: '0900' },
+    });
+    const version = await createPricingVersion(request, built.version, { day: THREE_SLOT_DAY });
+    const queued = await request.post(`/api/v1/pricing-versions/${version.id}/runs`);
+    expect(queued.status()).toBe(202);
+    const runId = ((await queued.json()) as PricingRunAnswer).id;
+
+    const done = await waitForRun(request, runId, 'succeeded');
+    const answer = done as unknown as SlotFailureAnswer;
+
+    expect(done.failure).toBeNull();
+    expect(answer.slot_counts).toEqual({ done: 2, failed: 1, total: 3 });
+    expect(answer.slots.map((slot) => [slot.slot, slot.state])).toEqual([
+      ['0800', 'done'],
+      ['0900', 'failed'],
+      ['1000', 'done'],
+    ]);
+    const failure = must(answer.slots[1]?.failure ?? undefined, "the 09:00 slot's failure");
+    expect([failure.step, failure.code, failure.hub_pairs]).toEqual([
+      'pricing_model',
+      'solver_no_solution',
+      null,
+    ]);
+    expect(failure.reason).toContain('the solver found no solution');
+    // The failed step keeps its own code; the slot's step after it never ran.
+    expect(
+      answer.steps
+        .filter((step) => step.slot === '0900')
+        .map((step) => [step.step, step.state, step.failure_code]),
+    ).toEqual([
+      ['routes', 'done', null],
+      ['travellers_and_bikes', 'done', null],
+      ['pricing_model', 'failed', 'solver_no_solution'],
+      ['traveller_simulation', 'cancelled', null],
+    ]);
+    expect(answer.slots[0]?.failure).toBeNull();
   });
 });

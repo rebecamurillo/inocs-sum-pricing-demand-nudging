@@ -6,6 +6,7 @@ import pytest
 from pricing_demo.application.ports.artifacts import Artifact
 from pricing_demo.application.ports.pricing_solver import PricingSolver, SolveOutcome, SolveRequest
 from pricing_demo.application.ports.step_executor import StopSignal
+from pricing_demo.domain.day_runs import slot_failure_code
 from pricing_demo.domain.derived_result import DERIVATION_VERSION
 from pricing_demo.domain.failure_codes import (
     SOLVER_NO_SOLUTION,
@@ -125,10 +126,13 @@ def test_the_solver_is_probed_again_before_the_step_and_a_solver_that_cannot_sol
 
     assert run.state is RunState.FAILED
     assert run.failure is not None
-    assert (run.failure.step, run.failure.code) == ("pricing_model", code)
+    # The day run records its failed slot's step and slot code; the step keeps its own code.
+    assert (run.failure.step, run.failure.code) == ("pricing_model", slot_failure_code(code))
+    assert model_step(run).failure_code == code
     if state is ComponentState.UNAVAILABLE:
         assert reason in run.failure.reason
-    assert simulation_step(run).state is StepState.PENDING
+    # The slot's other pending step is cancelled with its failed slot.
+    assert simulation_step(run).state is StepState.CANCELLED
     assert rig.rig.solves.solve_key_of(version, slot_id_of(version)) is None
     report = rig.reports.read().reports
     assert [(item.status.name, item.status.state) for item in report] == [
@@ -147,7 +151,8 @@ def test_a_failure_of_the_solver_fails_the_step_with_its_code_and_stores_nothing
 
     assert (run.state, model_step(run).state) == (RunState.FAILED, StepState.FAILED)
     assert run.failure is not None
-    assert (run.failure.step, run.failure.code) == ("pricing_model", code)
+    assert (run.failure.step, run.failure.code) == ("pricing_model", slot_failure_code(code))
+    assert model_step(run).failure_code == code
     assert model_step(run).reason == run.failure.reason
     assert rig.rig.solves.solve_key_of(version, slot_id_of(version)) is None
     assert rig.rig.artifacts.stored_keys([model_step(run).input_key or ""]) == set()
@@ -205,9 +210,10 @@ def test_a_failed_store_fails_the_step_as_a_stage_error(rig: PricingRig) -> None
 
     assert run.failure is not None
     assert (run.failure.code, run.failure.reason) == (
-        STAGE_ERROR,
+        "stopped",
         "RuntimeError: the database went away",
     )
+    assert model_step(run).failure_code == STAGE_ERROR
     assert rig.rig.solves.solve_key_of(version, slot_id_of(version)) is None
 
 
@@ -335,7 +341,8 @@ def test_a_summary_that_cannot_be_computed_fails_the_step_and_leaves_the_working
     run = rig.run(version)
 
     assert run.failure is not None
-    assert run.failure.code == STAGE_ERROR
+    assert run.failure.code == "stopped"
+    assert model_step(run).failure_code == STAGE_ERROR
     assert "no stored bike legs" in run.failure.reason
     assert rig.rig.solves.solve_key_of(version, slot_id_of(version)) is None
     # Nothing was moved under the key: the solver's output stays where the run wrote it.

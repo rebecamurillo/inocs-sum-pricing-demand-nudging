@@ -9,7 +9,7 @@ from pricing_demo.application.ports.read_model import IngestionBatch
 from pricing_demo.application.ports.step_executor import StepOutcome
 from pricing_demo.application.use_cases.list_route_pairs import ListRoutePairs
 from pricing_demo.application.use_cases.run_build_step import NO_KEY_REASON, BuildStepExecutor
-from pricing_demo.domain.build_plan import STEP_OUTPUTS, PlannedStep
+from pricing_demo.domain.build_plan import STEP_OUTPUTS, PlannedStep, graph_manifest_sha256
 from pricing_demo.domain.city_instances import InstanceVersion, first_period
 from pricing_demo.domain.pair_constants import BASELINE_RULE_ID, PairConstant
 from pricing_demo.domain.pricing_versions import DraftDay, DraftSlot, new_draft_goals
@@ -22,6 +22,7 @@ from pricing_demo.infrastructure.fakes.fake_settings import InMemoryFakeSettings
 from tests.support.builds import (
     DATASET_ID,
     FINGERPRINT,
+    MANIFEST,
     MemoryBuilds,
     RecordingFiles,
     ScriptedPreparation,
@@ -751,3 +752,140 @@ def test_a_failed_rebuild_drops_the_routes_links_of_the_earlier_build() -> None:
     assert route_pairs(rig) == []
     # The artefact stays stored until nothing references it.
     assert rig.builds.artifacts.get("old-routes") is not None
+
+
+# The slot steps' graph check (story h2-3, criterion 6).
+
+GRAPH_CHANGED_REASON = "the trip planner's graph changed during the day run"
+# The same timetable as the rig's manifest, another graph.
+OTHER_MANIFEST = {**MANIFEST, "otp_image": "other"}
+
+
+def with_graph_hash(rig: Rig, run: Run, manifest: dict[str, str] = MANIFEST) -> Run:
+    """The day run as `StartDayRun` leaves it: the hash of `manifest` recorded."""
+    sha = graph_manifest_sha256(manifest)
+    return rig.builds.runs.update(run.id, lambda item: replace(item, graph_manifest_sha256=sha))
+
+
+def test_a_slot_routes_step_whose_graph_changed_fails_and_clears_its_earlier_failures() -> None:
+    rig = Rig()
+    run = with_graph_hash(rig, day_run(rig))
+    rig.builds.route_failures.add(run.id, 1, slot_of(run), failure("H9", "car"), T0)
+    rig.builds.sources.manifest = OTHER_MANIFEST
+    n = len(rig.preparation.requests)
+
+    outcome = rig.execute(run, ROUTES)
+
+    assert (outcome.failure_code, outcome.failure_reason) == ("graph_changed", GRAPH_CHANGED_REASON)
+    assert rig.preparation.requests[n:] == []
+    assert rig.builds.route_failures.of_step(run.id, 1) == []
+    assert rig.step_of(run, ROUTES).input_key is None
+
+
+def test_a_slot_routes_step_whose_manifest_is_gone_fails_graph_changed() -> None:
+    rig = Rig()
+    run = with_graph_hash(rig, day_run(rig))
+    rig.builds.sources.manifest = None
+    n = len(rig.preparation.requests)
+
+    assert rig.keep(run, ROUTES) is False
+    outcome = rig.execute(run, ROUTES)
+
+    assert (outcome.failure_code, outcome.failure_reason) == ("graph_changed", GRAPH_CHANGED_REASON)
+    assert rig.preparation.requests[n:] == []
+    assert [item for item in rig.files.named("working_dir") if item[1] == run.id] == []
+
+
+def test_an_artefact_stored_under_a_changed_graph_is_never_kept() -> None:
+    rig = Rig()
+    run = day_run(rig)
+    # Another run stored the slot's routes under the other graph.
+    rig.builds.sources.manifest = OTHER_MANIFEST
+    assert rig.execute(run, ROUTES).failure_code is None
+    run = with_graph_hash(rig, run)
+
+    assert rig.keep(run, ROUTES) is False
+    outcome = rig.execute(run, ROUTES)
+
+    assert outcome.failure_code == "graph_changed"
+
+
+def test_a_slot_travellers_step_whose_graph_changed_after_its_routes_fails() -> None:
+    rig = Rig()
+    run = with_graph_hash(rig, day_run(rig))
+    assert rig.execute(run, ROUTES).failure_code is None
+    routes_key = rig.step_of(run, ROUTES).input_key
+    rig.builds.sources.manifest = OTHER_MANIFEST
+
+    assert rig.keep(run, TRAVELLERS) is False
+    outcome = rig.execute(run, TRAVELLERS)
+
+    assert (outcome.failure_code, outcome.failure_reason) == ("graph_changed", GRAPH_CHANGED_REASON)
+    assert routes_key is not None
+    assert rig.builds.artifacts.get(routes_key) is not None
+
+
+def test_a_slot_step_whose_graph_is_unchanged_runs() -> None:
+    rig = Rig()
+    run = with_graph_hash(rig, day_run(rig))
+
+    assert rig.execute(run, ROUTES).failure_code is None
+    assert rig.execute(run, TRAVELLERS).failure_code is None
+
+
+def test_the_re_ingest_of_a_stored_routes_step_keeps_the_failures_its_attempt_recorded() -> None:
+    rig, spy = with_spy()
+    run = with_graph_hash(rig, day_run(rig))
+    rig.preparation.route_failures = [failure("H1", "pt_bike")]
+    spy.failing = True
+    assert rig.execute(run, ROUTES).failure_code == "stage_error"
+    spy.failing = False
+    requests = len(rig.preparation.requests)
+
+    outcome = rig.execute(run, ROUTES)
+
+    assert outcome.failure_code is None
+    assert len(rig.preparation.requests) == requests
+    assert rig.builds.route_failures.of_step(run.id, 1) == [failure("H1", "pt_bike")]
+
+
+def test_a_trip_planner_failure_carries_the_number_of_failed_hub_pairs() -> None:
+    rig = Rig()
+    run = day_run(rig)
+    rig.preparation.route_failures = [failure("H1", "pt_bike"), failure("H3", "car")]
+    rig.preparation.outcomes = {ROUTES: StepOutcome.failed("no_public_transport", "none")}
+
+    outcome = rig.execute(run, ROUTES)
+
+    assert outcome.counts == {"hub_pairs": 2}
+
+
+def test_a_trip_planner_failure_with_no_failed_query_carries_the_versions_hub_pairs() -> None:
+    rig = Rig()
+    run = day_run(rig)
+    rig.preparation.outcomes = {ROUTES: StepOutcome.failed("trip_planner_unreachable", "down")}
+
+    outcome = rig.execute(run, ROUTES)
+
+    assert outcome.counts == {"hub_pairs": len(rig.builds.pair_constants.of_version(VERSION))}
+    assert outcome.counts["hub_pairs"] > 0
+
+
+def test_the_fake_baseline_missing_carries_its_hub_pairs(tmp_path: Path) -> None:
+    rig = Rig()
+    files = LocalArtifactStore(tmp_path)
+    rig.files = files  # type: ignore[assignment]
+    rig.executor = rig.builds.executor(
+        FakeCityPreparation(InMemoryFakeSettings(), rig.builds.waiter),
+        files,
+        rig.builds.ingestion(files),
+    )
+    build = queued(rig)
+    for step in (AREA, HUBS):
+        rig.run_step(build, step)
+    run = queue_day(rig)
+    assert rig.execute(run, ROUTES).failure_code is None
+
+    outcome = rig.execute(run, TRAVELLERS)
+
+    assert (outcome.failure_code, outcome.counts) == ("baseline_missing", {"hub_pairs": 24})

@@ -32,6 +32,7 @@ function toRun(wire: Schemas['RunResource']): Run {
       progress:
         step.progress === null ? null : { done: step.progress.done, total: step.progress.total },
       lastDurationS: step.last_duration_s,
+      failureCode: step.failure_code,
     })),
     failure:
       wire.failure === null

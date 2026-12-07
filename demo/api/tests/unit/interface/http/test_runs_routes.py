@@ -5,6 +5,7 @@ import pytest
 
 from pricing_demo.domain.day_runs import plan_day_run
 from pricing_demo.domain.pricing_versions import Slot, new_draft_goals
+from pricing_demo.domain.run_recovery import INTERRUPTED_REASON
 from pricing_demo.domain.runs import (
     RunFailure,
     RunKind,
@@ -73,6 +74,7 @@ def test_a_queued_build_run_has_the_documented_shape(runs_app: RunsApp) -> None:
                 "progress": None,
                 "last_duration_s": None,
                 "reason": "Reused from geneva-3km.v0.",
+                "failure_code": None,
             },
             {
                 "step": "hubs",
@@ -86,6 +88,7 @@ def test_a_queued_build_run_has_the_documented_shape(runs_app: RunsApp) -> None:
                 "progress": {"done": 1, "total": 4},
                 "last_duration_s": None,
                 "reason": None,
+                "failure_code": None,
             },
             {
                 "step": "routes",
@@ -99,6 +102,7 @@ def test_a_queued_build_run_has_the_documented_shape(runs_app: RunsApp) -> None:
                 "progress": None,
                 "last_duration_s": None,
                 "reason": None,
+                "failure_code": None,
             },
         ],
         "failure": None,
@@ -107,6 +111,7 @@ def test_a_queued_build_run_has_the_documented_shape(runs_app: RunsApp) -> None:
         "scope": None,
         "slot": None,
         "slots": [],
+        "slot_counts": None,
     }
 
 
@@ -250,6 +255,75 @@ def test_a_migrated_run_that_gave_up_between_its_two_steps_answers_its_slot_fail
     body: dict[str, Any] = runs_app.client.get("/api/v1/runs/m2").json()
 
     assert [(item["slot"], item["state"]) for item in body["slots"]] == [("0830", "failed")]
+
+
+def test_a_migrated_run_that_gave_up_answers_its_slots_failure_from_the_runs(
+    runs_app: RunsApp,
+) -> None:
+    slot = "geneva-3km.v1.A.0830"
+    runs_app.repository.add(
+        make_run(
+            "m3",
+            kind=RunKind.PRICING,
+            state=RunState.FAILED,
+            failure=RunFailure(None, "interrupted", INTERRUPTED_REASON),
+            steps=(
+                step(1, StepName.PRICING_MODEL, StepState.DONE, slot=slot),
+                step(2, StepName.TRAVELLER_SIMULATION, StepState.PENDING, slot=slot),
+            ),
+        )
+    )
+
+    body: dict[str, Any] = runs_app.client.get("/api/v1/runs/m3").json()
+
+    assert body["slots"][0]["failure"] == {
+        "step": "traveller_simulation",
+        "code": "stopped",
+        "reason": INTERRUPTED_REASON,
+        "hub_pairs": None,
+    }
+    assert body["slot_counts"] == {"done": 0, "failed": 1, "total": 1}
+
+
+def test_a_day_run_with_a_failed_slot_answers_its_failure_and_its_slot_counts(
+    runs_app: RunsApp,
+) -> None:
+    D, F, C = StepState.DONE, StepState.FAILED, StepState.CANCELLED
+    states = [D] * 4 + [D, F, C, C] + [D] * 4
+    steps = tuple(
+        replace(
+            item,
+            state=state,
+            failure_code="trip_planner_unreachable" if state is F else None,
+            reason="the trip planner is not reachable at http://otp" if state is F else None,
+            counts={"hub_pairs": 24} if state is F else {},
+        )
+        for item, state in zip(plan_day_run(SLOTS), states, strict=True)
+    )
+    runs_app.repository.add(
+        make_run(
+            "d2",
+            kind=RunKind.PRICING,
+            subject_id="geneva-3km.v1.A",
+            state=RunState.SUCCEEDED,
+            steps=steps,
+        )
+    )
+
+    body: dict[str, Any] = runs_app.client.get("/api/v1/runs/d2").json()
+
+    assert body["slot_counts"] == {"done": 2, "failed": 1, "total": 3}
+    assert [item["state"] for item in body["slots"]] == ["done", "failed", "done"]
+    assert body["slots"][1]["failure"] == {
+        "step": "travellers_and_bikes",
+        "code": "trip_planner_failures",
+        "reason": "the trip planner is not reachable at http://otp",
+        "hub_pairs": 24,
+    }
+    assert [item["failure_code"] for item in body["steps"]] == [None] * 5 + [
+        "trip_planner_unreachable"
+    ] + [None] * 6
+    assert body["slots"][0]["failure"] is None
 
 
 def test_a_build_reports_its_failure_percentage(runs_app: RunsApp) -> None:

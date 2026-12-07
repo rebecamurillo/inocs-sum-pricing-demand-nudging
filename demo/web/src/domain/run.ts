@@ -18,6 +18,8 @@ export interface RunStep {
   readonly progress: { readonly done: number; readonly total: number } | null;
   /** Seconds the step last took on this run's instance (the pricing model step); null otherwise. */
   readonly lastDurationS: number | null;
+  /** The failed step's own code (`run_cancelled` for the step a cancel stopped); null otherwise. */
+  readonly failureCode?: string | null;
 }
 
 export interface RunFailure {

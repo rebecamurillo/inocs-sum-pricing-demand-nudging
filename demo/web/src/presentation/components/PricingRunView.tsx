@@ -14,6 +14,7 @@ import {
   pricingModelLine,
   runAgainLabel,
   simulationLine,
+  stoppedStep,
   type PricingStepLine,
 } from '../../domain/pricing-run-text';
 import { PRICING_BRIEF, pricingVersionName } from '../../domain/pricing-goals-text';
@@ -200,7 +201,7 @@ function Card({
   const queued = run.state === 'queued';
   const labels = cancelLabels(queued);
   const name = `Version ${version.letter}`;
-  const stopped = run.steps.find((step) => step.state === 'cancelled')?.step ?? 'pricing_model';
+  const stopped = stoppedStep(run.steps);
 
   const runAgain = () => {
     setRefused(null);

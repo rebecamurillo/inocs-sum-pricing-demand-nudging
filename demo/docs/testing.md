@@ -111,7 +111,12 @@ e2e/
 - **The test-control API** (`/api/test-control/…`) exists only when the API runs with the
   fake adapters. It resets stored data and sets what the fakes answer (a component
   unavailable or, for the solver, limited; a run that fails at a named step, a build step, a
-  slot's routes or travellers step or `pricing_model` (`fail_at {step, code, slot}`; `hold_at`
+  slot's routes or travellers step or `pricing_model` (`fail_at {step, code, slot}`, `code` one
+  of the eleven step failure codes of `domain/failure_codes.py`: `trip_planner_unreachable`,
+  `no_public_transport`, `timetable_mismatch`, `instance_unbalanced`, `solver_size_limited`,
+  `solver_no_solution`, `simulation_check_failed`, `stage_error`, `killed`,
+  `baseline_missing`, `graph_changed`; in a day run a failed step fails its slot only, and the
+  run goes on with the next slot; `hold_at`
   holds one of those steps or `traveller_simulation`, until
   `POST /api/test-control/runs/{id}/release` or a cancellation; `fail_at.slot` and `hold_slot`
   name the `HHMM` of the one slot whose step fails or is held, null acting on every slot and

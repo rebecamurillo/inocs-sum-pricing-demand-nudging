@@ -1,7 +1,15 @@
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
 
+from pricing_demo.domain.day_runs import (
+    RUN_CANCELLED,
+    RUN_STOPPED_REASON,
+    slot_failure,
+    slot_groups,
+    slot_state,
+)
 from pricing_demo.domain.run_recovery import (
     INTERRUPTED_CODE,
     INTERRUPTED_REASON,
@@ -10,7 +18,15 @@ from pricing_demo.domain.run_recovery import (
     is_stale,
     recover_interrupted,
 )
-from pricing_demo.domain.runs import RunState, StepName, StepState
+from pricing_demo.domain.runs import (
+    Run,
+    RunFailure,
+    RunKind,
+    RunState,
+    StepName,
+    StepState,
+    cancel_running,
+)
 from tests.support.runs import T0, later, make_run, step
 
 NOW = later(1000)
@@ -115,3 +131,105 @@ def test_a_second_interruption_between_steps_has_no_failed_step() -> None:
     assert failed.failure is not None
     assert failed.failure.step is None
     assert [s.state for s in failed.steps] == [StepState.DONE, StepState.PENDING]
+
+
+# A pricing run with a scope (story h2-3).
+
+SLOTS = ("0800", "0900", "1000")
+
+
+def stale_day_run(
+    states: tuple[StepState, ...], *, attempt: int = 1, cancel_requested: bool = False
+) -> Run:
+    """A stale three-slot day run whose steps have `states`, in position order."""
+    names = (
+        StepName.ROUTES,
+        StepName.TRAVELLERS_AND_BIKES,
+        StepName.PRICING_MODEL,
+        StepName.TRAVELLER_SIMULATION,
+    )
+    steps = tuple(
+        step(
+            position,
+            names[(position - 1) % 4],
+            state,
+            slot=f"geneva-3km.v1.A.{SLOTS[(position - 1) // 4]}",
+            started_at=None if state is StepState.PENDING else later(position),
+            finished_at=later(position + 1) if state is StepState.DONE else None,
+        )
+        for position, state in enumerate(states, start=1)
+    )
+    return make_run(
+        "r1",
+        kind=RunKind.PRICING,
+        state=RunState.RUNNING,
+        attempt=attempt,
+        started_at=T0,
+        heartbeat_at=later(10),
+        steps=steps,
+        cancel_requested_at=later(20) if cancel_requested else None,
+    )
+
+
+D, R, P = StepState.DONE, StepState.RUNNING, StepState.PENDING
+
+
+def test_a_stale_day_run_with_a_cancel_requested_stops_exactly_one_step() -> None:
+    # The cancel was requested during 08:00's pricing model.
+    run = stale_day_run((D, D, R, P) + (P,) * 8, cancel_requested=True)
+
+    cancelled = recover_interrupted(run, NOW)
+
+    assert cancelled.state is RunState.CANCELLED
+    stopped = [item for item in cancelled.steps if item.failure_code == RUN_CANCELLED]
+    assert [(item.position, item.step) for item in stopped] == [(3, StepName.PRICING_MODEL)]
+    assert stopped[0].reason == RUN_STOPPED_REASON
+    groups = slot_groups(cancelled.steps)
+    assert [slot_state(group, cancelled.state).state for group in groups] == [
+        "failed",
+        "not_run",
+        "not_run",
+    ]
+    failure = slot_failure(groups[0], cancelled.state, cancelled.failure)
+    assert failure is not None
+    assert failure.code == "stopped"
+
+
+def test_a_stale_build_with_a_cancel_requested_keeps_the_built_cancel() -> None:
+    run = replace(running_run(61), cancel_requested_at=later(5))
+
+    cancelled = recover_interrupted(run, NOW)
+
+    assert cancelled == cancel_running(run, NOW)
+
+
+def test_a_day_run_given_up_with_a_step_running_fails_that_step_interrupted() -> None:
+    run = stale_day_run((D, D, D, D, D, R, P, P) + (P,) * 4, attempt=2)
+
+    given_up = recover_interrupted(run, NOW)
+
+    assert given_up.state is RunState.SUCCEEDED
+    failed = [item for item in given_up.steps if item.state is StepState.FAILED]
+    assert [(item.position, item.failure_code, item.reason) for item in failed] == [
+        (6, INTERRUPTED_CODE, INTERRUPTED_REASON)
+    ]
+    assert failed[0].finished_at == NOW
+    assert [item.state for item in given_up.steps[6:]] == [StepState.CANCELLED] * 6
+
+
+def test_a_day_run_given_up_between_two_steps_fails_the_first_pending_step() -> None:
+    run = stale_day_run((D, P, P, P) + (P,) * 8, attempt=2)
+
+    given_up = recover_interrupted(run, NOW)
+
+    assert given_up.state is RunState.FAILED
+    assert given_up.failure == RunFailure("travellers_and_bikes", "stopped", INTERRUPTED_REASON)
+    stopped = given_up.steps[1]
+    assert (stopped.state, stopped.failure_code, stopped.reason) == (
+        StepState.FAILED,
+        INTERRUPTED_CODE,
+        INTERRUPTED_REASON,
+    )
+    assert (stopped.started_at, stopped.finished_at) == (None, NOW)
+    assert [item.state for item in given_up.steps[2:]] == [StepState.CANCELLED] * 10
+    assert given_up.steps[0] == run.steps[0]

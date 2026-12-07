@@ -27,12 +27,19 @@ from pricing_demo.domain.build_plan import (
     STEP_OUTPUTS,
     STEP_UPSTREAM,
     STEP_UPSTREAM_FILES,
+    graph_manifest_sha256,
     input_key,
     slot_step_inputs,
 )
 from pricing_demo.domain.city_datasets import CityDataset
 from pricing_demo.domain.city_instances import InstanceVersion, InstanceVersionNotFound
-from pricing_demo.domain.failure_codes import TIMETABLE_MISMATCH, failure_reason
+from pricing_demo.domain.failure_codes import (
+    GRAPH_CHANGED,
+    NO_PUBLIC_TRANSPORT,
+    TIMETABLE_MISMATCH,
+    TRIP_PLANNER_UNREACHABLE,
+    failure_reason,
+)
 from pricing_demo.domain.pair_constants import slot_travellers
 from pricing_demo.domain.pricing_versions import PricingVersionNotFound
 from pricing_demo.domain.run_recovery import STAGE_ERROR
@@ -60,6 +67,10 @@ class _StepPlan:
     slot: SlotMoment | None
 
 
+# The failures of a slot step whose reason names the hub pairs the trip planner failed for.
+TRIP_PLANNER_CODES = frozenset({TRIP_PLANNER_UNREACHABLE, NO_PUBLIC_TRANSPORT, TIMETABLE_MISMATCH})
+
+
 class BuildStepExecutor:
     """Runs and keeps the two steps of a build, area and hubs, and the two steps a day run
     repeats for each slot, routes and travellers and bikes (`StepExecutor` and `StepKeeper`).
@@ -77,6 +88,11 @@ class BuildStepExecutor:
     each hub pair's travellers at the slot's level and its parking time, from the instance
     version's pair constants (rule `baseline-per-pair v1`); a version without them gives none,
     and the step fails `baseline_missing`.
+
+    A slot step of a run that recorded its trip planner's graph (`graph_manifest_sha256`)
+    first checks that the graph is still that one: when it changed or is gone the step is not
+    kept and fails `graph_changed`, before anything is planned or queried. A trip-planner
+    failure carries `hub_pairs`: the failed queries' count, else the version's hub pairs.
     """
 
     def __init__(
@@ -110,6 +126,9 @@ class BuildStepExecutor:
         self._pair_constants = pair_constants
 
     def keep(self, run: Run, step: RunStep) -> bool:
+        if self._graph_changed(run, step):
+            # An artefact stored under the key of a changed graph is never kept.
+            return False
         self._unlink_slot_steps_of_a_build(run)
         plan = self._plan(run, step)
         key = plan.key
@@ -124,7 +143,38 @@ class BuildStepExecutor:
         return True
 
     def execute(self, run: Run, step: RunStep, stop: StopSignal) -> StepOutcome:
+        if self._graph_changed(run, step):
+            if step.step is StepName.ROUTES:
+                # The step shows no earlier attempt's failures.
+                self._route_failures.clear(run.id, step.position)
+            return StepOutcome.failed(GRAPH_CHANGED, failure_reason(GRAPH_CHANGED))
         self._unlink_slot_steps_of_a_build(run)
+        outcome = self._execute(run, step, stop)
+        if outcome.failure_code in TRIP_PLANNER_CODES and "hub_pairs" not in outcome.counts:
+            return replace(
+                outcome, counts={**outcome.counts, "hub_pairs": self._failed_pairs(run, step)}
+            )
+        return outcome
+
+    def _graph_changed(self, run: Run, step: RunStep) -> bool:
+        """True for a slot step of a run whose recorded graph is not the trip planner's now."""
+        if step.slot is None or step.step not in SLOT_STEPS or run.graph_manifest_sha256 is None:
+            return False
+        manifest = self._sources.graph_manifest()
+        return manifest is None or graph_manifest_sha256(manifest) != run.graph_manifest_sha256
+
+    def _failed_pairs(self, run: Run, step: RunStep) -> int:
+        """The hub pairs a trip-planner failure names: the step's failed queries, else every
+        pair of the instance version."""
+        failed = len(self._route_failures.of_step(run.id, step.position))
+        if failed or step.slot is None:
+            return failed
+        pricing = self._pricing.get(step.slot.rsplit(".", 1)[0])
+        if pricing is None:
+            return 0
+        return len(self._pair_constants.of_version(pricing.instance_version_id))
+
+    def _execute(self, run: Run, step: RunStep, stop: StopSignal) -> StepOutcome:
         plan = self._plan(run, step)
         key, inputs, dataset = plan.key, plan.inputs, plan.dataset
         if key is None or inputs is None:

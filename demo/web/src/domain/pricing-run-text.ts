@@ -2,6 +2,7 @@
 import { groupThousands } from './l1-text';
 import { ALL_FIELDS, goalText } from './pricing-goals-text';
 import type { PricingVersion } from './pricing-version';
+import type { StepName } from './city-instance';
 import type { RunStep } from './run';
 import { failureReason, formatDuration, STEP_NAMES } from './run-text';
 
@@ -38,6 +39,18 @@ export interface PricingStepContext {
   readonly elapsedS: number;
 }
 
+/** The step code of the one step a honoured cancel stops. */
+const RUN_CANCELLED = 'run_cancelled';
+
+/** The step the L-2 cancelled card names: the one the cancel stopped, else the first cancelled step (a run cancelled before any claim), else the pricing model. */
+export function stoppedStep(steps: readonly RunStep[]): StepName {
+  return (
+    steps.find((step) => step.failureCode === RUN_CANCELLED)?.step ??
+    steps.find((step) => step.state === 'cancelled')?.step ??
+    'pricing_model'
+  );
+}
+
 function stateOf(
   step: RunStep,
   elapsedS: number,
@@ -59,7 +72,10 @@ function stateOf(
       };
     }
     case 'failed':
-      return { state: '✕ failed', tone: 'failed' };
+      // The step a cancel stopped reads as the cancelled step it was before slots could fail.
+      return step.failureCode === RUN_CANCELLED
+        ? { state: 'cancelled', tone: 'waiting' }
+        : { state: '✕ failed', tone: 'failed' };
     case 'cancelled':
       return { state: 'cancelled', tone: 'waiting' };
     default:

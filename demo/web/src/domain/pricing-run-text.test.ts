@@ -15,6 +15,7 @@ import {
   runLineResultReady,
   simulationLine,
   statusInWords,
+  stoppedStep,
 } from './pricing-run-text';
 import type { PricingGoals, PricingVersion } from './pricing-version';
 import type { RunStep } from './run';
@@ -301,5 +302,40 @@ describe('queued, cancelled and the run line', () => {
     expect(
       subjectName({ subject: { type: 'pricing_version', id: 'geneva-3km.v1.C' } }, entries),
     ).toBe('Version C');
+  });
+});
+
+describe('the step a cancel stopped', () => {
+  it('is the step whose code is run_cancelled', () => {
+    expect(
+      stoppedStep([
+        step({ step: 'routes', state: 'kept' }),
+        step({ step: 'travellers_and_bikes', state: 'failed', failureCode: 'run_cancelled' }),
+        step({ step: 'pricing_model', state: 'cancelled' }),
+      ]),
+    ).toBe('travellers_and_bikes');
+  });
+
+  it('is else the first cancelled step, else the pricing model', () => {
+    expect(
+      stoppedStep([
+        step({ step: 'routes', state: 'failed', failureCode: 'trip_planner_unreachable' }),
+        step({ step: 'travellers_and_bikes', state: 'cancelled' }),
+        step({ step: 'pricing_model', state: 'cancelled' }),
+      ]),
+    ).toBe('travellers_and_bikes');
+    expect(stoppedStep([step({ state: 'done' })])).toBe('pricing_model');
+    expect(stoppedStep([])).toBe('pricing_model');
+  });
+
+  it('reads as cancelled in its step line, not as failed', () => {
+    expect(
+      pricingModelLine(step({ state: 'failed', failureCode: 'run_cancelled' }), { elapsedS: 0 }),
+    ).toEqual({ mark: null, text: '5 Pricing model — cancelled', tone: 'waiting' });
+    expect(
+      pricingModelLine(step({ state: 'failed', failureCode: 'solver_no_solution' }), {
+        elapsedS: 0,
+      }).text,
+    ).toBe('5 Pricing model — ✕ failed');
   });
 });

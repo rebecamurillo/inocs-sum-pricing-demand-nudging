@@ -1,9 +1,11 @@
 from collections.abc import Callable
 
+from pricing_demo.application.ports.build_sources import BuildSources
 from pricing_demo.application.ports.clock import Clock
 from pricing_demo.application.ports.id_source import IdSource
 from pricing_demo.application.ports.pricing_versions import PricingVersions
 from pricing_demo.domain.builds import ComponentUnavailable, DraftChanged, RunActive
+from pricing_demo.domain.city_datasets import BikeFeedLive
 from pricing_demo.domain.day_runs import plan_day_run
 from pricing_demo.domain.pricing_rules import PricingRuleBroken, check_pricing_rules
 from pricing_demo.domain.pricing_versions import (
@@ -20,6 +22,7 @@ from pricing_demo.domain.runs import (
     SubjectType,
 )
 from pricing_demo.domain.system_status import SystemStatus
+from pricing_demo.domain.trip_planner_graph import bike_feed_is_frozen
 
 # A draft edited between the rule check and the seal is checked again on its new values; a
 # draft that keeps changing faster than that is left to the client's next request.
@@ -37,8 +40,10 @@ class RunPricingVersion:
 
     The refusals come in this order: the version is unknown; a rule of the draft is broken; its
     day has no date; a run of the version is queued or running; the version already has its
-    result; a component the run needs is not available (the solver, the package, the runner,
-    storage; not the trip planner: each slot's routes step fails on its own when it is down).
+    result; the manifest the worker reports names a live bike feed (`sources`; no manifest is
+    not a refusal); a component the run needs is not available (the solver, the package, the
+    runner, storage; not the trip planner: each slot's routes step fails on its own when it is
+    down).
     """
 
     def __init__(
@@ -47,8 +52,10 @@ class RunPricingVersion:
         system_status: Callable[[], SystemStatus],
         ids: IdSource,
         clock: Clock,
+        sources: BuildSources,
     ) -> None:
         self._pricing_versions = pricing_versions
+        self._sources = sources
         self._system_status = system_status
         self._ids = ids
         self._clock = clock
@@ -76,6 +83,9 @@ class RunPricingVersion:
             raise RunActive(latest.id)
         if latest is not None and latest.state is RunState.SUCCEEDED:
             raise AlreadyRun(version_id)
+        manifest = self._sources.graph_manifest()
+        if manifest is not None and not bike_feed_is_frozen(manifest):
+            raise BikeFeedLive()
         verdict = self._system_status().can_run_pricing
         if not verdict.allowed:
             raise ComponentUnavailable(verdict.reasons)

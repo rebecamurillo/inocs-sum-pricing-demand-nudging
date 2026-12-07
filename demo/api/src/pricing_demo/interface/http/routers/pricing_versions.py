@@ -219,7 +219,8 @@ def build_pricing_versions_router(
             409: _problem(
                 "`rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its "
                 "goal and value), `date_not_set` (the version's day has no date), `run_active` "
-                "(`run_id` is the run) or `already_run`"
+                "(`run_id` is the run), `already_run` or `bike_feed_live` (the trip planner the "
+                "worker reports reads a live bike feed)"
             ),
             503: _problem(
                 "`component_unavailable`: `reasons` names each component the run needs and lacks"

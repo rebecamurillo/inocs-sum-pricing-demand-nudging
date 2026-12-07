@@ -4,7 +4,16 @@ from pricing_demo.application.use_cases.cancel_run import CancelRun
 from pricing_demo.application.use_cases.get_run import GetRun
 from pricing_demo.application.use_cases.get_run_log import GetRunLog
 from pricing_demo.application.use_cases.list_runs import ListRuns
-from pricing_demo.domain.runs import RunAlreadyFinished, RunNotFound, RunState, StepName, StepState
+from pricing_demo.domain.day_runs import RUN_CANCELLED, RUN_STOPPED_REASON
+from pricing_demo.domain.runs import (
+    RunAlreadyFinished,
+    RunKind,
+    RunNotFound,
+    RunState,
+    RunStep,
+    StepName,
+    StepState,
+)
 from pricing_demo.infrastructure.fakes.clock import FixedClock
 from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
 from tests.support.runs import T0, later, make_run, step
@@ -123,3 +132,70 @@ def test_a_finished_run_cannot_be_cancelled(
 
     with pytest.raises(RunAlreadyFinished):
         CancelRun(repository, clock).execute("a")
+
+
+def day_run_steps(*states: StepState) -> tuple[RunStep, ...]:
+    names = (
+        StepName.ROUTES,
+        StepName.TRAVELLERS_AND_BIKES,
+        StepName.PRICING_MODEL,
+        StepName.TRAVELLER_SIMULATION,
+    )
+    return tuple(
+        step(
+            position,
+            names[(position - 1) % 4],
+            state,
+            slot=f"geneva-3km.v1.A.{('0600', '0700', '0800')[(position - 1) // 4]}",
+        )
+        for position, state in enumerate(states, start=1)
+    )
+
+
+def test_cancelling_a_day_run_queued_again_after_a_restart_stops_its_first_pending_step(
+    repository: InMemoryRunRepository, clock: FixedClock
+) -> None:
+    D, P = StepState.DONE, StepState.PENDING
+    repository.add(
+        make_run(
+            "day",
+            kind=RunKind.PRICING,
+            subject_id="geneva-3km.v1.A",
+            attempt=2,
+            steps=day_run_steps(D, D, D, D, D, D, D, D, D, P, P, P),
+        )
+    )
+
+    cancellation = CancelRun(repository, clock).execute("day")
+
+    run = cancellation.view.run
+    assert cancellation.cancelled_at_once
+    assert run.state is RunState.CANCELLED
+    stopped = run.steps[9]
+    assert (stopped.state, stopped.failure_code, stopped.reason) == (
+        StepState.FAILED,
+        RUN_CANCELLED,
+        RUN_STOPPED_REASON,
+    )
+    assert (stopped.started_at, stopped.finished_at) == (None, SERVER_TIME)
+    assert [item.state for item in run.steps[10:]] == [StepState.CANCELLED] * 2
+    assert [item.state for item in run.steps[:9]] == [D] * 9
+
+
+def test_cancelling_a_day_run_never_claimed_cancels_every_step(
+    repository: InMemoryRunRepository, clock: FixedClock
+) -> None:
+    repository.add(
+        make_run(
+            "day",
+            kind=RunKind.PRICING,
+            subject_id="geneva-3km.v1.A",
+            steps=day_run_steps(*(StepState.PENDING,) * 8),
+        )
+    )
+
+    run = CancelRun(repository, clock).execute("day").view.run
+
+    assert run.state is RunState.CANCELLED
+    assert all(item.state is StepState.CANCELLED for item in run.steps)
+    assert all(item.failure_code is None for item in run.steps)

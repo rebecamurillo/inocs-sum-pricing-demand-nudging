@@ -62,6 +62,11 @@ from pricing_demo.domain.run_recovery import STAGE_ERROR
             {"n": 3},
             "the city instance has no baseline for 3 hub pairs",
         ),
+        (
+            "graph_changed",
+            {},
+            "the trip planner's graph changed during the day run",
+        ),
     ],
 )
 def test_each_code_has_the_reason_of_the_architecture(
@@ -70,10 +75,11 @@ def test_each_code_has_the_reason_of_the_architecture(
     assert failure_reason(code, **values) == reason
 
 
-def test_the_codes_are_the_ten_a_step_can_fail_with() -> None:
-    assert len(FAILURE_CODES) == 10
+def test_the_codes_are_the_eleven_a_step_can_fail_with() -> None:
+    assert len(FAILURE_CODES) == 11
     assert STAGE_ERROR in FAILURE_CODES
     assert "baseline_missing" in FAILURE_CODES
+    assert "graph_changed" in FAILURE_CODES
 
 
 def test_a_code_that_is_not_one_of_them_raises() -> None:

@@ -20,6 +20,7 @@ from pricing_demo.application.use_cases.show_basemap_bounds import (
     BasemapBounds,
     ShowBasemapBounds,
 )
+from pricing_demo.application.use_cases.start_day_run import StartDayRun
 from pricing_demo.application.use_cases.verify_build import VerifyResult
 from pricing_demo.application.use_cases.verify_solve import VerifySolveResult
 from pricing_demo.domain.build_plan import BUILD_STEPS, SLOT_STEPS
@@ -407,6 +408,23 @@ def test_the_fake_worker_reports_and_plans_with_the_same_graph_fingerprints(
     assert isinstance(executor, BuildStepExecutor)
     assert isinstance(executor._sources, WorkerBuildSources)
     assert executor._sources._graph is reported
+
+
+def test_the_worker_starts_each_run_with_a_scope_on_the_graph_it_reports(
+    tmp_path: Path,
+) -> None:
+    for adapters in ("real", "fake"):
+        built = build_worker(settings_for(tmp_path, adapters=adapters))
+        built.engine.dispose()
+
+        process = built.worker._process
+        start = process._start_day_run
+        assert isinstance(start, StartDayRun)
+        assert isinstance(start._sources, WorkerBuildSources)
+        assert start._sources._graph is built.worker._report._graph
+        assert start._queue is process._queue
+        # Beside the pair constants a build records at its end (story h1-2).
+        assert process._record_pair_constants is not None
 
 
 def test_the_worker_reports_the_graph_in_the_graph_folder(tmp_path: Path) -> None:

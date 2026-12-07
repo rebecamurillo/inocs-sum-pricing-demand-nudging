@@ -52,6 +52,7 @@ from pricing_demo.infrastructure.fakes.city_preparation import FakeCityPreparati
 from pricing_demo.infrastructure.fakes.clock import FixedClock
 from pricing_demo.infrastructure.fakes.fake_settings import InMemoryFakeSettings
 from pricing_demo.infrastructure.fakes.feed_shapes import FakeFeedShapes
+from pricing_demo.infrastructure.fakes.graph_fingerprints import FAKE_GRAPH_MANIFEST
 from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPRINT
 from pricing_demo.infrastructure.fakes.pair_constants import InMemoryPairConstants
 from pricing_demo.infrastructure.fakes.pricing_versions import FakePricingVersions
@@ -143,6 +144,9 @@ class MemoryBuilds:
             self.runs, self.instances, self.artifacts, self.route_failures, self.pricing
         )
         self.sources = InMemoryBuildSources(fingerprint, MANIFEST if manifest else None)
+        # The manifest the worker reports, which `RunPricingVersion` reads for its bike feed
+        # check: the fake trip planner's, which reads the frozen feed.
+        self.reported = InMemoryBuildSources(fingerprint, dict(FAKE_GRAPH_MANIFEST))
         # The per-pair constants a build records at its end and the slot executor reads.
         self.pair_constants = InMemoryPairConstants()
         self.status = Status()
@@ -154,7 +158,9 @@ class MemoryBuilds:
         self.build = BuildInstanceVersion(
             self.instances, self.datasets, self.builds, self.planning, self.ids, self.clock
         )
-        self.run_pricing = RunPricingVersion(self.pricing, self.status, self.ids, self.clock)
+        self.run_pricing = RunPricingVersion(
+            self.pricing, self.status, self.ids, self.clock, self.reported
+        )
         self.simulate = SimulatePricingVersion(
             self.pricing, self.simulations, self.status, self.ids, self.clock
         )

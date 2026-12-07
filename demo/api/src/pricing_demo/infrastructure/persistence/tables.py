@@ -129,6 +129,9 @@ runs = Table(
     # scope is `slot`. No cascade: a slot is deleted with its version's runs first.
     Column("scope", Text),
     Column("slot_id", Text, ForeignKey("pricing_version_slots.id")),
+    # The hash of the trip planner's graph manifest at the run's first claim; null for a build
+    # and for a run no worker has started.
+    Column("graph_manifest_sha256", Text),
     CheckConstraint(one_of("kind", RUN_KINDS), name="kind"),
     CheckConstraint(one_of("state", RUN_STATES), name="state"),
     CheckConstraint(KIND_SUBJECT_CHECK, name="kind_subject"),
@@ -160,6 +163,8 @@ run_steps = Table(
     Column("input_key", Text),
     Column("peak_rss_bytes", BigInteger),
     Column("log_excerpt", Text),
+    # The failed step's own code; null on every other step.
+    Column("failure_code", Text),
     UniqueConstraint("run_id", "position", name="uq_run_steps_run_id_position"),
     CheckConstraint(one_of("step", STEP_NAMES), name="step"),
     CheckConstraint(one_of("state", STEP_STATES), name="state"),

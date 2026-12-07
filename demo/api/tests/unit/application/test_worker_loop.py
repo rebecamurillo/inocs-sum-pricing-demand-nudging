@@ -1,11 +1,13 @@
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from typing import Any
 
 import pytest
 
 from pricing_demo.application.ports.artifacts import Artifact
+from pricing_demo.application.ports.step_executor import StepOutcome
 from pricing_demo.application.ports.worker_registry import WorkerIdentity
 from pricing_demo.application.step_registry import StepRegistry
 from pricing_demo.application.use_cases.cancel_run import CancelRun
@@ -14,14 +16,28 @@ from pricing_demo.application.use_cases.process_next_run import ProcessNextRun
 from pricing_demo.application.use_cases.record_pair_constants import RecordPairConstants
 from pricing_demo.application.use_cases.recover_interrupted_runs import RecoverInterruptedRuns
 from pricing_demo.application.use_cases.run_worker import RunWorker
+from pricing_demo.application.use_cases.start_day_run import StartDayRun
+from pricing_demo.domain.build_plan import graph_manifest_sha256
 from pricing_demo.domain.city_instances import InstancePeriod
+from pricing_demo.domain.day_runs import (
+    DAY_SLOT_STEPS,
+    RUN_CANCELLED,
+    RUN_STOPPED_REASON,
+    SlotCounts,
+    plan_day_run,
+    slot_counts,
+    slot_groups,
+    slot_state,
+)
 from pricing_demo.domain.pair_constants import PairConstant
-from pricing_demo.domain.runs import Run, RunKind, RunState, StepName, StepState
+from pricing_demo.domain.pricing_versions import DraftDay, DraftSlot, Slot, new_draft_goals
+from pricing_demo.domain.runs import Run, RunKind, RunState, RunStep, StepName, StepState
 from pricing_demo.domain.system_status import ComponentStatus
 from pricing_demo.infrastructure.fakes.candidate_pairs import FakeCandidatePairs
 from pricing_demo.infrastructure.fakes.city_preparation import hub_pairs
 from pricing_demo.infrastructure.fakes.clock import FixedClock
 from pricing_demo.infrastructure.fakes.component_reports import InMemoryComponentReports
+from pricing_demo.infrastructure.fakes.graph_fingerprints import FAKE_GRAPH_MANIFEST
 from pricing_demo.infrastructure.fakes.pair_constants import InMemoryPairConstants
 from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
 from pricing_demo.infrastructure.fakes.waiter import FakeWaiter
@@ -863,3 +879,308 @@ def test_an_enumeration_that_fails_at_the_start_does_not_stop_the_worker(
     assert "pair constants" in caplog.text
     assert rig.collect.calls == [T0]
     assert rig.waiter.calls == 2
+
+
+# A failed slot does not fail the day (story h2-3).
+
+DAY_VERSION = f"{V1}.A"
+DAY_TIMES = ("0800", "0900", "1000")
+
+
+def day_steps(times: tuple[str, ...] = DAY_TIMES) -> tuple[RunStep, ...]:
+    return plan_day_run(
+        [
+            Slot(id=f"{DAY_VERSION}.{time}", time=time, level=100, is_last=time == times[-1])
+            for time in times
+        ]
+    )
+
+
+class SlotScript:
+    """An executor and keeper for the four steps of a slot: it records `HHMM:step`, fails the
+    steps `fail` names with `code`, blocks the step `block` names until the worker's stop and
+    keeps the steps `keep` names."""
+
+    def __init__(
+        self,
+        fail: frozenset[tuple[str, StepName]] = frozenset(),
+        code: str = "solver_no_solution",
+        block: tuple[str, StepName] | None = None,
+        keep: frozenset[tuple[str, StepName]] = frozenset(),
+    ) -> None:
+        self.log: list[str] = []
+        self.fail = fail
+        self.code = code
+        self.block = block
+        self.blocking = BlockingExecutor()
+        self.keep_these = keep
+
+    def _key(self, item: RunStep) -> tuple[str, StepName]:
+        assert item.slot is not None
+        return item.slot.rsplit(".", 1)[-1], item.step
+
+    def keep(self, run: Run, item: RunStep) -> bool:
+        return self._key(item) in self.keep_these
+
+    def execute(self, run: Run, item: RunStep, stop: threading.Event) -> StepOutcome:
+        time, name = self._key(item)
+        self.log.append(f"{time}:{name.value}")
+        if self._key(item) == self.block:
+            return self.blocking.execute(run, item, stop)
+        if self._key(item) in self.fail:
+            return StepOutcome.failed(self.code, f"{name.value} failed")
+        return StepOutcome.done({"rows": 1})
+
+    def register(self, registry: StepRegistry) -> None:
+        for name in DAY_SLOT_STEPS:
+            registry.register(name, self, self)  # type: ignore[arg-type]
+
+
+def day_run_rig(script: SlotScript) -> Rig:
+    rig = Rig()
+    script.register(rig.registry)
+    rig.runs.add(make_run("r1", kind=RunKind.PRICING, subject_id=DAY_VERSION, steps=day_steps()))
+    return rig
+
+
+def states_by_slot(run: Run) -> list[list[StepState]]:
+    return [[item.state for item in group] for group in slot_groups(run.steps)]
+
+
+def test_a_failed_slot_does_not_stop_the_others_and_the_day_succeeds() -> None:
+    script = SlotScript(fail=frozenset({("0900", StepName.PRICING_MODEL)}))
+    rig = day_run_rig(script)
+
+    assert rig.process.execute() is True
+
+    run = rig.stored()
+    assert run.state is RunState.SUCCEEDED
+    assert run.failure is None
+    D, F, C = StepState.DONE, StepState.FAILED, StepState.CANCELLED
+    assert states_by_slot(run) == [[D, D, D, D], [D, D, F, C], [D, D, D, D]]
+    failed = run.steps[6]
+    assert (failed.failure_code, failed.reason) == ("solver_no_solution", "pricing_model failed")
+    assert "1000:routes" in script.log
+    assert "0900:traveller_simulation" not in script.log
+    assert slot_counts(run) == SlotCounts(done=2, failed=1, total=3)
+
+
+def test_a_day_with_no_slot_done_fails_with_its_first_failed_slot() -> None:
+    script = SlotScript(
+        fail=frozenset((time, StepName.ROUTES) for time in DAY_TIMES),
+        code="trip_planner_unreachable",
+    )
+    rig = day_run_rig(script)
+
+    rig.process.execute()
+
+    run = rig.stored()
+    assert run.state is RunState.FAILED
+    assert run.failure is not None
+    assert (run.failure.step, run.failure.code, run.failure.reason) == (
+        "routes",
+        "trip_planner_failures",
+        "routes failed",
+    )
+    assert script.log == ["0800:routes", "0900:routes", "1000:routes"]
+
+
+def test_the_cancelled_steps_of_a_failed_slot_are_skipped_without_raising() -> None:
+    # 08:00's routes fails: its three other steps become cancelled after the claim, and the
+    # worker reads each next step from the run as stored, never from the claimed copy.
+    script = SlotScript(fail=frozenset({("0800", StepName.ROUTES)}))
+    rig = day_run_rig(script)
+
+    rig.process.execute()
+
+    run = rig.stored()
+    assert run.state is RunState.SUCCEEDED
+    assert script.log[0] == "0800:routes"
+    assert [entry for entry in script.log if entry.startswith("0800")] == ["0800:routes"]
+    assert states_by_slot(run)[0] == [StepState.FAILED] + [StepState.CANCELLED] * 3
+
+
+def test_a_cancel_during_the_second_slot_stops_its_running_step() -> None:
+    script = SlotScript(block=("0900", StepName.TRAVELLERS_AND_BIKES))
+    rig = day_run_rig(script)
+    cancel = CancelRun(rig.runs, rig.clock)
+
+    def hook(now: datetime) -> None:
+        if script.blocking.started.is_set() and rig.stored().cancel_requested_at is None:
+            cancel.execute("r1")
+
+    rig.waiter.on_wait = hook
+
+    rig.process.execute()
+
+    run = rig.stored()
+    assert run.state is RunState.CANCELLED
+    D, F, C = StepState.DONE, StepState.FAILED, StepState.CANCELLED
+    assert states_by_slot(run) == [[D, D, D, D], [D, F, C, C], [C, C, C, C]]
+    stopped = run.steps[5]
+    assert (stopped.failure_code, stopped.reason) == (RUN_CANCELLED, RUN_STOPPED_REASON)
+    assert stopped.started_at is not None
+
+
+def test_a_cancel_honoured_at_a_keep_stops_the_step_being_kept() -> None:
+    script = SlotScript(keep=frozenset({("0800", StepName.ROUTES)}))
+    rig = day_run_rig(script)
+    rig.runs.update("r1", lambda run: replace(run, cancel_requested_at=T0))
+
+    rig.process.execute()
+
+    run = rig.stored()
+    assert run.state is RunState.CANCELLED
+    assert script.log == []
+    # Honoured at the keep of 08:00's routes: that step is the one stopped.
+    stopped = [item for item in run.steps if item.failure_code == RUN_CANCELLED]
+    assert [(item.slot, item.step) for item in stopped] == [
+        (f"{DAY_VERSION}.0800", StepName.ROUTES)
+    ]
+    assert (stopped[0].started_at, stopped[0].finished_at) == (None, T0)
+
+
+def test_a_cancel_after_a_kept_step_stops_the_step_that_begins() -> None:
+    # 08:00's routes comes back kept; the cancel lands before travellers and bikes begins.
+    script = SlotScript(keep=frozenset({("0800", StepName.ROUTES)}))
+    rig = day_run_rig(script)
+
+    original_update = rig.runs.update
+
+    def update(run_id: str, change: Callable[[Run], Run]) -> Run:
+        result = original_update(run_id, change)
+        if getattr(getattr(change, "func", None), "__name__", "") == "_keep":
+            return original_update(run_id, lambda run: replace(run, cancel_requested_at=T0))
+        return result
+
+    rig.runs.update = update  # type: ignore[method-assign]
+
+    rig.process.execute()
+
+    run = rig.stored()
+    assert run.state is RunState.CANCELLED
+    assert run.steps[0].state is StepState.KEPT
+    assert (run.steps[1].step, run.steps[1].state, run.steps[1].failure_code) == (
+        StepName.TRAVELLERS_AND_BIKES,
+        StepState.FAILED,
+        RUN_CANCELLED,
+    )
+    assert slot_state(list(run.steps[:4]), run.state).state == "failed"
+    assert script.log == []
+
+
+def test_a_simulation_run_keeps_the_first_failure_rule_and_the_built_cancel() -> None:
+    rig = Rig()
+    rig.registry.register(StepName.TRAVELLER_SIMULATION, FailingExecutor("stage_error", "boom"))
+    rig.runs.add(
+        make_run(
+            "r1",
+            kind=RunKind.SIMULATION,
+            subject_id=DAY_VERSION,
+            steps=(
+                step(1, StepName.TRAVELLER_SIMULATION, slot=f"{DAY_VERSION}.0800"),
+                step(2, StepName.TRAVELLER_SIMULATION, slot=f"{DAY_VERSION}.0900"),
+            ),
+        )
+    )
+    rig.runs.add(
+        make_run(
+            "r2",
+            kind=RunKind.SIMULATION,
+            subject_id=DAY_VERSION,
+            queued_at=later(1),
+            cancel_requested_at=T0,
+            steps=(step(1, StepName.TRAVELLER_SIMULATION, slot=f"{DAY_VERSION}.0800"),),
+        )
+    )
+
+    rig.process.execute()
+    rig.process.execute()
+
+    failed = rig.stored("r1")
+    assert failed.state is RunState.FAILED
+    assert failed.failure is not None
+    assert (failed.failure.step, failed.failure.code) == ("traveller_simulation", "stage_error")
+    assert [item.state for item in failed.steps] == [StepState.FAILED, StepState.PENDING]
+    cancelled = rig.stored("r2")
+    assert cancelled.state is RunState.CANCELLED
+    assert [item.state for item in cancelled.steps] == [StepState.CANCELLED]
+    assert cancelled.steps[0].failure_code is None
+
+
+class DayStartRig(Rig):
+    """The worker given `start_day_run`, on a pricing version of the rig's built instance."""
+
+    def __init__(self, day: date) -> None:
+        super().__init__()
+        self.builds = MemoryBuilds(now=T0)
+        self.builds.add_draft()
+        self.builds.sources.manifest = dict(FAKE_GRAPH_MANIFEST)
+        slots = tuple(DraftSlot(time, 100, time == DAY_TIMES[-1]) for time in DAY_TIMES)
+        self.version_id = self.builds.pricing.create_draft(
+            V1, None, new_draft_goals(None), DraftDay(day, "0800", "1000", 60, slots), None, T0
+        ).id
+        self.script = SlotScript()
+        self.script.register(self.registry)
+        self.process = ProcessNextRun(
+            self.runs,
+            self.registry,
+            self.workers,
+            self.identity,
+            self.clock,
+            self.waiter,
+            start_day_run=StartDayRun(
+                self.runs,
+                self.builds.sources,
+                self.builds.pricing,
+                self.builds.instances,
+                self.builds.datasets,
+                self.clock,
+            ),
+        )
+
+    def queue(self, **fields: Any) -> None:
+        self.runs.add(
+            make_run(
+                "r1",
+                kind=RunKind.PRICING,
+                subject_id=self.version_id,
+                steps=plan_day_run(self.builds.pricing.slots_of(self.version_id)),
+                **fields,
+            )
+        )
+
+
+def test_a_day_run_whose_date_is_not_served_runs_no_step() -> None:
+    rig = DayStartRig(date(2026, 3, 10))
+    rig.queue()
+
+    assert rig.process.execute() is True
+
+    run = rig.stored()
+    assert rig.script.log == []
+    assert run.state is RunState.FAILED
+    assert run.failure is not None
+    assert (run.failure.step, run.failure.code) == ("routes", "date_not_served")
+    assert all(item.state is StepState.CANCELLED for item in run.steps)
+
+
+def test_a_day_run_records_the_graph_hash_at_its_claim_and_keeps_it_on_a_second() -> None:
+    rig = DayStartRig(date(2025, 3, 10))
+    rig.queue()
+
+    rig.process.execute()
+
+    first = rig.stored()
+    assert first.state is RunState.SUCCEEDED
+    assert first.graph_manifest_sha256 == graph_manifest_sha256(FAKE_GRAPH_MANIFEST)
+    assert len(rig.script.log) == 12
+
+    # Claimed again after a restart, the manifest changed since: the hash of the first claim.
+    rig.runs.remove("r1")
+    rig.queue(attempt=2, graph_manifest_sha256="a" * 64)
+    rig.builds.sources.manifest = None
+
+    rig.process.execute()
+
+    assert rig.stored().graph_manifest_sha256 == "a" * 64

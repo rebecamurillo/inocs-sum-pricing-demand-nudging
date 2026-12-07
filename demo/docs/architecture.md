@@ -44,6 +44,18 @@ goes and what may import what. Decisions and their reasons are in
   within 60 s picks up its predecessor's run on a later pass, and a run abandoned after a
   failed end-of-step write (the worker logs the step and the error and polls again) is
   recovered the same way.
+- **A failed slot does not fail the day.** In a pricing run with a scope (`day` or `slot`) a
+  failed step fails its slot only (`domain/day_runs.py`: `fail_slot`): the step keeps its own
+  code (`run_steps.failure_code`), the slot's other pending steps are cancelled and the worker
+  goes on with the next slot, reading each next step from the run as stored. The run ends
+  `succeeded` when a slot is done, else `failed` with its first failed slot's step, slot code
+  (`slot_failure_code`) and reason (`finish_day_run`); `GET /runs/{id}` answers each slot's
+  failure and `slot_counts`. A honoured cancel stops exactly one step with `run_cancelled`
+  (`cancel_scoped_run`), and the recovery's give-up fails one step `interrupted`. At its first
+  claim such a run records the trip planner's graph hash (`StartDayRun`,
+  `runs.graph_manifest_sha256`), and a day run whose date is not served fails
+  `date_not_served` before any slot; a slot step whose graph changed since fails
+  `graph_changed`. Builds, and simulation runs, keep the first-failure rule.
 - `contracts/openapi.json` is generated from the API and the web's API types are generated
   from it, so a mismatch between the two is a build failure, not a runtime surprise.
 

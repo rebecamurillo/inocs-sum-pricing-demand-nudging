@@ -2209,6 +2209,8 @@ export interface components {
              * @description The `HHMM` of the slot of a run whose scope is `slot`.
              */
             slot: string | null;
+            /** @description How many of the run's slots are done and failed, read from its steps; null for a build. */
+            slot_counts: components["schemas"]["RunSlotCountsResource"] | null;
             /**
              * Slots
              * @description One entry per slot of the run, in slot order; empty for a build.
@@ -2228,6 +2230,35 @@ export interface components {
          * @enum {string}
          */
         RunScope: "day" | "slot";
+        /** RunSlotCountsResource */
+        RunSlotCountsResource: {
+            /** Done */
+            done: number;
+            /** Failed */
+            failed: number;
+            /** Total */
+            total: number;
+        };
+        /**
+         * RunSlotFailureResource
+         * @description Why a slot failed, read from its failed step; never stored on the slot.
+         */
+        RunSlotFailureResource: {
+            /**
+             * Code
+             * @description The slot code: `trip_planner_failures`, `solver_no_solution`, `stopped`, `date_not_served`, `graph_changed` or `baseline_missing`.
+             */
+            code: string;
+            /**
+             * Hub Pairs
+             * @description The number of hub pairs the reason names (`trip_planner_failures`, `baseline_missing`); null otherwise.
+             */
+            hub_pairs: number | null;
+            /** Reason */
+            reason: string;
+            /** Step */
+            step: string;
+        };
         /**
          * RunSlotResource
          * @description One slot of a pricing or simulation run, read from the steps the run planned for it.
@@ -2235,7 +2266,7 @@ export interface components {
         RunSlotResource: {
             /** @description The step the slot is in while it is running; null in every other state. */
             current_step: components["schemas"]["StepName"] | null;
-            failure: components["schemas"]["RunFailureResource"] | null;
+            failure: components["schemas"]["RunSlotFailureResource"] | null;
             /** Finished At */
             finished_at: string | null;
             /**
@@ -2262,6 +2293,11 @@ export interface components {
             counts: {
                 [key: string]: unknown;
             };
+            /**
+             * Failure Code
+             * @description The failed step's own code; null on every other step.
+             */
+            failure_code: string | null;
             /** Finished At */
             finished_at: string | null;
             /** Last Duration S */
@@ -4013,7 +4049,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description `rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its goal and value), `date_not_set` (the version's day has no date), `run_active` (`run_id` is the run) or `already_run` */
+            /** @description `rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its goal and value), `date_not_set` (the version's day has no date), `run_active` (`run_id` is the run), `already_run` or `bike_feed_live` (the trip planner the worker reports reads a live bike feed) */
             409: {
                 headers: {
                     [name: string]: unknown;

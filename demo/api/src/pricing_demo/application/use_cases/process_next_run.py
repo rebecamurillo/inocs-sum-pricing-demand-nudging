@@ -13,6 +13,8 @@ from pricing_demo.application.ports.waiter import Waiter
 from pricing_demo.application.ports.worker_registry import WorkerIdentity, WorkerRegistry
 from pricing_demo.application.step_registry import StepRegistry
 from pricing_demo.application.use_cases.record_pair_constants import RecordPairConstants
+from pricing_demo.application.use_cases.start_day_run import StartDayRun
+from pricing_demo.domain.day_runs import cancel_scoped_run, fail_slot, finish_day_run
 from pricing_demo.domain.run_recovery import STAGE_ERROR
 from pricing_demo.domain.runs import (
     Run,
@@ -24,11 +26,15 @@ from pricing_demo.domain.runs import (
     all_steps_complete,
     cancel_running,
     fail,
+    is_scoped_pricing,
     succeed,
     transition_step,
 )
 
 logger = logging.getLogger(__name__)
+
+# The states of a step the worker has nothing more to do for.
+_ENDED = frozenset({StepState.DONE, StepState.KEPT, StepState.FAILED, StepState.CANCELLED})
 
 # Seconds between two looks at the clock while a step runs; the worker also polls this often.
 TICK_SECONDS = 1.0
@@ -57,6 +63,13 @@ class ProcessNextRun:
     cancellation request that lands meanwhile is never overwritten. Given
     `record_pair_constants`, a build run written `succeeded` then has its version's per-pair
     constants recorded; a failure there is logged and the run stays `succeeded`.
+
+    In a pricing run with a scope a failed step fails its slot, not the run: the run goes on
+    with the next slot and ends by its slots (`fail_slot`, `finish_day_run`), and a honoured
+    cancel stops one step (`cancel_scoped_run`). Each next step is taken from the run as
+    stored, so a step a slot's failure cancelled is skipped. Given `start_day_run`, a claimed
+    run with a scope records the trip planner's graph and has its date checked before its
+    first step; a run that check failed runs no step.
     """
 
     def __init__(
@@ -69,6 +82,7 @@ class ProcessNextRun:
         waiter: Waiter,
         *,
         record_pair_constants: RecordPairConstants | None = None,
+        start_day_run: StartDayRun | None = None,
     ) -> None:
         self._queue = queue
         self._registry = registry
@@ -77,6 +91,7 @@ class ProcessNextRun:
         self._clock = clock
         self._waiter = waiter
         self._record_pair_constants = record_pair_constants
+        self._start_day_run = start_day_run
 
     def execute(
         self,
@@ -91,16 +106,27 @@ class ProcessNextRun:
         if claimed is None:
             return False
         logger.info("Run %s claimed by %s", claimed.id, self._identity.id)
+        if self._start_day_run is not None:
+            claimed = self._start_day_run.execute(claimed)
+            if claimed.state is not RunState.RUNNING:
+                return True
         now = self._clock.now()
         pulse = _Pulse(heartbeat=now, cancellation_check=now, on_tick=on_tick)
         self._process(claimed, pulse, shutdown or threading.Event())
         return True
 
     def _process(self, claimed: Run, pulse: _Pulse, shutdown: threading.Event) -> None:
-        position_order = sorted(claimed.steps, key=lambda item: item.position)
-        for planned in position_order:
-            if planned.state in (StepState.DONE, StepState.KEPT):
-                continue
+        last = 0
+        while True:
+            # The run as stored after the last update: a slot's failure cancels steps after the
+            # claim, and a cancelled step is never begun.
+            stored = self._queue.get(claimed.id)
+            if stored is None or stored.state is not RunState.RUNNING:
+                return
+            planned = _next_step(stored, after=last)
+            if planned is None:
+                break
+            last = planned.position
             if shutdown.is_set():
                 return
             if self._is_kept(claimed.id, planned):
@@ -170,13 +196,13 @@ class ProcessNextRun:
     def _keep(self, run: Run, position: int) -> Run:
         now = self._clock.now()
         if run.cancel_requested_at is not None:
-            return cancel_running(run, now)
+            return _cancel(run, now)
         return _replace_step(run, position, lambda item: transition_step(item, StepState.KEPT, now))
 
     def _begin(self, run: Run, position: int) -> Run:
         now = self._clock.now()
         if run.cancel_requested_at is not None:
-            return cancel_running(run, now)
+            return _cancel(run, now)
         return _replace_step(
             run, position, lambda item: transition_step(item, StepState.RUNNING, now)
         )
@@ -184,9 +210,14 @@ class ProcessNextRun:
     def _end(self, run: Run, position: int, outcome: StepOutcome) -> Run:
         now = self._clock.now()
         if outcome.stopped:
-            return cancel_running(run, now)
+            return _cancel(run, now)
         if outcome.failure_code is not None:
             code, reason = outcome.failure_code, outcome.failure_reason or ""
+            if is_scoped_pricing(run):
+                with_output = _replace_step(
+                    run, position, lambda item: replace(item, **_child_output(outcome))
+                )
+                return fail_slot(with_output, position, code, reason, outcome.counts, now)
             failed_step = next(item for item in run.steps if item.position == position)
             marked = _replace_step(
                 run,
@@ -194,6 +225,7 @@ class ProcessNextRun:
                 lambda item: replace(
                     transition_step(item, StepState.FAILED, now),
                     reason=reason,
+                    failure_code=code,
                     **_child_output(outcome),
                 ),
             )
@@ -209,6 +241,8 @@ class ProcessNextRun:
         )
 
     def _finish(self, run: Run) -> Run:
+        if is_scoped_pricing(run):
+            return finish_day_run(run, self._clock.now())
         if run.state is RunState.RUNNING and all_steps_complete(run):
             return succeed(run, self._clock.now())
         return run
@@ -274,6 +308,25 @@ class ProcessNextRun:
             current = self._queue.get(run_id)
             if current is not None and current.cancel_requested_at is not None:
                 stop.set()
+
+
+def _cancel(run: Run, at: datetime) -> Run:
+    """Honour a cancel: one step stopped in a pricing run with a scope, else the built rule."""
+    if is_scoped_pricing(run):
+        return cancel_scoped_run(run, at)
+    return cancel_running(run, at)
+
+
+def _next_step(run: Run, after: int) -> RunStep | None:
+    """The first step after position `after` that has not ended."""
+    return next(
+        (
+            item
+            for item in sorted(run.steps, key=lambda step: step.position)
+            if item.position > after and item.state not in _ENDED
+        ),
+        None,
+    )
 
 
 def _child_output(outcome: StepOutcome) -> dict[str, Any]:

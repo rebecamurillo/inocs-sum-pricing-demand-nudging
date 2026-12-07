@@ -4443,6 +4443,17 @@
             "description": "The `HHMM` of the slot of a run whose scope is `slot`.",
             "title": "Slot"
           },
+          "slot_counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunSlotCountsResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many of the run's slots are done and failed, read from its steps; null for a build."
+          },
           "slots": {
             "description": "One entry per slot of the run, in slot order; empty for a build.",
             "items": {
@@ -4494,7 +4505,8 @@
           "failure_pct",
           "scope",
           "slot",
-          "slots"
+          "slots",
+          "slot_counts"
         ],
         "title": "RunResource",
         "type": "object"
@@ -4507,6 +4519,67 @@
         ],
         "title": "RunScope",
         "type": "string"
+      },
+      "RunSlotCountsResource": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "failed",
+          "total"
+        ],
+        "title": "RunSlotCountsResource",
+        "type": "object"
+      },
+      "RunSlotFailureResource": {
+        "description": "Why a slot failed, read from its failed step; never stored on the slot.",
+        "properties": {
+          "code": {
+            "description": "The slot code: `trip_planner_failures`, `solver_no_solution`, `stopped`, `date_not_served`, `graph_changed` or `baseline_missing`.",
+            "title": "Code",
+            "type": "string"
+          },
+          "hub_pairs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The number of hub pairs the reason names (`trip_planner_failures`, `baseline_missing`); null otherwise.",
+            "title": "Hub Pairs"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "code",
+          "reason",
+          "hub_pairs"
+        ],
+        "title": "RunSlotFailureResource",
+        "type": "object"
       },
       "RunSlotResource": {
         "description": "One slot of a pricing or simulation run, read from the steps the run planned for it.",
@@ -4525,7 +4598,7 @@
           "failure": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/RunFailureResource"
+                "$ref": "#/components/schemas/RunSlotFailureResource"
               },
               {
                 "type": "null"
@@ -4601,6 +4674,18 @@
             "additionalProperties": true,
             "title": "Counts",
             "type": "object"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The failed step's own code; null on every other step.",
+            "title": "Failure Code"
           },
           "finished_at": {
             "anyOf": [
@@ -4704,7 +4789,8 @@
           "counts",
           "progress",
           "last_duration_s",
-          "reason"
+          "reason",
+          "failure_code"
         ],
         "title": "RunStepResource",
         "type": "object"
@@ -7383,7 +7469,7 @@
                 }
               }
             },
-            "description": "`rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its goal and value), `date_not_set` (the version's day has no date), `run_active` (`run_id` is the run) or `already_run`"
+            "description": "`rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its goal and value), `date_not_set` (the version's day has no date), `run_active` (`run_id` is the run), `already_run` or `bike_feed_live` (the trip planner the worker reports reads a live bike feed)"
           },
           "422": {
             "content": {

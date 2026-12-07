@@ -523,7 +523,9 @@ class FakeCityPreparation:
         except BaselineMissing as missing:
             # No default demand: the step fails and writes nothing (rule `baseline-per-pair v1`).
             return StepOutcome.failed(
-                BASELINE_MISSING, failure_reason(BASELINE_MISSING, n=missing.n)
+                BASELINE_MISSING,
+                failure_reason(BASELINE_MISSING, n=missing.n),
+                counts={"hub_pairs": missing.n},
             )
         _write(request.working_dir, "Instance_1.json", instance)
         # What the package's parser counts: BICYCLE legs of a pt_bike arc, 0 for the others.

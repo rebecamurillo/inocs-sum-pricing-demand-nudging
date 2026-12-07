@@ -204,7 +204,9 @@ def test_a_broken_check_fails_the_step_keeps_the_solve_and_writes_no_simulation(
         StepState.FAILED,
     )
     assert run.failure is not None
-    assert (run.failure.step, run.failure.code) == ("traveller_simulation", SIMULATION_CHECK_FAILED)
+    # The day run records its failed slot's code; the step keeps its own.
+    assert (run.failure.step, run.failure.code) == ("traveller_simulation", "stopped")
+    assert simulation_step(run).failure_code == SIMULATION_CHECK_FAILED
     assert "conservation" in run.failure.reason
     assert rig.rig.solves.solve_key_of(version, slot_id_of(version)) is not None
     assert rig.rig.simulations.links_of(version) == []
@@ -230,7 +232,9 @@ def test_a_solve_that_failed_leaves_the_simulation_step_unrun(rig: PricingRig) -
 
     run = rig.run(rig.version())
 
-    assert simulation_step(run).state is StepState.PENDING
+    # Cancelled with its failed slot (criterion 1 of story h2-3): it never began.
+    assert simulation_step(run).state is StepState.CANCELLED
+    assert simulation_step(run).started_at is None
 
 
 def test_a_simulation_runs_only_for_the_schemes_not_stored(rig: PricingRig) -> None:
@@ -283,7 +287,8 @@ def test_an_instance_stored_without_the_car_costs_fails_the_step_as_a_stage_erro
 
     assert run.state is RunState.FAILED
     assert run.failure is not None
-    assert (run.failure.step, run.failure.code) == ("traveller_simulation", STAGE_ERROR)
+    assert (run.failure.step, run.failure.code) == ("traveller_simulation", "stopped")
+    assert simulation_step(run).failure_code == STAGE_ERROR
     assert "ValueError" in run.failure.reason
 
 
@@ -300,9 +305,10 @@ def test_a_failed_store_fails_the_step_as_a_stage_error(rig: PricingRig) -> None
 
     assert run.failure is not None
     assert (run.failure.code, run.failure.reason) == (
-        STAGE_ERROR,
+        "stopped",
         "RuntimeError: the database went away",
     )
+    assert simulation_step(run).failure_code == STAGE_ERROR
 
 
 def test_the_link_names_the_rule_it_was_made_with(rig: PricingRig) -> None:

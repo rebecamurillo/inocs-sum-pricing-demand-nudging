@@ -112,6 +112,9 @@ class RunStep:
     input_key: str | None = None
     peak_rss_bytes: int | None = None
     log_excerpt: str | None = None
+    # The step's own failure code (`failure_codes`, `interrupted`, `run_cancelled`); None but
+    # on a failed step, and on a step failed before the column existed.
+    failure_code: str | None = None
 
 
 @dataclass(frozen=True)
@@ -135,6 +138,9 @@ class Run:
     # the scope is `slot`.
     scope: RunScope | None = None
     slot: str | None = None
+    # The hash of the trip planner's graph manifest the run recorded when a worker first
+    # claimed it; its slot steps fail `graph_changed` when the graph is another.
+    graph_manifest_sha256: str | None = None
 
 
 ALLOWED_RUN_TRANSITIONS = frozenset(
@@ -159,6 +165,17 @@ ALLOWED_STEP_TRANSITIONS = frozenset(
 )
 
 FINISHED_STATES = frozenset({RunState.SUCCEEDED, RunState.FAILED, RunState.CANCELLED})
+
+
+def was_claimed(run: Run) -> bool:
+    """True once a worker has claimed the run: it started, or the restart rule queued it again
+    (which clears `started_at` and raises `attempt`)."""
+    return run.started_at is not None or run.attempt > 1
+
+
+def is_scoped_pricing(run: Run) -> bool:
+    """A pricing run with a scope: a failed step fails its slot, not the run."""
+    return run.kind is RunKind.PRICING and run.scope is not None
 
 
 def ensure_run_transition(origin: RunState, target: RunState) -> None:

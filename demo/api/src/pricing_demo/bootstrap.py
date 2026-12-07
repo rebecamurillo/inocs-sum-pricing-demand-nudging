@@ -282,7 +282,11 @@ def create_application(settings: Settings) -> FastAPI:
                 UpdatePricingVersion(instances, pricing_versions, pair_constants, dates),
                 DeletePricingVersion(pricing_versions),
                 RunPricingVersion(
-                    pricing_versions, get_system_status.execute, UuidV7Source(), clock
+                    pricing_versions,
+                    get_system_status.execute,
+                    UuidV7Source(),
+                    clock,
+                    PostgresBuildSources(engine),
                 ),
                 GetRun(run_repository, clock, durations),
                 SimulatePricingVersion(

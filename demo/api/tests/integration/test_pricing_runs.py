@@ -303,7 +303,9 @@ def rig(migrated_database: Engine, tmp_path: Path) -> Rig:
         pricing,
         solves,
         simulations,
-        RunPricingVersion(pricing, all_available, UuidV7Source(), clock),
+        RunPricingVersion(
+            pricing, all_available, UuidV7Source(), clock, PostgresBuildSources(engine)
+        ),
         SimulatePricingVersion(pricing, simulations, current_status, UuidV7Source(), clock),
         process,
         CollectUnreferenced(artifacts, files, runs, simulations),
@@ -461,12 +463,17 @@ def test_a_failure_of_the_solver_stores_nothing_and_run_again_succeeds(rig: Rig)
     assert (
         rig.slot_step(failed, StepName.PRICING_MODEL).state,
         rig.slot_step(failed, StepName.TRAVELLER_SIMULATION).state,
-    ) == (StepState.FAILED, StepState.PENDING)
+    ) == (StepState.FAILED, StepState.CANCELLED)
     assert failed.failure is not None
+    # The day run records its failed slot's step, code and reason; the code maps to itself.
     assert failed.failure.code == "solver_no_solution"
+    assert failed.failure.step == "pricing_model"
+    model = rig.slot_step(failed, StepName.PRICING_MODEL)
+    assert (model.failure_code, model.reason) == ("solver_no_solution", failed.failure.reason)
     for table in ("solves", "solve_rows", "solve_ods", "simulations"):
         assert rig.count(table) == 0
     assert [row for row in rig.rows("artifacts") if row[1] == "pricing_model"] == []
+    assert [row for row in rig.rows("slot_steps") if row[1] == "pricing_model"] == []
     rig.settings.set_pricing_model(None)
 
     again = rig.run(version)

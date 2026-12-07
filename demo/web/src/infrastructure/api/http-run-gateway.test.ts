@@ -28,6 +28,7 @@ const runWire = {
       last_duration_s: 61,
       counts: { queries_failed: 2 },
       progress: { done: 12, total: 48 },
+      failure_code: null,
     },
     {
       step: 'travellers_and_bikes',
@@ -40,6 +41,7 @@ const runWire = {
       last_duration_s: null,
       counts: {},
       progress: null,
+      failure_code: 'stage_error',
     },
   ],
 };
@@ -84,6 +86,8 @@ describe('HttpRunGateway', () => {
       finishedAt: null,
     });
     expect(run.steps[1]?.lastDurationS).toBeNull();
+    expect(run.steps[1]?.failureCode).toBe('stage_error');
+    expect(run.steps[0]?.failureCode).toBeNull();
     expect(run.steps[1]?.finishedAt?.toISOString()).toBe('2026-11-27T10:02:00.000Z');
   });
 

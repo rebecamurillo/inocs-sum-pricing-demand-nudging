@@ -12,7 +12,8 @@ from pricing_demo.application.step_registry import StepRegistry
 from pricing_demo.application.use_cases.process_next_run import ProcessNextRun
 from pricing_demo.application.use_cases.recover_interrupted_runs import RecoverInterruptedRuns
 from pricing_demo.application.use_cases.run_worker import RECOVERY_EVERY, RunWorker
-from pricing_demo.domain.runs import Run, RunState, StepName, StepState
+from pricing_demo.domain.day_runs import RUN_CANCELLED, SlotCounts, slot_counts
+from pricing_demo.domain.runs import Run, RunKind, RunState, StepName, StepState
 from pricing_demo.infrastructure.fakes.clock import FixedClock
 from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
 from pricing_demo.infrastructure.fakes.waiter import FakeWaiter
@@ -278,3 +279,109 @@ def test_a_failed_recovery_pass_does_not_end_the_worker() -> None:
     assert run.state is RunState.FAILED
     assert run.failure is not None
     assert run.failure.code == "stage_error"
+
+
+# A day run of three slots (story h2-3).
+
+DAY_VERSION = "geneva-3km.v1.A"
+D, R, P = StepState.DONE, StepState.RUNNING, StepState.PENDING
+DAY_NAMES = (
+    StepName.ROUTES,
+    StepName.TRAVELLERS_AND_BIKES,
+    StepName.PRICING_MODEL,
+    StepName.TRAVELLER_SIMULATION,
+)
+
+
+def day_left_running(
+    states: tuple[StepState, ...],
+    *,
+    heartbeat_at: datetime,
+    attempt: int = 1,
+    cancel_requested_at: datetime | None = None,
+) -> Run:
+    """A three-slot day run (08:00, 09:00, 10:00) its worker left with these step states."""
+    times = ("0800", "0900", "1000")
+    steps = tuple(
+        step(
+            position,
+            DAY_NAMES[(position - 1) % 4],
+            state,
+            slot=f"{DAY_VERSION}.{times[(position - 1) // 4]}",
+            started_at=None if state is P else later(-100 + position),
+            finished_at=later(-99 + position) if state is D else None,
+        )
+        for position, state in enumerate(states, start=1)
+    )
+    return make_run(
+        "r1",
+        kind=RunKind.PRICING,
+        subject_id=DAY_VERSION,
+        state=RunState.RUNNING,
+        attempt=attempt,
+        started_at=heartbeat_at,
+        worker_id="old-worker",
+        heartbeat_at=heartbeat_at,
+        steps=steps,
+        cancel_requested_at=cancel_requested_at,
+    )
+
+
+def test_a_day_run_interrupted_in_its_second_slot_runs_again_from_the_running_step() -> None:
+    rig = Rig()
+    log: list[str] = []
+    for name in DAY_NAMES:
+        rig.registry.register(name, RecordingExecutor(log))
+    before = day_left_running((D, D, D, D, D, D, R, P, P, P, P, P), heartbeat_at=later(-100))
+    rig.runs.add(before)
+    rig.stop_at(5)
+
+    rig.worker.start()
+    rig.worker.run(rig.until)
+
+    run = rig.stored()
+    assert run.state is RunState.SUCCEEDED
+    assert run.attempt == 2
+    # The first slot and the second slot's done steps keep their steps and times.
+    assert run.steps[:6] == before.steps[:6]
+    assert log == ["r1:pricing_model", "r1:traveller_simulation"] + [
+        f"r1:{name.value}" for name in DAY_NAMES
+    ]
+
+
+def test_a_stale_day_run_with_a_cancel_requested_stops_one_step() -> None:
+    rig = Rig()
+    rig.clock.set(later(1000))
+    rig.runs.add(
+        day_left_running(
+            (D, D, D, D, D, D, R, P, P, P, P, P),
+            heartbeat_at=later(900),
+            cancel_requested_at=later(920),
+        )
+    )
+
+    rig.worker.start()
+
+    run = rig.stored()
+    assert run.state is RunState.CANCELLED
+    stopped = [item for item in run.steps if item.failure_code == RUN_CANCELLED]
+    assert [item.position for item in stopped] == [7]
+    assert [item.state for item in run.steps[7:]] == [StepState.CANCELLED] * 5
+
+
+def test_a_day_run_given_up_fails_one_step_interrupted_and_ends_by_its_slots() -> None:
+    rig = Rig()
+    rig.clock.set(later(1000))
+    rig.runs.add(
+        day_left_running((D, D, D, D, D, D, R, P) + (P,) * 4, heartbeat_at=later(900), attempt=2)
+    )
+
+    rig.worker.start()
+
+    run = rig.stored()
+    assert run.state is RunState.SUCCEEDED
+    failed = [item for item in run.steps if item.state is StepState.FAILED]
+    assert [(item.position, item.failure_code, item.reason) for item in failed] == [
+        (7, "interrupted", "The run was interrupted twice by a stop of the runner")
+    ]
+    assert slot_counts(run) == SlotCounts(done=1, failed=1, total=3)

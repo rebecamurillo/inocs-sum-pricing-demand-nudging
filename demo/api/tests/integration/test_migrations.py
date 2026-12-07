@@ -33,6 +33,8 @@ DAY_TABLES = ("pricing_version_slots", "slot_steps", "pair_constants")
 BEFORE_DAY_SLOTS = "d7a3f5b2c961"
 # The revision before the day runs' (story h1-5's sealed day).
 BEFORE_DAY_RUNS = "a7e4c2d9f513"
+# The revision before the slot failures' (story h2-1's day runs).
+BEFORE_SLOT_FAILURES = "b8c4e2f7d915"
 
 
 def test_storage_is_unavailable_before_the_migrations_are_applied(empty_database: Engine) -> None:
@@ -419,6 +421,78 @@ def test_the_day_run_revision_gives_every_pricing_and_simulation_run_the_day_sco
     assert "slot_id" not in columns
     constraints = {item["name"] for item in inspect(empty_database).get_check_constraints("runs")}
     assert "ck_runs_scope" not in constraints
+
+
+def test_the_slot_failures_revision_copies_a_failed_runs_code_onto_its_failed_step(
+    empty_database: Engine,
+) -> None:
+    config = Config(str(ALEMBIC_INI))
+    command.upgrade(config, BEFORE_DAY_SLOTS)
+    ensure_before_day_slots(empty_database)
+    command.upgrade(config, BEFORE_SLOT_FAILURES)
+    # A run that failed at its pricing model, one that gave up between its two steps (no step
+    # named) and one that succeeded.
+    runs = (
+        ("failed", "failed", "pricing_model", "solver_no_solution", ("failed", "pending")),
+        ("gave-up", "failed", None, "interrupted", ("done", "pending")),
+        ("done", "succeeded", None, None, ("done", "done")),
+    )
+    with empty_database.begin() as connection:
+        for run_id, state, failed_step, code, steps in runs:
+            connection.execute(
+                text(
+                    "INSERT INTO runs (id, kind, pricing_version_id, state, queued_at, scope, "
+                    "failed_step, failure_code, failure_reason) VALUES (:id, 'pricing', "
+                    "'geneva-3km.v1.A', :state, now(), 'day', :step, :code, :reason)"
+                ),
+                {
+                    "id": run_id,
+                    "state": state,
+                    "step": failed_step,
+                    "code": code,
+                    "reason": None if code is None else "why",
+                },
+            )
+            for position, (name, step_state) in enumerate(
+                zip(("pricing_model", "traveller_simulation"), steps, strict=True), 1
+            ):
+                connection.execute(
+                    text(
+                        "INSERT INTO run_steps (run_id, position, step, state) "
+                        "VALUES (:run, :position, :step, :state)"
+                    ),
+                    {"run": run_id, "position": position, "step": name, "state": step_state},
+                )
+
+    migrate_to_head()
+
+    with empty_database.connect() as connection:
+        codes = {
+            (row.run_id, row.position): row.failure_code
+            for row in connection.execute(
+                text("SELECT run_id, position, failure_code FROM run_steps")
+            )
+        }
+        hashes = {
+            row.graph_manifest_sha256
+            for row in connection.execute(text("SELECT graph_manifest_sha256 FROM runs"))
+        }
+    assert codes == {
+        ("failed", 1): "solver_no_solution",
+        ("failed", 2): None,
+        ("gave-up", 1): None,
+        ("gave-up", 2): None,
+        ("done", 1): None,
+        ("done", 2): None,
+    }
+    command.downgrade(config, BEFORE_SLOT_FAILURES)
+    assert "failure_code" not in {
+        item["name"] for item in inspect(empty_database).get_columns("run_steps")
+    }
+    assert "graph_manifest_sha256" not in {
+        item["name"] for item in inspect(empty_database).get_columns("runs")
+    }
+    assert hashes == {None}
 
 
 def ensure_before_day_slots(engine: Engine) -> None:

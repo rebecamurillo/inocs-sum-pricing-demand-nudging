@@ -1,7 +1,8 @@
 """The failure codes of a step and the readable reason of each (ARCHITECTURE.md § 4.7).
 
-`interrupted` lives in `run_recovery` and `cancelled` in the run's own state; the others are
-here. A reason is the `{reason}` of the screen's "{Step} failed: {reason}.".
+`interrupted` lives in `run_recovery`, `run_cancelled` in `day_runs` and `cancelled` in the
+run's own state; the others are here (`graph_changed` is also a slot code of `day_runs`). A
+reason is the `{reason}` of the screen's "{Step} failed: {reason}.".
 """
 
 from collections.abc import Mapping
@@ -18,6 +19,7 @@ SOLVER_NO_SOLUTION = "solver_no_solution"
 SIMULATION_CHECK_FAILED = "simulation_check_failed"
 KILLED = "killed"
 BASELINE_MISSING = "baseline_missing"
+GRAPH_CHANGED = "graph_changed"
 
 # The pattern of each code; `{name}` marks a value the failure supplies.
 REASON_PATTERNS: Mapping[str, str] = {
@@ -36,6 +38,7 @@ REASON_PATTERNS: Mapping[str, str] = {
         "the process was stopped by the system (signal {n}); the machine may be out of memory"
     ),
     BASELINE_MISSING: "the city instance has no baseline for {n} hub pairs",
+    GRAPH_CHANGED: "the trip planner's graph changed during the day run",
 }
 
 FAILURE_CODES = tuple(REASON_PATTERNS)

@@ -5,6 +5,7 @@ import pytest
 
 from pricing_demo.application.use_cases.run_pricing_version import RunPricingVersion
 from pricing_demo.domain.builds import ComponentUnavailable, DraftChanged, RunActive
+from pricing_demo.domain.city_datasets import BikeFeedLive
 from pricing_demo.domain.day_runs import DAY_SLOT_STEPS
 from pricing_demo.domain.pricing_rules import PricingRuleBroken
 from pricing_demo.domain.pricing_versions import (
@@ -25,6 +26,10 @@ from pricing_demo.domain.runs import (
     SubjectType,
 )
 from pricing_demo.domain.system_status import ComponentName
+from pricing_demo.infrastructure.fakes.graph_fingerprints import (
+    FAKE_GRAPH_MANIFEST,
+    LIVE_ROUTER_CONFIG,
+)
 from tests.support.builds import MemoryBuilds, unavailable
 from tests.support.pricing_versions import ONE_SLOT_DAY, sealed_pricing_version
 from tests.support.runs import T0, make_run
@@ -134,6 +139,8 @@ def test_a_version_whose_last_run_succeeded_is_refused_as_already_run() -> None:
         rig.run_pricing.execute(version)
 
 
+LIVE_MANIFEST = {**FAKE_GRAPH_MANIFEST, "router_config": LIVE_ROUTER_CONFIG}
+
 NO_DATE = DraftDay(None, "0830", "0830", 60, (DraftSlot("0830", 100, True),))
 
 
@@ -158,6 +165,10 @@ def test_the_refusals_come_in_their_order() -> None:
     with pytest.raises(AlreadyRun):
         rig.run_pricing.execute(version)
     rig.runs.save(replace(stored(rig, "active"), state=RunState.FAILED))
+    rig.reported.manifest = LIVE_MANIFEST
+    with pytest.raises(BikeFeedLive):
+        rig.run_pricing.execute(version)
+    rig.reported.manifest = dict(FAKE_GRAPH_MANIFEST)
     with pytest.raises(ComponentUnavailable):
         rig.run_pricing.execute(version)
 
@@ -252,6 +263,7 @@ def test_a_draft_edited_between_the_check_and_the_seal_is_checked_again() -> Non
         rig.status,
         rig.ids,
         rig.clock,
+        rig.reported,
     )
 
     run = use_case.execute(version)
@@ -268,6 +280,7 @@ def test_a_draft_that_keeps_changing_is_left_to_the_next_request() -> None:
         rig.status,
         rig.ids,
         rig.clock,
+        rig.reported,
     )
 
     with pytest.raises(DraftChanged):
@@ -312,3 +325,24 @@ def test_queuing_a_day_run_links_no_slot_and_writes_no_key() -> None:
 
     assert rig.artifacts.links_of_slot(f"{version}.0830") == {}
     assert all(item.input_key is None for item in stored(rig, run.id).steps)
+
+
+def test_a_trip_planner_reading_a_live_bike_feed_refuses_the_run_and_nothing_is_queued() -> None:
+    rig, version = rig_with_draft()
+    rig.reported.manifest = LIVE_MANIFEST
+
+    with pytest.raises(BikeFeedLive):
+        rig.run_pricing.execute(version)
+
+    assert rig.pricing.get(version).status == "draft"  # type: ignore[union-attr]
+    assert rig.runs.list_by_states(list(RunState)) == []
+
+
+def test_no_reported_manifest_does_not_refuse_the_run() -> None:
+    # Each slot's routes step fails on its own when the trip planner has no graph.
+    rig, version = rig_with_draft()
+    rig.reported.manifest = None
+
+    run = rig.run_pricing.execute(version)
+
+    assert stored(rig, run.id).state is RunState.QUEUED
