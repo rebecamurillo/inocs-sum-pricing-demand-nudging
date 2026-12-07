@@ -31,15 +31,21 @@ import {
   type PricingVersionSlots,
   type SlotTravellers,
 } from '../../domain/pricing-version';
-import type {
-  Day,
-  DayFigures,
-  DayNumber,
-  DayOption,
-  DaySlot,
-  DaySlotState,
-  OptionalNumber,
+import {
+  isPricedSlot,
+  type Day,
+  type DayComputeCell,
+  type DayComputeRow,
+  type DayComputeTime,
+  type DayFigures,
+  type DayInstanceBuild,
+  type DayNumber,
+  type DayOption,
+  type DaySlot,
+  type DaySlotState,
+  type OptionalNumber,
 } from '../../domain/day';
+import type { HubPairSlotPrices } from '../../domain/hub-pair-slot-table';
 import type { Showcase } from '../../domain/showcase';
 import type { PricingGateway, PricingSlotRunQueued } from './pricing-gateway';
 
@@ -945,6 +951,16 @@ export function sampleSlotSummary(
     bike_price_max: optional(mean === null ? null : high, 'chf_per_bike_leg', 'model'),
     mean_bike_leg_distance: optional(mean === null ? null : 1600, 'm', 'trip_planner'),
     mean_trip_distance: optional(mean === null ? null : 5300, 'm', 'trip_planner'),
+    failed_trip_planner_queries: optional(0, 'queries', 'trip_planner'),
+    gap_pct: optional(0.4, 'percent', 'model'),
+    rides_under_cost_share: optional(mean === null ? null : 0.042, 'share'),
+    hub_pairs_with_bike_option: optional(1690, 'hub_pairs', 'model'),
+    model_prices_displaced: optional(12, 'travellers', 'simulation'),
+    model_prices_unserved: optional(3, 'travellers', 'simulation'),
+    model_prices_stations_empty: optional(2, 'stations', 'simulation'),
+    model_prices_stations_full: optional(1, 'stations', 'simulation'),
+    flat_stations_empty: optional(4, 'stations', 'simulation'),
+    flat_stations_full: optional(3, 'stations', 'simulation'),
   };
   for (const mode of MODE_KEYS) {
     numbers[`model_prices_travellers_${mode}`] = optional(model[mode], 'travellers', 'simulation');
@@ -954,6 +970,83 @@ export function sampleSlotSummary(
     numbers,
     lowestOption: mean === null ? null : sampleLowOption(low),
     highestOption: mean === null ? null : sampleDayOption(high),
+    solverStatusName: 'OPTIMAL',
+  };
+}
+
+const modeTravellers = (ptBike: number, ptOnly: number, car: number, runs: number) => ({
+  pt_bike: dayNumber(ptBike, 'travellers', runs, 'simulation'),
+  pt_only: dayNumber(ptOnly, 'travellers', runs, 'simulation'),
+  car: dayNumber(car, 'travellers', runs, 'simulation'),
+});
+
+const cell = (state: DayComputeCell['state'], seconds = 0): DayComputeCell => ({ state, seconds });
+
+function computeRow(
+  slot: string,
+  runId: string,
+  cells: Pick<DayComputeRow, 'routes' | 'travellersAndBikes' | 'pricingModel' | 'simulation'>,
+): DayComputeRow {
+  const instanceBuilding = cells.routes.seconds + cells.travellersAndBikes.seconds;
+  return {
+    slot,
+    runId,
+    ...cells,
+    instanceBuilding,
+    total: instanceBuilding + cells.pricingModel.seconds + cells.simulation.seconds,
+  };
+}
+
+/** The sample instance build: 7 min 12 s, finished on 20 Nov 2026. */
+export const SAMPLE_INSTANCE_BUILD: DayInstanceBuild = { finishedOn: '2026-11-20', seconds: 432 };
+
+/**
+ * The compute time of a sample day: one row per slot that is not `not_summarised`, the day run's;
+ * a `not_priced` slot's pricing model `failed` after 7 s with no simulation; the second slot run
+ * twice, its second run reusing its routes and its travellers and bikes.
+ */
+export function sampleComputeTime(
+  slots: readonly Pick<DaySlot, 'slot' | 'state'>[],
+  instanceBuild: DayInstanceBuild | null = SAMPLE_INSTANCE_BUILD,
+  letter = 'C',
+): DayComputeTime {
+  const rows: DayComputeRow[] = [];
+  slots.forEach((item, index) => {
+    if (item.state === 'not_summarised') return;
+    const failed = item.state === 'not_priced';
+    rows.push(
+      computeRow(item.slot, `run-day-${letter}`, {
+        routes: cell('done', 41 + index),
+        travellersAndBikes: cell('done', 6),
+        pricingModel: failed ? cell('failed', 7) : cell('done', 18 + (index % 4)),
+        simulation: failed ? cell('none') : cell('done', 4),
+      }),
+    );
+    if (index === 1) {
+      rows.push(
+        computeRow(item.slot, `run-slot-${letter}-${item.slot}`, {
+          routes: cell('reused'),
+          travellersAndBikes: cell('reused'),
+          pricingModel: cell('done', 19),
+          simulation: cell('done', 4),
+        }),
+      );
+    }
+  });
+  const sum = (pick: (row: DayComputeRow) => number) =>
+    rows.reduce((total, row) => total + pick(row), 0);
+  return {
+    rows,
+    totals: {
+      runs: rows.length,
+      routes: sum((row) => row.routes.seconds),
+      travellersAndBikes: sum((row) => row.travellersAndBikes.seconds),
+      instanceBuilding: sum((row) => row.instanceBuilding),
+      pricingModel: sum((row) => row.pricingModel.seconds),
+      simulation: sum((row) => row.simulation.seconds),
+      total: sum((row) => row.total),
+    },
+    instanceBuild,
   };
 }
 
@@ -1000,9 +1093,25 @@ export function sampleDayFigures(
       otherOptionsAtPrice: null,
     },
     carShareChange: dayNumber(-3.5, 'points', runs, 'simulation'),
-    modalSplitModel: { carShare: dayNumber(0.375, 'share', runs, 'simulation') },
-    modalSplitFlat: { carShare: dayNumber(0.41, 'share', runs, 'simulation') },
+    modalSplitModel: {
+      carShare: dayNumber(0.375, 'share', runs, 'simulation'),
+      travellers: modeTravellers(250 * runs, 375 * runs, 375 * runs, runs),
+    },
+    modalSplitFlat: {
+      carShare: dayNumber(0.41, 'share', runs, 'simulation'),
+      travellers: modeTravellers(215 * runs, 375 * runs, 410 * runs, runs),
+    },
     profit: chf(41820, 38950),
+    ridership: {
+      model: dayNumber(3000 * runs, 'travellers', runs, 'simulation'),
+      flat: dayNumber(2580 * runs, 'travellers', runs, 'simulation'),
+      change: dayNumber(420 * runs, 'travellers', runs, 'simulation'),
+    },
+    meanPricePaid: {
+      model: dayNumber(1.02, 'chf_per_bike_leg', runs, 'simulation'),
+      flat: dayNumber(1, 'chf_per_bike_leg', runs, 'simulation'),
+      change: dayNumber(0.02, 'chf_per_bike_leg', runs, 'simulation'),
+    },
     slots: slots
       .filter((item) => item.state === 'summarised')
       .map((item) => {
@@ -1078,7 +1187,7 @@ export function sampleDay(
     lowestPriceAllowed: 0.6,
     slots,
     dayFigures: runs === 0 ? null : sampleDayFigures(runs, slots),
-    computeTime: { rows: [], totals: null, instance_build: null },
+    computeTime: sampleComputeTime(slots),
     ...overrides,
   };
 }
@@ -1110,6 +1219,7 @@ export function sampleOnePeriodDay(): Day {
       letter: 'A',
       name: 'Version A',
       origin: 'one_period',
+      computeTime: sampleComputeTime([{ slot: '0830', state: 'summarised' }], null, 'A'),
     },
   );
 }
@@ -1144,8 +1254,48 @@ export function sampleDayOf(version: PricingVersion): Day {
     lowestPriceAllowed: version.goals.lowest_price_chf,
     slots,
     dayFigures: sampleDayFigures(slots.length, slots),
+    computeTime: sampleComputeTime(slots, SAMPLE_INSTANCE_BUILD, version.letter),
   };
 }
+
+const SAMPLE_PAIRS = [
+  { origin: { id: 'H4', name: 'Bel-Air' }, destination: { id: 'H9', name: 'Plainpalais' } },
+  { origin: { id: 'H12', name: 'Cornavin' }, destination: { id: 'H31', name: 'Carouge' } },
+  { origin: { id: 'H9', name: 'Plainpalais' }, destination: { id: 'H4', name: 'Bel-Air' } },
+] as const;
+
+/**
+ * The hub pair × slot prices of a day: three pairs at every slot; a slot not priced reads
+ * `not_priced` in every pair; the second pair has no bike option at the first slot.
+ */
+export function sampleHubPairSlotPrices(day: Pick<Day, 'slots'>): HubPairSlotPrices {
+  return {
+    slots: day.slots.map((item) => item.slot),
+    pairs: SAMPLE_PAIRS.map((pair, at) => ({
+      ...pair,
+      cells: day.slots.map((item, index) => {
+        if (!isPricedSlot(item)) {
+          return { slot: item.slot, state: 'not_priced' as const, meanBikePrice: null };
+        }
+        if (at === 1 && index === 0) {
+          return { slot: item.slot, state: 'no_bike_option' as const, meanBikePrice: null };
+        }
+        const mean = slotMeanOf(item) ?? 1;
+        return {
+          slot: item.slot,
+          state: 'priced' as const,
+          meanBikePrice: optional(
+            Math.round((mean + (at - 1) * 0.1) * 100) / 100,
+            'chf_per_bike_leg',
+          ),
+        };
+      }),
+    })),
+  };
+}
+
+const slotMeanOf = (item: Pick<DaySlot, 'summary'>): number | null =>
+  item.summary?.numbers.mean_bike_price?.value ?? null;
 
 export interface FakePricing {
   readonly gateway: PricingGateway;
@@ -1160,6 +1310,8 @@ export interface FakePricing {
   /** The slot runs queued, in order. */
   readonly slotRuns: () => readonly { readonly id: string; readonly slot: string }[];
   /** The slot each result, hub-pair results and hub results read asked for, in order. */
+  /** The ids `hubPairSlotPrices` was read for, in order. */
+  readonly hubPairSlotPriceCalls: () => readonly string[];
   readonly resultCalls: () => readonly {
     readonly kind: 'result' | 'hub-pairs' | 'hubs';
     readonly id: string;
@@ -1187,6 +1339,8 @@ export function fakePricing(
     readonly runRefusal?: { readonly code: string; readonly detail: string };
     /** The `GET …/day` answer per version id; by default `sampleDayOf` a finished version. */
     readonly days?: Readonly<Record<string, Day | null>>;
+    /** The `GET …/hub-pair-slot-prices` answer per version id; by default `sampleHubPairSlotPrices` of its day. */
+    readonly hubPairSlotPrices?: Readonly<Record<string, HubPairSlotPrices | null>>;
     /** The `GET …/slots` answer per version id; by default `sampleVersionSlots` of the version. */
     readonly slots?: Readonly<Record<string, PricingVersionSlots>>;
     /** The refusal the API answers to a slot run, by the slot's `HHMM`; none: it is queued. */
@@ -1208,6 +1362,7 @@ export function fakePricing(
   const slotRuns: { id: string; slot: string }[] = [];
   const givenSlots = new Map(Object.entries(details.slots ?? {}));
   const showcaseSet: { pricingVersionId: string; slot: string }[] = [];
+  const hubPairSlotPriceCalls: string[] = [];
   const resultCalls: {
     kind: 'result' | 'hub-pairs' | 'hubs';
     id: string;
@@ -1252,6 +1407,14 @@ export function fakePricing(
       }
       const found = stored.find((version) => version.id === id);
       return Promise.resolve(found?.state === 'result' ? sampleDayOf(found) : null);
+    },
+    hubPairSlotPrices: async (id) => {
+      hubPairSlotPriceCalls.push(id);
+      if (details.hubPairSlotPrices !== undefined && id in details.hubPairSlotPrices) {
+        return details.hubPairSlotPrices[id] ?? null;
+      }
+      const day = await gateway.day(id);
+      return day === null ? null : sampleHubPairSlotPrices(day);
     },
     hubPairResults: (id, period = null) => {
       resultCalls.push({ kind: 'hub-pairs', id, period });
@@ -1416,6 +1579,7 @@ export function fakePricing(
     },
     showcaseSet: () => showcaseSet,
     resultCalls: () => resultCalls,
+    hubPairSlotPriceCalls: () => hubPairSlotPriceCalls,
   };
 }
 

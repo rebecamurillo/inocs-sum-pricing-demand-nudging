@@ -55,6 +55,8 @@ export interface DaySlotSummary {
   readonly numbers: Readonly<Record<string, OptionalNumber>>;
   readonly lowestOption: DayOption | null;
   readonly highestOption: DayOption | null;
+  /** The solver's status name (`OPTIMAL`, `TIME_LIMIT`, …), read in words by `solverStatusText`. */
+  readonly solverStatusName?: string;
 }
 
 /**
@@ -110,6 +112,8 @@ export interface DayComparison {
 export interface DayModalSplit {
   /** A share, 0 to 1. */
   readonly carShare: DayNumber;
+  /** Travellers per mode summed over the slots: `pt_bike`, `pt_only`, `car`. */
+  readonly travellers?: Readonly<Record<string, DayNumber>>;
 }
 
 /** A summarised slot's figures for the charts. */
@@ -134,12 +138,61 @@ export interface DayFigures {
   readonly modalSplitModel: DayModalSplit;
   readonly modalSplitFlat: DayModalSplit;
   readonly profit: DayComparison;
+  /** Travellers who ride, with the flat price and with the model's prices. */
+  readonly ridership?: DayComparison;
+  /** Σ revenue / Σ simulated bike rides, CHF per ride. */
+  readonly meanPricePaid?: DayComparison;
   readonly slots: readonly DaySlotFigures[];
 }
 
-/** A JSON value passed through as the API answered it. */
-export type JsonValue =
-  null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue };
+/**
+ * A step's time in one run: `done` its seconds; `reused` (kept from an earlier run) 0 s; `failed`
+ * the seconds it spent (0 for a step never started); `none` (not run) 0 s.
+ */
+export interface DayComputeCell {
+  readonly state: 'done' | 'reused' | 'failed' | 'none';
+  readonly seconds: number;
+}
+
+/** One (slot, run) in which a step of the slot started. */
+export interface DayComputeRow {
+  /** `HHMM`. */
+  readonly slot: string;
+  readonly runId: string;
+  readonly routes: DayComputeCell;
+  readonly travellersAndBikes: DayComputeCell;
+  /** Routes + travellers and bikes, seconds. */
+  readonly instanceBuilding: number;
+  readonly pricingModel: DayComputeCell;
+  readonly simulation: DayComputeCell;
+  /** Seconds, a failed attempt included. */
+  readonly total: number;
+}
+
+/** The sums over every row, seconds; `runs` the number of rows. */
+export interface DayComputeTotals {
+  readonly runs: number;
+  readonly routes: number;
+  readonly travellersAndBikes: number;
+  readonly instanceBuilding: number;
+  readonly pricingModel: number;
+  readonly simulation: number;
+  readonly total: number;
+}
+
+/** The city instance's build, shared by every version and never in a total. */
+export interface DayInstanceBuild {
+  /** `YYYY-MM-DD`. */
+  readonly finishedOn: string;
+  readonly seconds: number;
+}
+
+export interface DayComputeTime {
+  readonly rows: readonly DayComputeRow[];
+  readonly totals: DayComputeTotals;
+  /** Null when the instance version has no succeeded build run. */
+  readonly instanceBuild: DayInstanceBuild | null;
+}
 
 export interface Day {
   readonly pricingVersionId: string;
@@ -155,8 +208,8 @@ export interface Day {
   readonly slots: readonly DaySlot[];
   /** Null when no slot is summarised. */
   readonly dayFigures: DayFigures | null;
-  /** The compute time of every run, as the API answers it (read by Results for full day's table). */
-  readonly computeTime: JsonValue;
+  /** The compute time of every run (Results for full day's table); null when not read. */
+  readonly computeTime: DayComputeTime | null;
 }
 
 /** A slot priced by the model: it can be selected and opened. */

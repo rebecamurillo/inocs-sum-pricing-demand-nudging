@@ -20,6 +20,7 @@ import {
   sampleDayNotComputed,
   sampleOnePeriodDay,
   sampleHalfHourDay,
+  sampleHubPairSlotPrices,
 } from './fake-pricing-gateway';
 
 describe('the in-memory pricing gateway', () => {
@@ -364,6 +365,47 @@ describe('the in-memory day', () => {
     expect(none.slots.filter((item) => item.state === 'not_summarised')).toHaveLength(12);
     expect(sampleOnePeriodDay()).toMatchObject({ origin: 'one_period', slots: [{ slot: '0830' }] });
     expect(sampleHalfHourDay().slots).toHaveLength(25);
+  });
+
+  it('samples the compute time of every run: a reused and a failed cell, a slot run twice, with and without the instance build', () => {
+    const time = SAMPLE_DAY.computeTime;
+    const cells = (time?.rows ?? []).flatMap((row) => [
+      row.routes,
+      row.travellersAndBikes,
+      row.pricingModel,
+      row.simulation,
+    ]);
+    expect(cells.some((cell) => cell.state === 'reused')).toBe(true);
+    expect(cells.some((cell) => cell.state === 'failed')).toBe(true);
+    const slots = (time?.rows ?? []).map((row) => row.slot);
+    expect(slots.length).toBeGreaterThan(new Set(slots).size);
+    expect(time?.totals.runs).toBe(slots.length);
+    expect(time?.totals.total).toBe((time?.rows ?? []).reduce((sum, row) => sum + row.total, 0));
+    expect(time?.instanceBuild).not.toBeNull();
+    expect(sampleOnePeriodDay().computeTime?.instanceBuild).toBeNull();
+  });
+
+  it('answers the hub pair × slot prices of a version with a day, none for the others, and counts its reads', async () => {
+    const finished = sampleDayPricing();
+    const { gateway, hubPairSlotPriceCalls } = fakePricing(
+      [finished, samplePricingDraft()],
+      {},
+      { days: { 'geneva-3km.v1.C': SAMPLE_DAY } },
+    );
+
+    const prices = await gateway.hubPairSlotPrices('geneva-3km.v1.C');
+    expect(prices).toEqual(sampleHubPairSlotPrices(SAMPLE_DAY));
+    expect(prices?.slots).toHaveLength(13);
+    const states = new Set(prices?.pairs.flatMap((pair) => pair.cells.map((cell) => cell.state)));
+    expect(states).toEqual(new Set(['priced', 'no_bike_option', 'not_priced']));
+    expect(
+      prices?.pairs.every((pair) =>
+        pair.cells.every((cell) => (cell.slot === '0900') === (cell.state === 'not_priced')),
+      ),
+    ).toBe(true);
+    expect((await gateway.hubPairSlotPrices(finished.id))?.slots).toEqual(['0830', '0930', '1030']);
+    expect(await gateway.hubPairSlotPrices('geneva-3km.v1.B')).toBeNull();
+    expect(hubPairSlotPriceCalls()).toEqual(['geneva-3km.v1.C', finished.id, 'geneva-3km.v1.B']);
   });
 });
 

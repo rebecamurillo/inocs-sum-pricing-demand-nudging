@@ -26,8 +26,8 @@ export const COLUMN_HEADINGS: Readonly<Record<SortColumn, string>> = {
   ptBike: 'PT + bike',
 };
 export type SortDirection = 'asc' | 'desc';
-export interface SortState {
-  readonly column: SortColumn;
+export interface SortState<C extends string = SortColumn> {
+  readonly column: C;
   readonly direction: SortDirection;
 }
 
@@ -125,17 +125,16 @@ export function hubPairRow(
 }
 
 /** Ascending, then descending; rows without a value last both ways; ties keep their order. */
-export function sortRows(
-  rows: readonly HubPairRow[],
-  column: SortColumn,
-  direction: SortDirection,
-): HubPairRow[] {
+export function sortRows<
+  C extends string,
+  R extends { readonly sortValues: Readonly<Record<C, number | string | null>> },
+>(rows: readonly R[], column: C, direction: SortDirection): R[] {
   const sign = direction === 'asc' ? 1 : -1;
   return rows
     .map((row, at) => ({ row, at }))
     .sort((a, b) => {
-      const left = a.row.sortValues[column];
-      const right = b.row.sortValues[column];
+      const left: number | string | null = a.row.sortValues[column];
+      const right: number | string | null = b.row.sortValues[column];
       if (left === null || right === null) {
         if (left === right) return a.at - b.at;
         return left === null ? 1 : -1;
@@ -149,7 +148,7 @@ export function sortRows(
     .map((item) => item.row);
 }
 
-export function nextSort(current: SortState | null, column: SortColumn): SortState {
+export function nextSort<C extends string>(current: SortState<C> | null, column: C): SortState<C> {
   if (current !== null && current.column === column) {
     return { column, direction: current.direction === 'asc' ? 'desc' : 'asc' };
   }

@@ -41,12 +41,16 @@ import {
 import type {
   Day,
   DayComparison,
+  DayComputeCell,
+  DayComputeTime,
   DayFigures,
+  DayModalSplit,
   DayNumber,
   DayOption,
   DaySlot,
   OptionalNumber,
 } from '../../domain/day';
+import type { HubPairSlotPrices } from '../../domain/hub-pair-slot-table';
 import type { GeoPoint, MapHub } from '../../domain/map';
 import type { Showcase } from '../../domain/showcase';
 import type { components } from './generated/schema';
@@ -506,6 +510,7 @@ function toDaySlot(wire: Schemas['DaySlotResource']): DaySlot {
             ),
             lowestOption: toDayOption(wire.summary.lowest_option),
             highestOption: toDayOption(wire.summary.highest_option),
+            solverStatusName: wire.summary.solver_status_name,
           },
   };
 }
@@ -515,6 +520,61 @@ function toDayComparison(wire: Schemas['DayComparisonResource']): DayComparison 
     model: toDayNumber(wire.model),
     flat: toDayNumber(wire.flat),
     change: toDayNumber(wire.change),
+  };
+}
+
+function toModalSplit(wire: Schemas['DayModalSplitResource']): DayModalSplit {
+  return {
+    carShare: toDayNumber(wire.car_share),
+    travellers: Object.fromEntries(
+      Object.entries(wire.travellers).map(([mode, item]) => [mode, toDayNumber(item)]),
+    ),
+  };
+}
+
+function toComputeCell(wire: Schemas['ComputeCellResource']): DayComputeCell {
+  return { state: wire.state, seconds: wire.seconds };
+}
+
+function toComputeTime(wire: Schemas['ComputeTimeResource']): DayComputeTime {
+  const build = wire.instance_build;
+  return {
+    rows: wire.rows.map((row) => ({
+      slot: row.slot,
+      runId: row.run_id,
+      routes: toComputeCell(row.cells.routes),
+      travellersAndBikes: toComputeCell(row.cells.travellers_and_bikes),
+      instanceBuilding: row.instance_building,
+      pricingModel: toComputeCell(row.cells.pricing_model),
+      simulation: toComputeCell(row.cells.traveller_simulation),
+      total: row.total,
+    })),
+    totals: {
+      runs: wire.totals.runs,
+      routes: wire.totals.cells.routes,
+      travellersAndBikes: wire.totals.cells.travellers_and_bikes,
+      instanceBuilding: wire.totals.instance_building,
+      pricingModel: wire.totals.cells.pricing_model,
+      simulation: wire.totals.cells.traveller_simulation,
+      total: wire.totals.total,
+    },
+    instanceBuild:
+      build === null ? null : { finishedOn: build.finished_on, seconds: build.seconds },
+  };
+}
+
+function toHubPairSlotPrices(wire: Schemas['HubPairSlotPriceList']): HubPairSlotPrices {
+  return {
+    slots: wire.slots,
+    pairs: wire.pairs.map((pair) => ({
+      origin: { id: pair.origin_hub.id, name: pair.origin_hub.name },
+      destination: { id: pair.destination_hub.id, name: pair.destination_hub.name },
+      cells: pair.cells.map((cell) => ({
+        slot: cell.slot,
+        state: cell.state,
+        meanBikePrice: cell.mean_bike_price === null ? null : toOptional(cell.mean_bike_price),
+      })),
+    })),
   };
 }
 
@@ -550,9 +610,11 @@ function toDayFigures(wire: Schemas['DayFiguresResource']): DayFigures {
       otherOptionsAtPrice: others === null ? null : toDayNumber(others),
     },
     carShareChange: toDayNumber(wire.car_share_change),
-    modalSplitModel: { carShare: toDayNumber(wire.modal_split_model.car_share) },
-    modalSplitFlat: { carShare: toDayNumber(wire.modal_split_flat.car_share) },
+    modalSplitModel: toModalSplit(wire.modal_split_model),
+    modalSplitFlat: toModalSplit(wire.modal_split_flat),
     profit: toDayComparison(wire.profit),
+    ridership: toDayComparison(wire.ridership),
+    meanPricePaid: toDayComparison(wire.mean_price_paid),
     slots: wire.slots.map((item) => ({
       slot: item.slot,
       carShareChange: toOptional(item.car_share_change),
@@ -571,7 +633,7 @@ function toDay(wire: Schemas['DayResource']): Day {
     lowestPriceAllowed: wire.lowest_price_allowed,
     slots: wire.slots.map(toDaySlot),
     dayFigures: wire.day_figures === null ? null : toDayFigures(wire.day_figures),
-    computeTime: wire.compute_time,
+    computeTime: toComputeTime(wire.compute_time),
   };
 }
 
@@ -650,6 +712,15 @@ export class HttpPricingGateway implements PricingGateway {
     if (answer.status === 409 && problemOf(answer.body)?.code === 'no_result') return null;
     if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
     return toDay(answer.body as Schemas['DayResource']);
+  }
+
+  async hubPairSlotPrices(id: string): Promise<HubPairSlotPrices | null> {
+    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/hub-pair-slot-prices`;
+    const answer = await this.call('GET', path, undefined);
+    if (answer.status === 404) return null;
+    if (answer.status === 409 && problemOf(answer.body)?.code === 'no_result') return null;
+    if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
+    return toHubPairSlotPrices(answer.body as Schemas['HubPairSlotPriceList']);
   }
 
   async hubPairResults(id: string, period: string | null = null): Promise<HubPairResult[] | null> {

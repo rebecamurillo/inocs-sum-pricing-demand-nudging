@@ -7,6 +7,7 @@ import type {
 import type { Showcase } from '../../domain/showcase';
 import type { Comparison } from '../../domain/comparison';
 import type { Day } from '../../domain/day';
+import type { HubPairSlotPrices } from '../../domain/hub-pair-slot-table';
 import type {
   PricingChanges,
   PricingVersion,
@@ -66,6 +67,12 @@ export interface PricingGateway {
    * `no_result`).
    */
   day(id: string): Promise<Day | null>;
+  /**
+   * The mean bike price of every candidate hub pair at every slot (`GET …/hub-pair-slot-prices`),
+   * for the hub pair × slot table of Results for full day; null when the API has no version by
+   * this id (404) or the version has no day to show yet (409 `no_result`).
+   */
+  hubPairSlotPrices(id: string): Promise<HubPairSlotPrices | null>;
   /** The result marked for the home page; null when none is marked (the API's 404, either code). */
   getShowcase(): Promise<Showcase | null>;
   /** Makes the version's result for the slot (`HHMM`) the home page's showcase; rejects on no answer or any error status. */
