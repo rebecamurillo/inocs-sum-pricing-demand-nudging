@@ -27,7 +27,6 @@ def a_solve_key(
 def a_simulation_key(**changes: object) -> str:
     values: dict[str, object] = {
         "instance_key": INSTANCE,
-        "period_id": "geneva-3km.v1.mon-08",
         "rule_id": "balanced-score",
         "rule_version": 1,
         "rule_parameters": {"price_weight": 0.5, "time_weight": 0.5},
@@ -116,10 +115,9 @@ def test_the_kept_reasons_say_what_was_reused() -> None:
     assert KEPT_SIMULATION_REASON == "kept: already simulated with the same prices and rule"
 
 
-def test_the_simulation_inputs_name_the_period_the_rule_the_scheme_and_the_prices() -> None:
+def test_the_simulation_inputs_name_the_instance_the_rule_the_scheme_and_the_prices() -> None:
     inputs = simulation_inputs(
         INSTANCE,
-        "p",
         "balanced-score",
         1,
         {"price_weight": 0.5, "time_weight": 0.5},
@@ -132,7 +130,9 @@ def test_the_simulation_inputs_name_the_period_the_rule_the_scheme_and_the_price
     )
 
     assert inputs["instance_key"] == INSTANCE
-    assert inputs["period_id"] == "p"
+    # Version 2 of the inputs: the instance key carries the slot's date, time and level.
+    assert inputs["inputs_version"] == 2
+    assert "period_id" not in inputs
     assert inputs["rule"] == {
         "id": "balanced-score",
         "version": 1,
@@ -143,9 +143,7 @@ def test_the_simulation_inputs_name_the_period_the_rule_the_scheme_and_the_price
 
 
 def test_the_model_prices_scheme_is_named_by_the_solve_key() -> None:
-    inputs = simulation_inputs(
-        INSTANCE, "p", "r", 1, {}, "model_prices", "solve", None, None, 2.0, 2.8
-    )
+    inputs = simulation_inputs(INSTANCE, "r", 1, {}, "model_prices", "solve", None, None, 2.0, 2.8)
 
     assert inputs["scheme"] == {"kind": "model_prices", "solve_key": "solve"}
 
@@ -158,7 +156,7 @@ def test_the_same_inputs_give_the_same_simulation_key() -> None:
     "changes",
     [
         {"instance_key": "j" * 64},
-        {"period_id": "geneva-3km.v1.tue-08"},
+        {"instance_key": "k" * 64},
         {"rule_id": "other"},
         {"rule_version": 2},
         {"rule_parameters": {"price_weight": 0.7, "time_weight": 0.3}},
@@ -175,6 +173,23 @@ def test_the_same_inputs_give_the_same_simulation_key() -> None:
 )
 def test_each_input_changes_the_simulation_key(changes: dict[str, object]) -> None:
     assert a_simulation_key(**changes) != a_simulation_key()
+
+
+def test_another_instance_key_gives_another_simulation_key() -> None:
+    assert a_simulation_key(instance_key="k" * 64) != a_simulation_key(instance_key="j" * 64)
+    assert a_simulation_key(instance_key="k" * 64) != a_simulation_key()
+
+
+def test_two_versions_of_one_instance_with_the_same_flat_price_share_one_flat_simulation() -> None:
+    flat = {
+        "scheme_kind": "flat",
+        "solve_key": None,
+        "flat_price_kind": "per_ride",
+        "flat_price_amount_chf": 1.0,
+    }
+
+    # The inputs name no pricing version: only the instance key, the rule and the prices.
+    assert a_simulation_key(**flat) == a_simulation_key(**{**flat, "solve_key": "of another"})
 
 
 def test_the_flat_amount_changes_the_flat_simulation_key_and_a_goal_does_not() -> None:

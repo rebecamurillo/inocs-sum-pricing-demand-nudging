@@ -182,6 +182,43 @@ def test_cancelling_a_day_run_queued_again_after_a_restart_stops_its_first_pendi
     assert [item.state for item in run.steps[:9]] == [D] * 9
 
 
+def test_cancelling_a_claimed_queued_simulation_run_stops_its_first_pending_step(
+    repository: InMemoryRunRepository, clock: FixedClock
+) -> None:
+    # Queued again after a restart with its first slot simulated (story h2-5, criterion 2).
+    D, P = StepState.DONE, StepState.PENDING
+    repository.add(
+        make_run(
+            "sim",
+            kind=RunKind.SIMULATION,
+            subject_id="geneva-3km.v1.A",
+            attempt=2,
+            steps=tuple(
+                step(
+                    position,
+                    StepName.TRAVELLER_SIMULATION,
+                    state,
+                    slot=f"geneva-3km.v1.A.{time}",
+                )
+                for position, (time, state) in enumerate(
+                    zip(("0600", "0700", "0800"), (D, P, P), strict=True), start=1
+                )
+            ),
+        )
+    )
+
+    cancellation = CancelRun(repository, clock).execute("sim")
+
+    run = cancellation.view.run
+    assert cancellation.cancelled_at_once
+    assert run.state is RunState.CANCELLED
+    assert [item.state for item in run.steps] == [D, StepState.FAILED, StepState.CANCELLED]
+    stopped = run.steps[1]
+    assert (stopped.failure_code, stopped.reason) == (RUN_CANCELLED, RUN_STOPPED_REASON)
+    assert (stopped.started_at, stopped.finished_at) == (None, SERVER_TIME)
+    assert run.steps[2].failure_code is None
+
+
 def test_cancelling_a_day_run_never_claimed_cancels_every_step(
     repository: InMemoryRunRepository, clock: FixedClock
 ) -> None:

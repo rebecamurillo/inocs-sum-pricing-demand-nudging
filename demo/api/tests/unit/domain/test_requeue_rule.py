@@ -233,3 +233,60 @@ def test_a_day_run_given_up_between_two_steps_fails_the_first_pending_step() -> 
     assert (stopped.started_at, stopped.finished_at) == (None, NOW)
     assert [item.state for item in given_up.steps[2:]] == [StepState.CANCELLED] * 10
     assert given_up.steps[0] == run.steps[0]
+
+
+# A simulation run of a day version, one step per slot (story h2-5).
+
+
+def stale_simulation_run(
+    states: tuple[StepState, ...], *, attempt: int = 1, cancel_requested: bool = False
+) -> Run:
+    steps = tuple(
+        step(
+            position,
+            StepName.TRAVELLER_SIMULATION,
+            state,
+            slot=f"geneva-3km.v1.A.{time}",
+            started_at=None if state is StepState.PENDING else later(position),
+            finished_at=later(position + 1) if state is StepState.DONE else None,
+        )
+        for position, (time, state) in enumerate(zip(SLOTS, states, strict=True), start=1)
+    )
+    return make_run(
+        "r-sim",
+        kind=RunKind.SIMULATION,
+        state=RunState.RUNNING,
+        attempt=attempt,
+        started_at=T0,
+        heartbeat_at=later(10),
+        steps=steps,
+        cancel_requested_at=later(20) if cancel_requested else None,
+    )
+
+
+def test_a_stale_simulation_run_with_a_cancel_requested_stops_exactly_one_step() -> None:
+    run = stale_simulation_run((D, R, P), cancel_requested=True)
+
+    cancelled = recover_interrupted(run, NOW)
+
+    assert cancelled.state is RunState.CANCELLED
+    assert [item.state for item in cancelled.steps] == [D, StepState.FAILED, StepState.CANCELLED]
+    assert (cancelled.steps[1].failure_code, cancelled.steps[1].reason) == (
+        RUN_CANCELLED,
+        RUN_STOPPED_REASON,
+    )
+    assert cancelled.steps[0] == run.steps[0]
+
+
+def test_a_simulation_run_given_up_fails_one_step_interrupted_and_ends_by_its_slots() -> None:
+    run = stale_simulation_run((D, R, P), attempt=2)
+
+    given_up = recover_interrupted(run, NOW)
+
+    assert given_up.state is RunState.SUCCEEDED
+    assert [item.state for item in given_up.steps] == [D, StepState.FAILED, StepState.CANCELLED]
+    assert (given_up.steps[1].failure_code, given_up.steps[1].reason) == (
+        INTERRUPTED_CODE,
+        INTERRUPTED_REASON,
+    )
+    assert given_up.steps[1].finished_at == NOW

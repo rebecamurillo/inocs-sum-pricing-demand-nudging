@@ -286,7 +286,10 @@ def build_pricing_versions_router(
     @router.post(
         "/pricing-versions/{pricing_version_id}/simulations",
         operation_id="simulatePricingVersion",
-        summary="Queue a simulation run: the stored solve, simulated again with the current rule",
+        summary=(
+            "Queue a simulation run: the stored solve of each priced slot, simulated again "
+            "with the current rule"
+        ),
         status_code=202,
         response_model=RunResource,
         responses={
@@ -296,9 +299,9 @@ def build_pricing_versions_router(
             },
             **NOT_FOUND,
             409: _problem(
-                "`run_active` (`run_id` is the run), `no_result` (no succeeded pricing run) or "
-                "`simulation_current` (both schemes already have a simulation with the current "
-                "rule)"
+                "`run_active` (`run_id` is the run), `no_result` (no slot of the version is "
+                "priced) or `simulation_current` (every priced slot has both schemes simulated "
+                "with the current rule)"
             ),
             503: _problem(
                 "`component_unavailable`: no worker runs, or storage is down; `reasons` names each"

@@ -44,6 +44,9 @@ FIXED_SOLVER_INPUTS: Mapping[str, object] = {
     "verbose": False,
 }
 
+# Version 2 of the simulation inputs (story h2-5): the instance key, no period.
+SIMULATION_INPUTS_VERSION = 2
+
 KEPT_SOLVE_REASON = "kept: these goals were already solved on this instance"
 KEPT_SIMULATION_REASON = "kept: already simulated with the same prices and rule"
 
@@ -81,7 +84,6 @@ def solve_id(pricing_version_id: str, slot_time: str) -> str:
 
 def simulation_inputs(
     instance_key: str,
-    period_id: str,
     rule_id: str,
     rule_version: int,
     rule_parameters: Mapping[str, float],
@@ -93,18 +95,19 @@ def simulation_inputs(
     car_parking_fee_chf: float,
 ) -> dict[str, Any]:
     """What a simulation reads. The scheme names the solve (model prices) or the flat price,
-    never both: pricing versions of one slot with the same flat price, fare and parking fee
-    share one flat simulation. `period_id` is the id of the period the slot was (version 1 of
-    these inputs, kept until the slot's own key replaces it), so a migrated version finds its
-    stored simulations again."""
+    never both: pricing versions of one instance with the same instance key, flat price, fare
+    and parking fee share one flat simulation. Version 2 of these inputs hashes the instance
+    key, which carries the slot's date, time and level, and no period; rows stored under
+    version 1 (which named the period the slot was) keep their keys and their links, never
+    re-keyed."""
     scheme: dict[str, Any] = {"kind": scheme_kind}
     if scheme_kind == "model_prices":
         scheme["solve_key"] = solve_key
     else:
         scheme["flat"] = {"kind": flat_price_kind, "amount_chf": _normal(flat_price_amount_chf)}
     return {
+        "inputs_version": SIMULATION_INPUTS_VERSION,
         "instance_key": instance_key,
-        "period_id": period_id,
         "rule": {
             "id": rule_id,
             "version": rule_version,
@@ -118,7 +121,6 @@ def simulation_inputs(
 
 def simulation_key(
     instance_key: str,
-    period_id: str,
     rule_id: str,
     rule_version: int,
     rule_parameters: Mapping[str, float],
@@ -132,7 +134,6 @@ def simulation_key(
     return input_key(
         simulation_inputs(
             instance_key,
-            period_id,
             rule_id,
             rule_version,
             rule_parameters,

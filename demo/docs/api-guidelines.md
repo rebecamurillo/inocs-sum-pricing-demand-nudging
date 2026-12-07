@@ -102,9 +102,9 @@ Every error body is a problem document (RFC 9457, `application/problem+json`):
   reported the trip planner), `409 graph_changed` (no graph manifest known, none recorded by the
   day run, or another one) and `503 component_unavailable` (a component a pricing run needs).
   None of `no_day_run`, `date_not_served`, `slot_priced` and `graph_changed` has an extension
-  member. `no_result` (409: the version has no succeeded
-  pricing run to simulate again) and `simulation_current` (409: both schemes already have a
-  simulation under the current rule) have none either. `no_result` is also a 404, on the three
+  member. `no_result` (409 on `/simulations`: the version has
+  no priced slot) and `simulation_current` (409: every priced slot has both schemes under the
+  current rule) have none either. `no_result` is also a 404, on the three
   result routes (`/result`, `/hub-pair-results`, `/hub-results`): the version's latest pricing run
   has not succeeded, or its solve, its summary or one of its two simulations is missing.
   `is_showcase` (409) refuses the deletion of the showcased pricing version, of its instance version and of its city instance (before `run_active` and `has_pricing_versions`); `no_showcase` (404)

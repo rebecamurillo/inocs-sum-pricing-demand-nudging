@@ -224,6 +224,17 @@ export function sampleSealedPricing(
   });
 }
 
+/**
+ * A sealed day version of three slots, 08:30 to 10:30, with its result. The API's `result` and
+ * `result · {n} of {N}` both read `state: 'result'` in the web model.
+ */
+export function sampleDayPricing(
+  overrides: Partial<Omit<PricingVersion, 'goals'>> & { goals?: Partial<PricingGoals> } = {},
+): PricingVersion {
+  const day = { date: '2025-03-10', from: '0830', to: '1030', every: 60 };
+  return sampleSealedPricing({ day, origin: 'day', slots: sampleDaySlots(day), ...overrides });
+}
+
 const n = (
   value: number,
   source: ResultNumber['source'],

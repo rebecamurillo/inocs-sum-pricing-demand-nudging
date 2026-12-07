@@ -58,6 +58,37 @@ export const sampleRunningBuild: Run = {
   failure: null,
 };
 
+/**
+ * A simulation run of the day version `geneva-3km.v1.A` (`sampleDayPricing`): one
+ * `traveller_simulation` step per slot it simulates again, queued (2nd in the queue) or running
+ * its first slot's step, 1 min 30 s after it started.
+ */
+export function sampleDaySimulationRun(state: 'queued' | 'running', slots = 3): Run {
+  const running = state === 'running';
+  return {
+    id: 'run-sim-day-A',
+    kind: 'simulation',
+    subject: { type: 'pricing_version', id: 'geneva-3km.v1.A' },
+    state,
+    attempt: 1,
+    queuedAt: AT,
+    startedAt: running ? AT : null,
+    finishedAt: null,
+    serverTime: new Date(AT.getTime() + 90_000),
+    queuePosition: running ? null : 2,
+    runner: { alive: true, lastHeartbeatAt: new Date(AT.getTime() + 88_000) },
+    steps: Array.from({ length: slots }, (_, at) =>
+      sampleStep({
+        step: 'traveller_simulation',
+        number: at + 1,
+        state: running && at === 0 ? 'running' : 'pending',
+        startedAt: running && at === 0 ? AT : null,
+      }),
+    ),
+    failure: null,
+  };
+}
+
 /** A fake of the run gateway over runs held in memory; it records the calls it gets. */
 export interface FakeRunGateway extends RunGateway {
   readonly calls: string[];

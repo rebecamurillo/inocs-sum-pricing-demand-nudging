@@ -23,7 +23,6 @@ from pricing_demo.domain.pricing_versions import PricingVersion, PricingVersionN
 from pricing_demo.domain.run_recovery import STAGE_ERROR
 from pricing_demo.domain.runs import Run, RunStep, StepName
 from pricing_demo.domain.simulation_inputs import simulation_instance_from
-from pricing_demo.domain.slots import legacy_period_id
 from pricing_demo.domain.solves import model_bike_prices
 from pricing_demo.domain.traveller_simulation import (
     FlatPrice,
@@ -55,9 +54,11 @@ class TravellerSimulationStepExecutor:
     and with the flat price, and the two simulations are stored with their links.
 
     A simulation stored under the same key (the same instance, rule, prices and solve) is
-    reused, so versions of one slot with the same flat price share one flat simulation. Until
-    the slot's own key replaces it, the key names the period the slot was (the legacy period
-    id of the instance version), so a migrated version finds its stored simulations again.
+    reused, so versions of one instance with the same flat price share one flat simulation.
+    The keys are those of version 2 of `simulation_inputs`: the slot's instance key, no
+    period. A slot whose two schemes are already linked under the current rule (its id,
+    version and parameters) is kept with those links as they are: a migrated version's links
+    keep their version 1 keys, never re-keyed, so it finds its stored simulations again.
 
     The rule is read from a callable, once per `keep` and once per `execute`, so a rule the
     worker's composition root changes simulates a stored version again under new keys and links
@@ -90,6 +91,11 @@ class TravellerSimulationStepExecutor:
         context = self._context(run, step)
         if isinstance(context, str):
             return False
+        current = self._linked_under_rule(context)
+        if current is not None:
+            self._simulations.store([], current)
+            write_kept(self._queue, run.id, step, KEPT_SIMULATION_REASON, {})
+            return True
         if not all(self._simulations.is_stored(key) for key in context.keys.values()):
             return False
         self._simulations.store([], self._links(context))
@@ -163,6 +169,28 @@ class TravellerSimulationStepExecutor:
             )
         return FlatPrice(float(goals.flat_price_per_ride_chf), fare, parking)
 
+    def _linked_under_rule(self, context: _Context) -> list[SimulationLink] | None:
+        """The slot's links of both schemes under the current rule, as stored, or None."""
+        rule = context.rule
+        found = {
+            item.price_scheme: SimulationLink(
+                item.pricing_version_id,
+                item.slot_id,
+                item.price_scheme,
+                item.rule_id,
+                item.rule_version,
+                item.simulation_key,
+                item.created_at,
+            )
+            for item in self._simulations.linked_of(context.version.id)
+            if item.slot_id == context.slot_id
+            and (item.rule_id, item.rule_version, dict(item.rule_parameters))
+            == (rule.rule_id, rule.rule_version, dict(rule.parameters))
+        }
+        if not all(name in found for name in SCHEMES):
+            return None
+        return [found[name] for name in SCHEMES]
+
     def _links(self, context: _Context) -> list[SimulationLink]:
         now = self._clock.now()
         return [
@@ -196,7 +224,6 @@ class TravellerSimulationStepExecutor:
         goals = version.goals
         common: dict[str, Any] = {
             "instance_key": instance_key,
-            "period_id": legacy_period_id(version.instance_version_id),
             "rule_id": rule.rule_id,
             "rule_version": rule.rule_version,
             "rule_parameters": rule.parameters,

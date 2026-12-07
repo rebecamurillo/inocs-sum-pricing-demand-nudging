@@ -1069,7 +1069,10 @@ def test_a_cancel_after_a_kept_step_stops_the_step_that_begins() -> None:
     assert script.log == []
 
 
-def test_a_simulation_run_keeps_the_first_failure_rule_and_the_built_cancel() -> None:
+def test_a_simulation_run_fails_slot_by_slot_and_a_cancel_stops_one_step() -> None:
+    # Story h2-5 extends story h2-3's rules to simulation runs: every failed slot is recorded
+    # and the next goes on; a run with no slot done fails with its first failed slot; a cancel
+    # stops one step `run_cancelled`.
     rig = Rig()
     rig.registry.register(StepName.TRAVELLER_SIMULATION, FailingExecutor("stage_error", "boom"))
     rig.runs.add(
@@ -1090,7 +1093,10 @@ def test_a_simulation_run_keeps_the_first_failure_rule_and_the_built_cancel() ->
             subject_id=DAY_VERSION,
             queued_at=later(1),
             cancel_requested_at=T0,
-            steps=(step(1, StepName.TRAVELLER_SIMULATION, slot=f"{DAY_VERSION}.0800"),),
+            steps=(
+                step(1, StepName.TRAVELLER_SIMULATION, slot=f"{DAY_VERSION}.0800"),
+                step(2, StepName.TRAVELLER_SIMULATION, slot=f"{DAY_VERSION}.0900"),
+            ),
         )
     )
 
@@ -1100,12 +1106,61 @@ def test_a_simulation_run_keeps_the_first_failure_rule_and_the_built_cancel() ->
     failed = rig.stored("r1")
     assert failed.state is RunState.FAILED
     assert failed.failure is not None
-    assert (failed.failure.step, failed.failure.code) == ("traveller_simulation", "stage_error")
-    assert [item.state for item in failed.steps] == [StepState.FAILED, StepState.PENDING]
+    assert (failed.failure.step, failed.failure.code, failed.failure.reason) == (
+        "traveller_simulation",
+        "stopped",
+        "boom",
+    )
+    assert [item.state for item in failed.steps] == [StepState.FAILED, StepState.FAILED]
+    assert [item.failure_code for item in failed.steps] == ["stage_error", "stage_error"]
+    assert slot_counts(failed) == SlotCounts(done=0, failed=2, total=2)
     cancelled = rig.stored("r2")
     assert cancelled.state is RunState.CANCELLED
-    assert [item.state for item in cancelled.steps] == [StepState.CANCELLED]
-    assert cancelled.steps[0].failure_code is None
+    assert [item.state for item in cancelled.steps] == [StepState.FAILED, StepState.CANCELLED]
+    assert (cancelled.steps[0].failure_code, cancelled.steps[0].reason) == (
+        RUN_CANCELLED,
+        RUN_STOPPED_REASON,
+    )
+    assert cancelled.steps[1].failure_code is None
+
+
+def simulation_steps(times: tuple[str, ...] = DAY_TIMES) -> tuple[RunStep, ...]:
+    return tuple(
+        step(position, StepName.TRAVELLER_SIMULATION, slot=f"{DAY_VERSION}.{time}")
+        for position, time in enumerate(times, start=1)
+    )
+
+
+def test_a_simulation_run_with_one_failed_slot_runs_the_next_and_succeeds() -> None:
+    script = SlotScript(
+        fail=frozenset({("0900", StepName.TRAVELLER_SIMULATION)}), code="simulation_check_failed"
+    )
+    rig = Rig()
+    script.register(rig.registry)
+    rig.runs.add(
+        make_run("r1", kind=RunKind.SIMULATION, subject_id=DAY_VERSION, steps=simulation_steps())
+    )
+
+    assert rig.process.execute() is True
+
+    run = rig.stored()
+    assert script.log == [
+        "0800:traveller_simulation",
+        "0900:traveller_simulation",
+        "1000:traveller_simulation",
+    ]
+    assert run.state is RunState.SUCCEEDED
+    assert run.failure is None
+    assert [item.state for item in run.steps] == [
+        StepState.DONE,
+        StepState.FAILED,
+        StepState.DONE,
+    ]
+    assert (run.steps[1].failure_code, run.steps[1].reason) == (
+        "simulation_check_failed",
+        "traveller_simulation failed",
+    )
+    assert slot_counts(run) == SlotCounts(done=2, failed=1, total=3)
 
 
 class DayStartRig(Rig):
@@ -1184,3 +1239,26 @@ def test_a_day_run_records_the_graph_hash_at_its_claim_and_keeps_it_on_a_second(
     rig.process.execute()
 
     assert rig.stored().graph_manifest_sha256 == "a" * 64
+
+
+def test_a_simulation_run_makes_no_date_check_at_its_claim() -> None:
+    # A date the trip planner does not serve: a day run would fail before any slot.
+    rig = DayStartRig(date(2026, 3, 10))
+    rig.runs.add(
+        make_run(
+            "r1",
+            kind=RunKind.SIMULATION,
+            subject_id=rig.version_id,
+            steps=tuple(
+                step(position, StepName.TRAVELLER_SIMULATION, slot=item.id)
+                for position, item in enumerate(rig.builds.pricing.slots_of(rig.version_id), 1)
+            ),
+        )
+    )
+
+    assert rig.process.execute() is True
+
+    run = rig.stored()
+    assert run.state is RunState.SUCCEEDED
+    assert len(rig.script.log) == 3
+    assert all(entry.endswith(":traveller_simulation") for entry in rig.script.log)

@@ -178,6 +178,12 @@ def is_scoped_pricing(run: Run) -> bool:
     return run.kind is RunKind.PRICING and run.scope is not None
 
 
+def is_scoped_run(run: Run) -> bool:
+    """A run with a scope: a failed step fails its slot, not the run. Every pricing and
+    simulation run has a scope (story h2-1); a build run has none."""
+    return run.scope is not None
+
+
 def ensure_run_transition(origin: RunState, target: RunState) -> None:
     """Refuse a move the state machine does not have. Running to queued is never one of them."""
     if (origin, target) not in ALLOWED_RUN_TRANSITIONS:

@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from pricing_demo.application.ports.clock import Clock
 from pricing_demo.application.ports.id_source import IdSource
@@ -36,15 +36,18 @@ def has_rule(linked: LinkedSimulation, rule: SimulationRule) -> bool:
 
 
 class SimulatePricingVersion:
-    """Queue a run of kind `simulation` that simulates a version's stored solve again with the
-    rule the live worker uses. No solve and no solver probe happen: the run holds the one step
-    `traveller_simulation`, which reads the stored solve; the simulations it adds sit beside the
-    older ones.
+    """Queue a run of kind `simulation` that simulates a version's stored solves again with the
+    rule the live worker uses. No solve and no solver probe happen: the run holds one
+    `traveller_simulation` step per target slot, in slot order, each reading its slot's stored
+    solve; the simulations it adds sit beside the older ones. The targets are the priced slots
+    (`is_priced`) whose two schemes are not both simulated under the current rule; with no rule
+    reported, every priced slot. A slot that is not priced is never a target. The run has the
+    scope `day` but is never the version's day run (that is a pricing run).
 
     The refusals come in this order: the version is unknown; a run of the version (any kind) is
-    queued or running; the version has no succeeded pricing run; the worker and storage are not
-    available (`can_simulate`; neither the solver nor the trip planner counts); both schemes
-    already have a simulation under the current rule.
+    queued or running; the version has no priced slot; the worker and storage are not
+    available (`can_simulate`; neither the solver nor the trip planner counts); no slot is a
+    target (every priced slot has both schemes under the current rule).
     """
 
     def __init__(
@@ -67,21 +70,21 @@ class SimulatePricingVersion:
         active = self._pricing_versions.active_run_id(version_id)
         if active is not None:
             raise RunActive(active)
-        latest = self._pricing_versions.latest_run(version_id)
-        if latest is None or latest.state is not RunState.SUCCEEDED:
+        priced = self._pricing_versions.priced_slots(version_id)
+        if not priced:
             raise NoResult(version_id)
         status = self._system_status()
         verdict = status.can_simulate
         if not verdict.allowed:
             raise ComponentUnavailable(verdict.reasons)
-        slot_ids = self._pricing_versions.slot_ids(version_id)
-        if not slot_ids:
-            # Deleted since it was read.
-            raise PricingVersionNotFound(version_id)
-        # A version priced by the interim run has one slot.
-        slot_id = slot_ids[0]
         rule = status.simulation_rule
-        if rule is not None and self._is_current(version_id, slot_id, rule):
+        linked = self._simulations.linked_of(version_id) if rule is not None else []
+        targets = [
+            slot_id
+            for slot_id in self._pricing_versions.slot_ids(version_id)
+            if slot_id in priced and (rule is None or not _is_current(linked, slot_id, rule))
+        ]
+        if not targets:
             raise SimulationCurrent(version_id)
         run = Run(
             id=self._ids.new_run_id(),
@@ -89,16 +92,19 @@ class SimulatePricingVersion:
             subject=Subject(SubjectType.PRICING_VERSION, version_id),
             state=RunState.QUEUED,
             queued_at=self._clock.now(),
-            steps=(RunStep(position=1, step=StepName.TRAVELLER_SIMULATION, slot=slot_id),),
+            steps=tuple(
+                RunStep(position=position, step=StepName.TRAVELLER_SIMULATION, slot=slot_id)
+                for position, slot_id in enumerate(targets, start=1)
+            ),
             scope=RunScope.DAY,
         )
         self._pricing_versions.queue_run(run, None, None)
         return run
 
-    def _is_current(self, version_id: str, slot_id: str, rule: SimulationRule) -> bool:
-        current = {
-            item.price_scheme
-            for item in self._simulations.linked_of(version_id)
-            if item.slot_id == slot_id and has_rule(item, rule)
-        }
-        return all(scheme in current for scheme in SCHEMES)
+
+def _is_current(linked: Sequence[LinkedSimulation], slot_id: str, rule: SimulationRule) -> bool:
+    """Whether both schemes of the slot are simulated under `rule`."""
+    current = {
+        item.price_scheme for item in linked if item.slot_id == slot_id and has_rule(item, rule)
+    }
+    return all(scheme in current for scheme in SCHEMES)

@@ -508,3 +508,53 @@ def test_an_unserved_date_fails_the_day_run_before_any_slot() -> None:
     assert failed.cancel_requested_at == later(1)
     states = [slot_state(group, failed.state).state for group in slot_groups(failed.steps)]
     assert states == ["not_run", "not_run"]
+
+
+# A simulation run of a day version follows the same rules, one step per slot (story h2-5).
+
+
+def simulation_run(*states: StepState, **fields: object) -> Run:
+    """A running simulation run, one `traveller_simulation` step per slot (08:00, 09:00, …)."""
+    planned = tuple(
+        RunStep(
+            position=index + 1,
+            step=SIMULATION,
+            state=state,
+            slot=f"{V}.{time}",
+            started_at=later(index * 10 + 1) if state is not PENDING else None,
+            finished_at=later(index * 10 + 2) if state in (DONE, KEPT, FAILED) else None,
+        )
+        for index, (time, state) in enumerate(zip(("0800", "0900", "1000"), states, strict=True))
+    )
+    values: dict[str, Any] = {"state": RunState.RUNNING, "started_at": T0, **fields}
+    return make_run("r-sim", kind=RunKind.SIMULATION, subject_id=V, steps=planned, **values)
+
+
+def test_a_failed_slot_of_a_simulation_run_records_its_failure_and_the_run_goes_on() -> None:
+    run = simulation_run(DONE, RUNNING, PENDING)
+
+    failed = fail_slot(run, 2, "simulation_check_failed", "conservation", {}, AT)
+
+    assert failed.state is RunState.RUNNING
+    assert by_slot(failed) == [[DONE], [FAILED], [PENDING]]
+    assert slot_failure(slot_groups(failed.steps)[1], failed.state, None) == SlotFailure(
+        "traveller_simulation", "stopped", "conservation"
+    )
+
+
+def test_a_simulation_run_ends_by_its_slots() -> None:
+    succeeded = finish_day_run(simulation_run(DONE, FAILED, DONE), AT)
+    assert succeeded.state is RunState.SUCCEEDED
+    assert slot_counts(succeeded) == SlotCounts(done=2, failed=1, total=3)
+
+    failed = finish_day_run(simulation_run(FAILED, FAILED, FAILED), AT)
+    assert failed.state is RunState.FAILED
+    assert slot_counts(failed) == SlotCounts(done=0, failed=3, total=3)
+
+
+def test_a_cancelled_simulation_run_stops_one_step_and_keeps_its_done_slots() -> None:
+    cancelled = cancel_scoped_run(simulation_run(DONE, RUNNING, PENDING), AT)
+
+    assert cancelled.state is RunState.CANCELLED
+    assert by_slot(cancelled) == [[DONE], [FAILED], [CANCELLED]]
+    assert [item.failure_code for item in cancelled.steps] == [None, RUN_CANCELLED, None]

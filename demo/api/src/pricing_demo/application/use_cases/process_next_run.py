@@ -26,7 +26,7 @@ from pricing_demo.domain.runs import (
     all_steps_complete,
     cancel_running,
     fail,
-    is_scoped_pricing,
+    is_scoped_run,
     succeed,
     transition_step,
 )
@@ -64,12 +64,13 @@ class ProcessNextRun:
     `record_pair_constants`, a build run written `succeeded` then has its version's per-pair
     constants recorded; a failure there is logged and the run stays `succeeded`.
 
-    In a pricing run with a scope a failed step fails its slot, not the run: the run goes on
-    with the next slot and ends by its slots (`fail_slot`, `finish_day_run`), and a honoured
-    cancel stops one step (`cancel_scoped_run`). Each next step is taken from the run as
-    stored, so a step a slot's failure cancelled is skipped. Given `start_day_run`, a claimed
-    run with a scope records the trip planner's graph and has its date checked before its
-    first step; a run that check failed runs no step.
+    In a run with a scope (pricing or simulation) a failed step fails its slot, not the run:
+    the run goes on with the next slot and ends by its slots (`fail_slot`, `finish_day_run`),
+    and a honoured cancel stops one step (`cancel_scoped_run`). Each next step is taken from
+    the run as stored, so a step a slot's failure cancelled is skipped. Given `start_day_run`,
+    a claimed run with a scope records the trip planner's graph, and a day run (kind pricing,
+    scope day) has its date checked before its first step; a run that check failed runs no
+    step. A simulation run makes no date check.
     """
 
     def __init__(
@@ -213,7 +214,7 @@ class ProcessNextRun:
             return _cancel(run, now)
         if outcome.failure_code is not None:
             code, reason = outcome.failure_code, outcome.failure_reason or ""
-            if is_scoped_pricing(run):
+            if is_scoped_run(run):
                 with_output = _replace_step(
                     run, position, lambda item: replace(item, **_child_output(outcome))
                 )
@@ -241,7 +242,7 @@ class ProcessNextRun:
         )
 
     def _finish(self, run: Run) -> Run:
-        if is_scoped_pricing(run):
+        if is_scoped_run(run):
             return finish_day_run(run, self._clock.now())
         if run.state is RunState.RUNNING and all_steps_complete(run):
             return succeed(run, self._clock.now())
@@ -311,8 +312,8 @@ class ProcessNextRun:
 
 
 def _cancel(run: Run, at: datetime) -> Run:
-    """Honour a cancel: one step stopped in a pricing run with a scope, else the built rule."""
-    if is_scoped_pricing(run):
+    """Honour a cancel: one step stopped in a run with a scope, else the built rule."""
+    if is_scoped_run(run):
         return cancel_scoped_run(run, at)
     return cancel_running(run, at)
 

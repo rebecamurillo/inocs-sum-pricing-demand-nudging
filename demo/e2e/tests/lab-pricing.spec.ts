@@ -3,6 +3,7 @@ import { expect, test } from '../support/fixtures';
 import { buildFakeInstance, queueFakeInstance } from '../support/build';
 import {
   ONE_SLOT_DAY,
+  type PricingDay,
   createPricingVersion,
   runPricingVersion,
   simulatePricingVersion,
@@ -15,6 +16,8 @@ const SOLVER_REASON = 'Size-limited Gurobi licence: a model of 2001 variables is
 // Its own distance, so no other scenario's build finds this one's routes already computed.
 const PRICING_DISTANCE_M = 940;
 const KEPT_REASON = 'kept: these goals were already solved on this instance';
+/** Two slots, 08:30 and 09:30, on a date the fake trip planner serves. */
+const TWO_SLOT_DAY: PricingDay = { date: '2025-03-10', from: '0830', to: '0930', every: 60 };
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -232,8 +235,12 @@ test.describe('Pricing · run', () => {
     control,
   }) => {
     const built = await buildFakeInstance(request, control, PRICING_DISTANCE_M);
-    const version = await createPricingVersion(request, built.version);
-    const queued = (await (await runPricingVersion(request, version.id)).json()) as { id: string };
+    // A day of two slots: each priced slot is simulated again (story h2-5).
+    const version = await createPricingVersion(request, built.version, { day: TWO_SLOT_DAY });
+    // Run as created: `runPricingVersion` would give the draft the one-slot day first.
+    const queued = (await (
+      await request.post(`/api/v1/pricing-versions/${version.id}/runs`)
+    ).json()) as { id: string };
     await waitForRun(request, queued.id, 'succeeded');
     await waitForSimulationRule(request, 1);
 
@@ -251,23 +258,31 @@ test.describe('Pricing · run', () => {
     expect(simulate.headers().location).toBe(`/api/v1/runs/${run.id}`);
     expect(run).toMatchObject({ kind: 'simulation', state: 'queued' });
     const done = await waitForRun(request, run.id, 'succeeded');
-    expect(done.steps.map((step) => [step.step, step.state])).toEqual([
-      ['traveller_simulation', 'done'],
+    expect(done.scope).toBe('day');
+    // One step per slot, each with its slot, in slot order.
+    expect(done.steps.map((step) => [step.step, step.slot, step.state])).toEqual([
+      ['traveller_simulation', '0830', 'done'],
+      ['traveller_simulation', '0930', 'done'],
     ]);
 
     const listed = (await (
       await request.get(`/api/v1/pricing-versions/${version.id}/simulations`)
     ).json()) as {
-      items: { price_scheme: string; rule_version: number; rule_current: boolean }[];
+      items: { slot: string; price_scheme: string; rule_version: number; rule_current: boolean }[];
     };
-    expect(
-      listed.items.map((item) => [item.price_scheme, item.rule_version, item.rule_current]),
-    ).toEqual([
-      ['flat', 1, false],
-      ['flat', 2, true],
-      ['model_prices', 1, false],
-      ['model_prices', 2, true],
-    ]);
+    const ofSlot = (slot: string) =>
+      listed.items
+        .filter((item) => item.slot === slot)
+        .map((item) => [item.price_scheme, item.rule_version, item.rule_current]);
+    for (const slot of ['0830', '0930']) {
+      expect(ofSlot(slot)).toEqual([
+        ['flat', 1, false],
+        ['flat', 2, true],
+        ['model_prices', 1, false],
+        ['model_prices', 2, true],
+      ]);
+    }
+    expect(listed.items).toHaveLength(8);
     const stored = (await (await request.get(`/api/v1/pricing-versions/${version.id}`)).json()) as {
       state: string;
     };

@@ -14,6 +14,7 @@ import {
 import {
   fakePricing,
   fakePricingGateway,
+  sampleDayPricing,
   samplePricingDraft,
   samplePricingResult,
   sampleSealedPricing,
@@ -24,6 +25,7 @@ import type { Gateways } from '../../application/ports/gateways';
 import {
   fakeRunGateway,
   sampleBuildSteps,
+  sampleDaySimulationRun,
   sampleRunningBuild,
   sampleStep,
 } from '../../application/ports/fake-run-gateway';
@@ -1088,6 +1090,34 @@ describe('LabShell · pricing versions', () => {
     expect(await screen.findByRole('button', { name: 'Version A ● simulating' })).toBeVisible();
     expect(screen.getByRole('button', { name: /^Balance first B ◷ queued · 2nd$/ })).toBeVisible();
   });
+
+  it('shows a day version as simulating while its simulation run is queued and running, and its result state after it', async () => {
+    const day = sampleDayPricing({ state: 'result' });
+    expect(day.slots).toHaveLength(3);
+    const queued = sampleDaySimulationRun('queued');
+    const runs = fakeRunGateway([queued]);
+    window.location.hash = '#/lab/geneva-3km.v1';
+    renderShell(DEFAULT_LAYOUT, fakeCityInstances(), [], runs, fakePricingGateway([day]));
+
+    expect(await screen.findByRole('button', { name: 'Version A ● simulating' })).toBeVisible();
+
+    runs.put(sampleDaySimulationRun('running'));
+    await waitFor(
+      () => {
+        expect(screen.getByRole('button', { name: 'Version A ● simulating' })).toBeVisible();
+      },
+      { timeout: 3000 },
+    );
+
+    runs.put({ ...sampleDaySimulationRun('running'), state: 'succeeded' });
+    await waitFor(
+      () => {
+        expect(screen.getByRole('button', { name: 'Version A ✓ result' })).toBeVisible();
+      },
+      { timeout: 6000 },
+    );
+    expect(screen.queryByRole('button', { name: /day ready/ })).toBeNull();
+  }, 10000);
 
   it('reads the result again when the simulation run ends: the box goes and the row is a result again', async () => {
     const older = samplePricingResult();

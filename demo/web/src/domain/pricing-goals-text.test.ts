@@ -28,7 +28,12 @@ import {
   step4Heading,
   thisRunLine,
 } from './pricing-goals-text';
-import type { PricingGoals, PricingRule, PricingVersion } from './pricing-version';
+import type {
+  PricingGoals,
+  PricingRule,
+  PricingVersion,
+  PricingVersionState,
+} from './pricing-version';
 import type { SystemStatus } from './system-status';
 
 const defaults: PricingGoals = {
@@ -403,6 +408,13 @@ describe('menu rows', () => {
     expect(pricingMenuState('failed')).toBe('✕ failed');
     expect(pricingMenuState('cancelled')).toBe('cancelled');
     expect(pricingMenuState('result')).toBe('✓ result');
+  });
+
+  it('shows a day version with a result as simulating while it is simulated again, and its result after', () => {
+    // A day version's `result` and `result · {n} of {N}` both read `result` in the web model.
+    const dayState: PricingVersionState = 'result';
+    expect(pricingMenuState(dayState, null, true)).toBe('● simulating');
+    expect(pricingMenuState(dayState, null, false)).toBe('✓ result');
   });
 
   it('shows a version with a result that is simulated again as simulating, and no other state', () => {

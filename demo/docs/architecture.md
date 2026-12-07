@@ -44,8 +44,9 @@ goes and what may import what. Decisions and their reasons are in
   within 60 s picks up its predecessor's run on a later pass, and a run abandoned after a
   failed end-of-step write (the worker logs the step and the error and polls again) is
   recovered the same way.
-- **A failed slot does not fail the day.** In a pricing run with a scope (`day` or `slot`) a
-  failed step fails its slot only (`domain/day_runs.py`: `fail_slot`): the step keeps its own
+- **A failed slot does not fail the day.** In a run with a scope (`day` or `slot`; every
+  pricing and simulation run has one, a build none: `is_scoped_run`) a failed step fails its
+  slot only (`domain/day_runs.py`: `fail_slot`): the step keeps its own
   code (`run_steps.failure_code`), the slot's other pending steps are cancelled and the worker
   goes on with the next slot, reading each next step from the run as stored. The run ends
   `succeeded` when a slot is done, else `failed` with its first failed slot's step, slot code
@@ -55,7 +56,7 @@ goes and what may import what. Decisions and their reasons are in
   claim such a run records the trip planner's graph hash (`StartDayRun`,
   `runs.graph_manifest_sha256`), and a day run whose date is not served fails
   `date_not_served` before any slot; a slot step whose graph changed since fails
-  `graph_changed`. Builds, and simulation runs, keep the first-failure rule.
+  `graph_changed`. A simulation run makes no date check; builds keep the first-failure rule.
 - `contracts/openapi.json` is generated from the API and the web's API types are generated
   from it, so a mismatch between the two is a build failure, not a runtime surprise.
 
@@ -442,12 +443,16 @@ step's keeper.
   (`BalancedScore`, `balanced-score` v1, provisional until Q-39) with the model's prices and with
   the flat price, and stores in one transaction (`Simulations.store`) each new simulation with its
   four child tables and both links of `pricing_version_simulations`. A simulation is content-keyed
-  (`simulation_key`, `simulation_inputs` version 1: the id of the period the slot was, the
-  instance version's `{version}.mon-08`, so a migrated version finds its stored simulations again,
-  the rule with its version and parameters, the scheme, the solve key or the flat price, the fare
-  and the parking fee), so versions of one instance with the same
-  flat price, fare and parking fee share one `flat` row; a stored key is reused and, when both
-  are stored, the step is `kept` ("kept: already simulated with the same prices and rule"). A
+  (`simulation_key`, `simulation_inputs` version 2, `"inputs_version": 2`: the slot's instance
+  key, which carries its date, time and level, and no period; the rule with its version and
+  parameters, the scheme, the solve key or the flat price, the fare and the parking fee), so
+  versions of one instance with the same instance key, flat price, fare and parking fee share
+  one `flat` row; a stored key is reused and, when both are stored, the step is `kept` ("kept:
+  already simulated with the same prices and rule"). Rows stored under version 1 (which named
+  the period the slot was) keep their keys and their links, never re-keyed: a slot whose two
+  schemes are already linked under the current rule (id, version and parameters) is `kept` with
+  those links as they are, so a migrated version re-simulated under its own rule finds its
+  stored simulations again. A
   stopped step writes nothing; a broken check fails it with `simulation_check_failed` and the
   solve stays. A car option needs its cost and parking time, which step 4's ingestion now stores
   in `route_options`; an artefact ingested earlier has nulls, and its simulation fails with
@@ -480,12 +485,20 @@ heartbeat is not live (`ReportedComponents.simulation_rule`, `SystemStatus.simul
 
 `POST /api/v1/pricing-versions/{id}/simulations` (`SimulatePricingVersion`) checks, in this order,
 that the version exists (`pricing_version_not_found`), that no run of it of any kind is queued or
-running (`run_active`, `PricingVersions.active_run_id`), that its last pricing run succeeded
-(`no_result`), that `can_simulate` holds (`component_unavailable`: storage and the runner only, so
-a missing solver, package or trip planner does not refuse it) and that both schemes lack a
-simulation of the version's slot under the live worker's rule (`simulation_current`). It queues
-a run of kind `simulation` with the one step `traveller_simulation` (5b) through `queue_run(run,
-None, None)`; the step reads the stored solve, so no solve and no solver probe happen. The new
+running (`run_active`, `PricingVersions.active_run_id`), that it has a priced slot
+(`PricingVersions.priced_slots`, else `no_result`), that `can_simulate` holds
+(`component_unavailable`: storage and the runner only, so a missing solver, package or trip
+planner does not refuse it) and that at least one slot is a target (`simulation_current`). The
+targets are the priced slots whose two schemes are not both linked under the live worker's rule
+(id, version and parameters); with no rule reported, every priced slot. A slot that is not
+priced is never a target, even with a solve (a slot whose day run failed at
+`traveller_simulation`): only a slot re-run prices it. It queues a run of kind `simulation`,
+scope `day`, with one `traveller_simulation` step (5b) per target slot in slot order, through
+`queue_run(run, None, None)`; each step reads its slot's stored solve, so no solve and no solver
+probe happen. The run follows the slot rules of a day run (a failed slot does not fail it; a
+cancel stops one step; the give-up fails one step) but makes no date check at its claim, and it
+is never the version's day run: `day_run_of`, `version_state`, `already_run` and `no_day_run`
+read pricing runs only. The new
 simulations and links sit beside the old ones: a link is keyed by the rule id and version too, and
 the test-control rule is always version 2 or later so that a staged rule never replaces a link of
 version 1. `GET /api/v1/pricing-versions/{id}/simulations` (`ListPricingVersionSimulations`) lists

@@ -11,7 +11,7 @@ from pricing_demo.domain.runs import (
     RunAlreadyFinished,
     RunState,
     cancel_queued,
-    is_scoped_pricing,
+    is_scoped_run,
     request_cancellation,
     was_claimed,
 )
@@ -42,7 +42,7 @@ class CancelRun:
             if run.state in FINISHED_STATES:
                 raise RunAlreadyFinished(f"The run is already {run.state.value}.")
             if run.state is RunState.QUEUED:
-                if is_scoped_pricing(run) and was_claimed(run):
+                if is_scoped_run(run) and was_claimed(run):
                     # Queued again after a restart: the step it would go on with is stopped.
                     return cancel_scoped_run(run, now)
                 return cancel_queued(run, now)

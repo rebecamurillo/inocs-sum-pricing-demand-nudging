@@ -4,7 +4,7 @@ preparation, the fake solver and the real artefact store on a temporary folder."
 
 import hashlib
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -46,12 +46,14 @@ from pricing_demo.domain.derived_result import DERIVATION_VERSION
 from pricing_demo.domain.pricing_keys import KEPT_SOLVE_REASON
 from pricing_demo.domain.pricing_versions import (
     AlreadyRun,
+    DraftDay,
+    DraftSlot,
     IsShowcase,
     SimulationCurrent,
     new_draft_goals,
 )
 from pricing_demo.domain.read_model import HubRow, RoutePairRow
-from pricing_demo.domain.runs import Run, RunState, RunStep, StepName, StepState
+from pricing_demo.domain.runs import Run, RunKind, RunScope, RunState, RunStep, StepName, StepState
 from pricing_demo.domain.system_status import ComponentName, ComponentStatus, SystemStatus
 from pricing_demo.domain.traveller_simulation import SimulationRule
 from pricing_demo.infrastructure.artifact_store.local import LocalArtifactStore
@@ -632,6 +634,60 @@ def test_a_re_simulation_adds_rows_and_keeps_the_old_ones(rig: Rig) -> None:
     assert state == "result"
     rig.collect.execute()
     assert rig.count("simulations") == 4
+
+
+def test_a_re_simulation_of_a_day_adds_rows_for_every_priced_slot_and_keeps_the_old_ones(
+    rig: Rig,
+) -> None:
+    times = ("0830", "0930", "1030")
+    day = DraftDay(
+        date(2025, 3, 10),
+        times[0],
+        times[-1],
+        60,
+        tuple(DraftSlot(time, 100, time == times[-1]) for time in times),
+    )
+    version = rig.pricing.create_draft(
+        INSTANCE_VERSION, None, new_draft_goals(None), day, None, T0
+    ).id
+    priced = rig.run(version)
+    assert priced.state is RunState.SUCCEEDED
+    slots = [f"{version}.{time}" for time in times]
+    assert rig.pricing.priced_slots(version) == frozenset(slots)
+    old_links = rig.simulations.links_of(version)
+    assert len(old_links) == 6
+    old_simulations = rig.rows("simulations")
+    rig.settings.set_pricing_model(
+        {"simulation_rule": {"version": 2, "price_weight": 0.6, "time_weight": 0.4}}
+    )
+
+    queued = rig.simulate_version.execute(version)
+    assert rig.process.execute() is True
+    run = rig.stored(queued.id)
+
+    assert (run.kind, run.scope, run.state) == (
+        RunKind.SIMULATION,
+        RunScope.DAY,
+        RunState.SUCCEEDED,
+    )
+    assert [(item.position, item.step, item.slot, item.state) for item in run.steps] == [
+        (position, StepName.TRAVELLER_SIMULATION, slot, StepState.DONE)
+        for position, slot in enumerate(slots, start=1)
+    ]
+    links = rig.simulations.linked_of(version)
+    for slot in slots:
+        assert sorted(
+            (item.price_scheme, item.rule_version) for item in links if item.slot_id == slot
+        ) == [("flat", 1), ("flat", 2), ("model_prices", 1), ("model_prices", 2)]
+    assert [item for item in rig.simulations.links_of(version) if item.rule_version == 1] == (
+        old_links
+    )
+    assert all(row in rig.rows("simulations") for row in old_simulations)
+    assert rig.count("pricing_version_simulations") == 12
+    with pytest.raises(SimulationCurrent):
+        rig.simulate_version.execute(version)
+    # Never the version's day run: the day stays a result.
+    assert rig.pricing.version_state(version).state == "result"
 
 
 ROUTE_FAILURES = [

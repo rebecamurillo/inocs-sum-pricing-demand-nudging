@@ -5,6 +5,7 @@ The rows are written at the revision before it with tables reflected from the da
 with `tables.py`, which describes the schema after it.
 """
 
+from collections.abc import Mapping
 from datetime import date, time
 from pathlib import Path
 from typing import Any
@@ -20,7 +21,7 @@ from pricing_demo.application.step_registry import StepRegistry
 from pricing_demo.application.use_cases.collect_unreferenced import CollectUnreferenced
 from pricing_demo.application.use_cases.process_next_run import ProcessNextRun
 from pricing_demo.application.use_cases.run_simulation_step import TravellerSimulationStepExecutor
-from pricing_demo.domain.pricing_keys import simulation_key
+from pricing_demo.domain.build_plan import input_key
 from pricing_demo.domain.pricing_versions import new_draft_goals
 from pricing_demo.domain.runs import RunKind, RunState, StepName, StepState
 from pricing_demo.domain.traveller_simulation import BalancedScore
@@ -115,6 +116,78 @@ class Seed:
             )
 
 
+def _v1_normal(value: Any) -> Any:
+    """`_normal` of `domain/pricing_keys.py` as it stood under version 1 of the inputs."""
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
+
+
+def _v1_simulation_inputs(
+    instance_key: str,
+    period_id: str,
+    rule_id: str,
+    rule_version: int,
+    rule_parameters: Mapping[str, float],
+    scheme_kind: str,
+    solve_key: str | None,
+    flat_price_kind: str | None,
+    flat_price_amount_chf: float | None,
+    pt_fare_chf: float,
+    car_parking_fee_chf: float,
+) -> dict[str, Any]:
+    """A frozen copy of `simulation_inputs` version 1 (with the period), as it stood before
+    story h2-5: the keys a database held before the revision never follow today's formula."""
+    scheme: dict[str, Any] = {"kind": scheme_kind}
+    if scheme_kind == "model_prices":
+        scheme["solve_key"] = solve_key
+    else:
+        scheme["flat"] = {"kind": flat_price_kind, "amount_chf": _v1_normal(flat_price_amount_chf)}
+    return {
+        "instance_key": instance_key,
+        "period_id": period_id,
+        "rule": {
+            "id": rule_id,
+            "version": rule_version,
+            "parameters": {name: _v1_normal(value) for name, value in rule_parameters.items()},
+        },
+        "scheme": scheme,
+        "pt_fare_chf": _v1_normal(pt_fare_chf),
+        "car_parking_fee_chf": _v1_normal(car_parking_fee_chf),
+    }
+
+
+def _v1_simulation_key(
+    instance_key: str,
+    period_id: str,
+    rule_id: str,
+    rule_version: int,
+    rule_parameters: Mapping[str, float],
+    scheme_kind: str,
+    solve_key: str | None,
+    flat_price_kind: str | None,
+    flat_price_amount_chf: float | None,
+    pt_fare_chf: float,
+    car_parking_fee_chf: float,
+) -> str:
+    """A frozen copy of `simulation_key` version 1 (with the period)."""
+    return input_key(
+        _v1_simulation_inputs(
+            instance_key,
+            period_id,
+            rule_id,
+            rule_version,
+            rule_parameters,
+            scheme_kind,
+            solve_key,
+            flat_price_kind,
+            flat_price_amount_chf,
+            pt_fare_chf,
+            car_parking_fee_chf,
+        )
+    )
+
+
 def simulation_keys(version: str = SEALED) -> dict[str, str]:
     """The keys the traveller simulation step computes for the version, under `simulation_inputs`
     version 1 and the period id of before days."""
@@ -128,14 +201,14 @@ def simulation_keys(version: str = SEALED) -> dict[str, str]:
         "car_parking_fee_chf": float(GOALS.car_parking_fee_chf),
     }
     return {
-        "model_prices": simulation_key(
+        "model_prices": _v1_simulation_key(
             **common,
             scheme_kind="model_prices",
             solve_key=SOLVE_KEY,
             flat_price_kind=None,
             flat_price_amount_chf=None,
         ),
-        "flat": simulation_key(
+        "flat": _v1_simulation_key(
             **common,
             scheme_kind="flat",
             solve_key=None,

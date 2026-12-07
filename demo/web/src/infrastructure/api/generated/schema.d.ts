@@ -361,7 +361,7 @@ export interface paths {
         /** Every stored simulation of a version, with its rule and whether it is current */
         get: operations["listPricingVersionSimulations"];
         put?: never;
-        /** Queue a simulation run: the stored solve, simulated again with the current rule */
+        /** Queue a simulation run: the stored solve of each priced slot, simulated again with the current rule */
         post: operations["simulatePricingVersion"];
         delete?: never;
         options?: never;
@@ -4280,7 +4280,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description `run_active` (`run_id` is the run), `no_result` (no succeeded pricing run) or `simulation_current` (both schemes already have a simulation with the current rule) */
+            /** @description `run_active` (`run_id` is the run), `no_result` (no slot of the version is priced) or `simulation_current` (every priced slot has both schemes simulated with the current rule) */
             409: {
                 headers: {
                     [name: string]: unknown;

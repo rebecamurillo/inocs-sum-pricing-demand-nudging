@@ -11,7 +11,7 @@ from pricing_demo.domain.runs import (
     StepState,
     cancel_running,
     fail,
-    is_scoped_pricing,
+    is_scoped_run,
     requeue_after_interruption,
     transition_step,
 )
@@ -36,17 +36,17 @@ def recover_interrupted(run: Run, now: datetime) -> Run:
     """Queue a stale run again for its second attempt; fail it when it is already on its second.
 
     A stale run the person asked to cancel is not queued again: it is cancelled, as a worker
-    that saw the request would have done (done steps kept, the others cancelled; for a pricing
-    run with a scope, one step stopped `run_cancelled`). A pricing run with a scope that is
-    given up fails one step `interrupted` and ends by its slots.
+    that saw the request would have done (done steps kept, the others cancelled; for a run with
+    a scope, pricing or simulation, one step stopped `run_cancelled`). A run with a scope that
+    is given up fails one step `interrupted` and ends by its slots.
     """
     if run.cancel_requested_at is not None:
-        if is_scoped_pricing(run):
+        if is_scoped_run(run):
             return cancel_scoped_run(run, now)
         return cancel_running(run, now)
     if run.attempt < MAX_ATTEMPTS:
         return requeue_after_interruption(run)
-    if is_scoped_pricing(run):
+    if is_scoped_run(run):
         return give_up_scoped_run(run, now, INTERRUPTED_CODE, INTERRUPTED_REASON)
     failed_step: str | None = None
     steps = []

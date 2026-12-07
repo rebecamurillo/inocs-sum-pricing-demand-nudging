@@ -6,11 +6,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { fakeCityInstances, sampleMenu } from '../../application/ports/fake-city-instance-gateway';
 import {
   fakePricing,
+  sampleDayPricing,
   samplePricingResult,
   sampleSealedPricing,
   sampleShowcase,
 } from '../../application/ports/fake-pricing-gateway';
-import { fakeRunGateway, sampleStep } from '../../application/ports/fake-run-gateway';
+import {
+  fakeRunGateway,
+  sampleDaySimulationRun,
+  sampleStep,
+} from '../../application/ports/fake-run-gateway';
 import type { Gateways } from '../../application/ports/gateways';
 import type { PricingResult } from '../../domain/pricing-result';
 import type { Run } from '../../domain/run';
@@ -598,6 +603,44 @@ describe('PricingResultView', () => {
         result: olderResult(),
         status: status(),
         runs: [ahead, simulationRun('queued', { queuePosition: 1 })],
+      });
+
+      const box = await screen.findByTestId('older-rule');
+      expect(await within(box).findByText(/^Queued, 2nd in line:/)).toBeVisible();
+      expect(within(box).queryByRole('button')).toBeNull();
+    });
+
+    it('on a day version, replaces the action by the running line of its simulation run', async () => {
+      const day = fakePricing([sampleDayPricing({ name: 'Incentive', state: 'result' })], {
+        'geneva-3km.v1.A': olderResult(),
+      });
+      mount({ gateway: day.gateway, status: status(), runs: [sampleDaySimulationRun('running')] });
+
+      const box = await screen.findByTestId('older-rule');
+      const line = await within(box).findByRole('status');
+      expect(line).toHaveTextContent(/^● Traveller simulation · running for 1 min 30 s$/);
+      expect(within(box).queryByRole('button')).toBeNull();
+      expect(
+        within(box).getByText(
+          "Simulated with an older rule. These simulations used the placeholder rule v1; the Lab now simulates with v2. The pricing model's numbers do not change.",
+        ),
+      ).toBeVisible();
+    });
+
+    it('on a day version, says its queued simulation run is queued behind the run ahead', async () => {
+      const day = fakePricing([sampleDayPricing({ name: 'Incentive', state: 'result' })], {
+        'geneva-3km.v1.A': olderResult(),
+      });
+      const ahead: Run = {
+        ...simulationRun('running'),
+        id: 'run-pricing-B',
+        kind: 'pricing',
+        subject: { type: 'pricing_version', id: 'geneva-3km.v1.B' },
+      };
+      mount({
+        gateway: day.gateway,
+        status: status(),
+        runs: [ahead, { ...sampleDaySimulationRun('queued'), queuePosition: 1 }],
       });
 
       const box = await screen.findByTestId('older-rule');

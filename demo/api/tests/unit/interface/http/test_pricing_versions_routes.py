@@ -442,8 +442,9 @@ def test_simulating_a_version_answers_202_with_the_run_and_its_location(
     assert response.status_code == 202
     body = response.json()
     assert response.headers["Location"] == f"/api/v1/runs/{body['id']}"
-    assert (body["kind"], body["state"]) == ("simulation", "queued")
+    assert (body["kind"], body["state"], body["scope"]) == ("simulation", "queued", "day")
     assert body["subject"] == {"type": "pricing_version", "id": version}
+    # One step per target slot, each with its slot: the version's one priced slot.
     assert [(item["step"], item["state"], item["period"]) for item in body["steps"]] == [
         ("traveller_simulation", "pending", f"{version}.0830")
     ]
@@ -473,6 +474,17 @@ def test_simulating_a_version_without_a_succeeded_pricing_run_answers_409_no_res
 ) -> None:
     version = a_draft(instances_app)
     sealed_pricing_version(instances_app.rig, version, state)
+
+    response = instances_app.client.post(SIMULATIONS.format(version))
+
+    assert (response.status_code, response.json()["code"]) == (409, "no_result")
+
+
+def test_simulating_a_version_whose_day_run_succeeded_with_no_priced_slot_answers_409_no_result(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_draft(instances_app)
+    sealed_pricing_version(instances_app.rig, version, RunState.SUCCEEDED)
 
     response = instances_app.client.post(SIMULATIONS.format(version))
 

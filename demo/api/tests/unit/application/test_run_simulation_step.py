@@ -7,7 +7,11 @@ import pytest
 from pricing_demo.application.ports.simulations import SimulationLink, StoredSimulation
 from pricing_demo.domain.build_plan import graph_manifest_sha256
 from pricing_demo.domain.failure_codes import SIMULATION_CHECK_FAILED, SOLVER_NO_SOLUTION
-from pricing_demo.domain.pricing_keys import KEPT_SIMULATION_REASON, KEPT_SOLVE_REASON
+from pricing_demo.domain.pricing_keys import (
+    KEPT_SIMULATION_REASON,
+    KEPT_SOLVE_REASON,
+    simulation_key,
+)
 from pricing_demo.domain.pricing_versions import AlreadyRun
 from pricing_demo.domain.run_recovery import STAGE_ERROR
 from pricing_demo.domain.runs import RunState, StepName, StepState
@@ -385,3 +389,75 @@ def test_the_rule_is_read_once_per_execution_and_a_changed_rule_adds_new_simulat
         assert simulation(rig, key) == before
     for key in new.values():
         assert simulation(rig, key).outputs.parameters == {"price_weight": 0.6, "time_weight": 0.4}
+
+
+def test_the_step_keys_its_simulations_with_version_2_of_the_inputs(rig: PricingRig) -> None:
+    version = rig.version()
+    run = rig.run(version)
+    slot = simulation_step(run).slot
+    assert slot == slot_id_of(version)
+    instance_key = rig.rig.artifacts.links_of_slot(slot)[StepName.TRAVELLERS_AND_BIKES]
+    rule = BalancedScore()
+    common: dict[str, object] = {
+        "instance_key": instance_key,
+        "rule_id": rule.rule_id,
+        "rule_version": rule.rule_version,
+        "rule_parameters": rule.parameters,
+        "pt_fare_chf": 2.0,
+        "car_parking_fee_chf": 2.8,
+    }
+
+    # No period: the instance key of the step's own slot names what the simulation read.
+    assert links(rig, version) == {
+        "model_prices": simulation_key(
+            **common,  # type: ignore[arg-type]
+            scheme_kind="model_prices",
+            solve_key=rig.rig.solves.solve_key_of(version, slot),
+            flat_price_kind=None,
+            flat_price_amount_chf=None,
+        ),
+        "flat": simulation_key(
+            **common,  # type: ignore[arg-type]
+            scheme_kind="flat",
+            solve_key=None,
+            flat_price_kind="per_ride",
+            flat_price_amount_chf=1.0,
+        ),
+    }
+
+
+def test_a_slot_linked_under_the_current_rule_is_kept_with_its_stored_keys(
+    rig: PricingRig,
+) -> None:
+    # A migrated version: its slot's two simulations are stored under version 1 keys, which
+    # the step no longer computes, and linked under the rule the worker still uses.
+    version = rig.version()
+    done = rig.run(version)
+    computed = links(rig, version)
+    stored = rig.rig.simulations.links_of(version)
+    legacy = {scheme: f"v1-{scheme}" for scheme in computed}
+    rig.rig.simulations.drop_version([version])
+    rig.rig.simulations.store(
+        [replace(simulation(rig, key), key=legacy[scheme]) for scheme, key in computed.items()],
+        [replace(item, simulation_key=legacy[item.price_scheme]) for item in stored],
+    )
+    rig.rig.simulations.remove_unlinked()
+    assert not any(rig.rig.simulations.is_stored(key) for key in computed.values())
+
+    step = simulation_step(done)
+    assert rig.simulation.keep(done, step) is True
+
+    # Kept as they are, never re-keyed; nothing new is simulated.
+    assert links(rig, version) == legacy
+    assert [item.created_at for item in rig.rig.simulations.links_of(version)] == [
+        item.created_at for item in stored
+    ]
+    assert not any(rig.rig.simulations.is_stored(key) for key in computed.values())
+
+
+def test_a_slot_linked_under_another_rule_is_not_kept(rig: PricingRig) -> None:
+    version = rig.version()
+    done = rig.run(version)
+    rig.use_rule(BalancedScore(0.6, 0.4, rule_version=2))
+
+    assert rig.simulation.keep(done, simulation_step(done)) is False

@@ -8,6 +8,7 @@ import { fakePricingGateway } from '../../application/ports/fake-pricing-gateway
 import {
   fakeRunGateway,
   sampleBuildSteps,
+  sampleDaySimulationRun,
   sampleRunningBuild,
 } from '../../application/ports/fake-run-gateway';
 import type { Gateways } from '../../application/ports/gateways';
@@ -292,5 +293,36 @@ describe('RunLine · a pricing run', () => {
       expect(screen.getByText('No run in progress')).toBeVisible();
     });
     expect(screen.queryByText(/result ready/)).not.toBeInTheDocument();
+  });
+});
+
+describe('RunLine · a simulation run of a day version', () => {
+  const simulation = (overrides: Partial<Run> = {}): Run => ({
+    ...sampleDaySimulationRun('running'),
+    startedAt: new Date(Date.now() - 252_000),
+    serverTime: new Date(Date.now()),
+    ...overrides,
+  });
+
+  it('writes the running simulation run as a simulation run, never as a day', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mount(fakeRunGateway([simulation()]));
+
+    expect(await screen.findByText(/^● Version A running · 4 min \d+ s$/)).toBeVisible();
+    expect(screen.queryByText(/day ready/)).not.toBeInTheDocument();
+  });
+
+  it('says the result is ready when it ended elsewhere, never "day ready"', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { runs } = mount(fakeRunGateway([simulation()]));
+    await screen.findByText(/^● Version A running/);
+
+    runs.put(simulation({ state: 'succeeded' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+
+    expect(await screen.findByText(/^✓ Version A: result ready ·/)).toBeVisible();
+    expect(screen.queryByText(/day ready/)).not.toBeInTheDocument();
   });
 });
