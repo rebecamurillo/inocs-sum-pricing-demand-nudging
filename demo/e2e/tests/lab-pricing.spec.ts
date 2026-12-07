@@ -160,9 +160,9 @@ test.describe('Pricing · run', () => {
       menu.getByRole('button', { name: /^Version A (◷ queued|● running|✓ result)/ }),
     ).toBeVisible();
     await expect(menu.getByRole('button', { name: 'New version draft' })).toHaveCount(0);
-    // The L-2 route turns into the run's card (or, once the fake run has finished, the result
-    // route of Version A opens): the goals form is gone either way.
-    await expect(page).toHaveURL(new RegExp(`#/lab/${escaped(built.version)}/(pricing|result)/A$`));
+    // The L-2 route turns into the run's card and stays on it when the fake run has finished
+    // (no run end navigates): the goals form is gone either way.
+    await expect(page).toHaveURL(new RegExp(`#/lab/${escaped(built.version)}/pricing/A$`));
     await expect(lowest).toHaveCount(0);
 
     // "Discard draft" on another draft asks, deletes it and opens L-1.
@@ -354,7 +354,7 @@ test.describe('Pricing · run', () => {
     await expect(page.getByRole('button', { name: 'Remove from the queue' })).toBeVisible();
 
     // Version A's run is released: S-2 stays on its ended state, and "Open the results for full
-    // day" opens its result route.
+    // day" opens Results for full day.
     await menu.getByRole('button', { name: /^Version A/ }).click();
     await expect(model).toBeVisible();
     const running = (await (await request.get(`/api/v1/pricing-versions/${first.id}`)).json()) as {
@@ -366,9 +366,7 @@ test.describe('Pricing · run', () => {
     ).toBeVisible({ timeout: 30_000 });
     await expect(page).toHaveURL(new RegExp(`#/lab/${escaped(built.version)}/pricing/A$`));
     await page.getByRole('button', { name: 'Open the results for full day' }).click();
-    await expect(page).toHaveURL(
-      new RegExp(`#/lab/${escaped(built.version)}/result/A\\?period=0830$`),
-    );
+    await expect(page).toHaveURL(new RegExp(`#/lab/${escaped(built.version)}/day/A$`));
   });
 
   test('L-2 · cancelling a run and a failed step name what happened and keep the way on', async ({

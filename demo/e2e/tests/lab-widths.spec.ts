@@ -9,6 +9,7 @@ import {
   putShowcase,
   runPricingVersion,
   runToResult,
+  seedOnePeriodVersion,
   setOnePeriodOrigin,
   waitForRun,
   waitForSimulationRule,
@@ -86,6 +87,82 @@ async function openTravellerOnVersionB(page: Page, version: string): Promise<voi
   await expect(versionField).toHaveValue(`${version}.A`);
   await versionField.selectOption(`${version}.B`);
   await expect(versionField).toHaveValue(`${version}.B`);
+}
+
+/** S-3's held view: `holds` checks the sizes and the charts, as `holdsAtS3Sizes` below says. */
+function s3Holds(page: Page) {
+  const aa = page.getByRole('button', { name: 'Larger text for a projector' });
+  const main = page.getByRole('main');
+  const lead = main.getByRole('region', { name: 'Bike price per ride, slot by slot' });
+  const modal = main.getByRole('region', {
+    name: /^Modal split per slot, flat price and Version /,
+  });
+  const heading = main.getByRole('heading', { name: /^Results for full day · Version / });
+
+  /** The columns of a chart: on one line; `scrolls`: whether they scroll sideways; the selected slot in view. */
+  const chartHolds = async (count: number, scrolls: boolean) => {
+    const leadColumns = lead.getByRole('button', { name: /^\d{2}:\d{2} · / });
+    // The slots' pairs of bars, not the legend's modes.
+    const modalColumns = modal.getByRole('listitem').filter({ hasText: /\d{2}:\d{2}/ });
+    await expect(leadColumns).toHaveCount(count);
+    await expect(modalColumns).toHaveCount(count);
+    for (const columns of [leadColumns, modalColumns]) {
+      const tops = await columns.evaluateAll((cells) =>
+        cells.map((cell) => Math.round(cell.getBoundingClientRect().top)),
+      );
+      expect(new Set(tops).size).toBe(1);
+      const overflow = await columns
+        .first()
+        .evaluate((cell) =>
+          cell.parentElement === null
+            ? 0
+            : cell.parentElement.scrollWidth - cell.parentElement.clientWidth,
+        );
+      expect(overflow > 0).toBe(scrolls);
+    }
+    await expect
+      .poll(() =>
+        leadColumns.first().evaluate((cell) => {
+          const list = cell.parentElement;
+          const selected = list?.querySelector('[data-selected="true"]');
+          const outer = list?.getBoundingClientRect();
+          const inner = selected?.getBoundingClientRect();
+          if (outer === undefined || inner === undefined) return false;
+          return inner.left >= outer.left - 1 && inner.right <= outer.right + 1;
+        }),
+      )
+      .toBe(true);
+  };
+
+  /** At 1440 px, 1024 px and 1024 px with Aa: no page scroll, the card, the footer and the run line in view, the charts as `chartHolds`. */
+  const holdsAtS3Sizes = async (runLine: string | RegExp, count: number, scrolls: boolean) => {
+    const holds = async (large: boolean, wide: boolean) => {
+      await expect(aa).toHaveAttribute('aria-pressed', String(large));
+      const size = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        scrollHeight: document.documentElement.scrollHeight,
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+      }));
+      expect(size.scrollWidth).toBeLessThanOrEqual(size.innerWidth);
+      expect(size.scrollHeight).toBeLessThanOrEqual(size.innerHeight);
+      await expect(page.getByRole('contentinfo')).toBeInViewport({ ratio: 1 });
+      await expect(page.getByText(runLine)).toBeInViewport({ ratio: 1 });
+      await expect(heading).toBeInViewport();
+      // 25 slots fit at 1440 px; they scroll sideways at 1024 px.
+      await chartHolds(count, scrolls && !wide);
+    };
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await holds(false, true);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await holds(false, false);
+    await aa.click();
+    await holds(true, false);
+    await aa.click();
+    await expect(aa).toHaveAttribute('aria-pressed', 'false');
+  };
+
+  return { main, lead, heading, holdsAtS3Sizes };
 }
 
 // One scenario per group of states, each with its own data: a scenario that held every view
@@ -720,6 +797,89 @@ test.describe('Lab', () => {
     await holdsAtS2Sizes(/^✓ Version A: day ready · 4 of 4 slots/);
   });
 
+  test('Lab · Results for full day holds at 1440 px, 1024 px and 1024 px with Aa +30 %, with 13 slots on one line and 25 scrolling', async ({
+    page,
+    request,
+    control,
+  }) => {
+    const { version } = await buildFakeInstance(request, control, 983);
+    const { lead, heading, holdsAtS3Sizes } = s3Holds(page);
+
+    // 13 slots, 06:00 to 18:00 every hour, and 25 slots every 30 min, each with 09:00 failed.
+    await control.setPricingModel({
+      fail_at: { step: 'pricing_model', code: 'solver_no_solution', slot: '0900' },
+    });
+    const thirteen = await createPricingVersion(request, version, {
+      day: { date: '2025-03-10', from: '0600', to: '1800', every: 60 },
+    });
+    const many = await createPricingVersion(request, version, {
+      day: { date: '2025-03-10', from: '0600', to: '1800', every: 30 },
+    });
+    const thirteenRun = (await (
+      await request.post(`/api/v1/pricing-versions/${thirteen.id}/runs`)
+    ).json()) as { id: string };
+    const manyRun = (await (
+      await request.post(`/api/v1/pricing-versions/${many.id}/runs`)
+    ).json()) as { id: string };
+    await waitForRun(request, thirteenRun.id, 'succeeded');
+    await waitForRun(request, manyRun.id, 'succeeded');
+    await page.goto(`/#/lab/${version}/day/${thirteen.letter}`);
+    await page.reload();
+    await expect(heading).toBeVisible();
+    await expect(lead.getByRole('button', { name: /^09:00 · not priced/ })).toBeVisible();
+    await holdsAtS3Sizes('No run in progress', 13, false);
+
+    // 25 slots, the last slot selected by the link: kept in view.
+    await page.goto(`/#/lab/${version}/day/${many.letter}?period=1800`);
+    await page.reload();
+    await expect(heading).toBeVisible();
+    await expect(lead.getByRole('button', { name: /^18:00 · / })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await holdsAtS3Sizes('No run in progress', 25, true);
+  });
+
+  test('Lab · Results for full day with a slot running again and a migrated one-slot version holds at 1440 px, 1024 px and 1024 px with Aa +30 %', async ({
+    page,
+    request,
+    control,
+  }) => {
+    const { version } = await buildFakeInstance(request, control, 984);
+    const { main, lead, heading, holdsAtS3Sizes } = s3Holds(page);
+
+    // A slot running again: a three-slot day whose 09:00 failed, then 09:00 held at its pricing model.
+    await control.setPricingModel({
+      fail_at: { step: 'pricing_model', code: 'solver_no_solution', slot: '0900' },
+    });
+    const day = await createPricingVersion(request, version, {
+      day: { date: '2025-03-10', from: '0800', to: '1000', every: 60 },
+    });
+    const dayRun = (await (
+      await request.post(`/api/v1/pricing-versions/${day.id}/runs`)
+    ).json()) as { id: string };
+    await waitForRun(request, dayRun.id, 'succeeded');
+    await control.setPricingModel({ hold_at: 'pricing_model', hold_slot: '0900' });
+    const rerun = await request.post(`/api/v1/pricing-versions/${day.id}/slots/0900/runs`);
+    expect(rerun.status()).toBe(202);
+    await page.goto(`/#/lab/${version}/day/${day.letter}`);
+    await page.reload();
+    await expect(lead.getByRole('button', { name: /^09:00 · ● running again/ })).toBeVisible({
+      timeout: 30_000,
+    });
+    await holdsAtS3Sizes(/^● Version A running · /, 3, false);
+    await control.releaseActiveRuns();
+    await control.setPricingModel({});
+
+    // A migrated one-slot version, seeded as the migration leaves one priced before days.
+    const migrated = await seedOnePeriodVersion(request, version, 'Migrated');
+    await page.goto(`/#/lab/${version}/day/${migrated.letter}`);
+    await page.reload();
+    await expect(heading).toBeVisible();
+    await expect(main.getByText(/Earlier one-period result/)).toBeVisible();
+    await holdsAtS3Sizes('No run in progress', 1, false);
+  });
+
   test("Lab · S-2's slot strip keeps 13 slots on one line at 1024 and scrolls 49 slots sideways with the running slot in view", async ({
     page,
     request,
@@ -1131,6 +1291,17 @@ test.describe('Lab', () => {
       page.getByRole('complementary', { name: 'How the model reads these values' }),
     ).toBeVisible();
     await noTime();
+    // The draft's autosave has stored the level, and its form is closed, before the API gives
+    // the draft its one-slot day: no write from the page lands after it.
+    const storedLevel = async () =>
+      (
+        (await (await request.get(`/api/v1/pricing-versions/${version}.A`)).json()) as {
+          slots: { slot: string; level: number }[];
+        }
+      ).slots.find((item) => item.slot === '0700')?.level;
+    await expect.poll(storedLevel).toBe(110);
+    await page.goto(`/#/lab/${version}`);
+    await expect(page.getByText('City instance · pipeline steps 1 to 4')).toBeVisible();
 
     // S-2 running: the pulse stops, the elapsed clock stays.
     await control.setPricingModel({ hold_at: 'pricing_model' });
@@ -1155,6 +1326,20 @@ test.describe('Lab', () => {
     expect(running).not.toBe('');
     await control.releaseRun(running);
     await waitForRun(request, running, 'succeeded');
+    // S-3: Results for full day, its Table and a slot selected, without a transition or animation.
+    await page.goto(`/#/lab/${version}/day/A`);
+    await page.reload();
+    await expect(
+      page.getByRole('heading', { name: /^Results for full day · Version A · / }),
+    ).toBeVisible();
+    await noTime();
+    const lead = page.getByRole('region', { name: 'Bike price per ride, slot by slot' });
+    await lead.getByRole('button', { name: /^08:30 · / }).click();
+    await expect(page).toHaveURL(/\/day\/A\?period=0830$/);
+    await noTime();
+    await lead.getByRole('button', { name: 'Table' }).click();
+    await expect(lead.getByRole('table')).toBeVisible();
+    await noTime();
     await page.goto(`/#/lab/${version}/result/A`);
     await page.reload();
     await expect(page.getByText('Result · pipeline step 6')).toBeVisible();

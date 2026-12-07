@@ -294,10 +294,10 @@
   color: var(--ink);
 }
 
-/* One line of columns: 13 fit at 1024 px; 25 and more scroll sideways. */
+/* One line of columns: 13 fit at 1024 px, with Aa too; 25 and more scroll sideways there. */
 .columns {
   display: grid;
-  grid-template-columns: repeat(var(--n), minmax(3.6em, 1fr));
+  grid-template-columns: repeat(var(--n), minmax(2.5em, 1fr));
   overflow-x: auto;
   padding: 0 0 0.25rem;
 }

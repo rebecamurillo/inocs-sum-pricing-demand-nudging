@@ -223,10 +223,10 @@ describe('PricingRunView running', () => {
     await user.click(await screen.findByRole('button', { name: 'Open the results for full day' }));
 
     expect(onNavigate).toHaveBeenCalledWith({
-      kind: 'result',
+      kind: 'day',
       instance: { instanceId: 'geneva-3km', version: 1 },
       letter: 'C',
-      period: '0930',
+      period: null,
     });
   });
 

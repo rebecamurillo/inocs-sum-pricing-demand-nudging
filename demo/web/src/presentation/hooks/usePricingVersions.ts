@@ -236,6 +236,7 @@ export function usePricingRunSync(run: Run | null) {
     void client.invalidateQueries({ queryKey: ['pricing-list'] });
     void client.invalidateQueries({ queryKey: ['pricing-version'] });
     void client.invalidateQueries({ queryKey: ['pricing-slots'] });
+    void client.invalidateQueries({ queryKey: ['pricing-day'] });
     void client.invalidateQueries({ queryKey: ['pricing-result'] });
     void client.invalidateQueries({ queryKey: ['pricing-hub-pairs'] });
     void client.invalidateQueries({ queryKey: ['pricing-hubs'] });
@@ -309,7 +310,7 @@ export function usePricingActions() {
     },
   });
 
-  /** Queues one slot of a version again; a queued run or a refusal reads the version, its slots and the runs again. */
+  /** Queues one slot of a version again; a queued run or a refusal reads the version, its slots, its day and the runs again. */
   const runSlot = useMutation({
     mutationFn: (input: { id: string; slot: string }) => pricing.runSlot(input.id, input.slot),
     onSuccess: async (result, input) => {
@@ -317,6 +318,7 @@ export function usePricingActions() {
       await Promise.all([
         client.invalidateQueries({ queryKey: pricingVersionKey(input.id) }),
         client.invalidateQueries({ queryKey: pricingSlotsKey(input.id) }),
+        client.invalidateQueries({ queryKey: pricingDayKey(input.id) }),
         client.invalidateQueries({ queryKey: ['pricing-list'] }),
         client.invalidateQueries({ queryKey: ACTIVE_RUNS_KEY }),
       ]);
@@ -337,6 +339,7 @@ export function usePricingActions() {
       for (const prefix of [
         'pricing-version',
         'pricing-slots',
+        'pricing-day',
         'pricing-result',
         'pricing-hub-pairs',
         'pricing-hubs',

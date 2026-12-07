@@ -831,7 +831,7 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   provider and a TanStack Query client. Server state (the system status, refetched every 10 s)
   goes through TanStack Query hooks in `presentation/hooks/` that call the use cases.
 - The router is the URL hash: `domain/route.ts` parses and serialises `#/lab…` routes
-  (`#/lab/{instance version}/pricing|result/{letter}`, `compare/{letters}`,
+  (`#/lab/{instance version}/pricing|day|result/{letter}`, `compare/{letters}`,
   `traveller/{instance version}/{letter}`, each with an optional `?period=`), and
   `presentation/hooks/useHashRoute.ts` follows `hashchange`. A hash that is not a Lab link (none,
   `#/`, `#/play`, `#/labx`) parses to Home and is kept; only a malformed `#/lab…` link is replaced
@@ -928,7 +928,7 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
 - Following a day run (S-2: L-2 queued, running, one slot running again, ended, failed and
   cancelled). `LabShell` shows `PricingRunView` for a sealed version whose `state` is `queued`,
   `running`, `failed`, `cancelled` or `result` (a `draft` keeps `PricingGoalsForm`; a `result`
-  version shows `PricingResultView` on the result route); `PricingRunView` reads the version and
+  version shows `DayView` on the day route and `PricingResultView` on the result route); `PricingRunView` reads the version and
   the instance view and renders `DayRunView` in every state. The version carries `run_id` (its
   latest pricing run; null for a draft), `day_run_id` (its day run, `day_run_of`: a slot run again
   never replaces it; the failed or cancelled card reads it, so a slot re-run that failed or was
@@ -948,12 +948,32 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   `based_on`; the cancelled card's "Run again" posts the run again only when
   `offersRunAgain(run, version)` holds (cancelled while queued and never claimed, `origin` `day`).
   The end of a run never navigates: S-2 stays on its ended state, and "Open the results for full
-  day" opens `#/lab/{instance version}/result/{letter}?period={HHMM}` of the first priced slot;
-  elsewhere `useEndedRun` makes `RunLine` write "✓ Version {letter}: day ready · {n} of {N}
-  slots · Open" (a simulation run keeps "result ready"). While a day runs the run line reads
+  day" opens Results for full day, `#/lab/{instance version}/day/{letter}`; elsewhere
+  `useEndedRun` makes `RunLine` write "✓ Version {letter}: day ready · {n} of {N} slots · Open",
+  whose "Open" opens the same day route (a simulation run keeps "result ready"). While a day runs the run line reads
   "● Version {letter} · slot {k} of {N} · {time} · {elapsed}". The menu's pricing rows carry the
   day line as their accessible description and the states with their counts. The fake pricing
   model holds `pricing_model` through `hold_at` like a build step (`infrastructure/fakes/hold.py`).
+- Results for full day (S-3). `GET /pricing-versions/{id}/day` is read through
+  `PricingGateway.day` (`null` on the API's 404 and on its 409 `no_result`; `HttpPricingGateway`
+  maps the generated `DayResource` to the domain type `domain/day.ts`) by `usePricingDay`, which
+  reads it again every 2 s while a slot is `waiting_again` or `running_again`. On
+  `#/lab/{instance version}/day/{letter}` (`?period=` kept), `LabShell` shows `DayView` for a
+  `result` version (no map pane; the crumb is `dayBreadcrumb`), `PricingGoalsForm` for a draft and
+  `PricingRunView` for any other state, as the L-2 route does. The menu row of a version with a
+  result opens the day route; under the open version with a result `InstanceMenu` adds two
+  children, "Results for full day" (the day route) and "Results per time slot" (the result route at
+  the first priced slot), and `aria-current="page"` marks the child whose view is open, or the row
+  while its L-2 route is open. Every sentence and tile line of S-3 (scope, note box, insight
+  sentence, "What is priced", the five tiles with their signs and inks, "not computed yet") is a
+  pure function of `domain/day-view-text.ts`; the geometry and words of the lead chart and of the
+  modal split per slot (column kinds and gaps, step line, last-slot dot, band, the selected slot,
+  the slot detail line, the caption, the per-slot mode shares the demonstrator derives from a
+  slot's stored travellers, the Tables) are pure functions of `domain/day-chart.ts`. The tiles read
+  the day figures (`day_figures`), never a plain mean of slot means. Selecting a column replaces
+  the history entry with `?period={HHMM}`; a double-click opens that slot's result route. Both
+  charts keep 13 slots on one line at 1024 px (with Aa too) and scroll 25 sideways there with the
+  selected column kept in view; transitions stop under `prefers-reduced-motion`.
 - Reading the result (L-3). `GET /pricing-versions/{id}/result` is read through
   `PricingGateway.result` (`null` on the API's 404 `no_result`; `HttpPricingGateway` maps the
   generated `PricingResultResponse` to the domain type `domain/pricing-result.ts`, which holds only

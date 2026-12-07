@@ -211,4 +211,12 @@ describe('InstanceMenu · the children of the open version with a result', () =>
     ).toHaveAttribute('aria-current', 'page');
     expect(children()).toHaveLength(0);
   });
+
+  it('marks the row of a version without a result at its day link, which shows its L-2', async () => {
+    mount({ letter: 'C', kind: 'day' });
+    expect(
+      await screen.findByRole('button', { name: 'Version C ● running · 1 of 3' }),
+    ).toHaveAttribute('aria-current', 'page');
+    expect(children()).toHaveLength(0);
+  });
 });

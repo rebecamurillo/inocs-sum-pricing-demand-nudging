@@ -118,8 +118,12 @@ function PricingRows({
               type="button"
               data-menu-item=""
               className={[styles.item, styles.pricingItem].join(' ')}
+              // A child marks the day or result view; a version without a result shows its L-2
+              // at any of its links, so its row stays current there.
               aria-current={
-                isOpen && currentKind !== 'day' && currentKind !== 'result' ? 'page' : undefined
+                isOpen && !(withChildren && (currentKind === 'day' || currentKind === 'result'))
+                  ? 'page'
+                  : undefined
               }
               // The built accessible name, "{name} {letter} {state}"; the day line is the description.
               aria-labelledby={[

@@ -193,9 +193,13 @@ test.describe('S-2 · Running a day', () => {
     ).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Open', exact: true }).click();
     await expect(page).toHaveURL(
-      new RegExp(`#/lab/${escaped(built.version)}/result/${version.letter}\\?period=0800$`),
+      new RegExp(`#/lab/${escaped(built.version)}/day/${version.letter}$`),
     );
-    await expect(page.getByText('Result · pipeline step 6')).toBeVisible();
+    await expect(
+      page.getByRole('heading', {
+        name: new RegExp(`^Results for full day · Version ${version.letter} · `),
+      }),
+    ).toBeVisible();
     await expect(row('✓ result')).toBeVisible();
   });
 });

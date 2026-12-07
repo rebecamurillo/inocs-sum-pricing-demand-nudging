@@ -240,6 +240,51 @@ export async function runToResult(
   return (await answer.json()) as PricingResultAnswer;
 }
 
+/** One day figure of `GET …/day`: its value (null without a bike ride) and its runs. */
+export interface DayNumberAnswer {
+  value: number | null;
+  unit: string;
+  source: string;
+  runs: number;
+}
+
+/** One slot of `GET …/day`, with its stored summary's numbers when it has one. */
+export interface DaySlotAnswer {
+  slot: string;
+  level: number;
+  is_last: boolean;
+  state: 'summarised' | 'not_summarised' | 'not_priced' | 'waiting_again' | 'running_again';
+  summary: { numbers: Record<string, { value: number | null }> } | null;
+}
+
+/** The day of a pricing version with a result, as `GET …/day` answers it (story h3-2). */
+export interface DayAnswer {
+  pricing_version_id: string;
+  letter: string;
+  name: string;
+  origin: 'one_period' | 'day';
+  flat_price: number;
+  lowest_price_allowed: number;
+  day: PricingDay;
+  slots: DaySlotAnswer[];
+  day_figures: {
+    runs: number;
+    mean_bike_price: DayNumberAnswer;
+    lowest: { price: DayNumberAnswer; slot: string | null; at_lowest_allowed: boolean | null };
+    highest: { price: DayNumberAnswer; slot: string | null };
+    car_share_change: DayNumberAnswer;
+    profit: { model: DayNumberAnswer; flat: DayNumberAnswer; change: DayNumberAnswer };
+    slots: { slot: string }[];
+  } | null;
+}
+
+/** Reads the day of a pricing version (`GET /api/v1/pricing-versions/{id}/day`). */
+export async function readDay(request: APIRequestContext, id: string): Promise<DayAnswer> {
+  const answer = await request.get(`/api/v1/pricing-versions/${id}/day`);
+  expect(answer.status()).toBe(200);
+  return (await answer.json()) as DayAnswer;
+}
+
 /** Starts a version with these goals and runs it to its result; returns its id and letter. */
 export async function finishVersion(
   request: APIRequestContext,
