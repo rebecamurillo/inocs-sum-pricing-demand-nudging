@@ -18,7 +18,7 @@ PostgreSQL for storage and OpenTripPlanner for routes. It runs locally.
 | `e2e/` | Playwright scenarios | [`docs/testing.md`](docs/testing.md) |
 | `otp/` | OpenTripPlanner service and its local data folder | `otp/README.md` |
 | `docs/` | architecture, testing, API guidelines, decisions, notes on the model | — |
-| `compose.yaml`, `compose.e2e.yaml` | the local stack and the stack the e2e suite runs against | `README.md` |
+| `compose.yaml`, `compose.e2e.yaml`, `compose.gurobi.yaml` | the local stack, the stack the e2e suite runs against, and the worker container's Gurobi WLS licence | `README.md` |
 
 ## Commands
 

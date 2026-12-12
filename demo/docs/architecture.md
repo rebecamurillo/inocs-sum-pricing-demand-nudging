@@ -32,8 +32,9 @@ goes and what may import what. Decisions and their reasons are in
   The API process never imports the package (an architecture test checks it).
 - The worker runs on the host for live runs (`make worker`, also started by `make dev`),
   because a named-user Gurobi licence does not work inside a container
-  ([D-10](decisions.md)); in `make up` it is a container, and in the e2e stack a container
-  with fake adapters. Its working files are under `var/data` (`PRICING_DEMO_DATA_DIR`).
+  ([D-10](decisions.md)); in `make up` it is a container, which runs live only with a Gurobi
+  WLS licence file (`compose.gurobi.yaml`, added when `GUROBI_WLS_LICENSE` exists), and in the
+  e2e stack a container with fake adapters. Its working files are under `var/data` (`PRICING_DEMO_DATA_DIR`).
 - **Worker restart.** A worker that stops (Ctrl-C, a container restart, a crash, a kill)
   leaves its run `running`. Every worker looks for interrupted runs when it starts and again
   every 10 s of its loop (`RECOVERY_EVERY`, on the injected clock), idle or while it executes

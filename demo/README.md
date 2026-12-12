@@ -28,8 +28,10 @@ the Lab. This section is the short list.
 The steps that take an empty machine to a built Geneva instance, in order. `verify-build` and
 the live set-up are maintainer commands: neither `make check` nor `make e2e` runs them.
 
-1. **The Gurobi licence and Python.** The model's solver needs a Gurobi licence on the host
-   (see `docs/architecture.md`, the worker set-up). Python 3.13 comes through uv: nothing to
+1. **The Gurobi licence and Python.** The model's solver needs a Gurobi licence: a named-user
+   licence on the host for `make dev` and `make worker`, or a WLS licence file for the worker
+   container of `make up` (`GUROBI_WLS_LICENSE` in `.env.example`; see `docs/architecture.md`,
+   the worker set-up, and D-10 in `docs/decisions.md`). Python 3.13 comes through uv: nothing to
    install by hand. The OpenTripPlanner data is described in [`otp/README.md`](otp/README.md):
    put the one `.osm.pbf` extract of the area in `otp/data/`.
 2. **`make install`**: the API (`uv sync`), the web app and the e2e suite (`npm ci`), the
@@ -51,7 +53,8 @@ the live set-up are maintainer commands: neither `make check` nor `make e2e` run
    (`DATASET=<id>` for another; see [`otp/README.md`](otp/README.md)).
 6. **`make basemap`**: the map's background `web/public/basemap/{dataset}.pmtiles` from the same
    `.osm.pbf`.
-7. **`make dev`**, or `make up` then `make worker`: the stack with the real adapters
+7. **`make dev`**, or `make up` (its worker container needs the WLS licence file; without one,
+   `docker compose stop worker` then `make worker`): the stack with the real adapters
    (`ADAPTERS=real`, the default; see `.env.example`). Open the web app and build an instance
    version in the Lab.
 8. **`make live-smoke`**: checks the real package, solver and trip planner: the licence is

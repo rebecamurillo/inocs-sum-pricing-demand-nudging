@@ -93,6 +93,13 @@ of mind is a new entry that names the one it replaces.
   the queue).
 - **Why:** a named-user academic Gurobi licence does not work inside a container. A container
   worker with real adapters needs a container-capable licence (Gurobi WLS).
+- **Revised (2026-12-12):** the container worker can run live too, with an Academic WLS
+  licence. `compose.gurobi.yaml` mounts the WLS `gurobi.lic` read-only as a Compose secret and
+  points `GRB_LICENSE_FILE` at it; `make up` adds that file when `GUROBI_WLS_LICENSE` (default
+  `$HOME/.gurobi-wls/gurobi.lic`) exists. The file stays outside the repository, the image and
+  the environment. A WLS licence works only in a container and needs the internet while the
+  solver runs; the host worker keeps the named-user licence at `~/gurobi.lic`. Without a WLS
+  file, `make up` still starts the container worker, which has no full licence.
 
 ## D-11 — The traveller simulation behind a port (2026-11-27)
 

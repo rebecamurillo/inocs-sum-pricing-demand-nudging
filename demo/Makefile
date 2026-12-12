@@ -15,6 +15,7 @@ PLANETILER_IMAGE ?= ghcr.io/onthegomap/planetiler:0.9.2
 INTEGRATION_DB_PORT ?= 5441
 ADAPTERS ?= real
 PLAYWRIGHT_ARGS ?= chromium
+GUROBI_WLS_LICENSE ?= $(HOME)/.gurobi-wls/gurobi.lic
 
 DB_URL = postgresql+psycopg://pricing_demo:pricing_demo@localhost:$(DB_PORT)/pricing_demo
 INTEGRATION_DB_URL = postgresql+psycopg://pricing_demo:pricing_demo@localhost:$(INTEGRATION_DB_PORT)/pricing_demo
@@ -173,15 +174,21 @@ basemap: ## Build the map's background web/public/basemap/<dataset>.pmtiles from
 		--download --force --osm-path=/osm/$$(basename $$files) --bounds=$$bounds --output=/out/$$dataset.pmtiles; \
 	echo "Wrote web/public/basemap/$$dataset.pmtiles"
 
-up: ## The whole stack in Docker; OpenTripPlanner too when otp/data/graph.obj exists
+up: ## The whole stack in Docker; OpenTripPlanner too when otp/data/graph.obj exists; the worker gets the Gurobi WLS licence when GUROBI_WLS_LICENSE exists
 	@set -e; \
 	services="db api worker web"; \
+	files="-f compose.yaml"; \
 	if [ -f otp/data/graph.obj ]; then \
 		services="$$services otp"; \
 	else \
 		echo "Trip planner not started: otp/data/graph.obj does not exist (see otp/README.md)."; \
 	fi; \
-	docker compose up --build --detach --wait $$services
+	if [ -f "$(GUROBI_WLS_LICENSE)" ]; then \
+		files="$$files -f compose.gurobi.yaml"; \
+	else \
+		echo "Worker without a Gurobi licence: $(GUROBI_WLS_LICENSE) does not exist (see D-10 in docs/decisions.md)."; \
+	fi; \
+	GUROBI_WLS_LICENSE="$(GUROBI_WLS_LICENSE)" docker compose $$files up --build --detach --wait $$services
 
 down: ## Stop the Docker stack; the database volume is kept
 	docker compose --profile otp down --remove-orphans
