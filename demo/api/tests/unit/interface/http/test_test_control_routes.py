@@ -42,8 +42,11 @@ def test_the_solver_can_be_set_limited(faked: Faked) -> None:
     assert stored(faked)["solver"] == {"state": "limited", "reason": "Size-limited."}
 
 
-@pytest.mark.parametrize("name", ["package", "trip_planner"])
-def test_limited_is_refused_for_every_component_but_the_solver(faked: Faked, name: str) -> None:
+# The trip planner can be limited too (its graph reads the live bike feed or has no manifest).
+@pytest.mark.parametrize("name", ["package"])
+def test_limited_is_refused_for_every_component_but_the_solver_and_the_trip_planner(
+    faked: Faked, name: str
+) -> None:
     response = faked.client.put(
         f"/api/test-control/components/{name}", json={"state": "limited", "reason": "Small."}
     )

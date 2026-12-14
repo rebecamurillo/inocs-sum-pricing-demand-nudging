@@ -592,7 +592,7 @@ test.describe('S-1 · Day to price', () => {
     await reloadUntilVisible(
       page,
       page.getByText(
-        'The trip planner is not answering: dates cannot be offered. Start it, then reload.',
+        'The trip planner does not answer, or no worker reports it: dates cannot be offered.',
       ),
     );
     await expect(date).toBeDisabled();
@@ -602,7 +602,7 @@ test.describe('S-1 · Day to price', () => {
     await reloadUntilVisible(
       page,
       page.getByText(
-        'The trip planner reads the live bike feed: dates cannot be offered. Rebuild its graph (make otp-graph), then reload.',
+        "The trip planner's graph was built before the frozen bike feed and reads the live one: dates cannot be offered.",
       ),
     );
     await expect(date).toBeDisabled();
@@ -611,7 +611,7 @@ test.describe('S-1 · Day to price', () => {
     await reloadUntilVisible(
       page,
       page.getByText(
-        'The trip planner runs another timetable than this city data: dates cannot be offered. Rebuild its graph (make otp-graph), then reload.',
+        "The trip planner's graph was built from another timetable than this city data's: dates cannot be offered.",
       ),
     );
     await expect(date).toBeDisabled();

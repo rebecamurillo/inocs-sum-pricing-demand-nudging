@@ -1467,11 +1467,13 @@ test.describe('Lab', () => {
       await page.reload();
       await expect(
         page.getByText(
-          'The trip planner is not answering: dates cannot be offered. Start it, then reload.',
+          'The trip planner does not answer, or no worker reports it: dates cannot be offered.',
         ),
       ).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 20_000 });
     await expect(page.getByRole('combobox', { name: /^Date/ })).toBeDisabled();
+    // The steps that fix it show under the date field, and the layout still holds.
+    await expect(page.getByRole('region', { name: 'How to fix' })).toBeVisible();
     await holds(25, true);
     await page.setViewportSize({ width: 1440, height: 900 });
     await holds(25, false);
