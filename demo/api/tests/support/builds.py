@@ -30,6 +30,7 @@ from pricing_demo.application.use_cases.record_pair_constants import RecordPairC
 from pricing_demo.application.use_cases.run_build_step import BuildStepExecutor
 from pricing_demo.application.use_cases.run_pricing_slot import RunPricingSlot
 from pricing_demo.application.use_cases.run_pricing_version import RunPricingVersion
+from pricing_demo.application.use_cases.run_unpriced_slots import RunUnpricedSlots
 from pricing_demo.application.use_cases.simulate_pricing_version import SimulatePricingVersion
 from pricing_demo.domain.build_plan import BUILD_STEPS, STEP_OUTPUTS
 from pricing_demo.domain.city_datasets import CityDataset
@@ -173,6 +174,9 @@ class MemoryBuilds:
         # The components the worker reported, which `RunPricingSlot` reads for the trip planner.
         self.reports = InMemoryComponentReports()
         self.run_pricing_slot = RunPricingSlot(
+            self.pricing, self.sources, self.reports, self.status, self.ids, self.clock
+        )
+        self.run_unpriced_slots = RunUnpricedSlots(
             self.pricing, self.sources, self.reports, self.status, self.ids, self.clock
         )
         self.simulate = SimulatePricingVersion(

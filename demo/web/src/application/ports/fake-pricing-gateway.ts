@@ -1359,6 +1359,8 @@ export interface FakePricing {
   readonly put: (version: PricingVersion, slots?: PricingVersionSlots) => void;
   /** The slot runs queued, in order. */
   readonly slotRuns: () => readonly { readonly id: string; readonly slot: string }[];
+  /** The ids of the versions whose slots not priced were queued in one run, in order. */
+  readonly unpricedRuns: () => readonly string[];
   /** The ids `hubPairSlotPrices` was read for, in order. */
   readonly hubPairSlotPriceCalls: () => readonly string[];
   /** The slot each result, hub-pair results and hub results read asked for, in order. */
@@ -1397,6 +1399,8 @@ export function fakePricing(
     readonly slotRunRefusals?: Readonly<
       Record<string, Omit<Extract<PricingSlotRunQueued, { kind: 'refused' }>, 'kind'> | undefined>
     >;
+    /** The refusal the API answers to a run of the slots not priced; none: it is queued. */
+    readonly unpricedRunRefusal?: Omit<Extract<PricingSlotRunQueued, { kind: 'refused' }>, 'kind'>;
     /** The reason the API gives for refusing every simulation run; none: they are queued. */
     readonly simulateRefusal?: string;
     /** What the fake comparison varies per version id. */
@@ -1410,6 +1414,7 @@ export function fakePricing(
   let stored = [...initial];
   const simulated: string[] = [];
   const slotRuns: { id: string; slot: string }[] = [];
+  const unpricedRuns: string[] = [];
   const givenSlots = new Map(Object.entries(details.slots ?? {}));
   const showcaseSet: { pricingVersionId: string; slot: string }[] = [];
   const hubPairSlotPriceCalls: string[] = [];
@@ -1603,6 +1608,27 @@ export function fakePricing(
       replace({ ...found, runId, dayRunId: found.dayRunId ?? found.runId });
       return Promise.resolve({ kind: 'queued', runId });
     },
+    runUnpricedSlots: (id) => {
+      const found = stored.find((version) => version.id === id);
+      if (found === undefined) return Promise.reject(new Error(`No pricing version ${id}.`));
+      if (details.unpricedRunRefusal !== undefined) {
+        return Promise.resolve({ kind: 'refused', ...details.unpricedRunRefusal });
+      }
+      unpricedRuns.push(id);
+      const runId = `run-slots-${found.letter}`;
+      const before = givenSlots.get(id) ?? sampleVersionSlots(found);
+      givenSlots.set(id, {
+        ...before,
+        slots: before.slots.map((item) =>
+          item.state === 'failed' || item.state === 'not_run'
+            ? { ...item, state: 'waiting', runId, failure: null }
+            : item,
+        ),
+      });
+      // A run of the slots not priced never replaces the version's day run.
+      replace({ ...found, runId, dayRunId: found.dayRunId ?? found.runId });
+      return Promise.resolve({ kind: 'queued', runId });
+    },
     simulate: (id) => {
       const found = stored.find((version) => version.id === id);
       if (found === undefined) return Promise.reject(new Error(`No pricing version ${id}.`));
@@ -1624,6 +1650,7 @@ export function fakePricing(
     versions: () => stored,
     simulated: () => simulated,
     slotRuns: () => slotRuns,
+    unpricedRuns: () => unpricedRuns,
     put: (version, slots) => {
       replace(version);
       if (slots !== undefined) givenSlots.set(version.id, slots);

@@ -409,7 +409,8 @@ slot was skipped, each on stderr with its id). The Alembic revision writes no ro
 
 `GET /api/v1/pricing-versions/{id}/day` (`GetDay`) answers a version whose day run has started:
 every slot with its level, its state (`waiting_again` or `running_again` while a run of scope
-`slot` on it is queued or running, else `slot_reading` over `is_priced`), the failure of the
+`slot` on it is queued or running, or a run of scope `slots` has the slot waiting or running,
+`again_state` of `domain/slot_states.py`; else `slot_reading` over `is_priced`), the failure of the
 latest run that touched it (`merged_slot_state`) and its current summary; the day's figures;
 and the compute time. `GET /api/v1/pricing-versions/{id}/hub-pair-slot-prices`
 (`ListHubPairSlotPrices`) answers the mean bike price of every candidate hub pair
@@ -470,8 +471,18 @@ routes step fails `graph_changed` on another graph. Its refusals, in order:
 `pricing_version_not_found`, `slot_unknown`, `no_day_run`, `date_not_served`, `run_active`,
 `slot_priced`, `component_unavailable` when the worker has not reported the trip planner,
 `graph_changed` (no manifest, none recorded by the day run, or another hash) and
-`component_unavailable` by `can_run_pricing`. "Run again" (the same request as the first run)
-stays only for a day run cancelled while queued and never claimed, which is no day run.
+`component_unavailable` by `can_run_pricing`. Every slot not priced (failed, or not run because
+the run stopped) runs again in one run through
+`POST /api/v1/pricing-versions/{id}/unpriced-slots/runs` (`RunUnpricedSlots`): a `pricing` run of
+scope `slots` (no `slot_id`; check `ck_runs_scope`, migration `d4a8b6e1f372`) whose steps are
+`plan_day_run` of those slots (`not_priced` of `domain/day_runs.py`), carrying the day run's hash
+as a slot run does; it is never the day run (`day_run_of` reads scope `day` only). The worker
+runs one run at a time and a version has one queued or running run at most
+(`uq_runs_active_subject`), so slots never run side by side: the slots of this run are priced
+one after the other, a failed step failing its slot only, as in a day run. Its refusals are
+those of a slot run without `slot_unknown`, `all_slots_priced` in place of `slot_priced`.
+"Run again" (the same request as the first run) stays only for a day run cancelled while queued
+and never claimed, which is no day run.
 
 The worker registers two executors (`worker/main.py`, `register_pricing_steps`); each is also the
 step's keeper.
@@ -982,7 +993,16 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   running slot's four steps, the failed slots' messages, the ended day's "Run {time} again" and
   "Run this slot again" (`POST /pricing-versions/{id}/slots/{HHMM}/runs`, offered on a version
   whose `origin` is `day`) and the cards of a failed or cancelled day are written by
-  `domain/day-run-text.ts`; the time left reads the instance version's `last_slot_duration_s`
+  `domain/day-run-text.ts`. With two or more slots not priced, the ended day and the failed or
+  cancelled card (with its strip) add "Run the {n} failed slots again" ("Run the {n} slots not
+  priced again" when one did not run; `runSlotsAgainLabel`), which posts
+  `PricingGateway.runUnpricedSlots` (`POST /pricing-versions/{id}/unpriced-slots/runs`, one run of
+  scope `slots`; `usePricingActions().runUnpriced`); while that run is queued or running the view
+  heads it "Running {times} again · now {time} · about … left" with the strip's cells waiting and
+  running (the worker prices one slot at a time). Above the run, in every state, `RunParameters`
+  shows the version's day, goals and each slot's level as entered, as text in an open
+  `<details>` "Run parameters" (`domain/run-parameters-text.ts`), nothing editable. The time left
+  reads the instance version's `last_slot_duration_s`
   (the sum of the four step durations of the most recent slot on the same city instance and hubs
   artefact with no step kept, `last_slot_duration` of `domain/day_runs.py`). "Duplicate" posts
   `based_on`; the cancelled card's "Run again" posts the run again only when
@@ -1001,10 +1021,13 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   `#/lab/{instance version}/day/{letter}` (`?period=` kept), `LabShell` shows `DayView` for a
   `result` version (no map pane; the crumb is `dayBreadcrumb`), `PricingGoalsForm` for a draft and
   `PricingRunView` for any other state, as the L-2 route does. The menu row of a version with a
-  result opens the day route; under the open version with a result `InstanceMenu` adds two
-  children, "Results for full day" (the day route) and "Results per time slot" (the result route at
-  the first priced slot), and `aria-current="page"` marks the child whose view is open, or the row
-  while its L-2 route is open. Every sentence and tile line of S-3 (scope, note box, insight
+  result opens the day route; under the open version with a result `InstanceMenu` adds three
+  children, "Pricing goals and run" (its L-2 route, which the row does not open), "Results for
+  full day" (the day route) and "Results per time slot" (the result route at the first priced
+  slot), and `aria-current="page"` marks the child whose view is open (the row of a version
+  without a result at any of its links). On the day and result routes the crumb's version name
+  is a link to the L-2 route (`linkedBreadcrumb` of `domain/day-view-text.ts`), and `DayView`'s
+  foot ends with "Pricing goals and run": a version with a result always leads back to its L-2. Every sentence and tile line of S-3 (scope, note box, insight
   sentence, "What is priced", the five tiles with their signs and inks, "not computed yet") is a
   pure function of `domain/day-view-text.ts`; the geometry and words of the lead chart and of the
   modal split per slot (column kinds and gaps, step line, last-slot dot, band, the selected slot,

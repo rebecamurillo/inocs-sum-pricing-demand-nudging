@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { Day } from '../../domain/day';
+import { PRICING_AND_RUN } from '../../domain/day-run-text';
 import {
   columnKind,
   dayCaption,
@@ -892,49 +893,60 @@ function DayCard({
       {props.advancedView && (
         <AdvancedDay day={day} id={pricingVersionId(props.instanceVersionId, props.letter)} />
       )}
-      {selected !== null && (
-        <div className={styles.foot}>
-          <button
-            type="button"
-            className={styles.primary}
-            onClick={() => {
-              props.onNavigate({
-                kind: 'result',
-                instance,
-                letter: props.letter,
-                period: selected,
-              });
-            }}
-          >
-            {openSlotAction(selected)}
-          </button>
-          <button
-            type="button"
-            className={styles.secondary}
-            disabled={list.data === undefined}
-            onClick={() => {
-              if (finished.length < 2) {
-                props.onCompareOff?.();
-                return;
-              }
-              props.onNavigate(
-                compareRoute(instance, initialLetters(finished, props.letter), selected),
-              );
-            }}
-          >
-            {COMPARE_VERSIONS}
-          </button>
-          <button
-            type="button"
-            className={styles.secondary}
-            onClick={() => {
-              props.onNavigate(travellerRoute(instance, props.letter, selected));
-            }}
-          >
-            {OPEN_IN_TRAVELLER_VIEW}
-          </button>
-        </div>
-      )}
+      <div className={styles.foot}>
+        {selected !== null && (
+          <>
+            <button
+              type="button"
+              className={styles.primary}
+              onClick={() => {
+                props.onNavigate({
+                  kind: 'result',
+                  instance,
+                  letter: props.letter,
+                  period: selected,
+                });
+              }}
+            >
+              {openSlotAction(selected)}
+            </button>
+            <button
+              type="button"
+              className={styles.secondary}
+              disabled={list.data === undefined}
+              onClick={() => {
+                if (finished.length < 2) {
+                  props.onCompareOff?.();
+                  return;
+                }
+                props.onNavigate(
+                  compareRoute(instance, initialLetters(finished, props.letter), selected),
+                );
+              }}
+            >
+              {COMPARE_VERSIONS}
+            </button>
+            <button
+              type="button"
+              className={styles.secondary}
+              onClick={() => {
+                props.onNavigate(travellerRoute(instance, props.letter, selected));
+              }}
+            >
+              {OPEN_IN_TRAVELLER_VIEW}
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          className={styles.secondary}
+          onClick={() => {
+            props.onNavigate({ kind: 'pricing', instance, letter: props.letter, period: null });
+          }}
+        >
+          {PRICING_AND_RUN}
+        </button>
+      </div>
     </div>
   );
 }

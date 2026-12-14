@@ -79,8 +79,11 @@ export interface Run {
   readonly runner: { readonly alive: boolean; readonly lastHeartbeatAt: Date | null };
   readonly steps: readonly RunStep[];
   readonly failure: RunFailure | null;
-  /** `day` or `slot` for a pricing or simulation run; null or absent for a build. */
-  readonly scope?: 'day' | 'slot' | null;
+  /**
+   * `day` or `slot` for a pricing or simulation run, `slots` for a pricing run of the slots not
+   * priced of an ended day; null or absent for a build.
+   */
+  readonly scope?: 'day' | 'slot' | 'slots' | null;
   /** The `HHMM` of the slot of a run whose scope is `slot`; null or absent otherwise. */
   readonly slot?: string | null;
   /** One entry per slot of the run, in slot order; absent or empty for a build. */

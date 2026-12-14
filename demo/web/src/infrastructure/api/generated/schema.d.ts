@@ -437,6 +437,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/pricing-versions/{pricing_version_id}/unpriced-slots/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue one run of every slot not priced of a version whose day run has ended, the slots one after the other */
+        post: operations["runUnpricedSlots"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/route-options": {
         parameters: {
             query?: never;
@@ -2837,7 +2854,7 @@ export interface components {
              */
             queued_at: string;
             runner: components["schemas"]["RunnerResource"];
-            /** @description `day` or `slot` for a pricing or simulation run; null for a build. */
+            /** @description `day` or `slot` for a pricing or simulation run, `slots` for a pricing run of the slots not priced of an ended day; null for a build. */
             scope: components["schemas"]["RunScope"] | null;
             /**
              * Server Time
@@ -2865,11 +2882,12 @@ export interface components {
         };
         /**
          * RunScope
-         * @description What a pricing or simulation run covers: the version's whole day, or one slot of it.
-         *     A build has none.
+         * @description What a pricing or simulation run covers: the version's whole day, one slot of it, or
+         *     the slots of an ended day that are not priced, run again together one after the other
+         *     (`slots`, a pricing run only). A build has none.
          * @enum {string}
          */
-        RunScope: "day" | "slot";
+        RunScope: "day" | "slot" | "slots";
         /** RunSlotCountsResource */
         RunSlotCountsResource: {
             /** Done */
@@ -5154,6 +5172,75 @@ export interface operations {
                 };
             };
             /** @description `slot_unknown`: `slot` names no slot of the version */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description `component_unavailable`: the worker has not reported the trip planner (before `graph_changed`), or a component a pricing run needs is not available; `reasons` names each */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    runUnpricedSlots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pricing_version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run is queued (scope `slots`: the four steps of each slot not priced, in time order); the body is the run */
+            202: {
+                headers: {
+                    /** @description The run */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunResource"];
+                };
+            };
+            /** @description No pricing version has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The first in this order: `no_day_run` (a draft, or no ended day run), `date_not_served` (the day run failed: the trip planner does not serve its date), `run_active` (`run_id` is the run), `all_slots_priced`, `graph_changed` (the trip planner's graph is not the one the day run used, or none is known) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request is not valid */
             422: {
                 headers: {
                     [name: string]: unknown;

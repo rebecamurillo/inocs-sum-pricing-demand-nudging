@@ -81,7 +81,7 @@ class AlreadyRun(DomainError):
 class NoDayRun(DomainError):
     """A slot is run again only on a sealed version whose day run has ended."""
 
-    def __init__(self, version_id: str, slot: str) -> None:
+    def __init__(self, version_id: str, slot: str | None = None) -> None:
         self.version_id = version_id
         self.slot = slot
         super().__init__(f"The pricing version {version_id} has no ended day run.")
@@ -91,7 +91,7 @@ class DateNotServed(DomainError):
     """The version's day run failed because the trip planner does not serve its date: no slot
     of that day can run on it."""
 
-    def __init__(self, version_id: str, slot: str) -> None:
+    def __init__(self, version_id: str, slot: str | None = None) -> None:
         self.version_id = version_id
         self.slot = slot
         super().__init__(
@@ -113,12 +113,20 @@ class GraphChanged(DomainError):
     """The trip planner's graph is not the one the version's day run recorded (or none is
     known): a slot run again on it would be priced on another graph."""
 
-    def __init__(self, version_id: str, slot: str) -> None:
+    def __init__(self, version_id: str, slot: str | None = None) -> None:
         self.version_id = version_id
         self.slot = slot
         super().__init__(
             f"The trip planner's graph is not the one the day run of {version_id} used."
         )
+
+
+class AllSlotsPriced(DomainError):
+    """Every slot of the version is priced: no slot is left to run again."""
+
+    def __init__(self, version_id: str) -> None:
+        self.version_id = version_id
+        super().__init__(f"Every slot of the pricing version {version_id} is priced.")
 
 
 class NoResult(DomainError):

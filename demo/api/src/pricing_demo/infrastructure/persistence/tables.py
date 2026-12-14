@@ -77,12 +77,15 @@ KIND_SUBJECT_CHECK = (
     " AND instance_version_id IS NULL)"
 )
 # A build has no scope and no slot; a pricing or simulation run has a scope, written so that a
-# null scope fails the check instead of passing it, and a slot exactly when its scope is `slot`.
+# null scope fails the check instead of passing it, and a slot exactly when its scope is `slot`;
+# the scope `slots` (the slots not priced of an ended day, named by the run's steps) is a
+# pricing run's only.
 RUN_SCOPE_CHECK = (
     "(kind = 'build' AND scope IS NULL AND slot_id IS NULL)"
     " OR (kind IN ('pricing', 'simulation') AND scope IS NOT NULL"
-    " AND scope IN ('day', 'slot')"
-    " AND ((scope = 'slot' AND slot_id IS NOT NULL) OR (scope = 'day' AND slot_id IS NULL)))"
+    " AND scope IN ('day', 'slot', 'slots')"
+    " AND ((scope = 'slot' AND slot_id IS NOT NULL) OR (scope = 'day' AND slot_id IS NULL)"
+    " OR (scope = 'slots' AND kind = 'pricing' AND slot_id IS NULL)))"
 )
 ACTIVE_RUN_PREDICATE = "state IN ('queued', 'running')"
 
@@ -125,8 +128,8 @@ runs = Table(
     Column("failure_code", Text),
     Column("failure_reason", Text),
     Column("failure_pct", Double),
-    # `day` or `slot` for a pricing or simulation run, null for a build; the slot of a run whose
-    # scope is `slot`. No cascade: a slot is deleted with its version's runs first.
+    # `day`, `slot` or `slots` for a pricing or simulation run, null for a build; the slot of a
+    # run whose scope is `slot`. No cascade: a slot is deleted with its version's runs first.
     Column("scope", Text),
     Column("slot_id", Text, ForeignKey("pricing_version_slots.id")),
     # The hash of the trip planner's graph manifest at the run's first claim; null for a build

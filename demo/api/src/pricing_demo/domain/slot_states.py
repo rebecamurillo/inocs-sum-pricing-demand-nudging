@@ -7,6 +7,7 @@ cancelled while queued and never claimed ran nothing, so it is no day run and to
 
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 # `pricing_versions` is not imported: it reaches `failure_codes`, which reads the run recovery,
 # which reads `day_runs` (the cycle `day_runs.py` notes).
@@ -95,6 +96,38 @@ def priced_by(slot_id: str, runs: Iterable[Run]) -> Run | None:
         and touched(run, slot_id)
         and slot_state(_steps_of(run, slot_id), run.state).state == "done"
     )
+
+
+AgainState = Literal["waiting", "running"]
+
+
+def again_state(slot_id: str, runs: Iterable[Run]) -> AgainState | None:
+    """Whether the slot is running again, from the latest queued or running pricing run that
+    runs slots of an ended day again: one of scope `slot` on this slot is `waiting` while
+    queued and `running` while running; one of scope `slots` that planned this slot is
+    `waiting` until the slot's steps start and `running` while they run, and gives None once
+    the slot has ended in it (its result or its failure then reads as for any ended slot).
+    None without such a run."""
+    latest = _latest(
+        run
+        for run in runs
+        if run.kind is RunKind.PRICING
+        and run.state in _ACTIVE_STATES
+        and (
+            (run.scope is RunScope.SLOT and run.slot == slot_id)
+            or (run.scope is RunScope.SLOTS and any(item.slot == slot_id for item in run.steps))
+        )
+    )
+    if latest is None:
+        return None
+    if latest.scope is RunScope.SLOT:
+        return "waiting" if latest.state is RunState.QUEUED else "running"
+    found = slot_state(_steps_of(latest, slot_id), latest.state).state
+    if found == "waiting":
+        return "waiting"
+    if found == "running":
+        return "running"
+    return None
 
 
 @dataclass(frozen=True)

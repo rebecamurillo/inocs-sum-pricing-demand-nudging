@@ -9,7 +9,12 @@ import { emptyTrips } from '../../application/ports/fake-trip-gateway';
 import type { Gateways } from '../../application/ports/gateways';
 import type { Run } from '../../domain/run';
 import { GatewaysProvider } from './gateways';
-import { pricingDayKey, usePricingActions, usePricingRunSync } from './usePricingVersions';
+import {
+  pricingDayKey,
+  pricingSlotsKey,
+  usePricingActions,
+  usePricingRunSync,
+} from './usePricingVersions';
 
 function setup() {
   const version = sampleDayPricing({ state: 'result' });
@@ -46,6 +51,18 @@ describe('Results for full day reads its day again when a run changes it', () =>
     });
 
     expect(keys(invalidate)).toContain(JSON.stringify(pricingDayKey(version.id)));
+  });
+
+  it('reads the day and the slots again once the slots not priced are queued in one run', async () => {
+    const { version, invalidate, wrapper } = setup();
+    const { result } = renderHook(() => usePricingActions(), { wrapper });
+
+    await act(async () => {
+      await result.current.runUnpriced.mutateAsync(version.id);
+    });
+
+    expect(keys(invalidate)).toContain(JSON.stringify(pricingDayKey(version.id)));
+    expect(keys(invalidate)).toContain(JSON.stringify(pricingSlotsKey(version.id)));
   });
 
   it('reads every day again when the followed run changes state', () => {

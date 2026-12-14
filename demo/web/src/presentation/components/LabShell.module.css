@@ -186,6 +186,10 @@
   color: var(--ink-2);
 }
 
+.crumbLink {
+  color: var(--blue);
+}
+
 /* Between the crumb (and the slot selector) and the bar's buttons. */
 .spacer {
   flex: 1;

@@ -237,6 +237,18 @@ export function sampleSlotRerun(
   });
 }
 
+/** A run of the slots not priced of `geneva-3km.v1.A` (`scope = slots`), its slots as given. */
+export function sampleSlotsRerun(slots: readonly SampleSlot[], state: 'queued' | 'running'): Run {
+  return sampleDayRun(slots, {
+    id: 'run-slots-A',
+    state,
+    scope: 'slots',
+    slot: null,
+    startedAt: state === 'queued' ? null : AT,
+    queuePosition: state === 'queued' ? 1 : null,
+  });
+}
+
 /** A fake of the run gateway over runs held in memory; it records the calls it gets. */
 export interface FakeRunGateway extends RunGateway {
   readonly calls: string[];

@@ -2,7 +2,7 @@
 from its steps, and the rules by which a failed slot does not fail the day (ARCHITECTURE.md
 § 4.1, § 4.4, § 4.5). Pure: no I/O."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, Literal
@@ -49,6 +49,12 @@ def plan_day_run(slots: "Sequence[Slot]") -> tuple[RunStep, ...]:
         for index, slot in enumerate(ordered)
         for offset, step in enumerate(DAY_SLOT_STEPS, start=1)
     )
+
+
+def not_priced(slots: "Sequence[Slot]", priced: Collection[str]) -> tuple["Slot", ...]:
+    """The slots a run of scope `slots` runs again: every slot whose id is not in `priced`
+    (failed, or not run because the run stopped), in time order."""
+    return tuple(sorted((item for item in slots if item.id not in priced), key=lambda s: s.time))
 
 
 @dataclass(frozen=True)

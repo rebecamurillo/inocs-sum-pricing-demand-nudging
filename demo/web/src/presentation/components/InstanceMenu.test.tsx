@@ -190,18 +190,33 @@ describe('InstanceMenu · the children of the open version with a result', () =>
     );
   });
 
-  it('marks the row while its L-2 route is open, with its children unmarked', async () => {
+  it('marks "Pricing goals and run" while its L-2 route is open, the row and the other children unmarked', async () => {
     const user = userEvent.setup();
     const { onNavigate } = mount({ letter: 'A', kind: 'pricing' });
-    expect(await screen.findByRole('button', { name: 'Version A ✓ result' })).toHaveAttribute(
+    const pricing = await screen.findByRole('button', { name: 'Pricing goals and run' });
+    expect(pricing).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'Version A ✓ result' })).not.toHaveAttribute(
       'aria-current',
-      'page',
     );
     expect(children()).toHaveLength(2);
     for (const item of children()) expect(item).not.toHaveAttribute('aria-current');
     // Every slot priced: Results per time slot opens at the first slot.
     await user.click(screen.getByRole('button', { name: 'Results per time slot' }));
     expect(onNavigate).toHaveBeenLastCalledWith(route('result', 'A', '0830'));
+  });
+
+  it('opens the L-2 of a version with a result, a slot not priced included, from "Pricing goals and run", first of its children', async () => {
+    const user = userEvent.setup();
+    const { onNavigate } = mount({ letter: 'B', kind: 'day' });
+    const pricing = await screen.findByRole('button', { name: 'Pricing goals and run' });
+    const day = screen.getByRole('button', { name: 'Results for full day' });
+    expect(pricing.compareDocumentPosition(day) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(pricing).not.toHaveAttribute('aria-current');
+    expect(pricing).toHaveAttribute('data-menu-item');
+
+    await user.click(pricing);
+
+    expect(onNavigate).toHaveBeenLastCalledWith(route('pricing', 'B'));
   });
 
   it('has no child under a version without a result, nor under a version that is not open', async () => {

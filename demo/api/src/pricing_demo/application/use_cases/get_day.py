@@ -1,4 +1,4 @@
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from pricing_demo.application.day_guard import ensure_day_started, stored_version
@@ -11,19 +11,14 @@ from pricing_demo.domain.compute_time import ComputeTime, compute_time
 from pricing_demo.domain.day_figures import DayFigures, DaySlotState, day_figures
 from pricing_demo.domain.day_runs import SlotFailure
 from pricing_demo.domain.pricing_versions import PricingVersion, Slot
-from pricing_demo.domain.runs import Run, RunKind, RunScope, RunState
-from pricing_demo.domain.slot_states import is_priced, merged_slots
+from pricing_demo.domain.runs import Run
+from pricing_demo.domain.slot_states import again_state, is_priced, merged_slots
 from pricing_demo.domain.slot_summary import (
     SLOT_SUMMARY_DERIVATION_VERSION,
     SlotSummary,
     slot_reading,
 )
 from pricing_demo.domain.system_status import SystemStatus
-
-_AGAIN: Mapping[RunState, DaySlotState] = {
-    RunState.QUEUED: "waiting_again",
-    RunState.RUNNING: "running_again",
-}
 
 
 @dataclass(frozen=True)
@@ -45,19 +40,12 @@ class DayView:
 
 
 def _again(slot_id: str, runs: Sequence[Run]) -> DaySlotState | None:
-    """`waiting_again` or `running_again` while a run of scope `slot` on the slot is queued or
-    running (the latest such run)."""
-    active = [
-        run
-        for run in runs
-        if run.kind is RunKind.PRICING
-        and run.scope is RunScope.SLOT
-        and run.slot == slot_id
-        and run.state in _AGAIN
-    ]
-    if not active:
+    """`waiting_again` or `running_again` while a run of scope `slot` on the slot, or of scope
+    `slots` that has not ended the slot yet, is queued or running (`again_state`)."""
+    found = again_state(slot_id, runs)
+    if found is None:
         return None
-    return _AGAIN[max(active, key=lambda run: (run.queued_at, run.id)).state]
+    return "waiting_again" if found == "waiting" else "running_again"
 
 
 class GetDay:

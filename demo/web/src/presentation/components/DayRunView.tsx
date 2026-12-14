@@ -24,9 +24,15 @@ import {
   runSlotAgainLabel,
   runStartedAt,
   runningAgainHeading,
+  runSlotsAgainLabel,
+  runSlotsAgainNote,
   runningFailedLine,
+  runningSlotsAgainHeading,
+  SLOTS_IN_TURN,
   slotFailureReason,
   slotHeading,
+  slotsStayOpenLine,
+  slotsToRunAgain,
   stayOpenLine,
   stepTimeText,
   unservedDateLine,
@@ -55,6 +61,7 @@ import { usePricingActions, usePricingRunSync, usePricingSlots } from '../hooks/
 import { useActiveRuns, useNow, useRun, useRunActions, useRunsOf } from '../hooks/useRuns';
 import { LoadingCard } from './LoadingCard';
 import { PricingVersionDelete } from './PricingVersionDelete';
+import { RunParameters } from './RunParameters';
 import { SlotStrip } from './SlotStrip';
 import styles from './BuildingView.module.css';
 import own from './DayRunView.module.css';
@@ -102,6 +109,8 @@ export function DayRunView(props: DayRunViewProps) {
   const [confirmingRun, setConfirmingRun] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [refusals, setRefusals] = useState<Readonly<Record<string, Refusal>>>({});
+  // The detail of a refused run of the slots not priced, kept beside its button.
+  const [unpricedRefusal, setUnpricedRefusal] = useState<string | null>(null);
   const now = useNow(active && run.runner.alive, answeredAt);
   usePricingRunSync(run);
   // A slot run again leaves the version's latest run a slot run: the other slots, and the day's
@@ -178,6 +187,7 @@ export function DayRunView(props: DayRunViewProps) {
         <span className={styles.tag}>{versionTag(number)}</span>
       </div>
       {below}
+      <RunParameters version={version} />
     </>
   );
 
@@ -279,7 +289,9 @@ export function DayRunView(props: DayRunViewProps) {
       ? pricing.duplicate.error.message
       : pricing.runSlot.isError
         ? pricing.runSlot.error.message
-        : null;
+        : pricing.runUnpriced.isError
+          ? pricing.runUnpriced.error.message
+          : null;
   const tail = (
     <>
       {refused !== null && <p className={styles.error}>{refused}</p>}
@@ -318,6 +330,45 @@ export function DayRunView(props: DayRunViewProps) {
     );
   };
   const rerunOffered = offersSlotRerun(version);
+  const rerunPending = pricing.runSlot.isPending || pricing.runUnpriced.isPending;
+
+  // ---- every slot not priced, in one run ------------------------------------------------------
+
+  const toRunAgain = slotsToRunAgain(slots);
+  const runUnpricedAgain = () => {
+    setUnpricedRefusal(null);
+    pricing.runUnpriced.mutate(version.id, {
+      onSuccess: (outcome) => {
+        if (outcome.kind === 'queued') return;
+        // `all_slots_priced` and `run_active` of a pricing run the view knows: it reads again.
+        const fromPricing =
+          outcome.code === 'run_active' &&
+          activeRuns.some(
+            (candidate) => candidate.id === outcome.runId && candidate.kind === 'pricing',
+          );
+        if (outcome.code === 'all_slots_priced' || fromPricing) return;
+        setUnpricedRefusal(outcome.code === 'graph_changed' ? GRAPH_CHANGED_LINE : outcome.detail);
+      },
+    });
+  };
+  // One slot not priced has its own "Run {time} again"; two or more also go in one run.
+  const runAllOffered = rerunOffered && toRunAgain.length >= 2;
+  const runAllButton = runAllOffered ? (
+    <button
+      type="button"
+      className={styles.secondary}
+      disabled={rerunPending}
+      onClick={runUnpricedAgain}
+    >
+      {runSlotsAgainLabel(slots)}
+    </button>
+  ) : null;
+  const runAllNote = runAllOffered ? (
+    <>
+      <p className={own.note}>{runSlotsAgainNote(toRunAgain.length, last)}</p>
+      {unpricedRefusal !== null && <p className={styles.error}>{unpricedRefusal}</p>}
+    </>
+  ) : null;
   const strip = (rerun: boolean) => (
     <SlotStrip
       slots={slots}
@@ -326,8 +377,7 @@ export function DayRunView(props: DayRunViewProps) {
         ? {
             rerun: {
               onRun: runSlotAgain,
-              disabled: (slot: string) =>
-                pricing.runSlot.isPending || refusals[slot]?.code === 'graph_changed',
+              disabled: (slot: string) => rerunPending || refusals[slot]?.code === 'graph_changed',
             },
           }
         : {})}
@@ -374,6 +424,36 @@ export function DayRunView(props: DayRunViewProps) {
     );
   }
 
+  // ---- the slots not priced running again, in one run ----------------------------------------
+
+  if (active && run.scope === 'slots') {
+    const runSlots = slots.filter((item) => run.steps.some((step) => step.slot === item.slot));
+    return (
+      <div className={styles.view}>
+        {head(DAY_RUN_BRIEF, <p className={styles.sentence}>{dayRunSentence(version.day)}</p>)}
+        {notices}
+        {run.state === 'queued' ? (
+          queuedLine
+        ) : (
+          <h3 className={own.heading}>{runningSlotsAgainHeading(runSlots, last)}</h3>
+        )}
+        <p className={own.note}>{SLOTS_IN_TURN}</p>
+        {version.slotsPriced > 0 && (
+          <p className={own.note}>{slotsStayOpenLine(version.slotsPriced)}</p>
+        )}
+        {strip(false)}
+        {panel}
+        {failedSlots.map((item) => (
+          <p key={item.slot} className={own.failed} role="alert">
+            {cardFailedLine(item.slot, reasonOf(item))}
+          </p>
+        ))}
+        {cancelBar}
+        {tail}
+      </div>
+    );
+  }
+
   // ---- the day ended with a result (criterion 5) ---------------------------------------------
 
   const dayHasEnded =
@@ -384,8 +464,8 @@ export function DayRunView(props: DayRunViewProps) {
   if (dayHasEnded) {
     // The day's duration is its day run's; none when no slot still comes from it.
     const dayRun =
-      run.scope === 'slot'
-        ? [...slotRuns.values()].find((candidate) => candidate.scope !== 'slot')
+      run.scope === 'slot' || run.scope === 'slots'
+        ? [...slotRuns.values()].find((candidate) => candidate.scope === 'day')
         : run;
     const dayStarted = dayRun === undefined ? null : runStartedAt(dayRun);
     const total =
@@ -421,9 +501,7 @@ export function DayRunView(props: DayRunViewProps) {
             <button
               type="button"
               className={styles.secondary}
-              disabled={
-                pricing.runSlot.isPending || refusals[earliest.slot]?.code === 'graph_changed'
-              }
+              disabled={rerunPending || refusals[earliest.slot]?.code === 'graph_changed'}
               onClick={() => {
                 runSlotAgain(earliest.slot);
               }}
@@ -431,8 +509,10 @@ export function DayRunView(props: DayRunViewProps) {
               {runSlotAgainLabel(earliest.slot)}
             </button>
           )}
+          {runAllButton}
           {!rerunOffered && duplicateButton}
         </div>
+        {runAllNote}
         {withRerun &&
           (refusals[earliest.slot]?.code === 'graph_changed' ? (
             refusalLine(earliest.slot)
@@ -548,9 +628,11 @@ export function DayRunView(props: DayRunViewProps) {
             {RUN_AGAIN}
           </button>
         )}
+        {withStrip && runAllButton}
         {duplicateButton}
         {deleteButton}
       </div>
+      {withStrip && runAllNote}
       {tail}
     </div>
   );

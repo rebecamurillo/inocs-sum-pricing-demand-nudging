@@ -290,6 +290,51 @@ describe('the in-memory slots', () => {
     expect((await gateway.get(version.id))?.runId).toBe('run-slot-A-0930');
   });
 
+  it('queues every slot not priced in one run, or answers the refusal it was given', async () => {
+    const version = sampleDayPricing({ state: 'result', slotsPriced: 1 });
+    const given = sampleVersionSlots(version, {
+      '0830': { state: 'failed' },
+      '0930': { state: 'done', priced: true },
+      '1030': { state: 'not_run' },
+    });
+    const { gateway, unpricedRuns } = fakePricing(
+      [version],
+      {},
+      { slots: { [version.id]: given } },
+    );
+
+    expect(await gateway.runUnpricedSlots(version.id)).toEqual({
+      kind: 'queued',
+      runId: 'run-slots-A',
+    });
+    expect(unpricedRuns()).toEqual([version.id]);
+    expect((await gateway.slots(version.id))?.slots.map((slot) => slot.state)).toEqual([
+      'waiting',
+      'done',
+      'waiting',
+    ]);
+    expect((await gateway.get(version.id))?.runId).toBe('run-slots-A');
+
+    const refused = fakePricing(
+      [version],
+      {},
+      {
+        unpricedRunRefusal: {
+          code: 'all_slots_priced',
+          detail: 'Every slot is priced.',
+          runId: null,
+        },
+      },
+    );
+    expect(await refused.gateway.runUnpricedSlots(version.id)).toEqual({
+      kind: 'refused',
+      code: 'all_slots_priced',
+      detail: 'Every slot is priced.',
+      runId: null,
+    });
+    expect(refused.unpricedRuns()).toEqual([]);
+  });
+
   it('replaces a stored version and its slots', async () => {
     const version = sampleDayPricing({ state: 'running' });
     const { gateway, put } = fakePricing([version]);

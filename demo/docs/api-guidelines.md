@@ -51,7 +51,8 @@ A request that queues a run (`POST /api/v1/instance-versions/{id}/builds`, whose
 build's two steps `area` and `hubs`; `POST /api/v1/pricing-versions/{id}/runs`, whose day run
 has four steps per slot) answers `202` with the run as its body. Asking again after a failure is
 the same `POST`: the steps already done come back as `kept`. A pricing or simulation run names
-its `scope` (`day` or `slot`) and lists its `slots`, each with the state its steps give it.
+its `scope` (`day`, `slot`, or `slots` for a pricing run of the slots not priced of an ended
+day) and lists its `slots`, each with the state its steps give it.
 
 The pattern: the `202` carries a `Location` header naming the run, `GET /api/v1/runs/{id}`
 reads it, and `PUT /api/v1/runs/{id}/cancellation` asks it to stop. A separate worker
@@ -102,7 +103,10 @@ Every error body is a problem document (RFC 9457, `application/problem+json`):
   reported the trip planner), `409 graph_changed` (no graph manifest known, none recorded by the
   day run, or another one) and `503 component_unavailable` (a component a pricing run needs).
   None of `no_day_run`, `date_not_served`, `slot_priced` and `graph_changed` has an extension
-  member. `no_result` (409 on `/simulations`: the version has
+  member. Every slot not priced runs again in one run (scope `slots`, the slots one after the
+  other) through `POST /pricing-versions/{id}/unpriced-slots/runs`, with the same refusals in the
+  same order but `422 slot_unknown`, and `409 all_slots_priced` (no extension member) in place of
+  `409 slot_priced`. `no_result` (409 on `/simulations`: the version has
   no priced slot) and `simulation_current` (409: every priced slot has both schemes under the
   current rule) have none either. `no_result` is also a 404, on the three
   result routes (`/result`, `/hub-pair-results`, `/hub-results`): the version has no priced slot

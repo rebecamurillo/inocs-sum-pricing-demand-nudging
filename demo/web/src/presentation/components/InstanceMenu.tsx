@@ -9,7 +9,7 @@ import {
   pricingRowLetter,
   pricingVersionName,
 } from '../../domain/pricing-goals-text';
-import { firstPricedSlot, menuDayLine } from '../../domain/day-run-text';
+import { PRICING_AND_RUN, firstPricedSlot, menuDayLine } from '../../domain/day-run-text';
 import { DAY_VIEW_TITLE } from '../../domain/day-view-text';
 import type { PricingVersion } from '../../domain/pricing-version';
 import { showcaseHolders } from '../../domain/showcase';
@@ -87,6 +87,10 @@ function PricingRows({
       period: null,
     });
   };
+  /** The version's L-2: its goals and day as entered, and its run. */
+  const openPricing = (version: PricingVersion) => {
+    onNavigate({ kind: 'pricing', instance: ref, letter: version.letter, period: null });
+  };
   /** Results per time slot at the version's first priced slot. */
   const openSlot = async (version: PricingVersion) => {
     // Every slot priced: the first slot; else the slots say which is the first priced one.
@@ -110,7 +114,8 @@ function PricingRows({
         const letter = pricingRowLetter(version);
         const id = `pricing-row-${version.id}`;
         const isOpen = currentLetter === version.letter;
-        // The two children of the open version with a result (UX-SPEC § Route, Menu).
+        // The children of the open version with a result (UX-SPEC § Route, Menu): its L-2,
+        // which the row itself does not open, then its two result views.
         const withChildren = isOpen && version.state === 'result';
         return (
           <div key={version.id}>
@@ -118,13 +123,9 @@ function PricingRows({
               type="button"
               data-menu-item=""
               className={[styles.item, styles.pricingItem].join(' ')}
-              // A child marks the day or result view; a version without a result shows its L-2
-              // at any of its links, so its row stays current there.
-              aria-current={
-                isOpen && !(withChildren && (currentKind === 'day' || currentKind === 'result'))
-                  ? 'page'
-                  : undefined
-              }
+              // A child marks the L-2, day or result view of a version with a result; a version
+              // without a result shows its L-2 at any of its links, so its row stays current there.
+              aria-current={isOpen && !withChildren ? 'page' : undefined}
               // The built accessible name, "{name} {letter} {state}"; the day line is the description.
               aria-labelledby={[
                 `${id}-name`,
@@ -159,6 +160,18 @@ function PricingRows({
             </button>
             {withChildren && (
               <div className={styles.children}>
+                <button
+                  type="button"
+                  data-menu-item=""
+                  className={[styles.item, styles.childItem].join(' ')}
+                  aria-current={currentKind === 'pricing' ? 'page' : undefined}
+                  onKeyDown={onKeyDown}
+                  onClick={() => {
+                    openPricing(version);
+                  }}
+                >
+                  {PRICING_AND_RUN}
+                </button>
                 <button
                   type="button"
                   data-menu-item=""

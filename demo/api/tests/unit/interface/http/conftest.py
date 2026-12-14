@@ -363,6 +363,7 @@ class CityInstancesApp:
                         ListHubResults(lookup, self.rig.artifacts, self.rig.read_model),
                         ListPricingVersionSlots(self.rig.pricing, self.rig.solves),
                         self.rig.run_pricing_slot,
+                        self.rig.run_unpriced_slots,
                         GetDay(
                             self.rig.pricing,
                             self.rig.status,
@@ -444,6 +445,7 @@ class ResultsApp:
                         self.results.hubs,
                         ListPricingVersionSlots(rig.pricing, rig.solves),
                         rig.run_pricing_slot,
+                        rig.run_unpriced_slots,
                         self.results.day,
                         self.results.hub_pair_slot_prices,
                     ),

@@ -42,11 +42,13 @@ class StepState(StrEnum):
 
 
 class RunScope(StrEnum):
-    """What a pricing or simulation run covers: the version's whole day, or one slot of it.
-    A build has none."""
+    """What a pricing or simulation run covers: the version's whole day, one slot of it, or
+    the slots of an ended day that are not priced, run again together one after the other
+    (`slots`, a pricing run only). A build has none."""
 
     DAY = "day"
     SLOT = "slot"
+    SLOTS = "slots"
 
 
 class SubjectType(StrEnum):
@@ -134,8 +136,8 @@ class Run:
     failure: RunFailure | None = None
     failure_pct: float | None = None
     steps: tuple[RunStep, ...] = ()
-    # `day` or `slot` for a pricing or simulation run, None for a build; the slot's id when
-    # the scope is `slot`.
+    # `day`, `slot` or `slots` for a pricing or simulation run, None for a build; the slot's
+    # id when the scope is `slot` (a run of scope `slots` names its slots by its steps).
     scope: RunScope | None = None
     slot: str | None = None
     # The hash of the trip planner's graph manifest the run recorded when a worker first

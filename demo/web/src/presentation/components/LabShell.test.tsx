@@ -1217,6 +1217,32 @@ describe('LabShell · pricing versions', () => {
     );
   });
 
+  it('opens the L-2 of a version with a result from the crumb of its day and result views', async () => {
+    // The bug: once a version had a result, nothing on screen led back to its L-2.
+    open('#/lab/geneva-3km.v1/day/A');
+    const user = userEvent.setup();
+    const crumb = await screen.findByRole('navigation', { name: 'Breadcrumb' });
+    await waitFor(() => {
+      expect(crumb).toHaveTextContent(
+        'Geneva 3 km v1 › Pricing versions › Version A › Results for full day',
+      );
+    });
+    const link = within(crumb).getByRole('link', { name: 'Version A' });
+    expect(link).toHaveAttribute('href', '#/lab/geneva-3km.v1/pricing/A');
+
+    await user.click(link);
+
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#/lab/geneva-3km.v1/pricing/A');
+    });
+    const menu = screen.getByRole('complementary', { name: 'Menu' });
+    expect(
+      await within(menu).findByRole('button', { name: 'Pricing goals and run' }),
+    ).toHaveAttribute('aria-current', 'page');
+    expect(crumb).toHaveTextContent('Geneva 3 km v1 › Pricing versions › Version A');
+    expect(within(crumb).queryByRole('link')).not.toBeInTheDocument();
+  });
+
   it('starts a draft from "+ New pricing version" and opens its route', async () => {
     open('#/lab/geneva-3km.v1');
 

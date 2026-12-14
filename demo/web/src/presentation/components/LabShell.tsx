@@ -12,7 +12,7 @@ import {
 import { NEW_INSTANCE_ACTION, NO_CITY_DATA } from '../../domain/draft-text';
 import { compareBreadcrumb } from '../../domain/comparison-text';
 import { breadcrumb } from '../../domain/l1-text';
-import { dayBreadcrumb, resultBreadcrumb } from '../../domain/day-view-text';
+import { linkedBreadcrumb } from '../../domain/day-view-text';
 import { selectedSlot } from '../../domain/day-chart';
 import {
   compareSlotOptions,
@@ -29,7 +29,7 @@ import {
   type PricingVersionSlots,
   type PricingVersionState,
 } from '../../domain/pricing-version';
-import { travellerRoute, type LabRoute } from '../../domain/route';
+import { serialiseRoute, travellerRoute, type LabRoute } from '../../domain/route';
 import {
   RUN_A_PRICING_VERSION_FIRST,
   firstFinished,
@@ -706,17 +706,44 @@ export function LabShell() {
                   ? compareBreadcrumb(linkedEntry.name, linkedVersion.number)
                   : pricingRoute === null
                     ? breadcrumb(linkedEntry.name, linkedVersion.number)
-                    : (pricingRoute.kind === 'day'
-                        ? dayBreadcrumb
-                        : pricingRoute.kind === 'result' && pricingOpen?.state === 'result'
-                          ? resultBreadcrumb
-                          : pricingBreadcrumb)(
-                        linkedEntry.name,
-                        linkedVersion.number,
-                        pricingOpen === undefined || pricingOpen === null
-                          ? `Version ${pricingRoute.letter}`
-                          : pricingVersionName(pricingOpen),
-                      )
+                    : (() => {
+                        const name =
+                          pricingOpen === undefined || pricingOpen === null
+                            ? `Version ${pricingRoute.letter}`
+                            : pricingVersionName(pricingOpen);
+                        const view =
+                          pricingRoute.kind === 'day'
+                            ? 'day'
+                            : pricingRoute.kind === 'result' && pricingOpen?.state === 'result'
+                              ? 'result'
+                              : null;
+                        if (view === null) {
+                          return pricingBreadcrumb(linkedEntry.name, linkedVersion.number, name);
+                        }
+                        // The version's name opens its pricing goals and run (L-2), from either view.
+                        const parts = linkedBreadcrumb(
+                          linkedEntry.name,
+                          linkedVersion.number,
+                          name,
+                          view,
+                        );
+                        return (
+                          <>
+                            {parts.before}
+                            <a
+                              className={styles.crumbLink}
+                              href={serialiseRoute({
+                                ...pricingRoute,
+                                kind: 'pricing',
+                                period: null,
+                              })}
+                            >
+                              {parts.name}
+                            </a>
+                            {parts.after}
+                          </>
+                        );
+                      })()
                 : travellerChoice !== undefined
                   ? travellerCrumb(travellerChoice.letter, travellerChoice.date)
                   : choiceLabels[current ?? 'instances']}

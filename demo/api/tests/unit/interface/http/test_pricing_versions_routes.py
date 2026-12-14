@@ -1220,6 +1220,82 @@ def test_running_a_slot_again_without_a_component_it_needs_answers_503(
     assert response.json()["reasons"] == [{"component": "solver", "reason": "solver is down."}]
 
 
+def unpriced_runs_path(version_id: str) -> str:
+    return f"/api/v1/pricing-versions/{version_id}/unpriced-slots/runs"
+
+
+def test_running_the_slots_not_priced_answers_202_with_one_run_of_scope_slots(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_failed_day(instances_app)
+    path = f"/api/v1/pricing-versions/{version}"
+    day_run = instances_app.client.get(path).json()["day_run_id"]
+
+    response = instances_app.client.post(unpriced_runs_path(version))
+
+    assert response.status_code == 202
+    body = response.json()
+    assert response.headers["Location"] == f"/api/v1/runs/{body['id']}"
+    assert (body["kind"], body["state"], body["scope"], body["slot"]) == (
+        "pricing",
+        "queued",
+        "slots",
+        None,
+    )
+    assert [(item["step"], item["slot"]) for item in body["steps"]] == [
+        ("routes", "0830"),
+        ("travellers_and_bikes", "0830"),
+        ("pricing_model", "0830"),
+        ("traveller_simulation", "0830"),
+    ]
+    assert [(item["slot"], item["state"]) for item in body["slots"]] == [("0830", "waiting")]
+    read = instances_app.client.get(path).json()
+    assert (read["run_id"], read["day_run_id"]) == (body["id"], day_run)
+    slots = instances_app.client.get(f"{path}/slots").json()["slots"]
+    assert [(item["slot"], item["state"]) for item in slots] == [("0830", "waiting")]
+
+
+def test_running_the_slots_not_priced_answers_404_and_409_as_a_slot_run_does(
+    instances_app: CityInstancesApp,
+) -> None:
+    unknown = instances_app.client.post(unpriced_runs_path("geneva-3km.v1.Q"))
+    version = a_failed_day(instances_app)
+    # The version's own run first, then a second version: a draft.
+    draft = instances_app.client.post(
+        f"/api/v1/instance-versions/{version.rsplit('.', 1)[0]}/pricing-versions", json={}
+    ).json()["id"]
+    no_day = instances_app.client.post(unpriced_runs_path(draft))
+    first = instances_app.client.post(unpriced_runs_path(version)).json()
+    active = instances_app.client.post(unpriced_runs_path(version))
+
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "pricing_version_not_found")
+    assert (no_day.status_code, no_day.json()["code"]) == (409, "no_day_run")
+    assert (active.status_code, active.json()["code"]) == (409, "run_active")
+    assert active.json()["run_id"] == first["id"]
+
+
+def test_running_the_slots_not_priced_of_a_priced_day_answers_409_all_slots_priced(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_draft(instances_app)
+    sealed_pricing_version(instances_app.rig, version, RunState.SUCCEEDED, priced=True)
+
+    response = instances_app.client.post(unpriced_runs_path(version))
+
+    assert (response.status_code, response.json()["code"]) == (409, "all_slots_priced")
+
+
+def test_running_the_slots_not_priced_without_a_graph_answers_409_graph_changed(
+    instances_app: CityInstancesApp,
+) -> None:
+    version = a_failed_day(instances_app)
+    instances_app.rig.sources.manifest = None
+
+    response = instances_app.client.post(unpriced_runs_path(version))
+
+    assert (response.status_code, response.json()["code"]) == (409, "graph_changed")
+
+
 def test_the_slots_answer_each_slot_merged_and_the_version_state(
     instances_app: CityInstancesApp,
 ) -> None:

@@ -456,7 +456,10 @@ class RunResource(BaseModel):
         description="Share of failed trip-planner queries; null on every run that is not a build."
     )
     scope: RunScope | None = Field(
-        description="`day` or `slot` for a pricing or simulation run; null for a build."
+        description=(
+            "`day` or `slot` for a pricing or simulation run, `slots` for a pricing run of "
+            "the slots not priced of an ended day; null for a build."
+        )
     )
     slot: str | None = Field(description="The `HHMM` of the slot of a run whose scope is `slot`.")
     slots: list[RunSlotResource] = Field(

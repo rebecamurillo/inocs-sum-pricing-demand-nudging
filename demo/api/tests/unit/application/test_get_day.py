@@ -182,6 +182,76 @@ def test_each_slot_reads_its_state_with_its_level_and_summary(day: Day) -> None:
     assert view.figures.runs == 1
 
 
+def test_a_run_of_the_slots_not_priced_reads_each_slot_waiting_running_or_ended(
+    day: Day,
+) -> None:
+    day.day_run()
+    for time in ("0800", "0900"):
+        price_slot(day.rig, day.version, day.slot(time))
+
+    def step(position: int, time: str, state: StepState) -> RunStep:
+        started = None if state is StepState.PENDING else later(61)
+        return RunStep(
+            position=position,
+            step=StepName.ROUTES,
+            state=state,
+            slot=day.slot(time),
+            started_at=started,
+            failure_code="trip_planner_unreachable" if state is StepState.FAILED else None,
+        )
+
+    # 1000 failed in this run, 1100 runs, 1200 waits: the run goes on after a failed slot.
+    day.rig.runs.add(
+        make_run(
+            "slots",
+            kind=RunKind.PRICING,
+            subject_id=day.version,
+            state=RunState.RUNNING,
+            queued_at=later(60),
+            started_at=later(60),
+            scope=RunScope.SLOTS,
+            steps=(
+                step(1, "1000", StepState.FAILED),
+                step(2, "1100", StepState.RUNNING),
+                step(3, "1200", StepState.PENDING),
+            ),
+        )
+    )
+
+    view = day.use_case.execute(day.version)
+
+    assert [(item.slot.time, item.state) for item in view.slots] == [
+        ("0800", "not_summarised"),
+        ("0900", "not_summarised"),
+        ("1000", "not_priced"),
+        ("1100", "running_again"),
+        ("1200", "waiting_again"),
+    ]
+
+
+def test_a_queued_run_of_the_slots_not_priced_reads_each_of_its_slots_waiting(day: Day) -> None:
+    day.day_run()
+    price_slot(day.rig, day.version, day.slot("0800"))
+    day.rig.runs.add(
+        make_run(
+            "slots",
+            kind=RunKind.PRICING,
+            subject_id=day.version,
+            state=RunState.QUEUED,
+            queued_at=later(60),
+            scope=RunScope.SLOTS,
+            steps=tuple(
+                RunStep(position=at, step=StepName.ROUTES, slot=day.slot(time))
+                for at, time in enumerate(TIMES[1:], start=1)
+            ),
+        )
+    )
+
+    view = day.use_case.execute(day.version)
+
+    assert [item.state for item in view.slots] == ["not_summarised"] + ["waiting_again"] * 4
+
+
 def test_a_slot_failure_comes_from_the_latest_run_that_touched_it(day: Day) -> None:
     def failed(position: int, time: str, reason: str) -> RunStep:
         return RunStep(

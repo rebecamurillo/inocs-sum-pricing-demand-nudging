@@ -681,10 +681,25 @@ describe('DayView · the action', () => {
     expect(
       compare.compareDocumentPosition(traveller) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(open.parentElement?.querySelectorAll('button')).toHaveLength(3);
+    // The foot ends with the version's pricing goals and run (L-2), at any slot.
+    const pricing = screen.getByRole('button', { name: 'Pricing goals and run' });
+    expect(
+      traveller.compareDocumentPosition(pricing) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(open.parentElement?.querySelectorAll('button')).toHaveLength(4);
 
     await user.click(open);
     expect(window.location.hash).toBe('#/lab/geneva-3km.v1/result/C?period=0800');
+  });
+
+  it('opens the pricing goals and run of this version, its L-2 route', async () => {
+    const user = userEvent.setup();
+    mount(SAMPLE_DAY);
+    await screen.findByRole('heading', { name: /^Results for full day/ });
+
+    await user.click(screen.getByRole('button', { name: 'Pricing goals and run' }));
+
+    expect(window.location.hash).toBe('#/lab/geneva-3km.v1/pricing/C');
   });
 
   it('opens the traveller view of this version at the selected slot', async () => {

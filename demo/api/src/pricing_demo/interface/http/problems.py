@@ -56,6 +56,7 @@ from pricing_demo.domain.errors import DomainError
 from pricing_demo.domain.failure_codes import UnknownFailureCode
 from pricing_demo.domain.pricing_rules import PricingRuleBroken
 from pricing_demo.domain.pricing_versions import (
+    AllSlotsPriced,
     AlreadyRun,
     DateNotOffered,
     DateNotServed,
@@ -190,6 +191,7 @@ DOMAIN_PROBLEMS: Mapping[type[DomainError], Problem] = {
         409, "date_not_served", "The trip planner does not serve the day run's date"
     ),
     SlotPriced: Problem(409, "slot_priced", "The slot is priced"),
+    AllSlotsPriced: Problem(409, "all_slots_priced", "Every slot of the pricing version is priced"),
     GraphChanged: Problem(
         409, "graph_changed", "The trip planner's graph is not the one the day run used"
     ),

@@ -8,6 +8,7 @@ import {
   NO_SOLUTION_AGAIN,
   NOT_COMPUTED_YET,
   OPEN_FULL_DAY,
+  PRICING_AND_RUN,
   REUSED,
   RUN_THIS_SLOT_AGAIN,
   STRIP_CAPTION,
@@ -32,9 +33,15 @@ import {
   runSlotAgainLabel,
   runStartedAt,
   runningAgainHeading,
+  runSlotsAgainLabel,
+  runSlotsAgainNote,
   runningFailedLine,
+  runningSlotsAgainHeading,
+  SLOTS_IN_TURN,
   slotFailureReason,
   slotHeading,
+  slotsStayOpenLine,
+  slotsToRunAgain,
   stayOpenLine,
   stepInWords,
   stepTimeText,
@@ -339,6 +346,60 @@ describe('the run lines', () => {
     expect(runLineDayReady('C', 12, 13)).toBe('✓ Version C: day ready · 12 of 13 slots');
     expect(runLineDay('C', 2, 4, '0900', 65, 1)).toBe(
       '● Version C · slot 2 of 4 · 09:00 · 1 min 5 s · 1 queued',
+    );
+  });
+});
+
+describe('the slots not priced, run again in one run', () => {
+  it('names the page of a version that was run', () => {
+    expect(PRICING_AND_RUN).toBe('Pricing goals and run');
+  });
+
+  it('takes every failed slot and every slot not run, in slot order', () => {
+    expect(slotsToRunAgain(slots('done', 'failed', 'not_run', 'failed'))).toEqual([
+      '0900',
+      '1000',
+      '1100',
+    ]);
+    expect(slotsToRunAgain(slots('done', 'running', 'waiting'))).toEqual([]);
+  });
+
+  it('says "failed" when every slot to run failed, "not priced" when one did not run', () => {
+    expect(runSlotsAgainLabel(slots('failed', 'done', 'failed', 'failed'))).toBe(
+      'Run the 3 failed slots again',
+    );
+    expect(runSlotsAgainLabel(slots('failed', 'not_run', 'done'))).toBe(
+      'Run the 2 slots not priced again',
+    );
+  });
+
+  it('notes the one run and its duration, the duration left out on a first run', () => {
+    expect(runSlotsAgainNote(3, 4020)).toBe(
+      'About 3 h 21 min · one run: the worker prices one slot at a time, in time order; the priced slots are kept.',
+    );
+    expect(runSlotsAgainNote(2, null)).toBe(
+      'one run: the worker prices one slot at a time, in time order; the priced slots are kept.',
+    );
+  });
+
+  it('heads the run with its slots, the running one and the time left for the running and waiting ones', () => {
+    expect(runningSlotsAgainHeading(slots('failed', 'running', 'waiting'), 600)).toBe(
+      'Running 08:00, 09:00 and 10:00 again · now 09:00 · about 20 min 0 s left',
+    );
+    expect(runningSlotsAgainHeading(slots('waiting', 'waiting'), null)).toBe(
+      'Running 08:00 and 09:00 again',
+    );
+    expect(runningSlotsAgainHeading(slots('running'), null)).toBe(
+      'Running 08:00 again · now 08:00',
+    );
+  });
+
+  it('states how the worker takes the slots and what the results for full day keep', () => {
+    expect(SLOTS_IN_TURN).toBe(
+      'The worker prices one slot at a time: the slots of this run start one after the other, in time order. A slot that fails leaves the others to run.',
+    );
+    expect(slotsStayOpenLine(2)).toBe(
+      'The results for full day stay open on the 2 priced slots; each slot of this run joins it once priced.',
     );
   });
 });

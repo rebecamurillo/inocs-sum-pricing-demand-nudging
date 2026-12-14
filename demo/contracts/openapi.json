@@ -5762,7 +5762,7 @@
                 "type": "null"
               }
             ],
-            "description": "`day` or `slot` for a pricing or simulation run; null for a build."
+            "description": "`day` or `slot` for a pricing or simulation run, `slots` for a pricing run of the slots not priced of an ended day; null for a build."
           },
           "server_time": {
             "format": "date-time",
@@ -5850,10 +5850,11 @@
         "type": "object"
       },
       "RunScope": {
-        "description": "What a pricing or simulation run covers: the version's whole day, or one slot of it.\nA build has none.",
+        "description": "What a pricing or simulation run covers: the version's whole day, one slot of it, or\nthe slots of an ended day that are not priced, run again together one after the other\n(`slots`, a pricing run only). A build has none.",
         "enum": [
           "day",
-          "slot"
+          "slot",
+          "slots"
         ],
         "title": "RunScope",
         "type": "string"
@@ -9589,6 +9590,96 @@
           }
         },
         "summary": "Queue a run of one slot of a version whose day run has ended",
+        "tags": [
+          "pricing-versions"
+        ]
+      }
+    },
+    "/api/v1/pricing-versions/{pricing_version_id}/unpriced-slots/runs": {
+      "post": {
+        "operationId": "runUnpricedSlots",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pricing_version_id",
+            "required": true,
+            "schema": {
+              "title": "Pricing Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunResource"
+                }
+              }
+            },
+            "description": "The run is queued (scope `slots`: the four steps of each slot not priced, in time order); the body is the run",
+            "headers": {
+              "Location": {
+                "description": "The run",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "No pricing version has this id"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "The first in this order: `no_day_run` (a draft, or no ended day run), `date_not_served` (the day run failed: the trip planner does not serve its date), `run_active` (`run_id` is the run), `all_slots_priced`, `graph_changed` (the trip planner's graph is not the one the day run used, or none is known)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "The request is not valid"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "`component_unavailable`: the worker has not reported the trip planner (before `graph_changed`), or a component a pricing run needs is not available; `reasons` names each"
+          }
+        },
+        "summary": "Queue one run of every slot not priced of a version whose day run has ended, the slots one after the other",
         "tags": [
           "pricing-versions"
         ]

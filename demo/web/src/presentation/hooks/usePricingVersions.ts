@@ -313,6 +313,8 @@ export function usePricingRunSync(run: Run | null) {
 
 /** The slot run's refusals after which the version, its slots and the runs are read again. */
 const SLOT_REFUSALS_READ_AGAIN: readonly string[] = ['slot_priced', 'run_active'];
+/** The refusals of a run of the slots not priced after which the version is read again. */
+const UNPRICED_REFUSALS_READ_AGAIN: readonly string[] = ['all_slots_priced', 'run_active'];
 
 /** The writes of the pricing form and of "+ New pricing version"; each refreshes what it changed. */
 export function usePricingActions() {
@@ -389,6 +391,21 @@ export function usePricingActions() {
     },
   });
 
+  /** Queues every slot not priced of a version in one run; read again as `runSlot` is. */
+  const runUnpriced = useMutation({
+    mutationFn: (id: string) => pricing.runUnpricedSlots(id),
+    onSuccess: async (result, id) => {
+      if (result.kind === 'refused' && !UNPRICED_REFUSALS_READ_AGAIN.includes(result.code)) return;
+      await Promise.all([
+        client.invalidateQueries({ queryKey: pricingVersionKey(id) }),
+        client.invalidateQueries({ queryKey: pricingSlotsKey(id) }),
+        client.invalidateQueries({ queryKey: pricingDayKey(id) }),
+        client.invalidateQueries({ queryKey: ['pricing-list'] }),
+        client.invalidateQueries({ queryKey: ACTIVE_RUNS_KEY }),
+      ]);
+    },
+  });
+
   const simulate = useMutation({
     mutationFn: (id: string) => simulatePricingVersion(gateways, id),
     onSuccess: async (result) => {
@@ -425,6 +442,7 @@ export function usePricingActions() {
     discard,
     run,
     runSlot,
+    runUnpriced,
     simulate,
     remove,
     /**

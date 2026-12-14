@@ -245,6 +245,60 @@ export function stayOpenLine(priced: number, slot: string): string {
   return `The results for full day stay open on the ${String(priced)} priced slots; ${slotTime(slot)} joins it when this run ends.`;
 }
 
+// ---- the slots not priced, run again in one run ---------------------------------------------
+
+/** The page of a version that was run: its goals and day as entered, and its run (L-2). */
+export const PRICING_AND_RUN = 'Pricing goals and run';
+
+/** The slots a run of the slots not priced runs again: failed, or not run because the run stopped. */
+export function slotsToRunAgain(slots: readonly SlotProgress[]): readonly string[] {
+  return slots
+    .filter((item) => item.state === 'failed' || item.state === 'not_run')
+    .map((item) => item.slot);
+}
+
+/** "Run the 3 failed slots again"; "Run the 3 slots not priced again" when one of them did not run. */
+export function runSlotsAgainLabel(slots: readonly SlotProgress[]): string {
+  const again = slots.filter((item) => item.state === 'failed' || item.state === 'not_run');
+  const n = String(again.length);
+  return again.every((item) => item.state === 'failed')
+    ? `Run the ${n} failed slots again`
+    : `Run the ${n} slots not priced again`;
+}
+
+/** The note beside "Run the {n} failed slots again": how the one worker runs them. */
+export function runSlotsAgainNote(n: number, lastSlotDurationS: number | null): string {
+  const about =
+    lastSlotDurationS === null ? '' : `About ${formatDuration(n * lastSlotDurationS)} · `;
+  return `${about}one run: the worker prices one slot at a time, in time order; the priced slots are kept.`;
+}
+
+const timeList = (slots: readonly string[]): string => {
+  const times = slots.map(slotTime);
+  if (times.length <= 1) return times.join('');
+  return `${times.slice(0, -1).join(', ')} and ${times[times.length - 1] ?? ''}`;
+};
+
+/** "Running 08:00 and 09:00 again · now 08:00 · about 2 h 14 min left": the time left is the running and waiting slots × the last duration. */
+export function runningSlotsAgainHeading(
+  runSlots: readonly SlotProgress[],
+  lastSlotDurationS: number | null,
+): string {
+  const tally = slotTally(runSlots);
+  const running = runSlots.find((item) => item.state === 'running');
+  const now = running === undefined ? '' : ` · now ${slotTime(running.slot)}`;
+  const left =
+    lastSlotDurationS === null ? null : (tally.running + tally.waiting) * lastSlotDurationS;
+  return `Running ${timeList(runSlots.map((item) => item.slot))} again${now}${leftPart(left)}`;
+}
+
+export const SLOTS_IN_TURN =
+  'The worker prices one slot at a time: the slots of this run start one after the other, in time order. A slot that fails leaves the others to run.';
+
+export function slotsStayOpenLine(priced: number): string {
+  return `The results for full day stay open on the ${String(priced)} priced slots; each slot of this run joins it once priced.`;
+}
+
 // ---- cancelling ---------------------------------------------------------------------------------
 
 export const CANCEL_DAY_RUN = 'Cancel the run…';

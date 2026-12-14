@@ -89,6 +89,12 @@ export interface PricingGateway {
   slots(id: string): Promise<PricingVersionSlots | null>;
   /** Queues a pricing run of one slot (`HHMM`) of a version whose day has ended. */
   runSlot(id: string, slot: string): Promise<PricingSlotRunQueued>;
+  /**
+   * Queues one run of every slot not priced of a version whose day has ended (scope `slots`):
+   * the worker prices them one after the other. Refused as a slot run is, with
+   * `all_slots_priced` in place of `slot_priced`.
+   */
+  runUnpricedSlots(id: string): Promise<PricingSlotRunQueued>;
   /** Seals the draft and queues its pricing run. */
   run(id: string): Promise<PricingRunQueued>;
   /** Queues a simulation run (no solve) of the version's stored result with the current rule. */

@@ -741,7 +741,8 @@ test.describe('S-3 · Results for full day', () => {
     await expect(panel).toHaveCount(0);
 
     // The card's actions: open the selected slot, Compare at it (its link is asserted in
-    // compare-versions.spec.ts), and the traveller view at it.
+    // compare-versions.spec.ts), the traveller view at it, and the version's pricing goals and
+    // run (asserted in regressions/pricing-page-after-results.spec.ts).
     const openSlot = main.getByRole('button', { name: 'Open 08:00 · results per time slot' });
     await expect(openSlot).toBeVisible();
     const compareAction = main.getByRole('button', { name: 'Compare versions →' });
@@ -756,6 +757,7 @@ test.describe('S-3 · Results for full day', () => {
       'Open 08:00 · results per time slot',
       'Compare versions →',
       'Open in the traveller view',
+      'Pricing goals and run',
     ]);
     await main.getByRole('button', { name: 'Open in the traveller view' }).click();
     await expect(page).toHaveURL(

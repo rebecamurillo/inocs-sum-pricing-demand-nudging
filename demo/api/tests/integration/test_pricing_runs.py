@@ -33,6 +33,7 @@ from pricing_demo.application.use_cases.run_pricing_slot import RunPricingSlot
 from pricing_demo.application.use_cases.run_pricing_step import PricingModelStepExecutor
 from pricing_demo.application.use_cases.run_pricing_version import RunPricingVersion
 from pricing_demo.application.use_cases.run_simulation_step import TravellerSimulationStepExecutor
+from pricing_demo.application.use_cases.run_unpriced_slots import RunUnpricedSlots
 from pricing_demo.application.use_cases.simulate_pricing_version import SimulatePricingVersion
 from pricing_demo.domain.build_plan import (
     BUILD_STEPS,
@@ -41,6 +42,7 @@ from pricing_demo.domain.build_plan import (
     graph_manifest_sha256,
     input_key,
 )
+from pricing_demo.domain.builds import RunActive
 from pricing_demo.domain.city_instances import (
     CityInstance,
     InstanceVersion,
@@ -51,6 +53,7 @@ from pricing_demo.domain.day_runs import cancel_scoped_run
 from pricing_demo.domain.derived_result import DERIVATION_VERSION
 from pricing_demo.domain.pricing_keys import KEPT_SOLVE_REASON
 from pricing_demo.domain.pricing_versions import (
+    AllSlotsPriced,
     AlreadyRun,
     DraftDay,
     DraftSlot,
@@ -61,6 +64,7 @@ from pricing_demo.domain.pricing_versions import (
 )
 from pricing_demo.domain.read_model import HubRow, RoutePairRow
 from pricing_demo.domain.runs import Run, RunKind, RunScope, RunState, RunStep, StepName, StepState
+from pricing_demo.domain.slot_states import day_run_of
 from pricing_demo.domain.system_status import ComponentName, ComponentStatus, SystemStatus
 from pricing_demo.domain.traveller_simulation import SimulationRule
 from pricing_demo.infrastructure.artifact_store.local import LocalArtifactStore
@@ -1107,6 +1111,54 @@ def claim(run: Run) -> Run:
             for item in run.steps
         ),
     )
+
+
+def test_the_slots_not_priced_run_again_in_one_run_of_scope_slots_on_postgres(rig: Rig) -> None:
+    version, day_run = a_day_with_a_failed_slot(rig)
+    rig.settings.set_pricing_model(None)
+    run_unpriced = RunUnpricedSlots(
+        rig.pricing,
+        PostgresBuildSources(rig.engine),
+        PostgresComponentReports(rig.engine),
+        all_available,
+        UuidV7Source(),
+        rig.clock,
+    )
+
+    queued = run_unpriced.execute(version)
+
+    stored = rig.stored(queued.id)
+    assert (stored.scope, stored.slot) == (RunScope.SLOTS, None)
+    assert {item.slot for item in stored.steps} == {f"{version}.0930"}
+    with pytest.raises(RunActive):
+        run_unpriced.execute(version)
+    assert rig.process.execute() is True
+    assert rig.stored(queued.id).state is RunState.SUCCEEDED
+    assert rig.pricing.priced_slots(version) == frozenset({f"{version}.{SLOT}", f"{version}.0930"})
+    runs = rig.pricing.pricing_runs(version)
+    assert day_run_of(runs) == rig.stored(day_run.id)
+    with pytest.raises(AllSlotsPriced):
+        run_unpriced.execute(version)
+
+
+def test_the_runs_check_takes_the_scope_slots_for_a_pricing_run_only(rig: Rig) -> None:
+    version = rig.version()
+    statement = text(
+        "INSERT INTO runs (id, kind, pricing_version_id, state, queued_at, scope, slot_id) "
+        "VALUES (:id, :kind, :version, 'succeeded', now(), 'slots', :slot)"
+    )
+    with rig.engine.begin() as connection:
+        connection.execute(
+            statement, {"id": "pricing", "kind": "pricing", "version": version, "slot": None}
+        )
+    for run_id, kind, slot in (
+        ("simulation", "simulation", None),
+        ("with-slot", "pricing", f"{version}.{SLOT}"),
+    ):
+        with pytest.raises(IntegrityError), rig.engine.begin() as connection:
+            connection.execute(
+                statement, {"id": run_id, "kind": kind, "version": version, "slot": slot}
+            )
 
 
 @pytest.mark.parametrize(

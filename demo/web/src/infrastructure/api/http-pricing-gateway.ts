@@ -813,6 +813,14 @@ export class HttpPricingGateway implements PricingGateway {
     return { ...queued, runId: problemOf(answer.body)?.run_id ?? null };
   }
 
+  async runUnpricedSlots(id: string): Promise<PricingSlotRunQueued> {
+    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/unpriced-slots/runs`;
+    const answer = await this.call('POST', path, undefined);
+    const queued = this.queued(answer, path);
+    if (queued.kind === 'queued') return queued;
+    return { ...queued, runId: problemOf(answer.body)?.run_id ?? null };
+  }
+
   async simulate(id: string): Promise<PricingSimulationQueued> {
     const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/simulations`;
     const answer = this.queued(await this.call('POST', path, undefined), path);

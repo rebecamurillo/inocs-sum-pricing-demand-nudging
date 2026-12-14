@@ -57,6 +57,7 @@ from pricing_demo.application.use_cases.quote_trip import QuoteTrip
 from pricing_demo.application.use_cases.quote_trip_day import QuoteTripDay
 from pricing_demo.application.use_cases.run_pricing_slot import RunPricingSlot
 from pricing_demo.application.use_cases.run_pricing_version import RunPricingVersion
+from pricing_demo.application.use_cases.run_unpriced_slots import RunUnpricedSlots
 from pricing_demo.application.use_cases.simulate_pricing_version import SimulatePricingVersion
 from pricing_demo.application.use_cases.update_instance_version import UpdateInstanceVersion
 from pricing_demo.application.use_cases.update_pricing_version import UpdatePricingVersion
@@ -319,6 +320,14 @@ def create_application(settings: Settings) -> FastAPI:
                 ListHubResults(lookup, artifacts, read_model),
                 ListPricingVersionSlots(pricing_versions, solves),
                 RunPricingSlot(
+                    pricing_versions,
+                    PostgresBuildSources(engine),
+                    PostgresComponentReports(engine),
+                    get_system_status.execute,
+                    UuidV7Source(),
+                    clock,
+                ),
+                RunUnpricedSlots(
                     pricing_versions,
                     PostgresBuildSources(engine),
                     PostgresComponentReports(engine),

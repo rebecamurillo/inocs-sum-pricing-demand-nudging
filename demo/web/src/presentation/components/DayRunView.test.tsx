@@ -1,6 +1,6 @@
 import { emptyTrips } from '../../application/ports/fake-trip-gateway';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeCityInstances, sampleMenu } from '../../application/ports/fake-city-instance-gateway';
@@ -16,6 +16,7 @@ import {
   sampleDayRun,
   sampleDaySimulationRun,
   sampleSlotRerun,
+  sampleSlotsRerun,
   type SampleSlot,
 } from '../../application/ports/fake-run-gateway';
 import type { Gateways } from '../../application/ports/gateways';
@@ -76,6 +77,7 @@ function mount(options: {
   runs: Run[];
   slots: PricingVersionSlots;
   lastSlotDurationS?: number | null;
+  unpricedRunRefusal?: Omit<Extract<PricingSlotRunQueued, { kind: 'refused' }>, 'kind'>;
   slotRunRefusals?: Readonly<
     Record<string, Omit<Extract<PricingSlotRunQueued, { kind: 'refused' }>, 'kind'>>
   >;
@@ -90,6 +92,9 @@ function mount(options: {
       ...(options.slotRunRefusals === undefined
         ? {}
         : { slotRunRefusals: options.slotRunRefusals }),
+      ...(options.unpricedRunRefusal === undefined
+        ? {}
+        : { unpricedRunRefusal: options.unpricedRunRefusal }),
     },
   );
   const onNavigate = options.onNavigate ?? vi.fn();
@@ -896,5 +901,236 @@ describe('DayRunView failed or cancelled with a slot re-run as the latest run (r
     expect(screen.queryByText(/Run cancelled during Routes/)).not.toBeInTheDocument();
     expect(screen.getByText('08:30 failed: the run stopped.')).toBeVisible();
     expectTheDaysStripAndNoDayRunAgain();
+  });
+});
+
+describe('DayRunView · the run parameters, read only', () => {
+  it('shows the day, the goals and each slot level as entered, with nothing to edit, in every state', async () => {
+    const ended = sampleDayRun(
+      [
+        { slot: '0830', state: 'done' },
+        { slot: '0930', state: 'failed', failure: solverFailure },
+        { slot: '1030', state: 'done' },
+      ],
+      { state: 'succeeded', finishedAt: AT },
+    );
+    const version = versionA({
+      state: 'result',
+      slotsPriced: 2,
+      goals: { ...sampleDayPricing().goals, ridership_weight: 6 },
+    });
+    mount({ version, runs: [ended], slots: slotsOf(version, ended) });
+
+    const parameters = await screen.findByRole('group', { name: 'Run parameters' });
+    expect(parameters).toHaveAttribute('open');
+    const box = within(parameters);
+    expect(box.getByText('This version was run. Its goals cannot change.')).toBeVisible();
+    expect(box.getByText('Date').nextElementSibling).toHaveTextContent('Mon 10 Mar 2025');
+    expect(box.getByText('Every').nextElementSibling).toHaveTextContent('1 h');
+    expect(box.getByText('Ridership').nextElementSibling).toHaveTextContent('6.0');
+    expect(box.getByText('Lowest price of a ride').nextElementSibling).toHaveTextContent('CHF');
+    expect(
+      within(box.getByRole('list', { name: /^Demand level of each slot/ }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['08:30 · 100%', '09:30 · 100%', '10:30 · 100%']);
+    for (const role of ['textbox', 'spinbutton', 'combobox', 'slider'] as const) {
+      expect(box.queryByRole(role)).not.toBeInTheDocument();
+    }
+    expect(box.queryByRole('button')).not.toBeInTheDocument();
+    // The run's progress comes after the parameters.
+    const strip = screen.getByRole('list', { name: 'Time slots of the day' });
+    expect(
+      parameters.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('shows them while the day runs', async () => {
+    const run = sampleDayRun([
+      { slot: '0830', state: 'done' },
+      { slot: '0930', state: 'running' },
+      { slot: '1030', state: 'waiting' },
+    ]);
+    const version = versionA({ state: 'running', slotsEnded: 1, slotsPriced: 1 });
+    mount({ version, runs: [run], slots: slotsOf(version, run) });
+
+    expect(await screen.findByRole('group', { name: 'Run parameters' })).toBeVisible();
+  });
+});
+
+describe('DayRunView · the slots not priced, run again in one run', () => {
+  const failedDay = sampleDayRun(
+    [
+      { slot: '0830', state: 'failed', failure: solverFailure },
+      { slot: '0930', state: 'failed', failure: solverFailure },
+      { slot: '1030', state: 'failed', failure: solverFailure },
+    ],
+    { state: 'failed', finishedAt: AT },
+  );
+  const endedDay = sampleDayRun(
+    [
+      { slot: '0830', state: 'done' },
+      { slot: '0930', state: 'failed', failure: solverFailure },
+      { slot: '1030', state: 'not_run' },
+    ],
+    { state: 'succeeded', finishedAt: AT },
+  );
+
+  it('offers "Run the 3 failed slots again" on a failed day and queues them in one run', async () => {
+    const user = userEvent.setup();
+    const version = versionA({ state: 'failed', slotsPriced: 0 });
+    const { pricing } = mount({ version, runs: [failedDay], slots: slotsOf(version, failedDay) });
+
+    const button = await screen.findByRole('button', { name: 'Run the 3 failed slots again' });
+    expect(
+      screen.getByText(
+        'About 3 h 21 min · one run: the worker prices one slot at a time, in time order; the priced slots are kept.',
+      ),
+    ).toBeVisible();
+    expect(screen.getAllByRole('button', { name: 'Run this slot again' })).toHaveLength(3);
+
+    await user.click(button);
+
+    await waitFor(() => {
+      expect(pricing.unpricedRuns()).toEqual([version.id]);
+    });
+  });
+
+  it('names the slots not priced when one did not run, on an ended day', async () => {
+    const user = userEvent.setup();
+    const version = versionA({ state: 'result', slotsPriced: 1 });
+    const { pricing } = mount({ version, runs: [endedDay], slots: slotsOf(version, endedDay) });
+
+    const button = await screen.findByRole('button', { name: 'Run the 2 slots not priced again' });
+    // The earliest slot not priced keeps its own button beside it.
+    expect(screen.getByRole('button', { name: 'Run 09:30 again' })).toBeVisible();
+    await user.click(button);
+
+    await waitFor(() => {
+      expect(pricing.unpricedRuns()).toEqual([version.id]);
+    });
+  });
+
+  it('offers no run of all slots with one slot not priced, nor on a migrated version', async () => {
+    const one = sampleDayRun(
+      [
+        { slot: '0830', state: 'done' },
+        { slot: '0930', state: 'failed', failure: solverFailure },
+        { slot: '1030', state: 'done' },
+      ],
+      { state: 'succeeded', finishedAt: AT },
+    );
+    const version = versionA({ state: 'result', slotsPriced: 2 });
+    mount({ version, runs: [one], slots: slotsOf(version, one) });
+
+    expect(await screen.findByRole('button', { name: 'Run 09:30 again' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Run the \d+ / })).not.toBeInTheDocument();
+    cleanup();
+
+    const migrated = versionA({ state: 'failed', slotsPriced: 0, origin: 'one_period' });
+    mount({ version: migrated, runs: [failedDay], slots: slotsOf(migrated, failedDay) });
+    expect(await screen.findByRole('button', { name: 'Duplicate' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Run the \d+ / })).not.toBeInTheDocument();
+  });
+
+  it("keeps a refusal's detail beside the button, and the line of a changed graph", async () => {
+    const user = userEvent.setup();
+    const version = versionA({ state: 'failed', slotsPriced: 0 });
+    mount({
+      version,
+      runs: [failedDay],
+      slots: slotsOf(version, failedDay),
+      unpricedRunRefusal: {
+        code: 'graph_changed',
+        detail: "The trip planner's graph is not the one the day run used",
+        runId: null,
+      },
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Run the 3 failed slots again' }));
+
+    expect(
+      await screen.findByText(
+        "The trip planner's graph changed since this day ran: run the day again as a new version.",
+      ),
+    ).toBeVisible();
+  });
+
+  it('shows the run of the slots: the running slot, the waiting ones, a failed one, the priced ones kept', async () => {
+    const run = sampleSlotsRerun(
+      [
+        { slot: '0930', state: 'failed', failure: solverFailure },
+        { slot: '1030', state: 'running', step: 'pricing_model' },
+      ],
+      'running',
+    );
+    const version = versionA({
+      state: 'result',
+      slotsPriced: 1,
+      runId: run.id,
+      dayRunId: endedDay.id,
+    });
+    const day = slotsOf(version, endedDay);
+    const slots: PricingVersionSlots = {
+      ...day,
+      slots: day.slots.map((item) =>
+        item.slot === '0930'
+          ? { ...item, state: 'failed', runId: run.id, failure: solverFailure }
+          : item.slot === '1030'
+            ? { ...item, state: 'running', currentStep: 'pricing_model', runId: run.id }
+            : item,
+      ),
+    };
+    mount({ version, runs: [endedDay, run], slots });
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Running 09:30 and 10:30 again · now 10:30 · about 1 h 07 min left',
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        'The worker prices one slot at a time: the slots of this run start one after the other, in time order. A slot that fails leaves the others to run.',
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        'The results for full day stay open on the 1 priced slots; each slot of this run joins it once priced.',
+      ),
+    ).toBeVisible();
+    expect(cell('08:30').getByText('1.20')).toBeVisible();
+    expect(cell('09:30').getByText('✕ failed')).toBeVisible();
+    expect(cell('10:30').getByText('● running')).toBeVisible();
+    expect(screen.getByText('09:30 failed: the pricing model found no solution.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Cancel the run…' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Run this slot again' })).not.toBeInTheDocument();
+  });
+
+  it('shows each slot of a queued run of the slots waiting', async () => {
+    const run = sampleSlotsRerun(
+      [
+        { slot: '0930', state: 'waiting' },
+        { slot: '1030', state: 'waiting' },
+      ],
+      'queued',
+    );
+    const version = versionA({
+      state: 'result',
+      slotsPriced: 1,
+      runId: run.id,
+      dayRunId: endedDay.id,
+    });
+    const day = slotsOf(version, endedDay);
+    const slots: PricingVersionSlots = {
+      ...day,
+      slots: day.slots.map((item) =>
+        item.slot === '0830' ? item : { ...item, state: 'waiting', failure: null, runId: run.id },
+      ),
+    };
+    mount({ version, runs: [endedDay, run], slots });
+
+    expect(await screen.findByText(/each slot of this run joins it once priced/)).toBeVisible();
+    expect(cell('09:30').getByText('○ waiting')).toBeVisible();
+    expect(cell('10:30').getByText('○ waiting')).toBeVisible();
   });
 });

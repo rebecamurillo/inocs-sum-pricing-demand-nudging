@@ -350,6 +350,41 @@ describe('HttpPricingGateway', () => {
     });
   });
 
+  it('posts the run of the slots not priced, or reports its refusal with the code, the detail and the run', async () => {
+    const queued = answering(202, { id: 'run-12' });
+    expect(await new HttpPricingGateway(queued).runUnpricedSlots('x.v1.B')).toEqual({
+      kind: 'queued',
+      runId: 'run-12',
+    });
+    const [path, init] = queued.mock.calls[0] ?? [];
+    expect(path).toBe('/api/v1/pricing-versions/x.v1.B/unpriced-slots/runs');
+    expect(init?.method).toBe('POST');
+
+    const refused = answering(409, {
+      code: 'all_slots_priced',
+      title: 'No',
+      detail: 'Every slot is priced.',
+    });
+    expect(await new HttpPricingGateway(refused).runUnpricedSlots('x.v1.B')).toEqual({
+      kind: 'refused',
+      code: 'all_slots_priced',
+      detail: 'Every slot is priced.',
+      runId: null,
+    });
+    const active = answering(409, {
+      code: 'run_active',
+      title: 'No',
+      detail: 'The version has a queued or running run.',
+      run_id: 'run-sim-1',
+    });
+    expect(await new HttpPricingGateway(active).runUnpricedSlots('x.v1.B')).toEqual({
+      kind: 'refused',
+      code: 'run_active',
+      detail: 'The version has a queued or running run.',
+      runId: 'run-sim-1',
+    });
+  });
+
   it("carries each 409 refusal of the run with the problem's code beside its detail", async () => {
     for (const code of [
       'rule_broken',

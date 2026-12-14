@@ -3,6 +3,7 @@ from pricing_demo.domain.day_runs import (
     RUN_STOPPED_REASON,
     STOPPED,
     cancel_scoped_run,
+    not_priced,
     plan_day_run,
 )
 from pricing_demo.domain.pricing_versions import Slot
@@ -18,6 +19,7 @@ from pricing_demo.domain.runs import (
 )
 from pricing_demo.domain.slot_states import (
     SlotSimulation,
+    again_state,
     day_run_of,
     is_priced,
     merged_slot_state,
@@ -394,3 +396,69 @@ def test_a_day_run_cancelled_after_a_slot_ended_priced_that_slot() -> None:
     assert cancelled.state is RunState.CANCELLED
     assert priced_by(S0900, [cancelled]) == cancelled
     assert priced_by(S1000, [cancelled]) is None
+
+
+def test_the_slots_run_again_are_every_slot_not_priced_in_time_order() -> None:
+    slots = _slots("1000", "0800", "0900")
+
+    assert [item.time for item in not_priced(slots, frozenset({S0900}))] == ["0800", "1000"]
+    assert not_priced(slots, frozenset(item.id for item in slots)) == ()
+
+
+def _slots_run(state: RunState, steps: tuple[RunStep, ...]) -> Run:
+    return make_run(
+        "slots",
+        kind=RunKind.PRICING,
+        subject_id=VERSION,
+        state=state,
+        queued_at=later(60),
+        started_at=None if state is RunState.QUEUED else later(60),
+        scope=RunScope.SLOTS,
+        steps=steps,
+    )
+
+
+def test_a_slot_of_a_queued_run_of_slots_is_waiting_and_a_slot_it_did_not_plan_is_none() -> None:
+    run = _slots_run(RunState.QUEUED, plan_day_run(_slots("0900", "1000")))
+
+    assert again_state(S0900, [run]) == "waiting"
+    assert again_state(S1000, [run]) == "waiting"
+    assert again_state(f"{VERSION}.0800", [run]) is None
+
+
+def test_a_running_run_of_slots_reads_each_slot_running_waiting_or_ended() -> None:
+    planned = plan_day_run(_slots("0800", "0900", "1000"))
+    steps = _with(planned, f"{VERSION}.0800", StepState.FAILED, code="solver_no_solution")
+    steps = _with(steps, S0900, StepState.DONE, StepState.RUNNING)
+    run = _slots_run(RunState.RUNNING, steps)
+
+    assert again_state(f"{VERSION}.0800", [run]) is None
+    assert again_state(S0900, [run]) == "running"
+    assert again_state(S1000, [run]) == "waiting"
+
+
+def test_an_ended_run_of_slots_reads_no_slot_again() -> None:
+    run = _slots_run(RunState.SUCCEEDED, plan_day_run(_slots("0900")))
+
+    assert again_state(S0900, [run]) is None
+
+
+def test_a_run_of_one_slot_reads_its_slot_from_its_own_state() -> None:
+    def slot_run(state: RunState) -> Run:
+        return make_run(
+            "slot",
+            kind=RunKind.PRICING,
+            subject_id=VERSION,
+            state=state,
+            scope=RunScope.SLOT,
+            slot=S0900,
+            steps=plan_day_run(_slots("0900")),
+        )
+
+    assert again_state(S0900, [slot_run(RunState.QUEUED)]) == "waiting"
+    assert again_state(S0900, [slot_run(RunState.RUNNING)]) == "running"
+    assert again_state(S1000, [slot_run(RunState.RUNNING)]) is None
+    # A day run never runs a slot again.
+    assert (
+        again_state(S0900, [make_run("day", kind=RunKind.PRICING, state=RunState.RUNNING)]) is None
+    )

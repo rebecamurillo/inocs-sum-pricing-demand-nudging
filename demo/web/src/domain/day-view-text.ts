@@ -52,6 +52,31 @@ export function resultBreadcrumb(
   return `${pricingBreadcrumb(instanceName, number, versionName)} › ${RESULT_VIEW_TITLE}`;
 }
 
+/** A crumb whose version name links to the version's L-2: the text before, the name, the text after. */
+export interface LinkedCrumb {
+  readonly before: string;
+  readonly name: string;
+  readonly after: string;
+}
+
+/**
+ * The crumb of Results for full day (`day`) or Results per time slot (`result`) in three parts;
+ * together they read as `dayBreadcrumb` or `resultBreadcrumb`, and the name opens the version's
+ * pricing goals and run.
+ */
+export function linkedBreadcrumb(
+  instanceName: string,
+  number: number,
+  versionName: string,
+  view: 'day' | 'result',
+): LinkedCrumb {
+  return {
+    before: pricingBreadcrumb(instanceName, number, ''),
+    name: versionName,
+    after: ` › ${view === 'day' ? DAY_VIEW_TITLE : RESULT_VIEW_TITLE}`,
+  };
+}
+
 /** A slot priced by the model, with or without a current summary. */
 const isPriced = (item: Pick<DaySlot, 'state'>) =>
   item.state === 'summarised' || item.state === 'not_summarised';

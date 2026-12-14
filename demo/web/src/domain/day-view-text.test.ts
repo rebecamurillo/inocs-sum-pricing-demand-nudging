@@ -36,6 +36,8 @@ import {
   dayAgainstFlatRows,
   dayAgainstFlatSource,
   dayBreadcrumb,
+  linkedBreadcrumb,
+  resultBreadcrumb,
   dayFlatBarText,
   dayModeCounts,
   dayModalSource,
@@ -253,6 +255,17 @@ describe('the head of Results for full day', () => {
     );
     expect(dayBreadcrumb('Geneva 3 km', 1, 'Day, incentive')).toBe(
       `${pricingBreadcrumb('Geneva 3 km', 1, 'Day, incentive')} › Results for full day`,
+    );
+  });
+
+  it('splits the day and result crumbs around the version name, which links to its pricing goals and run', () => {
+    const join = (parts: { before: string; name: string; after: string }) =>
+      `${parts.before}${parts.name}${parts.after}`;
+    const day = linkedBreadcrumb('Geneva 3 km', 1, 'Day, incentive', 'day');
+    expect(day.name).toBe('Day, incentive');
+    expect(join(day)).toBe(dayBreadcrumb('Geneva 3 km', 1, 'Day, incentive'));
+    expect(join(linkedBreadcrumb('Geneva 3 km', 1, 'Version D', 'result'))).toBe(
+      resultBreadcrumb('Geneva 3 km', 1, 'Version D'),
     );
   });
 
