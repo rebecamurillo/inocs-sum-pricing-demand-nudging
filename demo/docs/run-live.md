@@ -190,14 +190,24 @@ public-transport trip, and a pair without a car route (61 in the 1 km run, aroun
 | OpenTripPlanner stops at start, or is killed | less Docker memory than `OTP_HEAP`: lower it in `.env` |
 | `make otp-graph` refuses another timetable | a second `*gtfs*.zip` is in `otp/data/`: move it elsewhere |
 | A built instance has no bike option | OpenTripPlanner has no stations: run `make otp-graph`, then `docker compose --profile otp restart otp`, and build again |
-| The trip planner's report says `bike_feed` `live` | the graph was built before the frozen bike feed: run `make otp-graph` once, then `docker compose --profile otp restart otp` |
+| The system status reads the trip planner `limited`, or the date field says the graph reads the live bike feed | the graph was built before the frozen bike feed: run `make otp-graph` once, then `docker compose --profile otp restart otp`, then reload the page after the worker's next report (30 s) |
+| The date field says the graph was built from another timetable | it was built from another data set: `make otp-graph DATASET=<the instance's data set>`, then `docker compose --profile otp restart otp`, then reload |
+| The date field says the graph has no manifest or no service window, or the service dates are not stored | `make otp-graph DATASET=<the instance's data set>`, `docker compose --profile otp restart otp`, then restart the worker (Ctrl-C and `make dev` again; under `make up`, `docker compose restart worker`), which stores the service dates at its start; then reload |
+| The date field says the trip planner does not answer | `docker compose --profile otp up --detach otp` (it needs `otp/data/graph.obj`), and `make worker` when no worker runs; then reload |
 | A build failed | **Run again from …** keeps the steps that are done |
 | A failure says the machine may be out of memory, signal 15 | the same message appears when somebody stopped the app during the run |
 | The map has no streets | `make basemap` was not run for the current data set |
 
-Do not run `make otp-graph` during a build. Run it once after the change to the frozen bike feed:
-the manifest then names the frozen feed and its hash, the routes key changes and the next build
-routes every pair again, once. Running it later with other data does the same.
+When the dates cannot be offered, the date field of a pricing version shows the cause and, under
+it, "How to fix": the same steps, numbered, each command with a Copy button.
+
+Do not run `make otp-graph`, or restart the trip planner, while a pricing run is running: a slot
+still to run fails on a new graph (`graph_changed`) or on a trip planner that does not answer.
+Run it once after the change to the frozen bike feed: the manifest then names the frozen feed and
+its hash, the routes key changes and the next pricing run asks the trip planner for every hub
+pair's routes again, once. Running it later with other data does the same. `make otp-graph`
+writes the new graph; the running trip planner serves the graph it loaded until
+`docker compose --profile otp restart otp`.
 
 ## Where things are kept
 

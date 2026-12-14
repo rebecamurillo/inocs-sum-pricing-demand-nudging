@@ -65,9 +65,12 @@ the stations snapshot and the time. The same snapshot always gives the same file
 The router configuration and the feed's hash (`gbfs_feed_sha256`) are part of the manifest, so
 routes built with another feed, or with none, are not reused. A graph built before the frozen
 feed read the provider's live feed: run `make otp-graph` once after this change, then restart OTP
-when it is already running (`docker compose --profile otp restart otp`). The worker's trip-planner
-report says which feed the served graph names: `bike_feed` is `frozen`, `live` (a manifest that
-does not name the frozen feed) or null (no manifest). To check that it has the stations:
+when it is already running (`docker compose --profile otp restart otp`): until then it serves
+the graph it loaded. The worker's trip-planner report says which feed the served graph names:
+`bike_feed` is `frozen`, `live` (a manifest that does not name the frozen feed) or null (no
+manifest). With `live` or null, `GET /api/v1/system-status` reads the trip planner `limited`
+with that fix as its reason, and a pricing version's date field shows the same steps under
+"How to fix". To check that it has the stations:
 
 ```sh
 curl -s -X POST http://localhost:8080/otp/gtfs/v1 \

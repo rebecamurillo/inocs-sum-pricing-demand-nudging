@@ -110,7 +110,7 @@ e2e/
   Tests do not depend on each other's order.
 - **The test-control API** (`/api/test-control/…`) exists only when the API runs with the
   fake adapters. It resets stored data and sets what the fakes answer (a component
-  unavailable or, for the solver, limited; a run that fails at a named step, a build step, a
+  unavailable or, for the solver and the trip planner, limited; a run that fails at a named step, a build step, a
   slot's routes or travellers step or `pricing_model` (`fail_at {step, code, slot}`, `code` one
   of the eleven step failure codes of `domain/failure_codes.py`: `trip_planner_unreachable`,
   `no_public_transport`, `timetable_mismatch`, `instance_unbalanced`, `solver_size_limited`,
@@ -143,9 +143,9 @@ e2e/
   emptied by the reset). `PUT
   /api/test-control/trip-planner-graph` with `{bike_feed: "frozen" | "live", timetable:
   "matching" | "other"}` (an omitted field takes the first value) sets what the worker's fake
-  graph fingerprints report at their next report: a router config that reads a live bike feed,
-  a timetable hash no data set has (`setTripPlannerGraph`); the reset restores `frozen` and
-  `matching` by leaving the key out. The fake data set (`POST /api/test-control/city-datasets`)
+  graph fingerprints report at their next report: a router config that reads a live bike feed
+  (the status then reads the trip planner `limited`), a timetable hash no data set has
+  (`setTripPlannerGraph`); the reset restores `frozen` and `matching` by leaving the key out. The fake data set (`POST /api/test-control/city-datasets`)
   has every date from 2024-12-01 to 2025-12-31 as its service dates, and the fake manifest's
   window is 2024-12-15 to 2025-12-13, so the dates route offers the window's dates only. An
   architecture test asserts it is not mounted with the real adapters. It is the only test

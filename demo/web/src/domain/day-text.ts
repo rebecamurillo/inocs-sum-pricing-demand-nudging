@@ -40,23 +40,100 @@ export function noDatesText(window: ServiceDates['window']): string {
   return `No date with service in the trip planner's window (${windowDate(window.start)} to ${windowDate(window.end)}).`;
 }
 
-const DATES_REFUSALS: Readonly<Record<string, string>> = {
-  trip_planner_unavailable:
-    'The trip planner is not answering: dates cannot be offered. Start it, then reload.',
-  dates_unavailable:
-    "The trip planner's graph or this city data's timetable is not ready: dates cannot be offered. Rebuild its graph (make otp-graph) or restart the worker, then reload.",
-  timetable_mismatch:
-    'The trip planner runs another timetable than this city data: dates cannot be offered. Rebuild its graph (make otp-graph), then reload.',
-  bike_feed_live:
-    'The trip planner reads the live bike feed: dates cannot be offered. Rebuild its graph (make otp-graph), then reload.',
+// ---- the dates refused, and how to fix it ----------------------------------------------------
+
+/** One step of a fix: what to do, and the command to type for it (from `demo/`) when it has one. */
+export interface FixStep {
+  readonly text: string;
+  readonly command: string | null;
+}
+
+/** Why the dates cannot be offered, and the steps after which they can (docs/run-live.md). */
+export interface DatesRefusal {
+  /** One sentence, shown under the date field. */
+  readonly cause: string;
+  /** In order; empty when no fix is known. */
+  readonly steps: readonly FixStep[];
+  /** What to know before the steps; null when nothing. */
+  readonly note: string | null;
+}
+
+export const HOW_TO_FIX = 'How to fix';
+export const COMMANDS_FROM = 'Run the commands from the demo/ folder.';
+export const COPY_LABEL = 'Copy';
+export const COPIED_LABEL = 'Copied';
+export const NOT_COPIED_LABEL = 'Not copied: the browser refused it';
+
+// `make otp-graph` writes the new graph and its manifest; the running trip planner keeps serving
+// the graph it loaded until it is restarted. The worker reports the manifest the API reads.
+const graphSteps = (datasetId: string): FixStep[] => [
+  {
+    text: "Rebuild the trip planner's graph from this city data:",
+    command: `make otp-graph DATASET=${datasetId}`,
+  },
+  {
+    text: 'Restart the trip planner, so that it serves the new graph:',
+    command: 'docker compose --profile otp restart otp',
+  },
+];
+const RELOAD_STEP: FixStep = {
+  text: "Reload this page after the worker's next report (every 30 s by default).",
+  command: null,
+};
+// A day run records the graph's hash at its start: a slot step on another graph fails
+// `graph_changed`. The routes key holds the manifest, so no stored routes are reused after it.
+const GRAPH_NOTE =
+  'Do it while no pricing run is running: a slot still to run fails on a new graph or a restarting trip planner. The next run then asks the trip planner for the routes of every hub pair again, once.';
+
+const DATES_REFUSALS: Readonly<Record<string, (datasetId: string) => DatesRefusal>> = {
+  trip_planner_unavailable: () => ({
+    cause: 'The trip planner does not answer, or no worker reports it: dates cannot be offered.',
+    steps: [
+      {
+        text: 'Start the trip planner. It needs otp/data/graph.obj, which make otp-graph builds.',
+        command: 'docker compose --profile otp up --detach otp',
+      },
+      { text: 'If no worker runs, start one on this machine:', command: 'make worker' },
+      RELOAD_STEP,
+    ],
+    note: null,
+  }),
+  dates_unavailable: (datasetId) => ({
+    cause:
+      "The trip planner's graph has no manifest or no service window, or this city data's service dates are not stored yet: dates cannot be offered.",
+    steps: [
+      ...graphSteps(datasetId),
+      {
+        text: 'Restart the worker, which stores the service dates of every city data set when it starts: under make dev, stop it with Ctrl-C and run make dev again; under make up, run:',
+        command: 'docker compose restart worker',
+      },
+      RELOAD_STEP,
+    ],
+    note: GRAPH_NOTE,
+  }),
+  timetable_mismatch: (datasetId) => ({
+    cause:
+      "The trip planner's graph was built from another timetable than this city data's: dates cannot be offered.",
+    steps: [...graphSteps(datasetId), RELOAD_STEP],
+    note: GRAPH_NOTE,
+  }),
+  bike_feed_live: (datasetId) => ({
+    cause:
+      "The trip planner's graph was built before the frozen bike feed and reads the live one: dates cannot be offered.",
+    steps: [...graphSteps(datasetId), RELOAD_STEP],
+    note: GRAPH_NOTE,
+  }),
 };
 
 /** The 409 codes for which the dates cannot be offered. */
 export const DATES_REFUSAL_CODES: ReadonlySet<string> = new Set(Object.keys(DATES_REFUSALS));
 
-/** Why the date field is disabled, for a 409 code of the dates read or of a date's `PATCH`. */
-export function datesRefusal(code: string): string | null {
-  return DATES_REFUSALS[code] ?? null;
+/**
+ * Why the date field is disabled and how to fix it, for a 409 code of the dates read, of a date's
+ * `PATCH` or of the run; `datasetId` is the city data set of the instance version.
+ */
+export function datesRefusal(code: string, datasetId: string): DatesRefusal | null {
+  return DATES_REFUSALS[code]?.(datasetId) ?? null;
 }
 
 // ---- from, to, every --------------------------------------------------------------------------

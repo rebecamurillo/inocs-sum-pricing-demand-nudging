@@ -1,7 +1,13 @@
 import { useRef, useState } from 'react';
 import { ApiProblemError } from '../../application/errors';
 import type { InstanceVersion } from '../../domain/city-instance';
-import { AC14_SENTENCE, DATES_REFUSAL_CODES, datesRefusal, runLabel } from '../../domain/day-text';
+import {
+  AC14_SENTENCE,
+  DATES_REFUSAL_CODES,
+  datesRefusal,
+  runLabel,
+  type DatesRefusal,
+} from '../../domain/day-text';
 import { draftSaved } from '../../domain/draft-text';
 import { versionTag } from '../../domain/l1-text';
 import {
@@ -76,6 +82,8 @@ interface EditorProps extends Omit<PricingGoalsFormProps, 'letter'> {
   readonly version: PricingVersion;
   readonly instanceLabel: string;
   readonly instance: InstanceVersion;
+  /** The city data set of the instance version: the one its trip planner's graph is built from. */
+  readonly datasetId: string;
 }
 
 /** A failure text and when it was set: the line under the form shows the one set last. */
@@ -128,6 +136,7 @@ function Editor({
   number,
   instanceLabel,
   instance,
+  datasetId,
   advancedView,
   onNavigate,
 }: EditorProps) {
@@ -380,12 +389,15 @@ function Editor({
     );
   };
 
+  // A failure with no known fix shows its message alone.
+  const refusalOf = (code: string, message: string): DatesRefusal =>
+    datesRefusal(code, datasetId) ?? { cause: message, steps: [], note: null };
   const dates = ((): DatesState => {
-    if (dateRefusal !== null) return { kind: 'refused', text: datesRefusal(dateRefusal) ?? '' };
+    if (dateRefusal !== null) return { kind: 'refused', refusal: refusalOf(dateRefusal, '') };
     if (datesQuery.data !== undefined) return { kind: 'ready', dates: datesQuery.data };
     if (datesQuery.error !== null) {
       const code = datesQuery.error instanceof ApiProblemError ? datesQuery.error.code : '';
-      return { kind: 'refused', text: datesRefusal(code) ?? datesQuery.error.message };
+      return { kind: 'refused', refusal: refusalOf(code, datesQuery.error.message) };
     }
     return { kind: 'reading' };
   })();
@@ -713,6 +725,7 @@ export function PricingGoalsForm(props: PricingGoalsFormProps) {
       version={query.data}
       instanceLabel={label}
       instance={view.data.version}
+      datasetId={view.data.dataset.id}
     />
   );
 }

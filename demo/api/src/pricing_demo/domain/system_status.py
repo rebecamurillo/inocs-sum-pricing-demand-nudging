@@ -31,6 +31,19 @@ PROBED_COMPONENTS = (ComponentName.SOLVER, ComponentName.PACKAGE, ComponentName.
 NO_RUNNER_REASON = "No runner has reported in the last 30 s."
 NO_CITY_DATA_REASON = "No city data is imported yet"
 STORAGE_UNKNOWN_REASON = "Not known: the database does not answer."
+# The trip planner answers, but its graph cannot serve a day (docs/run-live.md, "When something
+# goes wrong"). The fix is in the reason: GET /system-status is where an operator reads it.
+_GRAPH_FIX = (
+    "Fix, from demo/: make otp-graph, then docker compose --profile otp restart otp, "
+    "then wait for the worker's next report."
+)
+LIVE_BIKE_FEED_REASON = (
+    "Its graph was built before the frozen bike feed and reads the live one: no date can be "
+    f"offered and no day can be priced. {_GRAPH_FIX}"
+)
+NO_GRAPH_MANIFEST_REASON = (
+    f"Its graph has no manifest (graph-manifest.json): no date can be offered. {_GRAPH_FIX}"
+)
 _REPORT_LABELS = {
     ComponentName.SOLVER: "solver",
     ComponentName.PACKAGE: "pricing package",
@@ -44,6 +57,15 @@ def not_reported_reason(name: ComponentName) -> str:
 
 def no_city_data_status() -> "ComponentStatus":
     return ComponentStatus.unavailable(ComponentName.CITY_DATA, NO_CITY_DATA_REASON)
+
+
+# A limited solver (the size-limited licence) cannot solve a city instance. A limited trip
+# planner answers but its graph cannot serve a day.
+_CAN_BE_LIMITED = frozenset({ComponentName.SOLVER, ComponentName.TRIP_PLANNER})
+# The limited components a verdict counts as missing. A limited trip planner is not one: it
+# answers, and what its graph cannot do is refused by the request that needs it (the dates and
+# the pricing run answer `bike_feed_live` or `dates_unavailable`), as before it was reported.
+_LIMITED_BLOCKS = frozenset({ComponentName.SOLVER})
 
 
 class InvalidComponentStatus(DomainError):
@@ -65,8 +87,10 @@ class ComponentStatus:
             raise InvalidComponentStatus(f"{self.name}: an available component has no reason.")
         if self.state is not ComponentState.AVAILABLE and not self.reason:
             raise InvalidComponentStatus(f"{self.name}: a {self.state} component needs a reason.")
-        if self.state is ComponentState.LIMITED and self.name is not ComponentName.SOLVER:
-            raise InvalidComponentStatus(f"{self.name}: only the solver can be limited.")
+        if self.state is ComponentState.LIMITED and self.name not in _CAN_BE_LIMITED:
+            raise InvalidComponentStatus(
+                f"{self.name}: only the solver and the trip planner can be limited."
+            )
 
     @classmethod
     def ready(cls, name: ComponentName) -> "ComponentStatus":
@@ -157,13 +181,20 @@ class SystemStatus:
         return self.verdict_for(REQUIRED[action])
 
     def verdict_for(self, needed: frozenset[ComponentName]) -> Verdict:
-        """Whether every component in `needed` is available, and what blocks if not."""
+        """Whether every component in `needed` works for it, and what blocks if not: an
+        unavailable component blocks, a limited one only when it is the solver."""
         reasons = tuple(
             BlockingReason(status.name, status.reason or "")
             for status in self.components
-            if status.name in needed and status.state is not ComponentState.AVAILABLE
+            if status.name in needed and _blocks(status)
         )
         return Verdict(allowed=not reasons, reasons=reasons)
+
+
+def _blocks(status: ComponentStatus) -> bool:
+    if status.state is ComponentState.LIMITED:
+        return status.name in _LIMITED_BLOCKS
+    return status.state is ComponentState.UNAVAILABLE
 
 
 NO_FINGERPRINT_REASON = (
@@ -215,6 +246,25 @@ class ComponentReport:
     details: Mapping[str, object]
 
 
+def reported_status(report: ComponentReport) -> ComponentStatus:
+    """A report's status as the API shows it. A trip planner the worker found answering is
+    `limited` when its `bike_feed` detail says its graph reads the live feed (`live`) or has no
+    manifest (null); a report without that detail, or any other component, is kept as it is."""
+    status = report.status
+    if (
+        status.name is not ComponentName.TRIP_PLANNER
+        or status.state is not ComponentState.AVAILABLE
+        or "bike_feed" not in report.details
+    ):
+        return status
+    feed = report.details["bike_feed"]
+    if feed == "live":
+        return ComponentStatus.limited(status.name, LIVE_BIKE_FEED_REASON)
+    if feed is None:
+        return ComponentStatus.limited(status.name, NO_GRAPH_MANIFEST_REASON)
+    return status
+
+
 def system_status_from(
     storage: ComponentStatus,
     latest_worker_heartbeat: datetime | None,
@@ -239,7 +289,7 @@ def system_status_from(
     else:
         runner = ComponentStatus.unavailable(ComponentName.RUNNER, NO_RUNNER_REASON)
     fresh = {
-        report.status.name: report.status
+        report.status.name: reported_status(report)
         for report in reports
         if is_alive(report.worker_heartbeat_at, server_time)
     }

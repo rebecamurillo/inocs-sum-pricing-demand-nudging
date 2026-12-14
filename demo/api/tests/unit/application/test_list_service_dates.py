@@ -11,7 +11,12 @@ from pricing_demo.domain.city_datasets import (
     TripPlannerUnavailable,
 )
 from pricing_demo.domain.city_instances import InstanceVersionNotFound
-from pricing_demo.domain.system_status import ComponentName
+from pricing_demo.domain.system_status import (
+    LIVE_BIKE_FEED_REASON,
+    ComponentName,
+    ComponentStatus,
+    SystemStatus,
+)
 from pricing_demo.domain.trip_planner_graph import ServiceWindow
 from pricing_demo.infrastructure.fakes.graph_fingerprints import (
     FAKE_GRAPH_MANIFEST,
@@ -113,6 +118,20 @@ def test_a_manifest_of_another_timetable_is_a_mismatch(rig: Rig) -> None:
 
 def test_a_live_bike_feed_is_refused(rig: Rig) -> None:
     rig.set_manifest(router_config=LIVE_ROUTER_CONFIG, build_config={})
+
+    with pytest.raises(BikeFeedLive):
+        rig.execute()
+
+
+def test_a_trip_planner_limited_by_its_live_feed_answers_bike_feed_live(rig: Rig) -> None:
+    # The status reads it limited; the dates still name the cause, not "not ready".
+    rig.builds.status.value = SystemStatus.of(
+        ComponentStatus.limited(name, LIVE_BIKE_FEED_REASON)
+        if name is ComponentName.TRIP_PLANNER
+        else ComponentStatus.ready(name)
+        for name in ComponentName
+    )
+    rig.set_manifest(router_config=LIVE_ROUTER_CONFIG)
 
     with pytest.raises(BikeFeedLive):
         rig.execute()

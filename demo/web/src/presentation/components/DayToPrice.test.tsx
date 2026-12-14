@@ -4,8 +4,9 @@ import type { ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { sampleServiceDates } from '../../application/ports/fake-city-instance-gateway';
 import { sampleDaySlots } from '../../application/ports/fake-pricing-gateway';
+import { datesRefusal } from '../../domain/day-text';
 import type { PricingDay } from '../../domain/pricing-version';
-import { DayToPrice, type DatesState } from './DayToPrice';
+import { DayToPrice } from './DayToPrice';
 
 type Props = ComponentProps<typeof DayToPrice>;
 
@@ -244,27 +245,83 @@ describe('DayToPrice · the date field', () => {
   it.each([
     [
       'trip_planner_unavailable',
-      'The trip planner is not answering: dates cannot be offered. Start it, then reload.',
+      'The trip planner does not answer, or no worker reports it: dates cannot be offered.',
     ],
     [
       'dates_unavailable',
-      "The trip planner's graph or this city data's timetable is not ready: dates cannot be offered. Rebuild its graph (make otp-graph) or restart the worker, then reload.",
+      "The trip planner's graph has no manifest or no service window, or this city data's service dates are not stored yet: dates cannot be offered.",
     ],
     [
       'timetable_mismatch',
-      'The trip planner runs another timetable than this city data: dates cannot be offered. Rebuild its graph (make otp-graph), then reload.',
+      "The trip planner's graph was built from another timetable than this city data's: dates cannot be offered.",
     ],
     [
       'bike_feed_live',
-      'The trip planner reads the live bike feed: dates cannot be offered. Rebuild its graph (make otp-graph), then reload.',
+      "The trip planner's graph was built before the frozen bike feed and reads the live one: dates cannot be offered.",
     ],
-  ])('is disabled with the reason for %s', (_code, text) => {
-    const dates: DatesState = { kind: 'refused', text };
-    mount({ dates });
+  ])('is disabled with the cause and how to fix it for %s', (code, cause) => {
+    const refusal = datesRefusal(code, 'geneva-2026-11-30');
+    if (refusal === null) throw new Error(`No refusal for ${code}.`);
+    mount({ dates: { kind: 'refused', refusal } });
 
     expect(dateField()).toBeDisabled();
     expect(dateField()).toHaveValue('2025-03-11');
-    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(dateField()).toHaveAccessibleDescription(cause);
+    const fix = within(screen.getByRole('region', { name: 'How to fix' }));
+    expect(fix.getByText('Run the commands from the demo/ folder.')).toBeInTheDocument();
+    expect(
+      fix
+        .getAllByRole('listitem')
+        .map((item) => within(item).queryByRole('code')?.textContent ?? null),
+    ).toEqual(refusal.steps.map((step) => step.command));
+  });
+
+  it('lists the steps of a graph on the live bike feed in order, with its note', () => {
+    const refusal = datesRefusal('bike_feed_live', 'geneva-2026-11-30');
+    if (refusal === null) throw new Error('No refusal for bike_feed_live.');
+    mount({ dates: { kind: 'refused', refusal } });
+
+    const fix = within(screen.getByRole('region', { name: 'How to fix' }));
+    expect(fix.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      "Rebuild the trip planner's graph from this city data:make otp-graph DATASET=geneva-2026-11-30Copy",
+      'Restart the trip planner, so that it serves the new graph:docker compose --profile otp restart otpCopy',
+      "Reload this page after the worker's next report (every 30 s by default).",
+    ]);
+    expect(
+      fix.getByText(
+        'Do it while no pricing run is running: a slot still to run fails on a new graph or a restarting trip planner. The next run then asks the trip planner for the routes of every hub pair again, once.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('copies a command and says so, or says the browser refused it', async () => {
+    const refusal = datesRefusal('bike_feed_live', 'geneva-2026-11-30');
+    if (refusal === null) throw new Error('No refusal for bike_feed_live.');
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText');
+    mount({ dates: { kind: 'refused', refusal } });
+
+    await user.click(
+      screen.getByRole('button', { name: 'Copy docker compose --profile otp restart otp' }),
+    );
+    expect(writeText).toHaveBeenCalledWith('docker compose --profile otp restart otp');
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+
+    writeText.mockRejectedValueOnce(new Error('Denied.'));
+    await user.click(
+      screen.getByRole('button', { name: 'Copy make otp-graph DATASET=geneva-2026-11-30' }),
+    );
+    expect(await screen.findByText('Not copied: the browser refused it')).toBeInTheDocument();
+  });
+
+  it('shows a failure with no known fix as its message alone', () => {
+    mount({
+      dates: { kind: 'refused', refusal: { cause: 'Bad Gateway.', steps: [], note: null } },
+    });
+
+    expect(dateField()).toBeDisabled();
+    expect(screen.getByText('Bad Gateway.')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'How to fix' })).toBeNull();
   });
 
   it('is disabled when the window holds no date with service', () => {

@@ -1,0 +1,60 @@
+.fix {
+  max-width: 44rem;
+  margin: 0 0 0.5rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.9em;
+  background: var(--tint-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.heading {
+  margin: 0;
+  font-size: 1em;
+  font-weight: 700;
+}
+
+.note {
+  margin: 0.25rem 0 0;
+  color: var(--ink-2);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin: 0.375rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  margin-top: 0.2rem;
+}
+
+.code {
+  padding: 0.1rem 0.375rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  user-select: all;
+}
+
+.copy {
+  padding: 0.1rem 0.5rem;
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.copied {
+  color: var(--ink-2);
+}

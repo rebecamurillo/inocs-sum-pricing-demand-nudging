@@ -27,7 +27,14 @@ goes and what may import what. Decisions and their reasons are in
   `unavailable`. `GET /api/v1/system-status` turns the six components (`storage`, `runner`,
   `solver`, `package`, `trip_planner`, `city_data`, each `available`, `limited` or `unavailable`) into
   three verdicts (instance builds, pricing runs, simulations) that carry their blocking
-  reasons. `city_data` is the API's own: `unavailable` ("No city data is imported yet") while
+  reasons. The API reads a trip planner the worker found answering as `limited` when the
+  report's `bike_feed` detail is `live` (its graph reads the live bike feed) or null (its graph
+  has no manifest), with a reason that names the fix (`make otp-graph`, then
+  `docker compose --profile otp restart otp`; `reported_status` in `domain/system_status.py`).
+  A verdict counts an unavailable component as missing, and a limited one only when it is the
+  solver: a limited trip planner answers, and what its graph cannot do is refused by the
+  request that needs it (the dates and the pricing run answer `bike_feed_live` or
+  `dates_unavailable`). `city_data` is the API's own: `unavailable` ("No city data is imported yet") while
   `city_datasets` is empty, and it blocks instance builds only; what each action needs is tabulated in the initiative's `ARCHITECTURE.md` § 10.1.
   The API process never imports the package (an architecture test checks it).
 - The worker runs on the host for live runs (`make worker`, also started by `make dev`),
@@ -232,7 +239,7 @@ build and only then writes the manifest (OTP image, data set id, hashes of `gtfs
 `graph_manifest` and `graph_sha256` (the hash of `graph.obj`, recomputed only when its size or
 modification time changed; both null without a manifest) and `bike_feed` (`frozen` when the
 manifest names the frozen feed, `live` when it does not, null without a manifest) to the
-`trip_planner` component's `details`; the solver and package reports keep `details = {}`. No route exposes `details`.
+`trip_planner` component's `details`; the solver and package reports keep `details = {}`. No route exposes `details`; `GET /system-status` shows `bike_feed` `live` or null as a `limited` trip planner.
 
 A fourth worker command, `pricing-demo-worker verify-build {instance version}`, is the
 maintainer's proof that a build is reproducible. `VerifyBuild` reads the stored build (the
@@ -938,8 +945,12 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   `domain/pricing-goals-text.ts`. The goals and the Name save through the generic `useAutosave` (one
   `PATCH` 500 ms after the last change; the Name rides in the same map). Step 1, "Day to price"
   (S-1, `DayToPrice`), sets the day: the date field lists `GET /instance-versions/{id}/dates`
-  (`CityInstanceGateway.dates`, `useServiceDates`; a 409 disables it with the trip planner's
-  reason), From, To and Every, and the slot cells with their demand levels; every sentence and
+  (`CityInstanceGateway.dates`, `useServiceDates`; a 409 disables it with its cause, and
+  `DatesFix` shows "How to fix" under it: the numbered steps of `datesRefusal(code, data set id)`,
+  each command as code with a Copy button, to run from `demo/`; for `bike_feed_live`,
+  `timetable_mismatch` and `dates_unavailable` they rebuild the graph from the instance's data
+  set (`make otp-graph DATASET={id}`) and restart the trip planner, which serves the graph it
+  loaded until then), From, To and Every, and the slot cells with their demand levels; every sentence and
   figure of it is a pure function of `domain/day-text.ts`, and the slot line, the travellers and
   the grid are read from the version's answer, never computed again in the web. The day and the
   levels are saved by their own writer, `presentation/hooks/useDayWrites.ts`: a `PATCH` `{day}`

@@ -752,10 +752,17 @@ describe('PricingGoalsForm · S-1 the date field', () => {
 
     expect(
       await screen.findByText(
-        'The trip planner reads the live bike feed: dates cannot be offered. Rebuild its graph (make otp-graph), then reload.',
+        "The trip planner's graph was built before the frozen bike feed and reads the live one: dates cannot be offered.",
       ),
     ).toBeInTheDocument();
     expect(dateField()).toBeDisabled();
+    // The steps rebuild the graph from the instance version's own data set, then restart OTP.
+    const fix = within(screen.getByRole('region', { name: 'How to fix' }));
+    expect(fix.getAllByRole('code').map((code) => code.textContent)).toEqual([
+      'make otp-graph DATASET=geneva-2026-11-26',
+      'docker compose --profile otp restart otp',
+    ]);
+    expect(runButton()).toBeDisabled();
   });
 
   it('disables the field when no date of the window has service', async () => {
@@ -802,7 +809,7 @@ describe('PricingGoalsForm · S-1 the date field', () => {
 
     expect(
       await screen.findByText(
-        'The trip planner is not answering: dates cannot be offered. Start it, then reload.',
+        'The trip planner does not answer, or no worker reports it: dates cannot be offered.',
       ),
     ).toBeInTheDocument();
     expect(dateField()).toBeDisabled();
@@ -818,7 +825,7 @@ describe('PricingGoalsForm · S-1 the date field', () => {
     expect(dateField()).toBeDisabled();
     expect(
       screen.getByText(
-        'The trip planner is not answering: dates cannot be offered. Start it, then reload.',
+        'The trip planner does not answer, or no worker reports it: dates cannot be offered.',
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -1353,7 +1360,7 @@ describe('PricingGoalsForm · S-1 and the discard', () => {
 describe('PricingGoalsForm · S-1 the run button', () => {
   const NO_DATE: PricingDay = { ...DAY, date: null };
   const DATES_409 =
-    'The trip planner is not answering: dates cannot be offered. Start it, then reload.';
+    'The trip planner does not answer, or no worker reports it: dates cannot be offered.';
   const NO_DATES =
     "No date with service in the trip planner's window (15 Dec 2024 to 13 Dec 2025).";
   const queuedRun = () =>
@@ -1735,11 +1742,12 @@ describe('PricingGoalsForm · S-1 a refused run', () => {
 
     expect(
       await screen.findByText(
-        'The trip planner reads the live bike feed: dates cannot be offered. Rebuild its graph (make otp-graph), then reload.',
+        "The trip planner's graph was built before the frozen bike feed and reads the live one: dates cannot be offered.",
       ),
     ).toBeInTheDocument();
     expect(dateField()).toBeDisabled();
     expect(runButton()).toBeDisabled();
+    expect(screen.getByRole('region', { name: 'How to fix' })).toBeInTheDocument();
     expect(screen.queryByText('The bike feed is live.')).not.toBeInTheDocument();
   });
 

@@ -31,9 +31,11 @@ import {
   steppedLevel,
   travellersLine,
   warningText,
+  type DatesRefusal,
 } from '../../domain/day-text';
 import type { PricingDay, PricingSlot } from '../../domain/pricing-version';
 import { slotTime } from '../../domain/slot-text';
+import { DatesFix } from './DatesFix';
 import styles from './DayToPrice.module.css';
 
 /** The From, To and Every the pickers show. */
@@ -47,7 +49,7 @@ export interface DayTimes {
 export type DatesState =
   | { readonly kind: 'reading' }
   | { readonly kind: 'ready'; readonly dates: ServiceDates }
-  | { readonly kind: 'refused'; readonly text: string };
+  | { readonly kind: 'refused'; readonly refusal: DatesRefusal };
 
 interface DayToPriceProps {
   readonly instanceLabel: string;
@@ -174,7 +176,7 @@ export function DayToPrice({
         : [];
   const dateNote =
     dates.kind === 'refused'
-      ? dates.text
+      ? dates.refusal.cause
       : dates.kind === 'ready'
         ? offered.length === 0
           ? noDatesText(dates.dates.window)
@@ -273,6 +275,9 @@ export function DayToPrice({
           </span>
         </div>
       </div>
+      {dates.kind === 'refused' && dates.refusal.steps.length > 0 && (
+        <DatesFix refusal={dates.refusal} />
+      )}
 
       <p className={styles.count}>{slotLine(day, slots)}</p>
       <p className={styles.note}>{DEMAND_HEADER}</p>

@@ -50,7 +50,8 @@ the live set-up are maintainer commands: neither `make check` nor `make e2e` run
    ```
 
 5. **`make otp-graph`**: OpenTripPlanner's graph from the latest data set, in `otp/data/`
-   (`DATASET=<id>` for another; see [`otp/README.md`](otp/README.md)).
+   (`DATASET=<id>` for another; see [`otp/README.md`](otp/README.md)). A trip planner already
+   running serves the graph it loaded until `docker compose --profile otp restart otp`.
 6. **`make basemap`**: the map's background `web/public/basemap/{dataset}.pmtiles` from the same
    `.osm.pbf`.
 7. **`make dev`**, or `make up` (its worker container needs the WLS licence file; without one,

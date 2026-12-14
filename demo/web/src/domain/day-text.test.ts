@@ -2,9 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   AC14_SENTENCE,
   BOUNDS_SENTENCE,
+  COMMANDS_FROM,
+  COPIED_LABEL,
+  COPY_LABEL,
+  DATES_REFUSAL_CODES,
   DAY_PANEL_TEXT,
   DEMAND_HEADER,
   EVERY_OPTIONS,
+  HOW_TO_FIX,
+  NOT_COPIED_LABEL,
   TIME_OPTIONS,
   TO_MESSAGE,
   baselineLine,
@@ -138,20 +144,92 @@ describe('the dates', () => {
     );
   });
 
-  it('words each reason the dates cannot be offered', () => {
-    expect(datesRefusal('trip_planner_unavailable')).toBe(
-      'The trip planner is not answering: dates cannot be offered. Start it, then reload.',
-    );
-    expect(datesRefusal('dates_unavailable')).toBe(
-      "The trip planner's graph or this city data's timetable is not ready: dates cannot be offered. Rebuild its graph (make otp-graph) or restart the worker, then reload.",
-    );
-    expect(datesRefusal('timetable_mismatch')).toBe(
-      'The trip planner runs another timetable than this city data: dates cannot be offered. Rebuild its graph (make otp-graph), then reload.',
-    );
-    expect(datesRefusal('bike_feed_live')).toBe(
-      'The trip planner reads the live bike feed: dates cannot be offered. Rebuild its graph (make otp-graph), then reload.',
-    );
-    expect(datesRefusal('version_sealed')).toBeNull();
+  const graphSteps = [
+    {
+      text: "Rebuild the trip planner's graph from this city data:",
+      command: 'make otp-graph DATASET=geneva-2026-11-30',
+    },
+    {
+      text: 'Restart the trip planner, so that it serves the new graph:',
+      command: 'docker compose --profile otp restart otp',
+    },
+  ];
+  const reload = {
+    text: "Reload this page after the worker's next report (every 30 s by default).",
+    command: null,
+  };
+  const graphNote =
+    'Do it while no pricing run is running: a slot still to run fails on a new graph or a restarting trip planner. The next run then asks the trip planner for the routes of every hub pair again, once.';
+
+  // The bug: "Rebuild its graph (make otp-graph), then reload" left the running trip planner on
+  // its old graph, so the dates stayed refused.
+  it('gives the cause and the steps that let the dates be offered, for a graph on the live bike feed', () => {
+    expect(datesRefusal('bike_feed_live', 'geneva-2026-11-30')).toEqual({
+      cause:
+        "The trip planner's graph was built before the frozen bike feed and reads the live one: dates cannot be offered.",
+      steps: [...graphSteps, reload],
+      note: graphNote,
+    });
+  });
+
+  it('gives the cause and the steps for a graph of another timetable', () => {
+    expect(datesRefusal('timetable_mismatch', 'geneva-2026-11-30')).toEqual({
+      cause:
+        "The trip planner's graph was built from another timetable than this city data's: dates cannot be offered.",
+      steps: [...graphSteps, reload],
+      note: graphNote,
+    });
+  });
+
+  it('gives the cause and the steps for a graph or service dates not ready', () => {
+    expect(datesRefusal('dates_unavailable', 'geneva-2026-11-30')).toEqual({
+      cause:
+        "The trip planner's graph has no manifest or no service window, or this city data's service dates are not stored yet: dates cannot be offered.",
+      steps: [
+        ...graphSteps,
+        {
+          text: 'Restart the worker, which stores the service dates of every city data set when it starts: under make dev, stop it with Ctrl-C and run make dev again; under make up, run:',
+          command: 'docker compose restart worker',
+        },
+        reload,
+      ],
+      note: graphNote,
+    });
+  });
+
+  it('gives the cause and the steps for a trip planner that does not answer', () => {
+    expect(datesRefusal('trip_planner_unavailable', 'geneva-2026-11-30')).toEqual({
+      cause: 'The trip planner does not answer, or no worker reports it: dates cannot be offered.',
+      steps: [
+        {
+          text: 'Start the trip planner. It needs otp/data/graph.obj, which make otp-graph builds.',
+          command: 'docker compose --profile otp up --detach otp',
+        },
+        { text: 'If no worker runs, start one on this machine:', command: 'make worker' },
+        reload,
+      ],
+      note: null,
+    });
+  });
+
+  it('knows no other code', () => {
+    expect(datesRefusal('version_sealed', 'geneva-2026-11-30')).toBeNull();
+    expect([...DATES_REFUSAL_CODES].sort()).toEqual([
+      'bike_feed_live',
+      'dates_unavailable',
+      'timetable_mismatch',
+      'trip_planner_unavailable',
+    ]);
+  });
+
+  it('names the block and where the commands run', () => {
+    expect(HOW_TO_FIX).toBe('How to fix');
+    expect(COMMANDS_FROM).toBe('Run the commands from the demo/ folder.');
+    expect([COPY_LABEL, COPIED_LABEL, NOT_COPIED_LABEL]).toEqual([
+      'Copy',
+      'Copied',
+      'Not copied: the browser refused it',
+    ]);
   });
 });
 
