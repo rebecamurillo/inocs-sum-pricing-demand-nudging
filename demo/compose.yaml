@@ -43,8 +43,9 @@ services:
       retries: 30
       start_period: 5s
 
-  # The worker claims queued runs and executes them (D-12). Live runs with a named-user Gurobi
-  # licence cannot run in a container: use `make worker` on the host instead (D-10).
+  # The worker claims queued runs and executes them (D-12). A named-user Gurobi licence does not
+  # work in a container: compose.gurobi.yaml gives this worker a WLS licence file (`make up` adds
+  # it when GUROBI_WLS_LICENSE exists), or `make worker` runs it on the host instead (D-10).
   worker:
     build:
       context: ..

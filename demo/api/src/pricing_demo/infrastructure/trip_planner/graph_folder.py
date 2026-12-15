@@ -12,6 +12,7 @@ GTFS_NAME = "gtfs.zip"
 BUILD_CONFIG_NAME = "build-config.json"
 ROUTER_CONFIG_NAME = "router-config.json"
 MANIFEST_NAME = "graph-manifest.json"
+GBFS_DIR_NAME = "gbfs"
 
 
 class LocalGraphFolder:
@@ -46,6 +47,19 @@ class LocalGraphFolder:
 
     def write_router_config(self, config: Mapping[str, object]) -> None:
         self._write_json(self._path / ROUTER_CONFIG_NAME, dict(config))
+
+    def write_gbfs_feed(self, files: Mapping[str, bytes]) -> None:
+        folder = self._path / GBFS_DIR_NAME
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, data in files.items():
+            target = folder / name
+            partial = target.with_name(f".{name}.partial")
+            partial.write_bytes(data)
+            os.replace(partial, target)
+        # The folder holds exactly this feed: a file left by an earlier build is not served.
+        for item in folder.glob("*.json"):
+            if item.name not in files:
+                item.unlink()
 
     def remove_manifest(self) -> None:
         (self._path / MANIFEST_NAME).unlink(missing_ok=True)

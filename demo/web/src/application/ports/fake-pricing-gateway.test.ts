@@ -12,6 +12,15 @@ import {
   sampleSealedPricing,
   sampleShowcase,
   sampleStoredSimulations,
+  sampleDayPricing,
+  sampleVersionSlots,
+  SAMPLE_DAY,
+  sampleDayOf,
+  sampleDayRunningAgain,
+  sampleDayNotComputed,
+  sampleOnePeriodDay,
+  sampleHalfHourDay,
+  sampleHubPairSlotPrices,
 } from './fake-pricing-gateway';
 
 describe('the in-memory pricing gateway', () => {
@@ -78,6 +87,48 @@ describe('the in-memory pricing gateway', () => {
     await expect(gateway.patch('geneva-3km.v1.D', { cost_bike_chf: 1 })).rejects.toThrow();
   });
 
+  it('refuses a run with the code and the detail of the API: a broken rule, a day without a date', async () => {
+    const { gateway } = fakePricing([
+      samplePricingDraft({ goals: { max_displayed_options: 0 } }),
+      samplePricingDraft({
+        id: 'geneva-3km.v1.E',
+        letter: 'E',
+        day: { date: null, from: '0830', to: '0830', every: 60 },
+      }),
+    ]);
+
+    expect(await gateway.run('geneva-3km.v1.D')).toEqual({
+      kind: 'refused',
+      code: 'rule_broken',
+      detail: 'The draft breaks a rule.',
+    });
+    expect(await gateway.run('geneva-3km.v1.E')).toEqual({
+      kind: 'refused',
+      code: 'date_not_set',
+      detail: 'The day to price has no date.',
+    });
+  });
+
+  it('answers the refusal it was given for every run, with its code and detail', async () => {
+    for (const code of [
+      'bike_feed_live',
+      'date_not_set',
+      'rule_broken',
+      'run_active',
+      'component_unavailable',
+    ]) {
+      const refusal = { code, detail: `Because ${code}.` };
+      const { gateway, versions } = fakePricing(
+        [samplePricingDraft()],
+        {},
+        { runRefusal: refusal },
+      );
+
+      expect(await gateway.run('geneva-3km.v1.D')).toEqual({ kind: 'refused', ...refusal });
+      expect(versions()[0]?.status).toBe('draft');
+    }
+  });
+
   it('lists by instance version and discards', async () => {
     const { gateway } = fakePricing([
       samplePricingDraft(),
@@ -123,7 +174,7 @@ describe('the in-memory pricing gateway', () => {
     expect((await gateway.result('geneva-3km.v1.A'))?.pricingVersionId).toBe('geneva-3km.v1.A');
     expect(await gateway.result('geneva-3km.v1.D')).toBeNull();
 
-    const own = samplePricingResult({ periodId: 'other' });
+    const own = samplePricingResult({ slot: '0930' });
     const supplied = fakePricing([sampleSealedPricing()], {
       'geneva-3km.v1.A': own,
       'geneva-3km.v1.D': null,
@@ -181,6 +232,225 @@ describe('the in-memory pricing gateway', () => {
     ).gateway;
     const stored = (await supplied.simulations('geneva-3km.v1.A')) ?? [];
     expect(stored.filter((item) => !item.ruleCurrent)).toHaveLength(2);
+  });
+});
+
+describe('the in-memory slots', () => {
+  it('carries the state counts on its builders', () => {
+    expect(samplePricingDraft()).toMatchObject({ slotsEnded: null, slotsPriced: 0, slotsTotal: 1 });
+    expect(sampleSealedPricing()).toMatchObject({ slotsPriced: 1, slotsTotal: 1 });
+    expect(sampleDayPricing()).toMatchObject({ slotsPriced: 3, slotsTotal: 3 });
+  });
+
+  it('answers the slots of a version: done with a mean bike price once a result, else waiting', async () => {
+    const { gateway } = fakePricing([sampleDayPricing(), samplePricingDraft()]);
+
+    const result = await gateway.slots('geneva-3km.v1.A');
+    const draft = await gateway.slots('geneva-3km.v1.D');
+
+    expect(result?.slots.map((slot) => [slot.slot, slot.state, slot.priced])).toEqual([
+      ['0830', 'done', true],
+      ['0930', 'done', true],
+      ['1030', 'done', true],
+    ]);
+    expect(result?.slots[0]?.meanBikePrice).toEqual({
+      value: 1.2,
+      unit: 'chf_per_bike_leg',
+      source: 'derived',
+    });
+    expect(result).toMatchObject({ state: 'result', slotsPriced: 3, slotsTotal: 3 });
+    expect(draft?.slots.map((slot) => slot.state)).toEqual(['waiting']);
+    expect(await gateway.slots('geneva-3km.v1.Q')).toBeNull();
+  });
+
+  it('answers the slots it was given, and a slot run queued on its slot', async () => {
+    const version = sampleDayPricing({ state: 'failed', slotsPriced: 0 });
+    const given = sampleVersionSlots(version, {
+      '0830': { state: 'failed' },
+      '0930': { state: 'not_run' },
+      '1030': { state: 'not_run' },
+    });
+    const { gateway, slotRuns } = fakePricing([version], {}, { slots: { [version.id]: given } });
+
+    expect((await gateway.slots(version.id))?.slots.map((slot) => slot.state)).toEqual([
+      'failed',
+      'not_run',
+      'not_run',
+    ]);
+    expect(await gateway.runSlot(version.id, '0930')).toEqual({
+      kind: 'queued',
+      runId: 'run-slot-A-0930',
+    });
+    expect(slotRuns()).toEqual([{ id: version.id, slot: '0930' }]);
+    const after = await gateway.slots(version.id);
+    expect([after?.slots[1]?.state, after?.slots[1]?.runId]).toEqual([
+      'waiting',
+      'run-slot-A-0930',
+    ]);
+    expect((await gateway.get(version.id))?.runId).toBe('run-slot-A-0930');
+  });
+
+  it('queues every slot not priced in one run, or answers the refusal it was given', async () => {
+    const version = sampleDayPricing({ state: 'result', slotsPriced: 1 });
+    const given = sampleVersionSlots(version, {
+      '0830': { state: 'failed' },
+      '0930': { state: 'done', priced: true },
+      '1030': { state: 'not_run' },
+    });
+    const { gateway, unpricedRuns } = fakePricing(
+      [version],
+      {},
+      { slots: { [version.id]: given } },
+    );
+
+    expect(await gateway.runUnpricedSlots(version.id)).toEqual({
+      kind: 'queued',
+      runId: 'run-slots-A',
+    });
+    expect(unpricedRuns()).toEqual([version.id]);
+    expect((await gateway.slots(version.id))?.slots.map((slot) => slot.state)).toEqual([
+      'waiting',
+      'done',
+      'waiting',
+    ]);
+    expect((await gateway.get(version.id))?.runId).toBe('run-slots-A');
+
+    const refused = fakePricing(
+      [version],
+      {},
+      {
+        unpricedRunRefusal: {
+          code: 'all_slots_priced',
+          detail: 'Every slot is priced.',
+          runId: null,
+        },
+      },
+    );
+    expect(await refused.gateway.runUnpricedSlots(version.id)).toEqual({
+      kind: 'refused',
+      code: 'all_slots_priced',
+      detail: 'Every slot is priced.',
+      runId: null,
+    });
+    expect(refused.unpricedRuns()).toEqual([]);
+  });
+
+  it('replaces a stored version and its slots', async () => {
+    const version = sampleDayPricing({ state: 'running' });
+    const { gateway, put } = fakePricing([version]);
+
+    const done = { ...version, state: 'result' as const };
+    put(done, sampleVersionSlots(done, { '0830': { state: 'failed', priced: false } }));
+
+    expect((await gateway.get(version.id))?.state).toBe('result');
+    expect((await gateway.slots(version.id))?.slots[0]?.state).toBe('failed');
+  });
+
+  it('answers the refusal it was given for a slot run, by slot', async () => {
+    const version = sampleDayPricing({ state: 'result', slotsPriced: 2 });
+    const { gateway, slotRuns } = fakePricing(
+      [version],
+      {},
+      {
+        slotRunRefusals: {
+          '0930': { code: 'graph_changed', detail: 'The graph changed.', runId: null },
+        },
+      },
+    );
+
+    expect(await gateway.runSlot(version.id, '0930')).toEqual({
+      kind: 'refused',
+      code: 'graph_changed',
+      detail: 'The graph changed.',
+      runId: null,
+    });
+    expect(slotRuns()).toEqual([]);
+  });
+});
+
+describe('the in-memory day', () => {
+  it('answers the day of a finished version, none for the others, or the day it was given', async () => {
+    const finished = sampleDayPricing();
+    const draft = samplePricingDraft();
+    const { gateway } = fakePricing(
+      [finished, draft],
+      {},
+      { days: { 'geneva-3km.v1.C': SAMPLE_DAY } },
+    );
+
+    const day = await gateway.day(finished.id);
+    expect(day?.letter).toBe('A');
+    expect(day?.slots.map((item) => [item.slot, item.state])).toEqual([
+      ['0830', 'summarised'],
+      ['0930', 'summarised'],
+      ['1030', 'summarised'],
+    ]);
+    expect(day?.dayFigures?.runs).toBe(3);
+    expect(await gateway.day(draft.id)).toBeNull();
+    expect(await gateway.day('geneva-3km.v1.Z')).toBeNull();
+    expect(await gateway.day('geneva-3km.v1.C')).toBe(SAMPLE_DAY);
+    expect(sampleDayOf(finished)).toEqual(day);
+  });
+
+  it('samples a day of 13 slots with 09:00 failed, its re-run, one with nothing summarised, a migrated one and one of 25 slots', () => {
+    expect(SAMPLE_DAY.slots).toHaveLength(13);
+    expect(SAMPLE_DAY.slots.find((item) => item.slot === '0900')).toMatchObject({
+      state: 'not_priced',
+      summary: null,
+      failure: { code: 'solver_no_solution' },
+    });
+    expect(SAMPLE_DAY.slots.filter((item) => item.state === 'summarised')).toHaveLength(12);
+    expect(SAMPLE_DAY.dayFigures?.runs).toBe(12);
+    for (const state of ['waiting_again', 'running_again'] as const) {
+      const again = sampleDayRunningAgain(state);
+      expect(again.slots.find((item) => item.slot === '0900')?.state).toBe(state);
+    }
+    const none = sampleDayNotComputed();
+    expect(none.dayFigures).toBeNull();
+    expect(none.slots.filter((item) => item.state === 'not_summarised')).toHaveLength(12);
+    expect(sampleOnePeriodDay()).toMatchObject({ origin: 'one_period', slots: [{ slot: '0830' }] });
+    expect(sampleHalfHourDay().slots).toHaveLength(25);
+  });
+
+  it('samples the compute time of every run: a reused and a failed cell, a slot run twice, with and without the instance build', () => {
+    const time = SAMPLE_DAY.computeTime;
+    const cells = (time?.rows ?? []).flatMap((row) => [
+      row.routes,
+      row.travellersAndBikes,
+      row.pricingModel,
+      row.simulation,
+    ]);
+    expect(cells.some((cell) => cell.state === 'reused')).toBe(true);
+    expect(cells.some((cell) => cell.state === 'failed')).toBe(true);
+    const slots = (time?.rows ?? []).map((row) => row.slot);
+    expect(slots.length).toBeGreaterThan(new Set(slots).size);
+    expect(time?.totals.runs).toBe(slots.length);
+    expect(time?.totals.total).toBe((time?.rows ?? []).reduce((sum, row) => sum + row.total, 0));
+    expect(time?.instanceBuild).not.toBeNull();
+    expect(sampleOnePeriodDay().computeTime?.instanceBuild).toBeNull();
+  });
+
+  it('answers the hub pair × slot prices of a version with a day, none for the others, and counts its reads', async () => {
+    const finished = sampleDayPricing();
+    const { gateway, hubPairSlotPriceCalls } = fakePricing(
+      [finished, samplePricingDraft()],
+      {},
+      { days: { 'geneva-3km.v1.C': SAMPLE_DAY } },
+    );
+
+    const prices = await gateway.hubPairSlotPrices('geneva-3km.v1.C');
+    expect(prices).toEqual(sampleHubPairSlotPrices(SAMPLE_DAY));
+    expect(prices?.slots).toHaveLength(13);
+    const states = new Set(prices?.pairs.flatMap((pair) => pair.cells.map((cell) => cell.state)));
+    expect(states).toEqual(new Set(['priced', 'no_bike_option', 'not_priced']));
+    expect(
+      prices?.pairs.every((pair) =>
+        pair.cells.every((cell) => (cell.slot === '0900') === (cell.state === 'not_priced')),
+      ),
+    ).toBe(true);
+    expect((await gateway.hubPairSlotPrices(finished.id))?.slots).toEqual(['0830', '0930', '1030']);
+    expect(await gateway.hubPairSlotPrices('geneva-3km.v1.B')).toBeNull();
+    expect(hubPairSlotPriceCalls()).toEqual(['geneva-3km.v1.C', finished.id, 'geneva-3km.v1.B']);
   });
 });
 
@@ -291,18 +561,16 @@ describe('fakePricing showcase', () => {
 });
 
 describe('fakePricing setShowcase', () => {
-  it('records the call and replaces the showcase with that version and period', async () => {
+  it('records the call and replaces the showcase with that version and slot', async () => {
     const fake = fakePricing([], {}, { showcase: sampleShowcase });
 
-    await fake.gateway.setShowcase('geneva-3km.v1.C', 'tuesday-09');
+    await fake.gateway.setShowcase('geneva-3km.v1.C', '0930');
 
-    expect(fake.showcaseSet()).toEqual([
-      { pricingVersionId: 'geneva-3km.v1.C', periodId: 'tuesday-09' },
-    ]);
+    expect(fake.showcaseSet()).toEqual([{ pricingVersionId: 'geneva-3km.v1.C', slot: '0930' }]);
     const now = await fake.gateway.getShowcase();
     expect(now).toMatchObject({
       pricingVersionId: 'geneva-3km.v1.C',
-      periodId: 'tuesday-09',
+      slot: '0930',
       letter: 'C',
     });
   });

@@ -25,6 +25,7 @@ from pricing_demo.application.use_cases.create_pricing_version import CreatePric
 from pricing_demo.application.use_cases.delete_city_instance import DeleteCityInstance
 from pricing_demo.application.use_cases.delete_instance_version import DeleteInstanceVersion
 from pricing_demo.application.use_cases.delete_pricing_version import DeletePricingVersion
+from pricing_demo.application.use_cases.get_day import GetDay
 from pricing_demo.application.use_cases.get_instance_version import GetInstanceVersion
 from pricing_demo.application.use_cases.get_pricing_result import GetPricingResult
 from pricing_demo.application.use_cases.get_pricing_version import GetPricingVersion
@@ -35,6 +36,7 @@ from pricing_demo.application.use_cases.get_system_status import GetSystemStatus
 from pricing_demo.application.use_cases.list_city_datasets import ListCityDatasets
 from pricing_demo.application.use_cases.list_city_instances import ListCityInstances
 from pricing_demo.application.use_cases.list_hub_pair_results import ListHubPairResults
+from pricing_demo.application.use_cases.list_hub_pair_slot_prices import ListHubPairSlotPrices
 from pricing_demo.application.use_cases.list_hub_pairs import ListHubPairs
 from pricing_demo.application.use_cases.list_hub_results import ListHubResults
 from pricing_demo.application.use_cases.list_hubs import ListHubs
@@ -42,19 +44,26 @@ from pricing_demo.application.use_cases.list_place_names import ListPlaceNames
 from pricing_demo.application.use_cases.list_pricing_version_simulations import (
     ListPricingVersionSimulations,
 )
+from pricing_demo.application.use_cases.list_pricing_version_slots import ListPricingVersionSlots
 from pricing_demo.application.use_cases.list_pricing_versions import ListPricingVersions
 from pricing_demo.application.use_cases.list_route_failures import ListRouteFailures
 from pricing_demo.application.use_cases.list_route_options import ListRouteOptions
 from pricing_demo.application.use_cases.list_route_pairs import ListRoutePairs
 from pricing_demo.application.use_cases.list_runs import ListRuns
+from pricing_demo.application.use_cases.list_service_dates import ListServiceDates
 from pricing_demo.application.use_cases.list_stations import ListStations
 from pricing_demo.application.use_cases.mark_showcase import MarkShowcase
 from pricing_demo.application.use_cases.quote_trip import QuoteTrip
+from pricing_demo.application.use_cases.quote_trip_day import QuoteTripDay
+from pricing_demo.application.use_cases.run_pricing_slot import RunPricingSlot
 from pricing_demo.application.use_cases.run_pricing_version import RunPricingVersion
+from pricing_demo.application.use_cases.run_unpriced_slots import RunUnpricedSlots
 from pricing_demo.application.use_cases.simulate_pricing_version import SimulatePricingVersion
 from pricing_demo.application.use_cases.update_instance_version import UpdateInstanceVersion
 from pricing_demo.application.use_cases.update_pricing_version import UpdatePricingVersion
 from pricing_demo.domain.city_datasets import GENEVA_SLUG, dataset_id_for
+from pricing_demo.domain.pricing_versions import Origin, PricingVersionNotFound
+from pricing_demo.domain.slots import ensure_one_period_shape
 from pricing_demo.domain.system_status import (
     PROBED_COMPONENTS,
     ComponentName,
@@ -77,12 +86,14 @@ from pricing_demo.infrastructure.persistence.metadata import metadata
 from pricing_demo.infrastructure.persistence.package_fingerprints import (
     PostgresPackageFingerprints,
 )
+from pricing_demo.infrastructure.persistence.pair_constants import PostgresPairConstants
 from pricing_demo.infrastructure.persistence.pricing_versions import PostgresPricingVersions
 from pricing_demo.infrastructure.persistence.read_model import PostgresReadModel
 from pricing_demo.infrastructure.persistence.route_failures import PostgresRouteFailures
 from pricing_demo.infrastructure.persistence.run_repository import PostgresRunRepository
 from pricing_demo.infrastructure.persistence.showcase import PostgresShowcase
 from pricing_demo.infrastructure.persistence.simulations import PostgresSimulations
+from pricing_demo.infrastructure.persistence.slot_summaries import PostgresSlotSummaries
 from pricing_demo.infrastructure.persistence.solves import PostgresSolves
 from pricing_demo.infrastructure.persistence.storage_probe import StorageProbe
 from pricing_demo.infrastructure.persistence.trip_reads import PostgresTripReads
@@ -118,6 +129,8 @@ class _E2ESeam:
         self._engine = engine
         self._datasets = datasets
         self._clock = clock
+        self._pricing = PostgresPricingVersions(engine)
+        self._instances = PostgresCityInstances(engine)
 
     def set_component(self, name: ComponentName, state: ComponentState, reason: str | None) -> None:
         if name not in PROBED_COMPONENTS:
@@ -139,6 +152,29 @@ class _E2ESeam:
 
     def release_run(self, run_id: str) -> None:
         self._fake_settings.release_run(run_id)
+
+    def trip_planner_queries(self) -> list[Mapping[str, object]]:
+        return self._fake_settings.trip_planner_queries()
+
+    def set_trip_planner_graph(self, settings: Mapping[str, str]) -> None:
+        self._fake_settings.set_trip_planner_graph(settings)
+
+    def set_pricing_version_origin(self, version_id: str, origin: Origin) -> None:
+        version = self._pricing.get(version_id)
+        if version is None:
+            raise PricingVersionNotFound(version_id)
+        instance_version = self._instances.get_version(version.instance_version_id)
+        instance = (
+            None
+            if instance_version is None
+            else self._instances.get_instance(instance_version.instance_id)
+        )
+        dataset = None if instance is None else self._datasets.get(instance.dataset_id)
+        if dataset is None:
+            raise PricingVersionNotFound(version_id)
+        times = [item.time for item in self._pricing.slots_of(version_id)]
+        ensure_one_period_shape(version, times, dataset.routing_moment)
+        self._pricing.set_origin(version_id, origin)
 
     def reset(self) -> None:
         truncate_all(self._engine, metadata)
@@ -192,10 +228,14 @@ def create_application(settings: Settings) -> FastAPI:
     )
 
     fingerprints = PostgresPackageFingerprints(engine)
+    pair_constants = PostgresPairConstants(engine)
     solves = PostgresSolves(engine)
     lookup = ResultLookup(pricing_versions, solves, simulations)
     showcase = PostgresShowcase(engine)
     trips = PostgresTripReads(engine)
+    dates = ListServiceDates(
+        instances, datasets, PostgresBuildSources(engine), get_system_status.execute
+    )
     get_result = GetPricingResult(
         lookup,
         simulations,
@@ -204,6 +244,16 @@ def create_application(settings: Settings) -> FastAPI:
         artifacts,
         fingerprints,
         get_system_status.execute,
+        read_model,
+    )
+    # The day of a version: its route, and the day lines of a comparison.
+    get_day = GetDay(
+        pricing_versions,
+        get_system_status.execute,
+        PostgresSlotSummaries(engine),
+        run_repository,
+        solves,
+        builds,
     )
     return create_app(
         api_version=api_version,
@@ -220,9 +270,15 @@ def create_application(settings: Settings) -> FastAPI:
                     built,
                 ),
                 ListCityInstances(instances, builds, pricing_versions),
-                CreateInstanceVersion(instances, datasets, clock, planning, built, fingerprints),
-                GetInstanceVersion(instances, datasets, planning, built, fingerprints),
-                UpdateInstanceVersion(instances, datasets, planning, built, fingerprints),
+                CreateInstanceVersion(
+                    instances, datasets, clock, planning, built, fingerprints, pair_constants
+                ),
+                GetInstanceVersion(
+                    instances, datasets, planning, built, fingerprints, pair_constants
+                ),
+                UpdateInstanceVersion(
+                    instances, datasets, planning, built, fingerprints, pair_constants
+                ),
                 DeleteInstanceVersion(builds, showcase),
                 DeleteCityInstance(builds, showcase),
                 BuildInstanceVersion(instances, datasets, builds, planning, UuidV7Source(), clock),
@@ -231,18 +287,22 @@ def create_application(settings: Settings) -> FastAPI:
                 ListHubs(instances, artifacts, read_model),
                 ListHubPairs(instances, artifacts, read_model),
                 ListRoutePairs(instances, artifacts, read_model),
+                dates,
             ),
             build_pricing_versions_router(
-                CreatePricingVersion(instances, builds, pricing_versions, clock),
-                ListPricingVersions(instances, pricing_versions),
-                GetPricingVersion(instances, pricing_versions),
-                UpdatePricingVersion(instances, pricing_versions),
+                CreatePricingVersion(
+                    instances, builds, pricing_versions, clock, datasets, pair_constants, dates
+                ),
+                ListPricingVersions(instances, pricing_versions, pair_constants),
+                GetPricingVersion(instances, pricing_versions, pair_constants),
+                UpdatePricingVersion(instances, pricing_versions, pair_constants, dates),
                 DeletePricingVersion(pricing_versions),
                 RunPricingVersion(
                     pricing_versions,
                     get_system_status.execute,
                     UuidV7Source(),
                     clock,
+                    PostgresBuildSources(engine),
                 ),
                 GetRun(run_repository, clock, durations),
                 SimulatePricingVersion(
@@ -258,13 +318,39 @@ def create_application(settings: Settings) -> FastAPI:
                 get_result,
                 ListHubPairResults(lookup, solves, artifacts, read_model),
                 ListHubResults(lookup, artifacts, read_model),
+                ListPricingVersionSlots(pricing_versions, solves),
+                RunPricingSlot(
+                    pricing_versions,
+                    PostgresBuildSources(engine),
+                    PostgresComponentReports(engine),
+                    get_system_status.execute,
+                    UuidV7Source(),
+                    clock,
+                ),
+                RunUnpricedSlots(
+                    pricing_versions,
+                    PostgresBuildSources(engine),
+                    PostgresComponentReports(engine),
+                    get_system_status.execute,
+                    UuidV7Source(),
+                    clock,
+                ),
+                get_day,
+                ListHubPairSlotPrices(
+                    pricing_versions, run_repository, solves, artifacts, read_model, pair_constants
+                ),
             ),
             build_comparisons_router(
-                ComparePricingVersions(pricing_versions, get_result, solves, instances)
+                ComparePricingVersions(
+                    pricing_versions, get_result, solves, instances, lookup, get_day
+                )
             ),
-            build_trip_quotes_router(QuoteTrip(lookup, pricing_versions, solves, trips)),
+            build_trip_quotes_router(
+                QuoteTrip(lookup, pricing_versions, solves, trips),
+                QuoteTripDay(lookup, pricing_versions, solves, trips),
+            ),
             build_place_names_router(ListPlaceNames(instances, trips)),
-            build_route_options_router(ListRouteOptions(instances, trips)),
+            build_route_options_router(ListRouteOptions(lookup, trips)),
             build_showcase_router(
                 MarkShowcase(lookup, showcase, clock),
                 GetShowcase(

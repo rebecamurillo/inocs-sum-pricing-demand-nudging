@@ -16,6 +16,7 @@ import type {
   InstanceVersion,
   ParameterName,
   RouteFailure,
+  ServiceDates,
 } from '../../domain/city-instance';
 import type { ComponentName } from '../../domain/system-status';
 import type { MapHubPair, MapStation } from '../../domain/map';
@@ -115,15 +116,6 @@ function toVersion(wire: Schemas['InstanceVersionResource']): InstanceVersion {
         })),
       },
     },
-    periods: wire.periods.map((period) => ({
-      id: period.id,
-      label: period.label,
-      startTime: period.start_time,
-      routingDate: period.routing_date,
-      routingTime: period.routing_time,
-      arriveBy: period.arrive_by,
-      provisional: period.routing_date_provisional,
-    })),
     counts:
       counts === null
         ? null
@@ -131,8 +123,8 @@ function toVersion(wire: Schemas['InstanceVersionResource']): InstanceVersion {
             stops: counts.stops.value,
             bikeStations: counts.bike_stations.value,
             hubs: counts.hubs.value,
-            hubPairsWithRoutes: counts.hub_pairs_with_routes.value,
-            travellers: counts.travellers.value,
+            hubPairsWithRoutes: counts.hub_pairs_with_routes?.value ?? null,
+            travellers: counts.travellers?.value ?? null,
           },
     routes:
       routes === null
@@ -146,6 +138,12 @@ function toVersion(wire: Schemas['InstanceVersionResource']): InstanceVersion {
             retries: routes.retries,
             runId: routes.run_id,
           },
+    baseline: {
+      lowest: wire.baseline.lowest,
+      highest: wire.baseline.highest,
+      total: wire.baseline.total,
+    },
+    lastSlotDurationS: wire.last_slot_duration_s,
   };
 }
 
@@ -210,6 +208,15 @@ export class HttpCityInstanceGateway implements CityInstanceGateway {
     return body === null ? null : toVersion(body);
   }
 
+  async dates(versionId: string): Promise<ServiceDates> {
+    const path = `${apiRoot}/instance-versions/${encodeURIComponent(versionId)}/dates`;
+    const answer = await this.send('GET', path, undefined);
+    // A 409 keeps its code: the screen words each reason the dates cannot be offered.
+    if (answer.status !== 200) throw unexpected(answer, path);
+    const body = answer.body as Schemas['ServiceDatesResponse'];
+    return { dates: body.dates, window: { start: body.window.start, end: body.window.end } };
+  }
+
   async dataset(id: string): Promise<DatasetInfo | null> {
     const body = await this.read<Schemas['CityDatasetList']>(`${apiRoot}/city-datasets`, false);
     const found = body?.items.find((item) => item.id === id);
@@ -220,6 +227,7 @@ export class HttpCityInstanceGateway implements CityInstanceGateway {
       timetableValidFrom: found.gtfs_valid_from,
       timetableValidTo: found.gtfs_valid_to,
       bikeStationsFetchedAt: found.gbfs_fetched_at,
+      routingDate: found.routing_moment.date,
     };
   }
 

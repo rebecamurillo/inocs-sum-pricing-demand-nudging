@@ -23,6 +23,19 @@
   font-weight: 600;
 }
 
+.sentence {
+  margin: 0;
+}
+
+/* An info line under the scope: the last slot, a link without a slot or a slot not priced. */
+.info {
+  margin: 0 0 0.5rem;
+  padding: 0.375rem 0.75rem;
+  border-radius: 10px;
+  background: var(--blue-tint);
+  font-size: 0.9em;
+}
+
 .group {
   display: flex;
   flex-direction: column;

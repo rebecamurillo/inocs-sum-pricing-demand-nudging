@@ -2,21 +2,29 @@
  * the no-price messages. Every number is the API's; this module only formats and selects. */
 import { formatMinutes, optionName } from './hub-pair-table';
 import { priceText, type QuotedMode, type QuotedOption, type TripQuote } from './traveller';
+import type { PricingOrigin } from './pricing-version';
+import { slotTime } from './slot-text';
 import type { RouteLegResult } from './pricing-result';
 
 export const SET_BY_THE_PRICING_MODEL = 'SET BY THE PRICING MODEL';
 
-export const TRAVELLER_NOTES: readonly string[] = [
-  "The bike price is the pricing model's price for this option, per bike ride, added to the public transport fare. Durations and legs: trip planner, between the two hubs.",
-  'The pricing model prices a shared bike only together with a public transport trip: a trip by shared bike alone has no option here.',
-  'Durations and legs are those of the hub pair: the walk from your point to the hub is not included.',
-];
+/** "at 07:00" on a day version; "arriving by 08:30" on a migrated one (ARCHITECTURE.md § 10.1). */
+const slotWhen = (slot: string, origin: PricingOrigin): string =>
+  origin === 'one_period' ? `arriving by ${slotTime(slot)}` : `at ${slotTime(slot)}`;
 
-export const NO_CAR_ROUTE =
-  "No car route: the trip planner's car query failed for this hub pair when the instance was built.";
+/** The three notes under the cards, in order; the first names the slot the routes were asked at. */
+export function travellerNotes(slot: string, origin: PricingOrigin): readonly string[] {
+  return [
+    `The bike price is the pricing model's price for this option, per bike ride, added to the public transport fare. Durations and legs: trip planner, between the two hubs, ${slotWhen(slot, origin)}.`,
+    'The pricing model prices a shared bike only together with a public transport trip: a trip by shared bike alone has no option here.',
+    'Durations and legs are those of the hub pair: the walk from your point to the hub is not included.',
+  ];
+}
 
-export const noBikeOption = (letter: string): string =>
-  `No bike option offered: the pricing model offers none on this hub pair in Version ${letter}.`;
+export const NO_CAR_ROUTE = "No car route: the trip planner's car query failed for this hub pair.";
+
+export const noBikeOption = (letter: string, slot: string): string =>
+  `No bike option at this time: the pricing model offers none on this hub pair at ${slotTime(slot)} in Version ${letter}.`;
 
 export const LEG_COLOURS = {
   walk: '#5a6459',
@@ -33,12 +41,25 @@ export const MODE_EDGE_COLOURS: Readonly<Record<QuotedMode, string>> = {
 
 const hasHubs = (quote: TripQuote) => quote.originHub !== null && quote.destinationHub !== null;
 
-/** "Priced between hub H4 (Plainpalais) and hub H18 (Eaux-Vives)"; null unless a price is shown. */
-export function quoteHeading(quote: TripQuote): string | null {
-  if (quote.status !== 'priced' && quote.status !== 'no_bike_option') return null;
+/** The statuses at which a slot's options show: priced, or read as with no bike option. */
+export const OPTIONS_SHOWN: readonly TripQuote['status'][] = [
+  'priced',
+  'no_bike_option',
+  'no_route',
+  'removed_by_quality_check',
+];
+
+/**
+ * "Options for hub H4 → hub H18 · leaving at 07:00" ("· arriving by 08:30" on a migrated
+ * version); null unless the quote's options show and it names both hubs.
+ */
+export function quoteHeading(quote: TripQuote, slot: string, origin: PricingOrigin): string | null {
+  if (!OPTIONS_SHOWN.includes(quote.status)) return null;
   const { originHub: from, destinationHub: to } = quote;
   if (from === null || to === null) return null;
-  return `Priced between hub ${from.hubId} (${from.hubName}) and hub ${to.hubId} (${to.hubName})`;
+  const when =
+    origin === 'one_period' ? `arriving by ${slotTime(slot)}` : `leaving at ${slotTime(slot)}`;
+  return `Options for hub ${from.hubId} → hub ${to.hubId} · ${when}`;
 }
 
 /** "12 min · 1 transfer". */
@@ -148,14 +169,6 @@ export function noPriceMessages(
     case 'under_minimum_distance':
       return [
         `No model price: hubs ${from} and ${to} are closer than this instance's minimum trip distance (${String(quote.minTripDistanceM ?? 0)} m).`,
-      ];
-    case 'removed_by_quality_check':
-      return [
-        `No model price: the routes of ${from} → ${to} were removed when the instance's routes were checked.`,
-      ];
-    case 'no_route':
-      return [
-        `No model price: the trip planner found no public transport route for ${from} → ${to} when the instance was built.`,
       ];
     case 'outside_zone': {
       if (radiusM === null) return [];

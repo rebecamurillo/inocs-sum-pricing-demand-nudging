@@ -3,10 +3,20 @@ from collections.abc import Collection, Mapping
 from datetime import datetime
 
 from pricing_demo.application.ports.artifacts import Artifact
-from pricing_demo.application.ports.solves import SolveRecord, SolveRef, StoredResultSummary
-from pricing_demo.domain.pricing_keys import solve_id
+from pricing_demo.application.ports.solves import (
+    SlotPricedInputs,
+    SolveRecord,
+    SolveRef,
+    StoredResultSummary,
+)
+from pricing_demo.domain.slot_states import SlotSimulation
 from pricing_demo.domain.solves import Solve, SolveOd, SolveRow
 from pricing_demo.infrastructure.fakes.artifacts import InMemoryArtifacts
+from pricing_demo.infrastructure.fakes.simulations import InMemorySimulations
+
+
+def _simulation_order(item: SlotSimulation) -> tuple[str, str, int]:
+    return (item.price_scheme, item.rule_id, item.rule_version)
 
 
 class InMemorySolves:
@@ -20,7 +30,13 @@ class InMemorySolves:
         self._versions: dict[tuple[str, str], SolveRecord] = {}
         self._summaries: dict[tuple[str, int], StoredResultSummary] = {}
         self._lock = threading.Lock()
+        self._simulations: InMemorySimulations | None = None
         artifacts.attach_solves(self)
+
+    def read_links_from(self, simulations: InMemorySimulations) -> None:
+        """The simulation links `priced_inputs_of` reads, as the PostgreSQL adapter reads
+        their table in the same database. `FakePricingVersions` given both stores calls it."""
+        self._simulations = simulations
 
     def is_stored(self, key: str) -> bool:
         with self._lock:
@@ -31,7 +47,7 @@ class InMemorySolves:
         artifact: Artifact,
         solve: Solve,
         pricing_version_id: str,
-        period_id: str,
+        slot_id: str,
         created_at: datetime,
         summary: StoredResultSummary | None = None,
     ) -> None:
@@ -43,7 +59,7 @@ class InMemorySolves:
             self._rows.setdefault(artifact.input_key, (tuple(solve.rows), tuple(solve.ods)))
             if summary is not None:
                 self._summaries.setdefault((summary.solve_key, summary.derivation_version), summary)
-            self._versions[(pricing_version_id, period_id)] = SolveRecord(
+            self._versions[(pricing_version_id, slot_id)] = SolveRecord(
                 artifact.input_key, solve.quality, solve.provenance, created_at
             )
 
@@ -65,13 +81,13 @@ class InMemorySolves:
         return None
 
     def link_stored(
-        self, key: str, pricing_version_id: str, period_id: str, created_at: datetime
+        self, key: str, pricing_version_id: str, slot_id: str, created_at: datetime
     ) -> None:
         with self._lock:
             source = next((record for record in self._versions.values() if record.key == key), None)
             if source is None:
                 raise KeyError(key)
-            self._versions[(pricing_version_id, period_id)] = SolveRecord(
+            self._versions[(pricing_version_id, slot_id)] = SolveRecord(
                 key, source.quality, source.provenance, created_at
             )
 
@@ -80,19 +96,69 @@ class InMemorySolves:
             found = self._rows.get(key)
         return sorted(found[0], key=lambda row: row.arc_id) if found else []
 
-    def solve_key_of(self, pricing_version_id: str, period_id: str) -> str | None:
-        record = self.solve_of(pricing_version_id, period_id)
+    def solve_key_of(self, pricing_version_id: str, slot_id: str) -> str | None:
+        record = self.solve_of(pricing_version_id, slot_id)
         return None if record is None else record.key
 
-    def solve_of(self, pricing_version_id: str, period_id: str) -> SolveRecord | None:
+    def solve_of(self, pricing_version_id: str, slot_id: str) -> SolveRecord | None:
         with self._lock:
-            return self._versions.get((pricing_version_id, period_id))
+            return self._versions.get((pricing_version_id, slot_id))
+
+    def priced_inputs_of(self, pricing_version_id: str) -> Mapping[str, SlotPricedInputs]:
+        links = [] if self._simulations is None else self._simulations.links_of(pricing_version_id)
+        with self._lock:
+            solved = {
+                slot_id: record.quality.sol_count > 0
+                for (version_id, slot_id), record in self._versions.items()
+                if version_id == pricing_version_id
+            }
+        return {
+            slot_id: SlotPricedInputs(
+                has_solution,
+                tuple(
+                    sorted(
+                        (
+                            SlotSimulation(item.price_scheme, item.rule_id, item.rule_version)
+                            for item in links
+                            if item.slot_id == slot_id
+                        ),
+                        key=_simulation_order,
+                    )
+                ),
+            )
+            for slot_id, has_solution in solved.items()
+        }
+
+    def pair_rows_by_slot(
+        self, pricing_version_id: str, origin_hub: str, destination_hub: str
+    ) -> Mapping[str, list[SolveRow]]:
+        with self._lock:
+            keys = {
+                slot_id: record.key
+                for (version_id, slot_id), record in self._versions.items()
+                if version_id == pricing_version_id
+            }
+            stored = {key: self._rows[key][0] for key in set(keys.values()) if key in self._rows}
+        found: dict[str, list[SolveRow]] = {}
+        for slot_id in sorted(keys):
+            rows = sorted(
+                (
+                    row
+                    for row in stored.get(keys[slot_id], ())
+                    if (row.origin_hub, row.destination_hub) == (origin_hub, destination_hub)
+                ),
+                key=lambda row: row.arc_id,
+            )
+            if rows:
+                found[slot_id] = rows
+        return found
 
     def find(self, solve: str) -> SolveRef | None:
         with self._lock:
-            for (version_id, period_id), record in self._versions.items():
-                if solve_id(version_id, period_id.rsplit(".", 1)[1]) == solve:
-                    return SolveRef(solve, version_id, period_id, record.key)
+            for (version_id, slot_id), record in self._versions.items():
+                # A solve's id is its slot's.
+                if slot_id == solve:
+                    return SolveRef(solve, version_id, slot_id, record.key)
         return None
 
     # What the artefacts' collection and the deletion of a version do; the port has no such
@@ -109,5 +175,5 @@ class InMemorySolves:
 
     def drop_version(self, version_ids: Collection[str]) -> None:
         with self._lock:
-            for version_period in [item for item in self._versions if item[0] in version_ids]:
-                del self._versions[version_period]
+            for version_slot in [item for item in self._versions if item[0] in version_ids]:
+                del self._versions[version_slot]

@@ -68,6 +68,12 @@ class InMemoryReadModel:
             if (row.origin_hub, row.destination_hub) == (origin_hub, destination_hub)
         ]
 
+    def route_options_of_pair_in(
+        self, keys: Collection[str], origin_hub: str, destination_hub: str
+    ) -> Mapping[str, list[RouteOptionRow]]:
+        found = {key: self.route_options_of_pair(key, origin_hub, destination_hub) for key in keys}
+        return {key: options for key, options in found.items() if options}
+
     def station_bikes(self, key: str) -> list[StationBikesRow]:
         batch = self._batch(key)
         return sorted(batch.station_bikes, key=lambda row: row.station_id) if batch else []

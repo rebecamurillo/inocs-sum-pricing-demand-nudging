@@ -6,22 +6,23 @@ from pricing_demo.domain.pricing_versions import PricingVersionNotFound, new_dra
 from pricing_demo.domain.runs import RunState
 from pricing_demo.domain.traveller_simulation import BalancedScore, SimulationRule
 from tests.support.builds import MemoryBuilds
-from tests.support.pricing_versions import sealed_pricing_version
+from tests.support.pricing_versions import ONE_SLOT_DAY, sealed_pricing_version
 from tests.support.runs import T0
 from tests.support.simulations import simulate_under
 
 VERSION = "geneva-3km.v1"
-PERIOD = f"{VERSION}.mon-08"
 V1 = BalancedScore()
 V2 = BalancedScore(0.6, 0.4, rule_version=2)
 
 
 def rig_with_two_rules() -> tuple[MemoryBuilds, str]:
     rig = MemoryBuilds()
-    version = rig.pricing.create_draft(VERSION, None, new_draft_goals(None), PERIOD, None, T0).id
+    version = rig.pricing.create_draft(
+        VERSION, None, new_draft_goals(None), ONE_SLOT_DAY, None, T0
+    ).id
     sealed_pricing_version(rig, version, RunState.SUCCEEDED)
-    simulate_under(rig.simulations, version, PERIOD, V1)
-    simulate_under(rig.simulations, version, PERIOD, V2)
+    simulate_under(rig.simulations, version, f"{version}.0830", V1)
+    simulate_under(rig.simulations, version, f"{version}.0830", V2)
     return rig, version
 
 
@@ -61,7 +62,9 @@ def test_no_simulation_is_current_without_a_live_worker() -> None:
 
 def test_a_version_without_simulations_has_an_empty_list() -> None:
     rig = MemoryBuilds()
-    version = rig.pricing.create_draft(VERSION, None, new_draft_goals(None), PERIOD, None, T0).id
+    version = rig.pricing.create_draft(
+        VERSION, None, new_draft_goals(None), ONE_SLOT_DAY, None, T0
+    ).id
 
     assert rig.list_simulations.execute(version) == []
 

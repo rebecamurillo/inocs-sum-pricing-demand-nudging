@@ -9,6 +9,7 @@ from pricing_demo.domain.runs import (
     RunFailure,
     RunKind,
     RunNotFound,
+    RunScope,
     RunState,
     RunStep,
     StepName,
@@ -48,6 +49,23 @@ class PostgresRunRepository:
                 connection.execute(
                     select(runs)
                     .where(runs.c.state.in_([state.value for state in states]))
+                    .order_by(runs.c.queued_at, runs.c.id)
+                )
+                .mappings()
+                .all()
+            )
+            steps = steps_of(
+                connection.execute(steps_query([row["id"] for row in rows])).mappings()
+            )
+        return [run_of(row, steps.get(row["id"], ())) for row in rows]
+
+    def runs_of_pricing_version(self, pricing_version_id: str) -> list[Run]:
+        """Two statements: the runs, then their steps."""
+        with self._engine.connect() as connection:
+            rows = (
+                connection.execute(
+                    select(runs)
+                    .where(runs.c.pricing_version_id == pricing_version_id)
                     .order_by(runs.c.queued_at, runs.c.id)
                 )
                 .mappings()
@@ -165,6 +183,9 @@ def run_values(run: Run) -> dict[str, Any]:
         "failure_code": failure.code if failure else None,
         "failure_reason": failure.reason if failure else None,
         "failure_pct": run.failure_pct,
+        "scope": run.scope.value if run.scope is not None else None,
+        "slot_id": run.slot,
+        "graph_manifest_sha256": run.graph_manifest_sha256,
     }
 
 
@@ -173,7 +194,7 @@ def step_values(run_id: str, step: RunStep) -> dict[str, Any]:
         "run_id": run_id,
         "position": step.position,
         "step": step.step.value,
-        "period_id": step.period,
+        "slot_id": step.slot,
         "state": step.state.value,
         "started_at": step.started_at,
         "finished_at": step.finished_at,
@@ -184,6 +205,7 @@ def step_values(run_id: str, step: RunStep) -> dict[str, Any]:
         "input_key": step.input_key,
         "peak_rss_bytes": step.peak_rss_bytes,
         "log_excerpt": step.log_excerpt,
+        "failure_code": step.failure_code,
     }
 
 
@@ -199,7 +221,7 @@ def _step_of(row: Any) -> RunStep:
         position=row["position"],
         step=StepName(row["step"]),
         state=StepState(row["state"]),
-        period=row["period_id"],
+        slot=row["slot_id"],
         started_at=row["started_at"],
         finished_at=row["finished_at"],
         counts=row["counts"],
@@ -209,6 +231,7 @@ def _step_of(row: Any) -> RunStep:
         input_key=row["input_key"],
         peak_rss_bytes=row["peak_rss_bytes"],
         log_excerpt=row["log_excerpt"],
+        failure_code=row["failure_code"],
     )
 
 
@@ -238,4 +261,7 @@ def run_of(row: Any, steps: tuple[RunStep, ...]) -> Run:
         failure=failure,
         failure_pct=row["failure_pct"],
         steps=steps,
+        scope=RunScope(row["scope"]) if row["scope"] is not None else None,
+        slot=row["slot_id"],
+        graph_manifest_sha256=row["graph_manifest_sha256"],
     )

@@ -1,9 +1,17 @@
 import { buildFakeInstance } from '../support/build';
 import { expect, test } from '../support/fixtures';
-import { createPricingVersion, finishVersion } from '../support/pricing';
+import {
+  createPricingVersion,
+  finishVersion,
+  runDayWithFailedSlot,
+  seedOnePeriodVersion,
+  THIRTEEN_SLOT_DAY,
+} from '../support/pricing';
+import { dayQuoteOf } from '../support/trips';
 
-// The answers of the three routes the traveller view (L-5) reads, on the stack: trip quotes,
-// place names and route options. The screen's own scenario is traveller-view.spec.ts; these
+// The answers of the routes the traveller view (L-5, S-6) reads, on the stack: trip quotes, the
+// trip's day row, place names and route options. Day versions throughout; the legacy key of a
+// migrated (one-period) version is checked on one seeded with `seedOnePeriodVersion`. The screen's own scenario is traveller-view.spec.ts; these
 // cover every no-price status and the problems a client can meet.
 const problemType = 'application/problem+json';
 // Their own distances, so no other scenario's build finds these routes already computed; the
@@ -123,6 +131,7 @@ test.describe('Trip quotes · API', () => {
     control,
   }) => {
     const { version } = await buildFakeInstance(request, control, QUOTES_DISTANCE_M);
+    // A day version of one slot, 08:30.
     const { id } = await finishVersion(request, version, 'Baseline');
     const hubs = await hubsOf(request, version);
     const hub = (hubId: string) => {
@@ -271,8 +280,9 @@ test.describe('Trip quotes · API', () => {
       ],
     });
     const { version } = await buildFakeInstance(request, control, FAILURES_DISTANCE_M);
-    await control.setPricingModel({});
+    // The failures are the day run's: its slot's routes step sends the queries.
     const { id } = await finishVersion(request, version, 'Baseline');
+    await control.setPricingModel({});
     const hubs = await hubsOf(request, version);
     const point = (hubId: string) => {
       const found = hubs.get(hubId);
@@ -291,12 +301,13 @@ test.describe('Trip quotes · API', () => {
     expect(noCar.options.some((option) => option.mode === 'pt_bike')).toBe(true);
   });
 
-  test('Trip quotes · an unknown version is 404, a draft is 404 no_result; no point, a malformed point and an unpriced period are 422', async ({
+  test('Trip quotes · an unknown version is 404, a draft is 404 no_result; no point, a malformed point and a key that names no slot are 422', async ({
     request,
     control,
   }) => {
     const { version } = await buildFakeInstance(request, control, QUOTES_DISTANCE_M);
     const { id } = await finishVersion(request, version, 'Baseline');
+    const migrated = await seedOnePeriodVersion(request, version, 'Earlier');
     const draft = await createPricingVersion(request, version);
     const point = at((await hubsOf(request, version)).get('H2') ?? { lat: 0, lon: 0 });
 
@@ -332,7 +343,25 @@ test.describe('Trip quotes · API', () => {
           params: { pricing_version: id, period: 'tue-17', from: point },
         }),
       ),
-    ).toEqual({ status: 422, problem: true, code: 'period_not_priced' });
+    ).toEqual({ status: 422, problem: true, code: 'slot_unknown' });
+    // The slot of a day version by its time.
+    const slot = await request.get('/api/v1/trip-quotes', {
+      params: { pricing_version: id, period: '0830', from: point },
+    });
+    expect(await slot.json()).toMatchObject({ slot: '0830', slot_resolved_from_legacy: false });
+    // The hour cell's key names the one slot of a version priced as one period only.
+    expect(
+      await problemOf(
+        await request.get('/api/v1/trip-quotes', {
+          params: { pricing_version: id, period: 'mon-08', from: point },
+        }),
+      ),
+    ).toEqual({ status: 422, problem: true, code: 'slot_unknown' });
+    const legacy = await request.get('/api/v1/trip-quotes', {
+      params: { pricing_version: migrated.id, period: 'mon-08', from: point },
+    });
+    expect(legacy.status()).toBe(200);
+    expect(await legacy.json()).toMatchObject({ slot: '0830', slot_resolved_from_legacy: true });
     expect(
       await problemOf(await request.get('/api/v1/trip-quotes', { params: { from: point } })),
     ).toEqual({ status: 422, problem: true, code: 'validation_failed' });
@@ -343,6 +372,9 @@ test.describe('Trip quotes · API', () => {
     control,
   }) => {
     const { version } = await buildFakeInstance(request, control, QUOTES_DISTANCE_M);
+    const { id } = await finishVersion(request, version, 'Baseline');
+    const migrated = await seedOnePeriodVersion(request, version, 'Earlier');
+    const draft = await createPricingVersion(request, version);
 
     const typed = await request.get('/api/v1/place-names', {
       params: { instance_version: version, q: 'fake BIKES h3' },
@@ -366,11 +398,13 @@ test.describe('Trip quotes · API', () => {
       ),
     ).toEqual({ status: 404, problem: true, code: 'instance_version_not_found' });
 
+    // The options of the version's slot, read through the routes it used.
     const options = await request.get('/api/v1/route-options', {
-      params: { instance_version: version, origin_hub: 'H2', destination_hub: 'H3' },
+      params: { pricing_version: id, origin_hub: 'H2', destination_hub: 'H3' },
     });
     expect(options.status()).toBe(200);
     const listed = (await options.json()) as RouteOptions;
+    expect(listed).toMatchObject({ slot: '0830', slot_defaulted: true });
     expect(typeof listed.bus_shapes).toBe('boolean');
     expect(new Set(listed.items.map((item) => item.mode))).toEqual(
       new Set(['car', 'pt_only', 'pt_bike']),
@@ -385,28 +419,144 @@ test.describe('Trip quotes · API', () => {
     expect(
       await problemOf(
         await request.get('/api/v1/route-options', {
-          params: { instance_version: version, origin_hub: 'H2', destination_hub: 'H99' },
+          params: { pricing_version: id, origin_hub: 'H2', destination_hub: 'H99' },
         }),
       ),
     ).toEqual({ status: 404, problem: true, code: 'hub_pair_not_found' });
     expect(
       await problemOf(
         await request.get('/api/v1/route-options', {
-          params: { instance_version: 'nowhere.v1', origin_hub: 'H2', destination_hub: 'H3' },
+          params: { pricing_version: `${version}.Z`, origin_hub: 'H2', destination_hub: 'H3' },
         }),
       ),
-    ).toEqual({ status: 404, problem: true, code: 'instance_version_not_found' });
+    ).toEqual({ status: 404, problem: true, code: 'pricing_version_not_found' });
+    expect(
+      await problemOf(
+        await request.get('/api/v1/route-options', {
+          params: { pricing_version: draft.id, origin_hub: 'H2', destination_hub: 'H3' },
+        }),
+      ),
+    ).toEqual({ status: 404, problem: true, code: 'no_result' });
     expect(
       await problemOf(
         await request.get('/api/v1/route-options', {
           params: {
-            instance_version: version,
+            pricing_version: id,
             period: 'tue-17',
             origin_hub: 'H2',
             destination_hub: 'H3',
           },
         }),
       ),
-    ).toEqual({ status: 422, problem: true, code: 'unknown_period' });
+    ).toEqual({ status: 422, problem: true, code: 'slot_unknown' });
+    const bySlot = await request.get('/api/v1/route-options', {
+      params: { pricing_version: id, period: '0830', origin_hub: 'H2', destination_hub: 'H3' },
+    });
+    expect(await bySlot.json()).toMatchObject({ slot: '0830', slot_defaulted: false });
+    const legacy = await request.get('/api/v1/route-options', {
+      params: {
+        pricing_version: migrated.id,
+        period: 'mon-08',
+        origin_hub: 'H2',
+        destination_hub: 'H3',
+      },
+    });
+    expect(await legacy.json()).toMatchObject({ slot: '0830', slot_resolved_from_legacy: true });
+  });
+
+  test('Trip quotes · /trip-quotes/day lists every slot with its state and price, marks every cheapest slot, never a slot without a bike option, and names a failed slot not_priced', async ({
+    request,
+    control,
+  }) => {
+    const { version } = await buildFakeInstance(request, control, QUOTES_DISTANCE_M);
+    // Thirteen slots, 06:00 to 18:00, the 09:00 slot failed.
+    const { id } = await runDayWithFailedSlot(request, control, version, { name: 'Day' });
+    const hubs = await hubsOf(request, version);
+    const point = (hubId: string) => {
+      const found = hubs.get(hubId);
+      if (found === undefined) throw new Error(`no hub ${hubId}`);
+      return at(found);
+    };
+    const times = Array.from({ length: 13 }, (_, hour) => `${String(hour + 6).padStart(2, '0')}00`);
+    expect(THIRTEEN_SLOT_DAY.from).toBe('0600');
+
+    // A priced pair: every slot in time order, 09:00 not priced, the rest priced with the
+    // cheapest PT + bike option's price of /trip-quotes at that slot.
+    const day = await dayQuoteOf(request, id, point('H2'), point('H3'));
+    expect(day.status).toBe('hub_pair');
+    expect(day.date).toBe('2025-03-10');
+    expect(day.origin_hub?.hub_id).toBe('H2');
+    expect(day.destination_hub?.hub_id).toBe('H3');
+    expect(day.slots.map((slot) => slot.slot)).toEqual(times);
+    expect(day.slots.map((slot) => slot.is_last)).toEqual(times.map((time) => time === '1800'));
+    expect(day.slots.map((slot) => slot.state)).toEqual(
+      times.map((time) => (time === '0900' ? 'not_priced' : 'priced')),
+    );
+    for (const slot of day.slots.filter((item) => item.state !== 'priced')) {
+      expect([slot.price, slot.cheapest]).toEqual([null, false]);
+    }
+    for (const slot of day.slots.filter((item) => item.state === 'priced')) {
+      expect(slot.price).toMatchObject({ unit: 'chf', source: 'derived' });
+      const atSlot = await request.get('/api/v1/trip-quotes', {
+        params: { pricing_version: id, period: slot.slot, from: point('H2'), to: point('H3') },
+      });
+      const options = ((await atSlot.json()) as TripQuote).options;
+      const bike = Math.min(
+        ...options.filter((option) => option.mode === 'pt_bike').map((o) => o.price.value),
+      );
+      expect(slot.price?.value).toBeCloseTo(bike, 6);
+    }
+    // Every slot at the lowest price is cheapest: the fake model prices each slot alike.
+    const lowest = Math.min(
+      ...day.slots.flatMap((slot) => (slot.price === null ? [] : [slot.price.value])),
+    );
+    expect(day.slots.map((slot) => slot.cheapest)).toEqual(
+      day.slots.map(
+        (slot) =>
+          slot.price !== null && Math.round(slot.price.value * 100) === Math.round(lowest * 100),
+      ),
+    );
+    expect(day.slots.filter((slot) => slot.cheapest)).toHaveLength(12);
+
+    // A pair the model offers no bike option on: no price, never cheapest.
+    const noBike = await dayQuoteOf(request, id, point('H6'), point('H4'));
+    expect(noBike.status).toBe('hub_pair');
+    expect(noBike.slots.map((slot) => [slot.state, slot.price, slot.cheapest])).toEqual(
+      times.map((time) =>
+        time === '0900' ? ['not_priced', null, false] : ['no_bike_option', null, false],
+      ),
+    );
+
+    // Points that are no hub pair name the case and list no slot.
+    const short = await dayQuoteOf(request, id, point('H1'), point('H2'));
+    expect([short.status, short.slots]).toEqual(['under_minimum_distance', []]);
+    expect(short.min_trip_distance_m?.value).toBe(QUOTES_DISTANCE_M);
+    const one = await dayQuoteOf(request, id, point('H2'), null);
+    expect([one.status, one.slots]).toEqual(['one_point', []]);
+
+    // The refusals of /trip-quotes.
+    const draft = await createPricingVersion(request, version);
+    const refused = async (params: Record<string, string>) =>
+      problemOf(await request.get('/api/v1/trip-quotes/day', { params }));
+    expect(await refused({ pricing_version: `${version}.Z`, from: point('H2') })).toEqual({
+      status: 404,
+      problem: true,
+      code: 'pricing_version_not_found',
+    });
+    expect(await refused({ pricing_version: draft.id, from: point('H2') })).toEqual({
+      status: 404,
+      problem: true,
+      code: 'no_result',
+    });
+    expect(await refused({ pricing_version: id })).toEqual({
+      status: 422,
+      problem: true,
+      code: 'no_point',
+    });
+    expect(await refused({ pricing_version: id, from: 'abc' })).toEqual({
+      status: 422,
+      problem: true,
+      code: 'malformed_point',
+    });
   });
 });

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   ALL_FIELDS,
+  EXPLAIN_TABS,
+  PRICING_SENTENCE,
+  STEP_1,
   COST_FIELD,
   KEPT_FIELDS,
   RIDERSHIP_FIELD,
@@ -15,7 +18,9 @@ import {
   pricingBannerSentences,
   pricingBreadcrumb,
   pricingMenuState,
+  dateToChoose,
   pricingPrimaryState,
+  runRefusalAction,
   pricingRowLetter,
   pricingVersionName,
   rankingLine,
@@ -23,7 +28,12 @@ import {
   step4Heading,
   thisRunLine,
 } from './pricing-goals-text';
-import type { PricingGoals, PricingRule, PricingVersion } from './pricing-version';
+import type {
+  PricingGoals,
+  PricingRule,
+  PricingVersion,
+  PricingVersionState,
+} from './pricing-version';
 import type { SystemStatus } from './system-status';
 
 const defaults: PricingGoals = {
@@ -235,17 +245,25 @@ describe('step 4 and the discard question', () => {
 });
 
 describe('this run', () => {
-  it('names the instance, the pairs, the period and the last duration when there is one', () => {
-    expect(thisRunLine('Geneva 3 km v1', 1806, 404)).toEqual([
-      'This run: Geneva 3 km v1',
-      '1 806 hub pairs with routes',
-      '1 period · Monday 08:00–09:00',
-      'Last run on this instance: 6 min 44 s',
+  it('counts the slots and the duration measured on this instance, or says none is measured', () => {
+    expect(thisRunLine(13, 67 * 60)).toEqual([
+      'This run',
+      '13 slots · about 14 h 30 min · last time on this instance: 67 min per slot',
     ]);
-    expect(thisRunLine('Geneva 3 km v1', null, null)).toEqual([
-      'This run: Geneva 3 km v1',
-      '1 period · Monday 08:00–09:00',
+    expect(thisRunLine(13, null)).toEqual([
+      'This run',
+      '13 slots · first run on this instance: no duration measured yet',
     ]);
+  });
+});
+
+describe('step 1 and the brief', () => {
+  it('names the day to price, with no unit and no next-version tag, and its tab', () => {
+    expect(STEP_1).toEqual({ number: 1, title: 'Day to price', unit: null });
+    expect(PRICING_SENTENCE).toBe(
+      'The model sets a bike price for each bike option it offers on each hub pair, at every time slot of the day. These values say what it should look for.',
+    );
+    expect(EXPLAIN_TABS[0]).toEqual({ topic: 'day', label: '1 Day to price' });
   });
 });
 
@@ -322,12 +340,62 @@ describe('banners and the primary', () => {
     expect(pricingPrimaryState(broken, off)).toEqual({
       disabled: true,
       note: 'One rule is not met.',
+      dateNote: null,
     });
     expect(pricingPrimaryState([], off)).toEqual({
       disabled: true,
       note: 'Pricing runs are off: the runner is not running. Queued runs wait.',
+      dateNote: null,
     });
-    expect(pricingPrimaryState([], status([]))).toEqual({ disabled: false, note: null });
+    expect(pricingPrimaryState([], status([]))).toEqual({
+      disabled: false,
+      note: null,
+      dateNote: null,
+    });
+  });
+
+  it('disables the primary with "Choose a date to run the day." after a broken rule and a banner', () => {
+    const broken = [rule('options_shown_at_least_1', 'max_displayed_options', false, 'm')];
+    const off = status([{ component: 'runner', reason: 'x' }]);
+    const choose = 'Choose a date to run the day.';
+    expect(pricingPrimaryState([], status([]), true)).toEqual({
+      disabled: true,
+      note: null,
+      dateNote: choose,
+    });
+    expect(pricingPrimaryState(broken, status([]), true)).toEqual({
+      disabled: true,
+      note: 'One rule is not met.',
+      dateNote: choose,
+    });
+    expect(pricingPrimaryState([], off, true)).toEqual({
+      disabled: true,
+      note: 'Pricing runs are off: the runner is not running. Queued runs wait.',
+      dateNote: choose,
+    });
+    expect(pricingPrimaryState([], status([]), false)).toEqual({
+      disabled: false,
+      note: null,
+      dateNote: null,
+    });
+  });
+
+  it('handles a refused run by its code', () => {
+    expect(runRefusalAction('bike_feed_live')).toBe('dateField');
+    for (const code of ['date_not_set', 'rule_broken', 'run_active']) {
+      expect(runRefusalAction(code)).toBe('readAgain');
+    }
+    expect(runRefusalAction('component_unavailable')).toBe('note');
+  });
+
+  it('asks for a date only when the dates were read and the draft has none of them', () => {
+    const offered = ['2025-03-10', '2025-03-11'];
+    expect(dateToChoose(null, offered)).toBe(true);
+    expect(dateToChoose('2026-01-05', offered)).toBe(true);
+    expect(dateToChoose('2025-03-11', offered)).toBe(false);
+    // The date field gives the reason instead: the dates could not be read, or none has service.
+    expect(dateToChoose(null, null)).toBe(false);
+    expect(dateToChoose(null, [])).toBe(false);
   });
 });
 
@@ -340,6 +408,31 @@ describe('menu rows', () => {
     expect(pricingMenuState('failed')).toBe('✕ failed');
     expect(pricingMenuState('cancelled')).toBe('cancelled');
     expect(pricingMenuState('result')).toBe('✓ result');
+  });
+
+  it('shows a day version with a result as simulating while it is simulated again, and its result after', () => {
+    // A day version's `result` and `result · {n} of {N}` both read `result` in the web model.
+    const dayState: PricingVersionState = 'result';
+    expect(pricingMenuState(dayState, null, true)).toBe('● simulating');
+    expect(pricingMenuState(dayState, null, false)).toBe('✓ result');
+  });
+
+  it('counts the slots ended of a running day and the slots priced of a result with a gap', () => {
+    const counts = (slotsEnded: number | null, slotsPriced: number, slotsTotal: number) => ({
+      slotsEnded,
+      slotsPriced,
+      slotsTotal,
+    });
+    expect(pricingMenuState('running', null, false, counts(4, 3, 13))).toBe('● running · 4 of 13');
+    expect(pricingMenuState('running', null, false, counts(null, 0, 13))).toBe('● running');
+    expect(pricingMenuState('result', null, false, counts(null, 12, 13))).toBe(
+      '✓ result · 12 of 13',
+    );
+    expect(pricingMenuState('result', null, false, counts(null, 13, 13))).toBe('✓ result');
+    expect(pricingMenuState('result', null, true, counts(null, 12, 13))).toBe('● simulating');
+    expect(pricingMenuState('failed', null, false, counts(null, 0, 13))).toBe('✕ failed');
+    expect(pricingMenuState('cancelled', null, false, counts(null, 0, 13))).toBe('cancelled');
+    expect(pricingMenuState('queued', 3, false, counts(null, 0, 13))).toBe('◷ queued · 3rd');
   });
 
   it('shows a version with a result that is simulated again as simulating, and no other state', () => {
@@ -358,11 +451,17 @@ describe('menu rows', () => {
     state: 'draft',
     basedOnId: null,
     runId: null,
+    dayRunId: null,
     keptFrom: null,
     goals: defaults,
-    periods: [],
+    day: { date: null, from: '0600', to: '1800', every: 60 },
+    origin: 'day',
+    slots: [],
     rules: [],
     lastDurationS: null,
+    slotsEnded: null,
+    slotsPriced: 0,
+    slotsTotal: 0,
     ...overrides,
   });
 

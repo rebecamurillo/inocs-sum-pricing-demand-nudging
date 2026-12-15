@@ -16,6 +16,7 @@ import {
   loadInstanceView,
   loadNewInstanceBasis,
   loadRouteFailures,
+  loadServiceDates,
   type InstanceView,
 } from '../../application/use-cases/load-instance-view';
 import type { InstanceVersion, ParameterName, RoutesSummary } from '../../domain/city-instance';
@@ -41,6 +42,23 @@ export function useInstanceView(versionId: string | null) {
     queryFn: () => loadInstanceView({ cityInstances }, versionId ?? ''),
     enabled: versionId !== null,
     retry: false,
+  });
+}
+
+export const serviceDatesKey = (versionId: string) => ['service-dates', versionId] as const;
+
+/**
+ * The dates S-1 offers for a day of the version, read when S-1 opens; a 409 rejects with the code
+ * that says why none can be offered. Read again (`refetch`) when a date's `PATCH` answers
+ * `date_not_offered`.
+ */
+export function useServiceDates(versionId: string) {
+  const { cityInstances } = useGateways();
+  return useQuery({
+    queryKey: serviceDatesKey(versionId),
+    queryFn: () => loadServiceDates({ cityInstances }, versionId),
+    retry: false,
+    refetchOnWindowFocus: false,
   });
 }
 

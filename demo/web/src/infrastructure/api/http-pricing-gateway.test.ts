@@ -13,6 +13,10 @@ const wire = {
   run_id: 'run-9',
   kept_from: { id: 'geneva-3km.v1.A', letter: 'A' },
   last_duration_s: 404.5,
+  queue_position: null,
+  slots_ended: 4,
+  slots_priced: 3,
+  slots_total: 13,
   created_at: '2026-11-27T10:00:00Z',
   sealed_at: null,
   goals: {
@@ -26,7 +30,16 @@ const wire = {
     flat_price_kind: 'per_ride',
     flat_price_per_ride_chf: 1,
   },
-  periods: [],
+  day: { date: null, from: '0600', to: '1800', every: 60 },
+  origin: 'day',
+  slots: [
+    {
+      slot: '0600',
+      level: 150,
+      is_last: false,
+      travellers: { per_pair_low: 15, per_pair_high: 105, total: 108360 },
+    },
+  ],
   rules: [
     {
       rule: 'options_shown_at_least_1',
@@ -58,6 +71,9 @@ describe('HttpPricingGateway', () => {
       basedOnId: 'geneva-3km.v1.A',
       runId: 'run-9',
       state: 'draft',
+      slotsEnded: 4,
+      slotsPriced: 3,
+      slotsTotal: 13,
     });
     expect(version?.goals.max_displayed_options).toBe(10);
     expect(version?.goals).not.toHaveProperty('flat_price_kind');
@@ -69,6 +85,37 @@ describe('HttpPricingGateway', () => {
         message: 'ok',
       },
     ]);
+  });
+
+  it("maps the day and each slot's level and travellers", async () => {
+    const version = await new HttpPricingGateway(answering(200, wire)).get('geneva-3km.v1.B');
+
+    expect(version?.day).toEqual({ date: null, from: '0600', to: '1800', every: 60 });
+    expect(version?.slots).toEqual([
+      {
+        slot: '0600',
+        level: 150,
+        isLast: false,
+        travellers: { perPairLow: 15, perPairHigh: 105, total: 108360 },
+      },
+    ]);
+  });
+
+  it('patches the day alone, or the levels alone, as sent', async () => {
+    const fetchImpl = answering(200, wire);
+    const gateway = new HttpPricingGateway(fetchImpl);
+
+    await gateway.patch('geneva-3km.v1.B', {
+      day: { date: '2025-03-11', from: '0600', to: '1800', every: 30 },
+    });
+    await gateway.patch('geneva-3km.v1.B', { levels: { '0600': 150 } });
+
+    expect(JSON.parse(fetchImpl.mock.calls[0]?.[1]?.body as string)).toEqual({
+      day: { date: '2025-03-11', from: '0600', to: '1800', every: 30 },
+    });
+    expect(JSON.parse(fetchImpl.mock.calls[1]?.[1]?.body as string)).toEqual({
+      levels: { '0600': 150 },
+    });
   });
 
   it('answers null for a 404', async () => {
@@ -141,6 +188,7 @@ describe('HttpPricingGateway', () => {
     });
     expect(await new HttpPricingGateway(refused).run('x.v1.B')).toEqual({
       kind: 'refused',
+      code: 'component_unavailable',
       detail: 'The solver is size-limited.',
     });
     const broken = answering(409, {
@@ -148,7 +196,210 @@ describe('HttpPricingGateway', () => {
       title: 'A rule is broken',
       detail: 'Options shown per hub pair must be at least 1: now 0',
     });
-    expect((await new HttpPricingGateway(broken).run('x.v1.B')).kind).toBe('refused');
+    expect(await new HttpPricingGateway(broken).run('x.v1.B')).toEqual({
+      kind: 'refused',
+      code: 'rule_broken',
+      detail: 'Options shown per hub pair must be at least 1: now 0',
+    });
+  });
+
+  it('reads the slots of a version with their state, failure and mean bike price', async () => {
+    const fetchImpl = answering(200, {
+      state: 'result',
+      queue_position: null,
+      slots_ended: null,
+      slots_priced: 1,
+      slots_total: 3,
+      slots: [
+        {
+          slot: '0800',
+          level: 100,
+          is_last: false,
+          state: 'done',
+          priced: true,
+          current_step: null,
+          run_id: 'run-9',
+          failure: null,
+          mean_bike_price: { value: 1.214, unit: 'chf_per_bike_leg', source: 'derived' },
+        },
+        {
+          slot: '0900',
+          level: 120,
+          is_last: false,
+          state: 'failed',
+          priced: false,
+          current_step: null,
+          run_id: 'run-9',
+          failure: {
+            step: 'routes',
+            code: 'trip_planner_failures',
+            reason: 'no answer',
+            hub_pairs: 7,
+          },
+          mean_bike_price: null,
+        },
+        {
+          slot: '1000',
+          level: 100,
+          is_last: true,
+          state: 'running',
+          priced: false,
+          current_step: 'pricing_model',
+          run_id: 'run-10',
+          failure: null,
+          mean_bike_price: null,
+        },
+      ],
+    });
+
+    const slots = await new HttpPricingGateway(fetchImpl).slots('x.v1.B');
+
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('/api/v1/pricing-versions/x.v1.B/slots');
+    expect(slots).toEqual({
+      state: 'result',
+      queuePosition: null,
+      slotsEnded: null,
+      slotsPriced: 1,
+      slotsTotal: 3,
+      slots: [
+        {
+          slot: '0800',
+          level: 100,
+          isLast: false,
+          state: 'done',
+          priced: true,
+          currentStep: null,
+          runId: 'run-9',
+          failure: null,
+          meanBikePrice: { value: 1.214, unit: 'chf_per_bike_leg', source: 'derived' },
+        },
+        {
+          slot: '0900',
+          level: 120,
+          isLast: false,
+          state: 'failed',
+          priced: false,
+          currentStep: null,
+          runId: 'run-9',
+          failure: {
+            step: 'routes',
+            code: 'trip_planner_failures',
+            reason: 'no answer',
+            hubPairs: 7,
+          },
+          meanBikePrice: null,
+        },
+        {
+          slot: '1000',
+          level: 100,
+          isLast: true,
+          state: 'running',
+          priced: false,
+          currentStep: 'pricing_model',
+          runId: 'run-10',
+          failure: null,
+          meanBikePrice: null,
+        },
+      ],
+    });
+  });
+
+  it('answers null slots for a 404 and throws for another status', async () => {
+    expect(await new HttpPricingGateway(answering(404, {})).slots('x.v1.Q')).toBeNull();
+    await expect(
+      new HttpPricingGateway(answering(500, { code: 'boom', title: 'Boom', detail: 'x' })).slots(
+        'x.v1.B',
+      ),
+    ).rejects.toBeInstanceOf(ApiProblemError);
+  });
+
+  it('posts a slot run, or reports its refusal with the code, the detail and the run', async () => {
+    const queued = answering(202, { id: 'run-11' });
+    expect(await new HttpPricingGateway(queued).runSlot('x.v1.B', '0900')).toEqual({
+      kind: 'queued',
+      runId: 'run-11',
+    });
+    const [path, init] = queued.mock.calls[0] ?? [];
+    expect(path).toBe('/api/v1/pricing-versions/x.v1.B/slots/0900/runs');
+    expect(init?.method).toBe('POST');
+
+    for (const [status, code] of [
+      [409, 'graph_changed'],
+      [409, 'slot_priced'],
+      [503, 'component_unavailable'],
+    ] as const) {
+      const refused = answering(status, { code, title: 'No', detail: `Because ${code}.` });
+      expect(await new HttpPricingGateway(refused).runSlot('x.v1.B', '0900')).toEqual({
+        kind: 'refused',
+        code,
+        detail: `Because ${code}.`,
+        runId: null,
+      });
+    }
+    const active = answering(409, {
+      code: 'run_active',
+      title: 'No',
+      detail: 'The version has a queued or running run.',
+      run_id: 'run-sim-1',
+    });
+    expect(await new HttpPricingGateway(active).runSlot('x.v1.B', '0900')).toEqual({
+      kind: 'refused',
+      code: 'run_active',
+      detail: 'The version has a queued or running run.',
+      runId: 'run-sim-1',
+    });
+  });
+
+  it('posts the run of the slots not priced, or reports its refusal with the code, the detail and the run', async () => {
+    const queued = answering(202, { id: 'run-12' });
+    expect(await new HttpPricingGateway(queued).runUnpricedSlots('x.v1.B')).toEqual({
+      kind: 'queued',
+      runId: 'run-12',
+    });
+    const [path, init] = queued.mock.calls[0] ?? [];
+    expect(path).toBe('/api/v1/pricing-versions/x.v1.B/unpriced-slots/runs');
+    expect(init?.method).toBe('POST');
+
+    const refused = answering(409, {
+      code: 'all_slots_priced',
+      title: 'No',
+      detail: 'Every slot is priced.',
+    });
+    expect(await new HttpPricingGateway(refused).runUnpricedSlots('x.v1.B')).toEqual({
+      kind: 'refused',
+      code: 'all_slots_priced',
+      detail: 'Every slot is priced.',
+      runId: null,
+    });
+    const active = answering(409, {
+      code: 'run_active',
+      title: 'No',
+      detail: 'The version has a queued or running run.',
+      run_id: 'run-sim-1',
+    });
+    expect(await new HttpPricingGateway(active).runUnpricedSlots('x.v1.B')).toEqual({
+      kind: 'refused',
+      code: 'run_active',
+      detail: 'The version has a queued or running run.',
+      runId: 'run-sim-1',
+    });
+  });
+
+  it("carries each 409 refusal of the run with the problem's code beside its detail", async () => {
+    for (const code of [
+      'rule_broken',
+      'date_not_set',
+      'run_active',
+      'already_run',
+      'bike_feed_live',
+    ] as const) {
+      const refused = answering(409, { code, title: 'Conflict', detail: `Because ${code}.` });
+      expect(await new HttpPricingGateway(refused).run('x.v1.B')).toEqual({
+        kind: 'refused',
+        code,
+        detail: `Because ${code}.`,
+      });
+    }
   });
 
   it('posts a simulation run, or reports a refusal with its reason', async () => {
@@ -236,8 +487,13 @@ describe('HttpPricingGateway', () => {
     });
     const body = {
       pricing_version_id: 'x.v1.B',
-      period_id: 'monday-08',
+      slot: '0830',
+      date: '2025-03-10',
+      slot_defaulted: true,
+      slot_not_priced: null,
+      slot_resolved_from_legacy: false,
       headline: { profit: num(4175, 'derived', 'chf') },
+      hub_pairs_with_routes: num(24, 'derived', 'hub_pairs'),
       goals: [
         {
           name: 'ridership',
@@ -295,7 +551,8 @@ describe('HttpPricingGateway', () => {
 
       expect(fetchImpl.mock.calls[0]?.[0]).toBe('/api/v1/pricing-versions/x.v1.B/result');
       expect(result?.pricingVersionId).toBe('x.v1.B');
-      expect(result?.periodId).toBe('monday-08');
+      expect([result?.slot, result?.date]).toEqual(['0830', '2025-03-10']);
+      expect([result?.slotDefaulted, result?.slotNotPriced]).toEqual([true, null]);
       expect(result?.simulations.modelPrices).toEqual({
         ruleId: 'balanced-score',
         ruleVersion: 1,
@@ -317,6 +574,31 @@ describe('HttpPricingGateway', () => {
       expect(result?.goals.cost.flat).toBeNull();
       expect(result?.headline.profit?.value).toBe(4175);
       expect(result?.headline).not.toHaveProperty('revenue');
+    });
+
+    it('maps the slot a link named and not priced, and the slot shown in its place', async () => {
+      const fallback = { ...body, slot_defaulted: false, slot_not_priced: '0900' };
+
+      const result = await new HttpPricingGateway(answering(200, fallback)).result(
+        'x.v1.B',
+        '0900',
+      );
+
+      expect([result?.slot, result?.slotDefaulted, result?.slotNotPriced]).toEqual([
+        '0830',
+        false,
+        '0900',
+      ]);
+    });
+
+    it("maps the open slot's hub pairs with routes, or null when the slot has none", async () => {
+      expect(
+        (await new HttpPricingGateway(answering(200, body)).result('x.v1.B'))?.hubPairsWithRoutes,
+      ).toBe(24);
+      const none = { ...body, hub_pairs_with_routes: null };
+      expect(
+        (await new HttpPricingGateway(answering(200, none)).result('x.v1.B'))?.hubPairsWithRoutes,
+      ).toBeNull();
     });
 
     it('maps the solver numbers, the coefficients and the provenance', async () => {
@@ -420,6 +702,23 @@ describe('HttpPricingGateway', () => {
       ],
     };
 
+    it('passes the slot a link names to the three result routes', async () => {
+      const fetchImpl = vi.fn<typeof fetch>(() =>
+        Promise.resolve(new Response(JSON.stringify({ items: [] }), { status: 200 })),
+      );
+      const gateway = new HttpPricingGateway(fetchImpl);
+
+      await gateway.result('x.v1.B', '0830').catch(() => null);
+      await gateway.hubPairResults('x.v1.B', '0830');
+      await gateway.hubResults('x.v1.B', 'mon-08');
+
+      expect(fetchImpl.mock.calls.map((call) => call[0])).toEqual([
+        '/api/v1/pricing-versions/x.v1.B/result?period=0830',
+        '/api/v1/pricing-versions/x.v1.B/hub-pair-results?period=0830',
+        '/api/v1/pricing-versions/x.v1.B/hub-results?period=mon-08',
+      ]);
+    });
+
     it('reads the hub-pair route and maps the pair, its options and its legs', async () => {
       const fetchImpl = answering(200, { items: [pair] });
 
@@ -498,7 +797,7 @@ describe('HttpPricingGateway', () => {
     it('reads every stored simulation with its rule parameters', async () => {
       const item = {
         simulation_key: 'k',
-        period_id: 'monday-08',
+        slot: '0830',
         price_scheme: 'flat',
         rule_id: 'balanced-score',
         rule_version: 0,
@@ -513,7 +812,7 @@ describe('HttpPricingGateway', () => {
       expect(fetchImpl.mock.calls[0]?.[0]).toBe('/api/v1/pricing-versions/x.v1.B/simulations');
       expect(found).toEqual([
         {
-          periodId: 'monday-08',
+          slot: '0830',
           priceScheme: 'flat',
           ruleId: 'balanced-score',
           ruleVersion: 0,
@@ -543,13 +842,34 @@ describe('HttpPricingGateway', () => {
     });
     const comparison = {
       instance_version: { id: 'geneva-3km.v1', name: 'Geneva 3 km v1' },
-      period: { id: 'monday-08', name: 'Monday 08:00–09:00' },
+      slot: '0830',
+      date: '2025-03-10',
+      slot_defaulted: false,
+      slot_not_priced: null,
+      slot_resolved_from_legacy: false,
       versions: [
         {
           id: 'geneva-3km.v1.A',
           letter: 'A',
           name: 'Cheap',
+          origin: 'day',
+          day: { date: '2025-03-11', from: '0700', to: '0900', every: 60 },
+          date: '2025-03-11',
           goals: { flat_price_per_ride_chf: number(1, 'chf', 'input') },
+          slot_present: true,
+          slot_state: 'priced',
+          slot_level: 150,
+          nearest_slots: { before: '0700', after: null },
+          day_line: [
+            {
+              slot: '0700',
+              is_last: false,
+              state: 'priced',
+              mean_bike_price: number(1.25, 'chf_per_bike_leg', 'derived'),
+            },
+            { slot: '0800', is_last: false, state: 'not_priced', mean_bike_price: null },
+            { slot: '0900', is_last: true, state: 'not_summarised', mean_bike_price: null },
+          ],
           flat_reference: 'flat-1',
           model_split: {},
           package: { commit: 'abcdef0123456', fingerprint: 'fp' },
@@ -564,6 +884,25 @@ describe('HttpPricingGateway', () => {
             },
           ],
           solve_key: 'solve-a',
+        },
+        {
+          id: 'geneva-3km.v1.B',
+          letter: 'B',
+          name: 'Saturday',
+          origin: 'one_period',
+          day: { date: '2025-03-15', from: '0830', to: '0830', every: 60 },
+          date: '2025-03-15',
+          goals: { flat_price_per_ride_chf: number(1, 'chf', 'input') },
+          slot_present: false,
+          slot_state: null,
+          slot_level: null,
+          nearest_slots: { before: null, after: '0830' },
+          day_line: [],
+          flat_reference: null,
+          model_split: null,
+          package: null,
+          simulations: [],
+          solve_key: null,
         },
       ],
       flat_references: [
@@ -638,23 +977,56 @@ describe('HttpPricingGateway', () => {
       },
     };
 
-    it('reads the ids and the period and maps columns, groups and numbers', async () => {
+    it('reads the ids and the slot and maps columns, groups and numbers', async () => {
       const fetchImpl = answering(200, comparison);
 
       const found = await new HttpPricingGateway(fetchImpl).compare(
         ['geneva-3km.v1.A', 'geneva-3km.v1.B'],
-        'monday-08',
+        '0830',
       );
 
       expect(fetchImpl.mock.calls[0]?.[0]).toBe(
-        '/api/v1/comparisons?pricing_versions=geneva-3km.v1.A,geneva-3km.v1.B&period=monday-08',
+        '/api/v1/comparisons?pricing_versions=geneva-3km.v1.A,geneva-3km.v1.B&period=0830',
       );
       expect(found.instanceVersion.name).toBe('Geneva 3 km v1');
+      expect([found.slot, found.date, found.slotDefaulted]).toEqual(['0830', '2025-03-10', false]);
       expect(found.versions[0]).toMatchObject({
         letter: 'A',
+        origin: 'day',
+        date: '2025-03-11',
+        every: 60,
+        slotPresent: true,
+        slotState: 'priced',
+        levelPercent: 150,
+        nearestSlots: { before: '0700', after: null },
         flatReference: 'flat-1',
         packageCommit: 'abcdef0123456',
+        packageFingerprint: 'fp',
         simulations: [{ priceScheme: 'flat', ruleCurrent: false, ruleVersion: 1 }],
+      });
+      expect(found.versions[0]?.dayLine).toEqual([
+        {
+          slot: '0700',
+          isLast: false,
+          state: 'priced',
+          meanBikePrice: number(1.25, 'chf_per_bike_leg', 'derived'),
+        },
+        { slot: '0800', isLast: false, state: 'not_priced', meanBikePrice: null },
+        { slot: '0900', isLast: true, state: 'not_summarised', meanBikePrice: null },
+      ]);
+      expect(found.versions[1]).toMatchObject({
+        letter: 'B',
+        origin: 'one_period',
+        date: '2025-03-15',
+        slotPresent: false,
+        slotState: null,
+        levelPercent: null,
+        nearestSlots: { before: null, after: '0830' },
+        flatReference: null,
+        packageCommit: null,
+        packageFingerprint: null,
+        simulations: [],
+        solveKey: null,
       });
       expect(found.flatReferences[0]).toEqual({
         id: 'flat-1',
@@ -694,6 +1066,23 @@ describe('HttpPricingGateway', () => {
       });
     });
 
+    it('maps null pair-difference letters to a and b null, with no pairs', async () => {
+      const one = {
+        ...comparison,
+        slot_defaulted: true,
+        pair_differences: { a: null, b: null, pairs: [] },
+        hub_differences: [],
+      };
+
+      const found = await new HttpPricingGateway(answering(200, one)).compare(
+        ['geneva-3km.v1.A', 'geneva-3km.v1.B'],
+        null,
+      );
+
+      expect(found.pairDifferences).toEqual({ a: null, b: null, pairs: [] });
+      expect(found.slotDefaulted).toBe(true);
+    });
+
     it('leaves the period out when none is given and throws the API problem otherwise', async () => {
       const fetchImpl = answering(200, comparison);
       await new HttpPricingGateway(fetchImpl).compare(['x.v1.A', 'x.v1.B'], null);
@@ -712,17 +1101,17 @@ describe('HttpPricingGateway', () => {
   });
 
   describe('setShowcase', () => {
-    it('PUTs the version and the period to /showcase', async () => {
+    it('PUTs the version and the slot to /showcase', async () => {
       const fetchImpl = answering(200, {});
 
-      await new HttpPricingGateway(fetchImpl).setShowcase('x.v1.B', 'monday-08');
+      await new HttpPricingGateway(fetchImpl).setShowcase('x.v1.B', '0830');
 
       expect(fetchImpl.mock.calls[0]?.[0]).toBe('/api/v1/showcase');
       const init = fetchImpl.mock.calls[0]?.[1];
       expect(init?.method).toBe('PUT');
       expect(JSON.parse(init?.body as string)).toEqual({
         pricing_version_id: 'x.v1.B',
-        period_id: 'monday-08',
+        slot: '0830',
       });
     });
 
@@ -758,7 +1147,8 @@ describe('HttpPricingGateway', () => {
       });
       const fetchImpl = answering(200, {
         pricing_version_id: 'x.v1.B',
-        period_id: 'monday-08',
+        slot: '0830',
+        date: '2025-03-10',
         instance_version_id: 'x.v1',
         instance_version_name: 'X',
         letter: 'B',
@@ -768,7 +1158,6 @@ describe('HttpPricingGateway', () => {
           dataset_id: 'd-1',
           city: 'Geneva',
           radius_km: number(3, 'km', 'input'),
-          period_label: 'Monday 08:00\u201309:00',
         },
         car_share_flat: number(30, 'points', 'simulation'),
         car_share_version: number(26, 'points', 'simulation'),
@@ -810,7 +1199,8 @@ describe('HttpPricingGateway', () => {
       expect(fetchImpl.mock.calls[0]?.[0]).toBe('/api/v1/showcase');
       expect(found).toEqual({
         pricingVersionId: 'x.v1.B',
-        periodId: 'monday-08',
+        slot: '0830',
+        date: '2025-03-10',
         instanceVersionId: 'x.v1',
         instanceVersionName: 'X',
         letter: 'B',
@@ -818,7 +1208,6 @@ describe('HttpPricingGateway', () => {
         datasetId: 'd-1',
         city: 'Geneva',
         radiusKm: number(3, 'km', 'input'),
-        periodLabel: 'Monday 08:00\u201309:00',
         carShareFlat: number(30, 'points', 'simulation'),
         carShareVersion: number(26, 'points', 'simulation'),
         carShareDifference: number(4, 'points', 'simulation'),
@@ -863,6 +1252,389 @@ describe('HttpPricingGateway', () => {
       await expect(new HttpPricingGateway(broken).getShowcase()).rejects.toMatchObject({
         code: 'boom',
       });
+    });
+  });
+
+  describe('day', () => {
+    const opt = (value: number | null, unit: string, source = 'derived') => ({
+      value,
+      unit,
+      source,
+      group: 'headline',
+    });
+    const dayNumber = (value: number | null, unit: string, runs = 2, source = 'derived') => ({
+      ...opt(value, unit, source),
+      runs,
+    });
+    const option = {
+      arc_id: 'arc-1',
+      origin_hub: 'H12',
+      destination_hub: 'H31',
+      origin_name: 'Cornavin',
+      destination_name: 'Carouge',
+      bike_price: opt(2.3, 'chf_per_bike_leg', 'model'),
+      legs: [
+        { mode: 'TRAM', line: '12', distance: opt(4400, 'm', 'trip_planner') },
+        { mode: 'BICYCLE', line: null, distance: opt(2400, 'm', 'trip_planner') },
+      ],
+      bike_leg_distance: opt(2400, 'm', 'trip_planner'),
+      trip_distance: opt(6800, 'm', 'trip_planner'),
+      duration: opt(1440, 's', 'trip_planner'),
+      bike_legs: opt(1, 'bike_legs', 'trip_planner'),
+      options_at_price: opt(1, 'options'),
+    };
+    const comparison = (model: number, flat: number) => ({
+      model: dayNumber(model, 'chf', 2, 'simulation'),
+      flat: dayNumber(flat, 'chf', 2, 'simulation'),
+      change: dayNumber(model - flat, 'chf', 2, 'simulation'),
+    });
+    const split = (car: number) => ({
+      car_share: dayNumber(car, 'share', 2, 'simulation'),
+      travellers: { car: dayNumber(10, 'travellers', 2, 'simulation') },
+    });
+    const body = {
+      pricing_version_id: 'geneva-3km.v1.C',
+      letter: 'C',
+      name: 'Day, incentive',
+      origin: 'day',
+      day: { date: '2025-03-11', from: '0800', to: '1000', every: 60 },
+      flat_price: 1,
+      lowest_price_allowed: 0.6,
+      compute_time: {
+        rows: [
+          {
+            slot: '0800',
+            run_id: 'run-1',
+            cells: {
+              routes: { state: 'done', seconds: 6 },
+              travellers_and_bikes: { state: 'reused', seconds: 0 },
+              pricing_model: { state: 'failed', seconds: 4 },
+              traveller_simulation: { state: 'none', seconds: 0 },
+            },
+            instance_building: 6,
+            total: 10,
+          },
+        ],
+        totals: {
+          runs: 1,
+          cells: { routes: 6, travellers_and_bikes: 0, pricing_model: 4, traveller_simulation: 0 },
+          instance_building: 6,
+          total: 10,
+        },
+        instance_build: { finished_on: '2025-03-11', seconds: 92 },
+      },
+      slots: [
+        {
+          slot: '0800',
+          level: 150,
+          is_last: false,
+          state: 'summarised',
+          failure: null,
+          summary: {
+            derivation_version: 1,
+            rule_id: 'balanced-score',
+            rule_version: 1,
+            solver_status_name: 'OPTIMAL',
+            numbers: { mean_bike_price: opt(1.21, 'chf_per_bike_leg') },
+            lowest_option: null,
+            highest_option: option,
+            floor_options: [],
+          },
+        },
+        {
+          slot: '0900',
+          level: 100,
+          is_last: false,
+          state: 'not_priced',
+          failure: {
+            step: 'pricing_model',
+            code: 'solver_no_solution',
+            reason: 'the pricing model found no solution',
+            hub_pairs: null,
+          },
+          summary: null,
+        },
+        {
+          slot: '1000',
+          level: 100,
+          is_last: true,
+          state: 'running_again',
+          failure: null,
+          summary: null,
+        },
+      ],
+      day_figures: {
+        runs: 2,
+        rule_name: 'balanced-score v1',
+        mean_bike_price: dayNumber(1.02, 'chf_per_bike_leg'),
+        bike_price_min: dayNumber(0.6, 'chf_per_bike_leg', 2, 'model'),
+        bike_price_max: dayNumber(2.3, 'chf_per_bike_leg', 2, 'model'),
+        mean_bike_leg_distance: dayNumber(1600, 'm', 2, 'trip_planner'),
+        mean_trip_distance: dayNumber(5300, 'm', 2, 'trip_planner'),
+        lowest: {
+          price: dayNumber(0.6, 'chf_per_bike_leg', 2, 'model'),
+          slot: '0800',
+          at_lowest_allowed: true,
+          option,
+          floor: {
+            options: dayNumber(2140, 'options'),
+            bike_leg_distance_min: dayNumber(400, 'm', 2, 'trip_planner'),
+            bike_leg_distance_max: dayNumber(1900, 'm', 2, 'trip_planner'),
+            bike_leg_distance_median: dayNumber(800, 'm', 2, 'trip_planner'),
+            trip_distance_median: dayNumber(3400, 'm', 2, 'trip_planner'),
+          },
+        },
+        highest: {
+          price: dayNumber(2.3, 'chf_per_bike_leg', 2, 'model'),
+          slot: '0800',
+          option,
+          other_options_at_price: null,
+        },
+        car_share_change: dayNumber(-3.5, 'points', 2, 'simulation'),
+        modal_split_model: split(0.375),
+        modal_split_flat: split(0.41),
+        profit: comparison(41820, 38950),
+        ridership: comparison(100, 90),
+        mean_price_paid: comparison(1.02, 1),
+        slots: [
+          {
+            slot: '0800',
+            bike_price_min: opt(0.6, 'chf_per_bike_leg', 'model'),
+            bike_price_max: opt(2.3, 'chf_per_bike_leg', 'model'),
+            car_share_flat: opt(0.41, 'share', 'simulation'),
+            car_share_model: opt(0.375, 'share', 'simulation'),
+            car_share_change: opt(-3.5, 'points', 'simulation'),
+            stations_empty_flat: opt(1, 'stations', 'simulation'),
+            stations_empty_model: opt(1, 'stations', 'simulation'),
+            stations_full_flat: opt(1, 'stations', 'simulation'),
+            stations_full_model: opt(1, 'stations', 'simulation'),
+          },
+        ],
+      },
+    };
+
+    it('reads the day route and maps the slots, their summaries and the day figures', async () => {
+      const fetchImpl = answering(200, body);
+      const day = await new HttpPricingGateway(fetchImpl).day('geneva-3km.v1.C');
+
+      expect(fetchImpl.mock.calls[0]?.[0]).toBe('/api/v1/pricing-versions/geneva-3km.v1.C/day');
+      expect(day).toMatchObject({
+        pricingVersionId: 'geneva-3km.v1.C',
+        letter: 'C',
+        name: 'Day, incentive',
+        origin: 'day',
+        day: { date: '2025-03-11', from: '0800', to: '1000', every: 60 },
+        flatPrice: 1,
+        lowestPriceAllowed: 0.6,
+      });
+      expect(day?.computeTime).toEqual({
+        rows: [
+          {
+            slot: '0800',
+            runId: 'run-1',
+            routes: { state: 'done', seconds: 6 },
+            travellersAndBikes: { state: 'reused', seconds: 0 },
+            instanceBuilding: 6,
+            pricingModel: { state: 'failed', seconds: 4 },
+            simulation: { state: 'none', seconds: 0 },
+            total: 10,
+          },
+        ],
+        totals: {
+          runs: 1,
+          routes: 6,
+          travellersAndBikes: 0,
+          instanceBuilding: 6,
+          pricingModel: 4,
+          simulation: 0,
+          total: 10,
+        },
+        instanceBuild: { finishedOn: '2025-03-11', seconds: 92 },
+      });
+      expect(day?.slots.map((item) => [item.slot, item.level, item.isLast, item.state])).toEqual([
+        ['0800', 150, false, 'summarised'],
+        ['0900', 100, false, 'not_priced'],
+        ['1000', 100, true, 'running_again'],
+      ]);
+      expect(day?.slots[1]?.failure).toEqual({
+        step: 'pricing_model',
+        code: 'solver_no_solution',
+        reason: 'the pricing model found no solution',
+        hubPairs: null,
+      });
+      const summary = day?.slots[0]?.summary;
+      expect(summary?.numbers.mean_bike_price?.value).toBe(1.21);
+      expect(summary?.solverStatusName).toBe('OPTIMAL');
+      expect(summary?.lowestOption).toBeNull();
+      expect(summary?.highestOption).toMatchObject({
+        arcId: 'arc-1',
+        originHub: 'H12',
+        destinationHub: 'H31',
+        originName: 'Cornavin',
+        destinationName: 'Carouge',
+        legs: [
+          { mode: 'TRAM', line: '12', distance: { value: 4400, unit: 'm' } },
+          { mode: 'BICYCLE', line: null, distance: { value: 2400, unit: 'm' } },
+        ],
+        bikeLegDistance: { value: 2400 },
+        tripDistance: { value: 6800 },
+        duration: { value: 1440, unit: 's' },
+        bikeLegs: { value: 1 },
+        optionsAtPrice: { value: 1 },
+      });
+      const figures = day?.dayFigures;
+      expect(figures).toMatchObject({
+        runs: 2,
+        ruleName: 'balanced-score v1',
+        meanBikePrice: { value: 1.02, runs: 2, source: 'derived' },
+        meanBikeLegDistance: { value: 1600 },
+        meanTripDistance: { value: 5300 },
+        carShareChange: { value: -3.5, unit: 'points' },
+        modalSplitModel: {
+          carShare: { value: 0.375 },
+          travellers: { car: { value: 10, runs: 2 } },
+        },
+        modalSplitFlat: { carShare: { value: 0.41 }, travellers: { car: { value: 10 } } },
+        profit: { model: { value: 41820 }, flat: { value: 38950 }, change: { value: 2870 } },
+        ridership: { model: { value: 100 }, flat: { value: 90 }, change: { value: 10 } },
+        meanPricePaid: { model: { value: 1.02 }, flat: { value: 1 } },
+        slots: [{ slot: '0800', carShareChange: { value: -3.5 } }],
+      });
+      expect(figures?.lowest).toMatchObject({
+        price: { value: 0.6 },
+        slot: '0800',
+        atLowestAllowed: true,
+        floor: {
+          options: { value: 2140 },
+          bikeLegDistanceMin: { value: 400 },
+          bikeLegDistanceMax: { value: 1900 },
+          bikeLegDistanceMedian: { value: 800 },
+          tripDistanceMedian: { value: 3400 },
+        },
+      });
+      expect(figures?.highest).toMatchObject({
+        price: { value: 2.3 },
+        slot: '0800',
+        option: { arcId: 'arc-1' },
+        otherOptionsAtPrice: null,
+      });
+    });
+
+    it('maps a day whose instance version has no succeeded build to a null instance build', async () => {
+      const day = await new HttpPricingGateway(
+        answering(200, { ...body, compute_time: { ...body.compute_time, instance_build: null } }),
+      ).day('geneva-3km.v1.C');
+      expect(day?.computeTime?.instanceBuild).toBeNull();
+    });
+
+    it('maps a day with no summarised slot to null day figures', async () => {
+      const day = await new HttpPricingGateway(answering(200, { ...body, day_figures: null })).day(
+        'geneva-3km.v1.C',
+      );
+      expect(day?.dayFigures).toBeNull();
+    });
+
+    it('answers null for a 404 and for a 409 no_result, and throws for another status', async () => {
+      const unknown = answering(404, { code: 'not_found', title: 'Not found', detail: 'x' });
+      expect(await new HttpPricingGateway(unknown).day('x.v1.B')).toBeNull();
+      const none = answering(409, { code: 'no_result', title: 'No result', detail: 'x' });
+      expect(await new HttpPricingGateway(none).day('x.v1.B')).toBeNull();
+      const other = answering(409, { code: 'run_active', title: 'Run active', detail: 'x' });
+      await expect(new HttpPricingGateway(other).day('x.v1.B')).rejects.toMatchObject({
+        code: 'run_active',
+      });
+      const broken = answering(500, { code: 'boom', title: 'Boom', detail: 'It broke.' });
+      await expect(new HttpPricingGateway(broken).day('x.v1.B')).rejects.toMatchObject({
+        code: 'boom',
+      });
+    });
+  });
+
+  describe('hubPairSlotPrices', () => {
+    const price = (value: number | null) => ({
+      value,
+      unit: 'chf_per_bike_leg',
+      source: 'derived',
+      group: 'headline',
+    });
+    const body = {
+      slots: ['0800', '0900'],
+      pairs: [
+        {
+          origin_hub: { id: 'H12', name: 'Cornavin' },
+          destination_hub: { id: 'H31', name: 'Carouge' },
+          cells: [
+            { slot: '0800', state: 'priced', mean_bike_price: price(1.21) },
+            { slot: '0900', state: 'not_priced', mean_bike_price: null },
+          ],
+        },
+        {
+          origin_hub: { id: 'H31', name: 'Carouge' },
+          destination_hub: { id: 'H12', name: 'Cornavin' },
+          cells: [
+            { slot: '0800', state: 'no_bike_option', mean_bike_price: null },
+            { slot: '0900', state: 'not_priced', mean_bike_price: null },
+          ],
+        },
+      ],
+    };
+
+    it('reads the hub pair × slot route and maps its slots, pairs and cells', async () => {
+      const fetchImpl = answering(200, body);
+      const prices = await new HttpPricingGateway(fetchImpl).hubPairSlotPrices('geneva-3km.v1.C');
+
+      expect(fetchImpl.mock.calls[0]?.[0]).toBe(
+        '/api/v1/pricing-versions/geneva-3km.v1.C/hub-pair-slot-prices',
+      );
+      expect(prices).toEqual({
+        slots: ['0800', '0900'],
+        pairs: [
+          {
+            origin: { id: 'H12', name: 'Cornavin' },
+            destination: { id: 'H31', name: 'Carouge' },
+            cells: [
+              {
+                slot: '0800',
+                state: 'priced',
+                meanBikePrice: {
+                  value: 1.21,
+                  unit: 'chf_per_bike_leg',
+                  source: 'derived',
+                  group: 'headline',
+                },
+              },
+              { slot: '0900', state: 'not_priced', meanBikePrice: null },
+            ],
+          },
+          {
+            origin: { id: 'H31', name: 'Carouge' },
+            destination: { id: 'H12', name: 'Cornavin' },
+            cells: [
+              { slot: '0800', state: 'no_bike_option', meanBikePrice: null },
+              { slot: '0900', state: 'not_priced', meanBikePrice: null },
+            ],
+          },
+        ],
+      });
+    });
+
+    it('answers null for a 404 and for a 409 no_result, and throws for another status', async () => {
+      const unknown = answering(404, {
+        code: 'pricing_version_not_found',
+        title: 'Not found',
+        detail: 'x',
+      });
+      expect(await new HttpPricingGateway(unknown).hubPairSlotPrices('x.v1.B')).toBeNull();
+      const none = answering(409, { code: 'no_result', title: 'No result', detail: 'x' });
+      expect(await new HttpPricingGateway(none).hubPairSlotPrices('x.v1.B')).toBeNull();
+      const other = answering(409, { code: 'run_active', title: 'Run active', detail: 'x' });
+      await expect(new HttpPricingGateway(other).hubPairSlotPrices('x.v1.B')).rejects.toMatchObject(
+        { code: 'run_active' },
+      );
+      const broken = answering(500, { code: 'boom', title: 'Boom', detail: 'It broke.' });
+      await expect(
+        new HttpPricingGateway(broken).hubPairSlotPrices('x.v1.B'),
+      ).rejects.toMatchObject({ code: 'boom' });
     });
   });
 });

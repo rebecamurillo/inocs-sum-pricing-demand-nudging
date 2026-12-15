@@ -7,14 +7,17 @@ within one row of one group, never against a flat column.
 """
 
 import math
-from collections.abc import Mapping, Sequence
+import re
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from pricing_demo.domain.day_figures import DaySlotState
 from pricing_demo.domain.derived_result import ResultNumbers, SimulationSummary, simulated_goals
 from pricing_demo.domain.errors import DomainError
-from pricing_demo.domain.numbers import Number
-from pricing_demo.domain.pricing_versions import GOAL_NAMES, PricingGoals
+from pricing_demo.domain.numbers import Number, OptionalNumber
+from pricing_demo.domain.pricing_versions import GOAL_NAMES, PricingGoals, Slot
+from pricing_demo.domain.slot_summary import SlotSummary
 
 MIN_VERSIONS = 2
 MAX_VERSIONS = 4
@@ -461,3 +464,75 @@ def comparison_groups(
         _goals_group(versions),
         _solver_group(versions),
     )
+
+
+# A version's slot at the compared time: "priced" (the § 3.3 predicate, whether summarised yet
+# or not) or "not_priced".
+SlotStateAt = Literal["priced", "not_priced"]
+# A point of a version's day line: priced with its mean, priced but not summarised under the
+# current rule, or not priced (a re-run queued or running included).
+DayLineState = Literal["priced", "not_priced", "not_summarised"]
+_DAY_LINE_STATES: Mapping[DaySlotState, DayLineState] = {
+    "summarised": "priced",
+    "not_summarised": "not_summarised",
+    "not_priced": "not_priced",
+    "waiting_again": "not_priced",
+    "running_again": "not_priced",
+}
+_CLOCK_TIME = re.compile(r"([01][0-9]|2[0-3])[0-5][0-9]")
+_MEAN_BIKE_PRICE = "mean_bike_price"
+
+
+@dataclass(frozen=True)
+class NearestSlots:
+    """The latest priced slot before and the earliest priced slot after an asked time, each
+    `HHMM` or None."""
+
+    before: str | None
+    after: str | None
+
+
+@dataclass(frozen=True)
+class DayLinePoint:
+    """One slot of a version's day line: `mean_bike_price` is the slot's current summary's
+    ride-weighted mean bike price when `priced` (its value null over no ride), None otherwise."""
+
+    slot: str
+    is_last: bool
+    state: DayLineState
+    mean_bike_price: OptionalNumber | None
+
+
+def is_well_formed_time(value: str) -> bool:
+    """Whether `value` is a clock time written `HHMM`, a slot of some day or not."""
+    return _CLOCK_TIME.fullmatch(value) is not None
+
+
+def nearest_slots(priced_times: Iterable[str], asked: str) -> NearestSlots:
+    """The latest of `priced_times` before `asked` and the earliest after it (`HHMM` compare as
+    text in time order)."""
+    times = sorted(set(priced_times))
+    before = max((item for item in times if item < asked), default=None)
+    after = min((item for item in times if item > asked), default=None)
+    return NearestSlots(before, after)
+
+
+def slot_state_at(state: DaySlotState) -> SlotStateAt:
+    """A slot's state at the compared time from its reading of the day: a `summarised` or
+    `not_summarised` slot is priced, every other is not."""
+    return "priced" if state in ("summarised", "not_summarised") else "not_priced"
+
+
+def version_day_line(
+    slots: Iterable[tuple[Slot, DaySlotState, SlotSummary | None]],
+) -> tuple[DayLinePoint, ...]:
+    """A version's day line, one point per slot in the order given, read from its day."""
+    points = []
+    for slot, state, summary in slots:
+        line_state = _DAY_LINE_STATES[state]
+        mean = None
+        if line_state == "priced":
+            found = None if summary is None else summary.numbers.get(_MEAN_BIKE_PRICE)
+            mean = found or OptionalNumber(None, _PRICE_UNIT, "derived", "headline")
+        points.append(DayLinePoint(slot.time, slot.is_last, line_state, mean))
+    return tuple(points)

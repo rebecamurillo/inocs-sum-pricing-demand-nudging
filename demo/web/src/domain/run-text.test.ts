@@ -18,6 +18,7 @@ import {
   queuedAgainLine,
   queuedSentence,
   routesProgressLine,
+  failedBuildLabel,
   runAgainFromLabel,
   runLineBuilding,
   runLineReady,
@@ -326,6 +327,14 @@ describe('failure reasons', () => {
       "Hubs failed: an error stopped the step. The details are in the run's log. Steps before it are kept.",
     );
     expect(runAgainFromLabel('Routes')).toBe('Run again from Routes');
+  });
+
+  it("labels a failed build's button from its failed step; a step a build no longer has runs it again", () => {
+    expect(failedBuildLabel('hubs')).toBe('Run again from Hubs');
+    expect(failedBuildLabel('area')).toBe('Run again from Area');
+    expect(failedBuildLabel('routes')).toBe('Run again');
+    expect(failedBuildLabel('travellers_and_bikes')).toBe('Run again');
+    expect(failedBuildLabel(null)).toBe('Run again from Area');
   });
 });
 

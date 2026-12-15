@@ -1,0 +1,124 @@
+.strip {
+  margin: 0.75rem 0 0.5rem;
+}
+
+/* One row of cells: 13 fit at 1024 px; above 25 the row scrolls sideways. */
+.cells {
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(3.4em, 1fr));
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0 0 0.125rem;
+  list-style: none;
+  overflow-x: auto;
+  font-size: 0.82em;
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.125rem;
+  min-width: 0;
+  min-height: 5.5em;
+  padding: 0.375rem 0.125rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  transition: background-color 0.15s;
+}
+
+.time {
+  font-size: 1.05em;
+}
+
+.label {
+  font-weight: 700;
+}
+
+.cell[data-state='done'] {
+  background: var(--green-tint);
+  border-color: var(--green);
+}
+
+.cell[data-state='done'] .label {
+  color: var(--green-ink);
+}
+
+.cell[data-state='running'] {
+  background: var(--blue-tint);
+  border: 2px solid var(--blue);
+}
+
+.cell[data-state='running'] .label {
+  color: var(--blue);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.cell[data-state='waiting'],
+.cell[data-state='not_run'] {
+  color: var(--ink-2);
+  border-style: dashed;
+}
+
+.cell[data-state='waiting'] .label,
+.cell[data-state='not_run'] .label {
+  font-weight: 400;
+}
+
+.cell[data-state='failed'] {
+  background: var(--red-tint);
+  border-color: var(--red);
+}
+
+.cell[data-state='failed'] .label {
+  color: var(--red-ink);
+}
+
+.price {
+  font-variant-numeric: tabular-nums;
+}
+
+.step {
+  font-size: 0.9em;
+}
+
+.rerun {
+  padding: 0;
+  font: inherit;
+  font-size: 0.92em;
+  font-weight: 600;
+  color: var(--blue);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.rerun:disabled {
+  color: var(--ink-2);
+  cursor: not-allowed;
+}
+
+.caption {
+  margin: 0.25rem 0 0;
+  color: var(--ink-2);
+  font-size: 0.8em;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+/* Under reduced motion the pulse and the transitions stop; the clock and the bar keep updating. */
+@media (prefers-reduced-motion: reduce) {
+  .cell,
+  .cell[data-state='running'] .label {
+    animation: none;
+    transition: none;
+  }
+}

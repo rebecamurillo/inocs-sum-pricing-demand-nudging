@@ -1,0 +1,20 @@
+# The container worker's Gurobi licence: a WLS (Web License Service) licence file, the only
+# kind that works inside a container (D-10). `make up` adds this file when GUROBI_WLS_LICENSE
+# names an existing file; by hand:
+#
+#   GUROBI_WLS_LICENSE=/abs/path/gurobi.lic \
+#     docker compose -f compose.yaml -f compose.gurobi.yaml up --detach worker
+#
+# The file is mounted read-only as a Compose secret, so its credentials stay out of the image,
+# the environment and `docker inspect`. The worker needs the internet to reach Gurobi's
+# licence servers while it solves.
+services:
+  worker:
+    environment:
+      GRB_LICENSE_FILE: /run/secrets/gurobi_wls_licence
+    secrets:
+      - gurobi_wls_licence
+
+secrets:
+  gurobi_wls_licence:
+    file: ${GUROBI_WLS_LICENSE:?GUROBI_WLS_LICENSE must be the absolute path of the WLS gurobi.lic}

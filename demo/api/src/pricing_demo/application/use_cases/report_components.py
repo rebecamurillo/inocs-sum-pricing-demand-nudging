@@ -7,6 +7,7 @@ from pricing_demo.application.ports.component_probe import ComponentProbe
 from pricing_demo.application.ports.component_reports import ComponentReports
 from pricing_demo.application.ports.trip_planner_graph import GraphFingerprints
 from pricing_demo.domain.system_status import PROBED_COMPONENTS, ComponentName
+from pricing_demo.domain.trip_planner_graph import bike_feed_is_frozen
 
 
 class ReportComponents:
@@ -45,4 +46,14 @@ class ReportComponents:
             self._reports.write(status, self._worker_id, self._clock.now(), details)
 
     def _graph_details(self) -> dict[str, object] | None:
-        return self._graph.read().details() if self._graph is not None else None
+        if self._graph is None:
+            return None
+        fingerprint = self._graph.read()
+        details = fingerprint.details()
+        # Null when no graph is known; "live" names a graph built before the frozen feed.
+        details["bike_feed"] = (
+            None
+            if fingerprint.manifest is None
+            else ("frozen" if bike_feed_is_frozen(fingerprint.manifest) else "live")
+        )
+        return details

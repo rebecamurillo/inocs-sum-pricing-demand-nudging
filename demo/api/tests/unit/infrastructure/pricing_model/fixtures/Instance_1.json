@@ -1,0 +1,328 @@
+{
+  "generated_at": "2025-01-01T00:00:00Z",
+  "random_seed": 1,
+  "info": {
+    "num_OD_pairs": 2,
+    "num_bike_stations": 4,
+    "num_unique_origins": 2,
+    "num_unique_destinations": 2,
+    "total_demand": 55
+  },
+  "bike_stations": {
+    "station_list": [
+      "bs_1",
+      "bs_2",
+      "bs_3",
+      "bs_4"
+    ],
+    "station_capacity": {
+      "bs_1": 20,
+      "bs_2": 20,
+      "bs_3": 20,
+      "bs_4": 20
+    },
+    "station_inventory": {
+      "bs_1": 4,
+      "bs_2": 18,
+      "bs_3": 2,
+      "bs_4": 8
+    }
+  },
+  "OD_pairs": [
+    {
+      "origin": 1,
+      "destination": 0,
+      "demand": 17,
+      "euclid_dist": 826
+    },
+    {
+      "origin": 0,
+      "destination": 1,
+      "demand": 38,
+      "euclid_dist": 826
+    }
+  ],
+  "arcs_pt_bike": {
+    "1_0": [
+      {
+        "arc_id": "a1b",
+        "total_travel_time_s": 147.8,
+        "total_transfer_time_s": 0,
+        "total_distance_m": 840.0,
+        "legs": [
+          {
+            "mode": "BICYCLE",
+            "duration_s": 17.8,
+            "distance_m": 80.0,
+            "line_publicCode": {},
+            "from_place": "Bike Alpha",
+            "to_place": "bike beta",
+            "rented_bike": true,
+            "leg_idx": 0,
+            "duration_min": 0.2966666666666667,
+            "distance_km": 0.08
+          },
+          {
+            "mode": "BUS",
+            "duration_s": 116.7,
+            "distance_m": 700.0,
+            "line_publicCode": {
+              "publicCode": "1"
+            },
+            "from_place": "Beta",
+            "to_place": "Delta",
+            "rented_bike": false,
+            "leg_idx": 1,
+            "duration_min": 1.945,
+            "distance_km": 0.7
+          },
+          {
+            "mode": "BICYCLE",
+            "duration_s": 13.3,
+            "distance_m": 60.0,
+            "line_publicCode": {},
+            "from_place": "Bike Delta",
+            "to_place": "bike gamma",
+            "rented_bike": true,
+            "leg_idx": 2,
+            "duration_min": 0.22166666666666668,
+            "distance_km": 0.06
+          }
+        ],
+        "total_distance_km": 0.84,
+        "total_travel_time_min": 2.4633333333333334,
+        "total_transfer_time_min": 0.0
+      },
+      {
+        "arc_id": "a2b",
+        "total_travel_time_s": 134.5,
+        "total_transfer_time_s": 0,
+        "total_distance_m": 780.0,
+        "legs": [
+          {
+            "mode": "BICYCLE",
+            "duration_s": 17.8,
+            "distance_m": 80.0,
+            "line_publicCode": {},
+            "from_place": "Bike Alpha",
+            "to_place": "bike beta",
+            "rented_bike": true,
+            "leg_idx": 0,
+            "duration_min": 0.2966666666666667,
+            "distance_km": 0.08
+          },
+          {
+            "mode": "BUS",
+            "duration_s": 116.7,
+            "distance_m": 700.0,
+            "line_publicCode": {
+              "publicCode": "1"
+            },
+            "from_place": "Beta",
+            "to_place": "Delta",
+            "rented_bike": false,
+            "leg_idx": 1,
+            "duration_min": 1.945,
+            "distance_km": 0.7
+          }
+        ],
+        "total_distance_km": 0.78,
+        "total_travel_time_min": 2.2416666666666667,
+        "total_transfer_time_min": 0.0
+      }
+    ],
+    "0_1": [
+      {
+        "arc_id": "a3b",
+        "total_travel_time_s": 132.3,
+        "total_transfer_time_s": 0,
+        "total_distance_m": 770.0,
+        "legs": [
+          {
+            "mode": "BICYCLE",
+            "duration_s": 15.6,
+            "distance_m": 70.0,
+            "line_publicCode": {},
+            "from_place": "Bike Gamma",
+            "to_place": "bike delta",
+            "rented_bike": true,
+            "leg_idx": 0,
+            "duration_min": 0.26,
+            "distance_km": 0.07
+          },
+          {
+            "mode": "TRAM",
+            "duration_s": 116.7,
+            "distance_m": 700.0,
+            "line_publicCode": {
+              "publicCode": "1"
+            },
+            "from_place": "Delta",
+            "to_place": "Beta",
+            "rented_bike": false,
+            "leg_idx": 1,
+            "duration_min": 1.945,
+            "distance_km": 0.7
+          }
+        ],
+        "total_distance_km": 0.77,
+        "total_travel_time_min": 2.205,
+        "total_transfer_time_min": 0.0
+      }
+    ]
+  },
+  "arcs_pt_only": {
+    "1_0": [
+      {
+        "arc_id": "a1p",
+        "total_travel_time_s": 116.7,
+        "total_transfer_time_s": 13.3,
+        "total_distance_m": 780.0,
+        "legs": [
+          {
+            "mode": "FOOT",
+            "duration_s": 13.3,
+            "distance_m": 80.0,
+            "line_publicCode": {},
+            "from_place": "Alpha",
+            "to_place": "Beta",
+            "rented_bike": false,
+            "leg_idx": 0,
+            "duration_min": 0.22166666666666668,
+            "distance_km": 0.08
+          },
+          {
+            "mode": "BUS",
+            "duration_s": 116.7,
+            "distance_m": 700.0,
+            "line_publicCode": {
+              "publicCode": "1"
+            },
+            "from_place": "Beta",
+            "to_place": "Gamma",
+            "rented_bike": false,
+            "leg_idx": 1,
+            "duration_min": 1.945,
+            "distance_km": 0.7
+          }
+        ],
+        "total_distance_km": 0.78,
+        "total_travel_time_min": 1.945,
+        "total_transfer_time_min": 0.22166666666666668
+      }
+    ],
+    "0_1": [
+      {
+        "arc_id": "a2p",
+        "total_travel_time_s": 116.7,
+        "total_transfer_time_s": 11.7,
+        "total_distance_m": 770.0,
+        "legs": [
+          {
+            "mode": "FOOT",
+            "duration_s": 11.7,
+            "distance_m": 70.0,
+            "line_publicCode": {},
+            "from_place": "Gamma",
+            "to_place": "Delta",
+            "rented_bike": false,
+            "leg_idx": 0,
+            "duration_min": 0.19499999999999998,
+            "distance_km": 0.07
+          },
+          {
+            "mode": "TRAM",
+            "duration_s": 116.7,
+            "distance_m": 700.0,
+            "line_publicCode": {
+              "publicCode": "1"
+            },
+            "from_place": "Delta",
+            "to_place": "Alpha",
+            "rented_bike": false,
+            "leg_idx": 1,
+            "duration_min": 1.945,
+            "distance_km": 0.7
+          }
+        ],
+        "total_distance_km": 0.77,
+        "total_travel_time_min": 1.945,
+        "total_transfer_time_min": 0.19499999999999998
+      }
+    ]
+  },
+  "car_paths": {
+    "1_0": [
+      {
+        "arc_id": "a1c",
+        "total_travel_time_s": 133.3,
+        "total_transfer_time_s": 0,
+        "total_distance_m": 800.0,
+        "legs": [
+          {
+            "mode": "CAR",
+            "duration_s": 133.3,
+            "distance_m": 800.0,
+            "line_publicCode": {},
+            "from_place": "Alpha",
+            "to_place": "Gamma",
+            "rented_bike": false,
+            "leg_idx": 0,
+            "duration_min": 2.2216666666666667,
+            "distance_km": 0.8
+          }
+        ],
+        "total_distance_km": 0.8,
+        "total_travel_time_min": 2.2216666666666667,
+        "total_transfer_time_min": 0.0,
+        "parking_time_min": 2.981740348367764,
+        "total_travel_and_parking_time_min": 5.203407015034431,
+        "total_travel_cost": 3.398
+      }
+    ],
+    "0_1": [
+      {
+        "arc_id": "a2c",
+        "total_travel_time_s": 133.3,
+        "total_transfer_time_s": 0,
+        "total_distance_m": 800.0,
+        "legs": [
+          {
+            "mode": "CAR",
+            "duration_s": 133.3,
+            "distance_m": 800.0,
+            "line_publicCode": {},
+            "from_place": "Gamma",
+            "to_place": "Alpha",
+            "rented_bike": false,
+            "leg_idx": 0,
+            "duration_min": 2.2216666666666667,
+            "distance_km": 0.8
+          }
+        ],
+        "total_distance_km": 0.8,
+        "total_travel_time_min": 2.2216666666666667,
+        "total_transfer_time_min": 0.0,
+        "parking_time_min": 2.8889809743044665,
+        "total_travel_and_parking_time_min": 5.110647640971133,
+        "total_travel_cost": 3.398
+      }
+    ]
+  },
+  "delta_ia": {
+    "a1b": {
+      "bs_1": -1,
+      "bs_2": 1,
+      "bs_4": -1,
+      "bs_3": 1
+    },
+    "a2b": {
+      "bs_1": -1,
+      "bs_2": 1
+    },
+    "a3b": {
+      "bs_3": -1,
+      "bs_4": 1
+    }
+  }
+}

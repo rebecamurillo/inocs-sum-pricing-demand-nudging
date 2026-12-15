@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   compareRoute,
+  dayRoute,
   parseRoute,
   serialiseAppRoute,
   serialiseRoute,
@@ -15,6 +16,7 @@ const valid: readonly [string, LabRoute][] = [
   ['#/lab/geneva-3km.v2', { kind: 'instance', instance, period: null }],
   ['#/lab/geneva-3km.v2/pricing/B', { kind: 'pricing', instance, letter: 'B', period: null }],
   ['#/lab/geneva-3km.v2/result/AB', { kind: 'result', instance, letter: 'AB', period: null }],
+  ['#/lab/geneva-3km.v2/day/C', { kind: 'day', instance, letter: 'C', period: null }],
   [
     '#/lab/geneva-3km.v2/compare/A,B,C',
     { kind: 'compare', instance, letters: ['A', 'B', 'C'], period: null },
@@ -104,5 +106,38 @@ describe('travellerRoute', () => {
     expect(
       serialiseRoute(travellerRoute({ instanceId: 'geneva-3km', version: 1 }, 'C', 'mon-08')),
     ).toBe('#/lab/traveller/geneva-3km.v1/C?period=mon-08');
+  });
+});
+
+describe('the day route', () => {
+  it('parses and writes Results for full day, with and without its slot', () => {
+    expect(parseRoute('#/lab/geneva-3km.v1/day/C')).toEqual({
+      kind: 'day',
+      instance: { instanceId: 'geneva-3km', version: 1 },
+      letter: 'C',
+      period: null,
+    });
+    expect(parseRoute('#/lab/geneva-3km.v1/day/C?period=0900')).toEqual({
+      kind: 'day',
+      instance: { instanceId: 'geneva-3km', version: 1 },
+      letter: 'C',
+      period: '0900',
+    });
+    expect(serialiseRoute(dayRoute({ instanceId: 'geneva-3km', version: 1 }, 'C', null))).toBe(
+      '#/lab/geneva-3km.v1/day/C',
+    );
+    expect(serialiseRoute(dayRoute({ instanceId: 'geneva-3km', version: 1 }, 'C', '0900'))).toBe(
+      '#/lab/geneva-3km.v1/day/C?period=0900',
+    );
+  });
+
+  it('reads a day link with a lower-case letter, no letter or an extra segment as unparsable', () => {
+    for (const hash of [
+      '#/lab/geneva-3km.v1/day',
+      '#/lab/geneva-3km.v1/day/c',
+      '#/lab/geneva-3km.v1/day/C/x',
+    ]) {
+      expect(parseRoute(hash)).toEqual({ kind: 'unparsable' });
+    }
   });
 });

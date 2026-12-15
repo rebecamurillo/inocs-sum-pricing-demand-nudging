@@ -1,7 +1,7 @@
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 
-from sqlalchemy import Connection, Engine, delete, extract, func, insert, select, update
+from sqlalchemy import Connection, Engine, and_, delete, extract, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
 from pricing_demo.domain.builds import DraftChanged, RunActive
@@ -10,6 +10,7 @@ from pricing_demo.domain.city_instances import (
     InstanceParameters,
     InstanceVersionNotFound,
 )
+from pricing_demo.domain.day_runs import SlotTiming, StepTiming
 from pricing_demo.domain.pricing_versions import HasPricingVersions
 from pricing_demo.domain.runs import Run, RunKind, RunState, StepName, StepState
 from pricing_demo.infrastructure.persistence.pricing_versions import (
@@ -26,6 +27,7 @@ from pricing_demo.infrastructure.persistence.run_repository import (
 )
 from pricing_demo.infrastructure.persistence.tables import (
     city_instances,
+    instance_version_steps,
     instance_versions,
     pricing_versions,
     run_steps,
@@ -44,12 +46,19 @@ class PostgresBuilds:
         self._engine = engine
 
     def latest_build_run(self, version_id: str) -> Run | None:
-        query = (
-            select(runs)
-            .where(runs.c.kind == RunKind.BUILD.value, runs.c.instance_version_id == version_id)
-            .order_by(runs.c.queued_at.desc(), runs.c.id.desc())
-            .limit(1)
+        return self._latest(version_id)
+
+    def latest_succeeded_build_run(self, version_id: str) -> Run | None:
+        return self._latest(version_id, RunState.SUCCEEDED)
+
+    def _latest(self, version_id: str, state: RunState | None = None) -> Run | None:
+        """Two statements: the run, then its steps."""
+        query = select(runs).where(
+            runs.c.kind == RunKind.BUILD.value, runs.c.instance_version_id == version_id
         )
+        if state is not None:
+            query = query.where(runs.c.state == state.value)
+        query = query.order_by(runs.c.queued_at.desc(), runs.c.id.desc()).limit(1)
         with self._engine.connect() as connection:
             row = connection.execute(query).mappings().first()
             if row is None:
@@ -98,6 +107,54 @@ class PostgresBuilds:
         with self._engine.connect() as connection:
             found = connection.execute(query).scalar()
         return None if found is None else float(found)
+
+    def slot_timings(self, instance_version_id: str) -> Sequence[SlotTiming]:
+        hubs = instance_version_steps.alias("hubs")
+        target = instance_versions.alias("target")
+        same_instance = (
+            select(target.c.instance_id).where(target.c.id == instance_version_id).scalar_subquery()
+        )
+        query = (
+            select(
+                runs.c.id,
+                run_steps.c.slot_id,
+                hubs.c.input_key,
+                run_steps.c.step,
+                run_steps.c.state,
+                run_steps.c.started_at,
+                run_steps.c.finished_at,
+            )
+            .select_from(
+                run_steps.join(runs, runs.c.id == run_steps.c.run_id)
+                .join(pricing_versions, pricing_versions.c.id == runs.c.pricing_version_id)
+                .join(
+                    instance_versions,
+                    instance_versions.c.id == pricing_versions.c.instance_version_id,
+                )
+                .join(
+                    hubs,
+                    and_(
+                        hubs.c.instance_version_id == instance_versions.c.id,
+                        hubs.c.step == StepName.HUBS.value,
+                    ),
+                )
+            )
+            .where(
+                runs.c.kind == RunKind.PRICING.value,
+                run_steps.c.slot_id.is_not(None),
+                instance_versions.c.instance_id == same_instance,
+            )
+            .order_by(runs.c.id, run_steps.c.slot_id, run_steps.c.position)
+        )
+        grouped: dict[tuple[str, str], tuple[str, list[StepTiming]]] = {}
+        with self._engine.connect() as connection:
+            for run_id, slot_id, key, name, state, started, finished in connection.execute(query):
+                found = grouped.setdefault((run_id, slot_id), (key, []))
+                found[1].append(StepTiming(StepName(name), StepState(state), started, finished))
+        return [
+            SlotTiming(run_id, slot_id, key, tuple(steps))
+            for (run_id, slot_id), (key, steps) in grouped.items()
+        ]
 
     def queue_build(
         self,
@@ -211,7 +268,7 @@ class PostgresBuilds:
         """Inside the transaction that holds the version rows: refuse while a run of a version
         or of its pricing versions is active, then while pricing versions remain unless they
         are included; then remove the pricing versions with their runs, and the runs and the
-        versions (periods and step links cascade)."""
+        versions (step links and pair constants cascade)."""
         if not version_ids:
             return
         pricing_ids = list(

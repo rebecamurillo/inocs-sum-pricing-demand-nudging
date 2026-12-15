@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import type { KeyboardEvent } from 'react';
 import type { InstanceMenuEntry } from '../../domain/city-instance';
 import { collapsedCount, latestVersion, menuVersionState, versionTag } from '../../domain/l1-text';
@@ -8,13 +9,17 @@ import {
   pricingRowLetter,
   pricingVersionName,
 } from '../../domain/pricing-goals-text';
+import { PRICING_AND_RUN, firstPricedSlot, menuDayLine } from '../../domain/day-run-text';
+import { DAY_VIEW_TITLE } from '../../domain/day-view-text';
+import type { PricingVersion } from '../../domain/pricing-version';
 import { showcaseHolders } from '../../domain/showcase';
 import type { LabRoute } from '../../domain/route';
 import { PRICING_VERSIONS_OFF } from '../../domain/run-text';
 import { useDeleteActions } from '../hooks/useCityInstances';
 import { useShowcaseHold } from '../hooks/useShowcase';
 import { useNewPricingVersion } from '../hooks/useNewPricingVersion';
-import { usePricingList } from '../hooks/usePricingVersions';
+import { useGateways } from '../hooks/gateways';
+import { pricingSlotsKey, usePricingList } from '../hooks/usePricingVersions';
 import { DeleteConfirm } from './DeleteConfirm';
 import styles from './InstanceMenu.module.css';
 
@@ -24,8 +29,13 @@ interface InstanceMenuProps {
   readonly open: { readonly instanceId: string; readonly versionId: string } | null;
   /** True while the open version's set-up card (L-1) is the current view. */
   readonly setupCurrent: boolean;
-  /** The letter of the pricing version the Lab shows (L-2 or L-3), when it shows one. */
+  /** The letter of the pricing version the Lab shows (L-2, S-3 or L-3), when it shows one. */
   readonly currentLetter?: string | null;
+  /**
+   * Which view of that version is open: its L-2 (`pricing`) marks its row, Results for full day
+   * (`day`) and Results per time slot (`result`) mark their child.
+   */
+  readonly currentKind?: 'pricing' | 'day' | 'result' | null;
   /** The place in line of each queued run, by subject id: 2 is "2nd", the running run being 1st. */
   readonly queued?: ReadonlyMap<string, number>;
   /** The ids of the pricing versions whose result is being simulated again (a queued or running simulation run). */
@@ -44,9 +54,12 @@ function pricingTotal(entry: InstanceMenuEntry): number {
 }
 
 /** The pricing versions of the open instance version, and "+ New pricing version". */
+export const RESULTS_PER_TIME_SLOT = 'Results per time slot';
+
 function PricingRows({
   instance,
   currentLetter,
+  currentKind,
   queued,
   simulating,
   onNavigate,
@@ -54,6 +67,7 @@ function PricingRows({
 }: {
   instance: { readonly id: string; readonly instanceId: string; readonly number: number };
   currentLetter: string | null;
+  currentKind: 'pricing' | 'day' | 'result' | null;
   queued: ReadonlyMap<string, number> | undefined;
   simulating: ReadonlySet<string> | undefined;
   onNavigate: (route: LabRoute) => void;
@@ -61,38 +75,130 @@ function PricingRows({
 }) {
   const list = usePricingList(instance.id);
   const creating = useNewPricingVersion(instance, onNavigate);
+  const { pricing } = useGateways();
+  const client = useQueryClient();
   const ref = { instanceId: instance.instanceId, version: instance.number };
+  /** A version with a result opens Results for full day; any other opens L-2. */
+  const open = (version: PricingVersion) => {
+    onNavigate({
+      kind: version.state === 'result' ? 'day' : 'pricing',
+      instance: ref,
+      letter: version.letter,
+      period: null,
+    });
+  };
+  /** The version's L-2: its goals and day as entered, and its run. */
+  const openPricing = (version: PricingVersion) => {
+    onNavigate({ kind: 'pricing', instance: ref, letter: version.letter, period: null });
+  };
+  /** Results per time slot at the version's first priced slot. */
+  const openSlot = async (version: PricingVersion) => {
+    // Every slot priced: the first slot; else the slots say which is the first priced one.
+    const first =
+      version.slotsPriced >= version.slotsTotal
+        ? (version.slots[0]?.slot ?? null)
+        : firstPricedSlot(
+            (
+              await client.query({
+                queryKey: pricingSlotsKey(version.id),
+                queryFn: () => pricing.slots(version.id),
+                staleTime: 0,
+              })
+            )?.slots ?? [],
+          );
+    onNavigate({ kind: 'result', instance: ref, letter: version.letter, period: first });
+  };
   return (
     <>
       {(list.data ?? []).map((version) => {
         const letter = pricingRowLetter(version);
+        const id = `pricing-row-${version.id}`;
+        const isOpen = currentLetter === version.letter;
+        // The children of the open version with a result (UX-SPEC § Route, Menu): its L-2,
+        // which the row itself does not open, then its two result views.
+        const withChildren = isOpen && version.state === 'result';
         return (
-          <button
-            key={version.id}
-            type="button"
-            data-menu-item=""
-            className={styles.item}
-            aria-current={currentLetter === version.letter ? 'page' : undefined}
-            onKeyDown={onKeyDown}
-            onClick={() => {
-              onNavigate({
-                kind: version.state === 'result' ? 'result' : 'pricing',
-                instance: ref,
-                letter: version.letter,
-                period: null,
-              });
-            }}
-          >
-            <span>{pricingVersionName(version)}</span>{' '}
-            {letter !== null && <span className={styles.tag}>{letter}</span>}{' '}
-            <span className={styles.state} data-state={version.state}>
-              {pricingMenuState(
-                version.state,
-                queued?.get(version.id) ?? null,
-                simulating?.has(version.id) ?? false,
-              )}
-            </span>
-          </button>
+          <div key={version.id}>
+            <button
+              type="button"
+              data-menu-item=""
+              className={[styles.item, styles.pricingItem].join(' ')}
+              // A child marks the L-2, day or result view of a version with a result; a version
+              // without a result shows its L-2 at any of its links, so its row stays current there.
+              aria-current={isOpen && !withChildren ? 'page' : undefined}
+              // The built accessible name, "{name} {letter} {state}"; the day line is the description.
+              aria-labelledby={[
+                `${id}-name`,
+                letter === null ? null : `${id}-letter`,
+                `${id}-state`,
+              ]
+                .filter((part) => part !== null)
+                .join(' ')}
+              aria-describedby={`${id}-day`}
+              onKeyDown={onKeyDown}
+              onClick={() => {
+                open(version);
+              }}
+            >
+              <span id={`${id}-name`}>{pricingVersionName(version)}</span>{' '}
+              {letter !== null && (
+                <span id={`${id}-letter`} className={styles.tag}>
+                  {letter}
+                </span>
+              )}{' '}
+              <span id={`${id}-state`} className={styles.state} data-state={version.state}>
+                {pricingMenuState(
+                  version.state,
+                  queued?.get(version.id) ?? null,
+                  simulating?.has(version.id) ?? false,
+                  version,
+                )}
+              </span>
+              <small id={`${id}-day`} className={styles.day}>
+                {menuDayLine(version)}
+              </small>
+            </button>
+            {withChildren && (
+              <div className={styles.children}>
+                <button
+                  type="button"
+                  data-menu-item=""
+                  className={[styles.item, styles.childItem].join(' ')}
+                  aria-current={currentKind === 'pricing' ? 'page' : undefined}
+                  onKeyDown={onKeyDown}
+                  onClick={() => {
+                    openPricing(version);
+                  }}
+                >
+                  {PRICING_AND_RUN}
+                </button>
+                <button
+                  type="button"
+                  data-menu-item=""
+                  className={[styles.item, styles.childItem].join(' ')}
+                  aria-current={currentKind === 'day' ? 'page' : undefined}
+                  onKeyDown={onKeyDown}
+                  onClick={() => {
+                    open(version);
+                  }}
+                >
+                  {DAY_VIEW_TITLE}
+                </button>
+                <button
+                  type="button"
+                  data-menu-item=""
+                  className={[styles.item, styles.childItem].join(' ')}
+                  aria-current={currentKind === 'result' ? 'page' : undefined}
+                  onKeyDown={onKeyDown}
+                  onClick={() => {
+                    void openSlot(version);
+                  }}
+                >
+                  {RESULTS_PER_TIME_SLOT}
+                </button>
+              </div>
+            )}
+          </div>
         );
       })}
       <button
@@ -155,6 +261,7 @@ export function InstanceMenu({
   open,
   setupCurrent,
   currentLetter = null,
+  currentKind = null,
   queued,
   simulating,
   onOpenVersion,
@@ -235,6 +342,7 @@ export function InstanceMenu({
                       <PricingRows
                         instance={{ id: version.id, instanceId: entry.id, number: version.number }}
                         currentLetter={currentLetter}
+                        currentKind={currentKind}
                         queued={queued}
                         simulating={simulating}
                         onNavigate={onNavigate}

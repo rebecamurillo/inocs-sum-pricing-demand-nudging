@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import date
 
 from pricing_demo.application.ports.pricing_versions import PricingVersions
 from pricing_demo.application.ports.solves import Solves
@@ -7,9 +8,9 @@ from pricing_demo.application.result_lookup import ResultLookup
 from pricing_demo.domain.numbers import Number, NumberSource
 from pricing_demo.domain.pricing_versions import PricingVersionNotFound, ResultNotFound
 from pricing_demo.domain.read_model import RouteOptionRow
+from pricing_demo.domain.slots import ResolvedSlot
 from pricing_demo.domain.trip_quotes import (
     NoPoint,
-    PeriodNotPriced,
     Point,
     PointMatch,
     PointStatus,
@@ -44,6 +45,9 @@ class QuotedHub:
 
 @dataclass(frozen=True)
 class TripQuote:
+    # The slot quoted (`HHMM`) and how the request selected it, and the version's date.
+    slot: ResolvedSlot
+    date: date | None
     status: QuoteStatus
     from_point: QuotedPoint | None
     to_point: QuotedPoint | None
@@ -54,11 +58,11 @@ class TripQuote:
     options: tuple[QuotedOption, ...]
 
 
-def _metres(value: float, source: NumberSource) -> Number:
+def metres(value: float, source: NumberSource) -> Number:
     return Number(value, "m", source, "headline")
 
 
-def _quoted_point(match: PointMatch) -> QuotedPoint:
+def quoted_point(match: PointMatch) -> QuotedPoint:
     return QuotedPoint(
         match.status,
         match.hub_id,
@@ -66,15 +70,15 @@ def _quoted_point(match: PointMatch) -> QuotedPoint:
         match.nearest_stop_name,
         None
         if match.distance_to_hub_centre_m is None
-        else _metres(match.distance_to_hub_centre_m, "derived"),
+        else metres(match.distance_to_hub_centre_m, "derived"),
         match.nearest_hub_id,
         None
         if match.distance_from_outline_m is None
-        else _metres(match.distance_from_outline_m, "derived"),
+        else metres(match.distance_from_outline_m, "derived"),
     )
 
 
-def _hub(match: PointMatch | None) -> QuotedHub | None:
+def quoted_hub(match: PointMatch | None) -> QuotedHub | None:
     if match is None or match.hub_id is None or match.hub_name is None:
         return None
     return QuotedHub(match.hub_id, match.hub_name)
@@ -90,7 +94,8 @@ class _Pair:
 
 
 class QuoteTrip:
-    """Quotes a trip between two points from the stored build and result of a pricing version:
+    """Quotes a trip between two points from the stored data and result of one slot of a
+    pricing version (its routes and instance read through the slot's `slot_steps` rows):
     PostgreSQL only, no trip planner, solver or worker (NFR-2)."""
 
     def __init__(
@@ -108,7 +113,7 @@ class QuoteTrip:
     def execute(
         self,
         version_id: str,
-        period_key: str | None,
+        slot: str | None,
         from_text: str | None,
         to_text: str | None,
     ) -> TripQuote:
@@ -119,10 +124,11 @@ class QuoteTrip:
         version = self._pricing.get(version_id)
         if version is None:
             raise PricingVersionNotFound(version_id)
+        found = self._lookup.find(version_id, slot)
         area = self._trips.area(version.instance_version_id)
         if area is None:
             raise ResultNotFound(version_id)
-        found = self._lookup.find(version_id, self._period_id(version_id, area, period_key))
+        slot_id = found.slot_id
         origin_match = None if origin is None else self._match(origin, area)
         destination_match = None if destination is None else self._match(destination, area)
         options: tuple[QuotedOption, ...] = ()
@@ -134,7 +140,7 @@ class QuoteTrip:
             and origin_match.status == destination_match.status == "matched"
             and origin_match.hub_id != destination_match.hub_id
         ):
-            pair = self._pair(version.instance_version_id, area, origin_match, destination_match)
+            pair = self._pair(slot_id, area, origin_match, destination_match)
         rows = {row.arc_id: row for row in self._solves.rows(found.solve.key)} if pair else {}
         status = quote_status(
             origin_match,
@@ -152,14 +158,16 @@ class QuoteTrip:
             )
             no_car_option = pair.car_failed or not has_car_option(pair.options)
         minimum = (
-            _metres(area.min_od_distance_m, "input") if status == "under_minimum_distance" else None
+            metres(area.min_od_distance_m, "input") if status == "under_minimum_distance" else None
         )
         return TripQuote(
+            found.slot,
+            None if version.day is None else version.day.date,
             status,
-            None if origin_match is None else _quoted_point(origin_match),
-            None if destination_match is None else _quoted_point(destination_match),
-            _hub(origin_match),
-            _hub(destination_match),
+            None if origin_match is None else quoted_point(origin_match),
+            None if destination_match is None else quoted_point(destination_match),
+            quoted_hub(origin_match),
+            quoted_hub(destination_match),
             minimum,
             no_car_option,
             options,
@@ -167,32 +175,21 @@ class QuoteTrip:
 
     def _pair(
         self,
-        instance_version_id: str,
+        slot_id: str,
         area: TripArea,
         origin: PointMatch,
         destination: PointMatch,
     ) -> "_Pair":
         origin_hub, destination_hub = origin.hub_id or "", destination.hub_id or ""
         centres = {hub.hub_id: (hub.lat, hub.lon) for hub in area.hubs}
-        failures = self._trips.pair_failures(instance_version_id, origin_hub, destination_hub)
+        failures = self._trips.pair_failures(slot_id, origin_hub, destination_hub)
         return _Pair(
             haversine_m(centres[origin_hub], centres[destination_hub]),
-            (origin_hub, destination_hub) in area.hub_pairs,
+            (origin_hub, destination_hub) in self._trips.slot_hub_pairs(slot_id),
             any(item.query == "pt_bike" for item in failures),
             any(item.query == "car" for item in failures),
-            self._trips.pair_options(instance_version_id, origin_hub, destination_hub),
+            self._trips.pair_options(slot_id, origin_hub, destination_hub),
         )
-
-    def _period_id(self, version_id: str, area: TripArea, period_key: str | None) -> str:
-        priced = self._pricing.period_ids(version_id)
-        if period_key is None:
-            if not priced:
-                raise ResultNotFound(version_id)
-            return priced[0]
-        period_id = area.period_ids.get(period_key)
-        if period_id is None or period_id not in priced:
-            raise PeriodNotPriced(version_id, period_key)
-        return period_id
 
     @staticmethod
     def _match(point: Point, area: TripArea) -> PointMatch:

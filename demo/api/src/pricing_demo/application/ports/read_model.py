@@ -72,6 +72,13 @@ class ReadModel(Protocol):
         """The options of one hub pair of an instance artefact, ordered by arc id."""
         ...
 
+    def route_options_of_pair_in(
+        self, keys: Collection[str], origin_hub: str, destination_hub: str
+    ) -> Mapping[str, list[RouteOptionRow]]:
+        """By instance artefact key, the options of one hub pair, ordered by arc id; a key
+        without an option of the pair is absent. One read, whatever the key count."""
+        ...
+
     def station_bikes(self, key: str) -> list[StationBikesRow]:
         """The bike stations of an instance artefact, ordered by station id."""
         ...

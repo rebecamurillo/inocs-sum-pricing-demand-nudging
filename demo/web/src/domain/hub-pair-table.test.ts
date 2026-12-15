@@ -16,10 +16,10 @@ import {
   nextSort,
   offeredOptions,
   optionName,
-  periodSpan,
   sortRows,
   type HubPairRow,
 } from './hub-pair-table';
+import { slotSpan } from './slot-text';
 
 const num = (value: number, unit = 'CHF'): ResultNumber => ({
   value,
@@ -117,6 +117,18 @@ describe('hubPairCounts and the link', () => {
       pair('H3', 'H1', null, null),
     ];
     expect(hubPairCounts(results, 3)).toEqual({ pairs: 3, withBikeOption: 2 });
+  });
+
+  it("counts the open slot's hub pairs with routes, not the instance's", () => {
+    const results = [pair('H1', 'H2', 1, [1, 1]), pair('H2', 'H1', null, [1, 2])];
+    // The result's own count for the slot (24), never the instance's (1 806 before the day run).
+    const slotHubPairsWithRoutes = 24;
+    expect(hubPairCounts(results, slotHubPairsWithRoutes)).toEqual({
+      pairs: 24,
+      withBikeOption: 2,
+    });
+    // A slot with no routes artefact counted: the rows the table lists.
+    expect(hubPairCounts(results, null)).toEqual({ pairs: 2, withBikeOption: 2 });
   });
 
   it('writes the link with grouped numbers', () => {
@@ -247,19 +259,16 @@ describe('the map measures and legend', () => {
     expect(measureValue(hub, 'meanPrice')).toBeNull();
   });
 
-  it('writes the legend per measure with the period span', () => {
-    expect(mapLegend('ridesStarting', '08:00–09:00')).toBe(
-      "Bike rides starting at each hub, 08:00–09:00 · One disc per hub; a bike ride is one bike leg. Computed from the model's flows.",
+  it('writes the legend per measure with the slot it belongs to', () => {
+    expect(mapLegend('ridesStarting', slotSpan('0830'))).toBe(
+      "Bike rides starting at each hub, 08:30 slot · One disc per hub; a bike ride is one bike leg. Computed from the model's flows.",
     );
-    expect(mapLegend('meanPrice', '08:00–09:00')).toContain(
-      'Mean bike price from each hub, 08:00–09:00',
+    expect(mapLegend('meanPrice', slotSpan('0830'))).toContain(
+      'Mean bike price from each hub, 08:30 slot',
     );
-    expect(mapLegend('ridesEnding', '08:00–09:00')).toMatch(/^Bike rides ending at each hub, /);
-  });
-
-  it('takes the time span after the day', () => {
-    expect(periodSpan('Monday 08:00–09:00')).toBe('08:00–09:00');
-    expect(periodSpan('Rush hour')).toBe('Rush hour');
+    expect(mapLegend('ridesEnding', slotSpan('0830'))).toMatch(
+      /^Bike rides ending at each hub, 08:30 slot /,
+    );
   });
 });
 

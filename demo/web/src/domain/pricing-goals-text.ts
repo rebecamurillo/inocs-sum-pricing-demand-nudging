@@ -1,8 +1,7 @@
 /** The wording of L-2 (pricing goals) and its details panel, and the figures it computes from the
  * goals. Wording belongs here, not in JSX. */
 import { STORED_STAY } from './draft-text';
-import { formatDuration } from './run-text';
-import { groupThousands } from './l1-text';
+import { THIS_RUN_LABEL, thisRunText } from './day-text';
 import { SIMULATING } from './older-rule-text';
 import { ordinal } from './ordinal';
 import {
@@ -17,33 +16,16 @@ import type { SystemStatus } from './system-status';
 
 export const PRICING_BRIEF = 'Pricing version · pipeline step 5';
 export const PRICING_SENTENCE =
-  'The model sets a bike price for each bike option it offers on each hub pair, for the period. These values say what it should look for.';
+  'The model sets a bike price for each bike option it offers on each hub pair, at every time slot of the day. These values say what it should look for.';
 export const PRICING_HEADING = 'Pricing goals';
 export const NAME_LABEL = 'Name';
 export const NAME_PLACEHOLDER = 'New version';
 export const NEW_PRICING_VERSION = '+ New pricing version';
-export const RUN_LABEL = 'Run the pricing model · 08:00–09:00';
 export const RULES_BEFORE_RUNNING = 'Rules checked before running';
 export const RULE_NOT_MET = 'One rule is not met.';
 export const EXPLAIN_LABEL = 'ⓘ Explain';
-export const NEXT_VERSION = 'Next version';
-export const NEXT_VERSION_TAG = 'NEXT VERSION';
 export const DETAILS_HEADING = 'How the model reads these values';
 export const SEALED_NOTE = 'This version was run. Its goals cannot change.';
-
-// ---- step 1: the period ---------------------------------------------------------------------
-
-export const PERIOD_HOURS: readonly string[] = Array.from({ length: 17 }, (_, at) =>
-  String(at + 6).padStart(2, '0'),
-);
-export const SELECTED_HOUR = '08';
-export const PERIOD_SENTENCE =
-  '08:00–09:00 · 1 period, 1 run. The prices the model sets hold for the whole period. The other hours open in the next version, one run per period.';
-
-export function hourLabel(hour: string): string {
-  const next = String(Number(hour) + 1).padStart(2, '0');
-  return `${hour}:00 to ${next}:00`;
-}
 
 // ---- steps and fields -----------------------------------------------------------------------
 
@@ -53,7 +35,7 @@ export interface Step {
   readonly unit: string | null;
 }
 
-export const STEP_1: Step = { number: 1, title: 'Period to price', unit: 'Monday, by hour' };
+export const STEP_1: Step = { number: 1, title: 'Day to price', unit: null };
 export const STEP_2: Step = {
   number: 2,
   title: 'Cost and lowest price',
@@ -351,22 +333,13 @@ export function numberLine(cost: number, lowest: number): NumberLine {
 
 // ---- the details panel ----------------------------------------------------------------------
 
-export type ExplainTopic = 'period' | 'price' | 'weights';
+export type ExplainTopic = 'day' | 'price' | 'weights';
 
 export const EXPLAIN_TABS: readonly { topic: ExplainTopic; label: string }[] = [
-  { topic: 'period', label: '1 Period' },
+  { topic: 'day', label: '1 Day to price' },
   { topic: 'price', label: '2 Cost and price' },
   { topic: 'weights', label: '3 Weights' },
 ];
-
-export const PERIOD_TEXTS = {
-  heading: 'One period in this version',
-  prices:
-    'The model sets a price for each bike option it offers, and those prices hold for the whole period: Monday 08:00–09:00.',
-  instance:
-    "The city instance holds what the period needs: the routes of that hour's timetable, its travellers and the bikes at each station at 08:00.",
-  next: 'Several periods: one run per period, each starting with the bikes the period before left at the stations. The hours shown in grey open then.',
-};
 
 export const PRICE_TEXTS = {
   lineHeading: 'Lowest price against cost',
@@ -394,19 +367,9 @@ export const SOURCE_LINE =
 
 // ---- this run, discard ---------------------------------------------------------------------
 
-export function thisRunLine(
-  instanceLabel: string,
-  hubPairs: number | null,
-  lastDurationS: number | null,
-): readonly string[] {
-  return [
-    `This run: ${instanceLabel}`,
-    ...(hubPairs === null ? [] : [`${groupThousands(hubPairs)} hub pairs with routes`]),
-    '1 period · Monday 08:00–09:00',
-    ...(lastDurationS === null
-      ? []
-      : [`Last run on this instance: ${formatDuration(lastDurationS)}`]),
-  ];
+/** The "This run" line: the label, then the slots and the duration measured on this instance. */
+export function thisRunLine(slots: number, lastSlotDurationS: number | null): readonly string[] {
+  return [THIS_RUN_LABEL, thisRunText(slots, lastSlotDurationS)];
 }
 
 export function discardQuestion(keptFrom: PricingVersion['keptFrom']): string {
@@ -490,38 +453,75 @@ export function bannerWithStoredResults(sentence: string): string {
   return `${sentence} ${STORED_STAY}`;
 }
 
+export const CHOOSE_A_DATE = 'Choose a date to run the day.';
+
 export interface PrimaryState {
   readonly disabled: boolean;
+  /** A broken rule's or a banner's note. */
   readonly note: string | null;
+  /** "Choose a date to run the day.", on its own line under `note`. */
+  readonly dateNote: string | null;
 }
 
-/** Why "Run the pricing model" is disabled, or that it is not: a broken rule first, then a banner. */
+/**
+ * The draft's date is to be chosen before the day can run: the dates were read with at least one
+ * (`offered`; null while they are not, or cannot be, offered) and the date is not among them.
+ * When the dates cannot be offered the date field gives the reason instead.
+ */
+export function dateToChoose(date: string | null, offered: readonly string[] | null): boolean {
+  return offered !== null && offered.length > 0 && (date === null || !offered.includes(date));
+}
+
+/**
+ * Why "Run the pricing model" is disabled, or that it is not: a broken rule first, then a banner;
+ * a date to choose adds its own line under either.
+ */
 export function pricingPrimaryState(
   rules: readonly PricingRule[],
   status: SystemStatus | undefined,
+  chooseDate = false,
 ): PrimaryState {
-  if (rules.some((rule) => !rule.passed)) return { disabled: true, note: RULE_NOT_MET };
+  const dateNote = chooseDate ? CHOOSE_A_DATE : null;
+  if (rules.some((rule) => !rule.passed)) return { disabled: true, note: RULE_NOT_MET, dateNote };
   const [first] = pricingBannerSentences(status);
-  if (first !== undefined) return { disabled: true, note: first };
-  return { disabled: false, note: null };
+  if (first !== undefined) return { disabled: true, note: first, dateNote };
+  return { disabled: chooseDate, note: null, dateNote };
+}
+
+/**
+ * What the form does with a refused run: `bike_feed_live` puts the date field in that state,
+ * `date_not_set`, `rule_broken` and `run_active` read the draft and the runs again and show what
+ * they answer, any other code (`component_unavailable`) shows the problem's detail as written.
+ */
+export function runRefusalAction(code: string): 'dateField' | 'readAgain' | 'note' {
+  if (code === 'bike_feed_live') return 'dateField';
+  if (code === 'date_not_set' || code === 'rule_broken' || code === 'run_active') {
+    return 'readAgain';
+  }
+  return 'note';
 }
 
 // ---- the menu -------------------------------------------------------------------------------
 
 /**
  * The state a menu row shows; `queuedPlace` counts the running run as 1st. A version with a
- * result whose simulation is queued or running again shows `● simulating`.
+ * result whose simulation is queued or running again shows `● simulating`. With the version's
+ * counts, a running day reads `● running · {slots ended} of {N}` and a result with a slot not
+ * priced `✓ result · {n} of {N}`.
  */
 export function pricingMenuState(
   state: PricingVersionState,
   queuedPlace: number | null = null,
   simulating = false,
+  counts: Pick<PricingVersion, 'slotsEnded' | 'slotsPriced' | 'slotsTotal'> | null = null,
 ): string {
   switch (state) {
     case 'draft':
       return 'draft';
     case 'running':
-      return '● running';
+      return counts?.slotsEnded == null
+        ? '● running'
+        : `● running · ${String(counts.slotsEnded)} of ${String(counts.slotsTotal)}`;
     case 'queued':
       return queuedPlace === null ? '◷ queued' : `◷ queued · ${ordinal(queuedPlace)}`;
     case 'failed':
@@ -529,7 +529,10 @@ export function pricingMenuState(
     case 'cancelled':
       return 'cancelled';
     case 'result':
-      return simulating ? SIMULATING : '✓ result';
+      if (simulating) return SIMULATING;
+      return counts !== null && counts.slotsPriced < counts.slotsTotal
+        ? `✓ result · ${String(counts.slotsPriced)} of ${String(counts.slotsTotal)}`
+        : '✓ result';
   }
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import * as pricingRunText from './pricing-run-text';
 import {
-  PRICING_RUN_BRIEF,
   RESULT_OPENS,
   CONTINUES,
   RUNNING_LABEL,
@@ -10,14 +10,15 @@ import {
   openMeanwhileLabel,
   previousFinished,
   pricingFailureReason,
+  offersRunAgain,
   pricingModelLine,
-  runAgainLabel,
   runLineResultReady,
   simulationLine,
   statusInWords,
+  stoppedStep,
 } from './pricing-run-text';
 import type { PricingGoals, PricingVersion } from './pricing-version';
-import type { RunStep } from './run';
+import type { Run, RunStep } from './run';
 import { cancelQuestion, queuedSentence, subjectName } from './run-text';
 
 const GOALS: PricingGoals = {
@@ -44,11 +45,17 @@ function samplePricingDraft(
     state: 'result',
     basedOnId: null,
     runId: null,
+    dayRunId: null,
     keptFrom: null,
     goals: { ...GOALS, ...goals },
-    periods: [],
+    day: { date: null, from: '0600', to: '1800', every: 60 },
+    origin: 'day',
+    slots: [],
     rules: [],
     lastDurationS: null,
+    slotsEnded: null,
+    slotsPriced: 0,
+    slotsTotal: 0,
     ...rest,
   };
 }
@@ -67,10 +74,8 @@ const step = (overrides: Partial<RunStep>): RunStep => ({
 });
 
 describe('the fixed sentences', () => {
-  it('writes the brief, the closing lines and the bar', () => {
-    expect(PRICING_RUN_BRIEF).toBe(
-      'The pricing model is setting the bike prices for Monday 08:00–09:00; then the travellers are simulated.',
-    );
+  it('writes the closing lines and the bar, and no brief naming a fixed period', () => {
+    expect('PRICING_RUN_BRIEF' in pricingRunText).toBe(false);
     expect(RESULT_OPENS).toBe('The result opens when both steps are done.');
     expect(CONTINUES).toBe(
       'It continues if you open another page, and you can queue another version meanwhile.',
@@ -251,9 +256,33 @@ describe('failures', () => {
     expect(checkOf('broke its check: a b.')).toBe('a b');
   });
 
-  it('names the step to run again from', () => {
-    expect(runAgainLabel('pricing_model')).toBe('Run again from Pricing model');
-    expect(runAgainLabel('traveller_simulation')).toBe('Run again from Traveller simulation');
+  it('offers "Run again" only for a never-claimed cancelled day run of a day version', () => {
+    const AT = new Date('2026-12-07T10:00:00Z');
+    const run = (overrides: Partial<Run>): Run => ({
+      id: 'run-1',
+      kind: 'pricing',
+      subject: { type: 'pricing_version', id: 'geneva-3km.v1.D' },
+      state: 'cancelled',
+      attempt: 1,
+      queuedAt: AT,
+      startedAt: null,
+      finishedAt: AT,
+      serverTime: AT,
+      queuePosition: null,
+      runner: { alive: true, lastHeartbeatAt: AT },
+      steps: [],
+      failure: null,
+      ...overrides,
+    });
+    const day = samplePricingDraft({ origin: 'day' });
+    const migrated = samplePricingDraft({ origin: 'one_period' });
+
+    expect(offersRunAgain(run({ state: 'failed', startedAt: AT }), day)).toBe(false);
+    expect(offersRunAgain(run({ startedAt: AT }), day)).toBe(false);
+    // Queued again after a restart, then cancelled: it was claimed.
+    expect(offersRunAgain(run({ attempt: 2 }), day)).toBe(false);
+    expect(offersRunAgain(run({}), migrated)).toBe(false);
+    expect(offersRunAgain(run({}), day)).toBe(true);
   });
 });
 
@@ -299,5 +328,40 @@ describe('queued, cancelled and the run line', () => {
     expect(
       subjectName({ subject: { type: 'pricing_version', id: 'geneva-3km.v1.C' } }, entries),
     ).toBe('Version C');
+  });
+});
+
+describe('the step a cancel stopped', () => {
+  it('is the step whose code is run_cancelled', () => {
+    expect(
+      stoppedStep([
+        step({ step: 'routes', state: 'kept' }),
+        step({ step: 'travellers_and_bikes', state: 'failed', failureCode: 'run_cancelled' }),
+        step({ step: 'pricing_model', state: 'cancelled' }),
+      ]),
+    ).toBe('travellers_and_bikes');
+  });
+
+  it('is else the first cancelled step, else the pricing model', () => {
+    expect(
+      stoppedStep([
+        step({ step: 'routes', state: 'failed', failureCode: 'trip_planner_unreachable' }),
+        step({ step: 'travellers_and_bikes', state: 'cancelled' }),
+        step({ step: 'pricing_model', state: 'cancelled' }),
+      ]),
+    ).toBe('travellers_and_bikes');
+    expect(stoppedStep([step({ state: 'done' })])).toBe('pricing_model');
+    expect(stoppedStep([])).toBe('pricing_model');
+  });
+
+  it('reads as cancelled in its step line, not as failed', () => {
+    expect(
+      pricingModelLine(step({ state: 'failed', failureCode: 'run_cancelled' }), { elapsedS: 0 }),
+    ).toEqual({ mark: null, text: '5 Pricing model — cancelled', tone: 'waiting' });
+    expect(
+      pricingModelLine(step({ state: 'failed', failureCode: 'solver_no_solution' }), {
+        elapsedS: 0,
+      }).text,
+    ).toBe('5 Pricing model — ✕ failed');
   });
 });

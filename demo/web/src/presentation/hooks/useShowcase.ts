@@ -31,8 +31,8 @@ export function useSetShowcase() {
   const { pricing } = useGateways();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (call: { pricingVersionId: string; periodId: string }) =>
-      setShowcase(pricing, call.pricingVersionId, call.periodId),
+    mutationFn: (call: { pricingVersionId: string; slot: string }) =>
+      setShowcase(pricing, call.pricingVersionId, call.slot),
     onSuccess: () => client.invalidateQueries({ queryKey: SHOWCASE_KEY }),
   });
 }

@@ -18,11 +18,11 @@ from pricing_demo.domain.build_plan import (
 )
 from pricing_demo.domain.city_datasets import CityDataset
 from pricing_demo.domain.city_instances import (
-    InstancePeriod,
     InstanceVersion,
     InstanceVersionNotFound,
     version_state,
 )
+from pricing_demo.domain.day_runs import last_slot_duration
 from pricing_demo.domain.runs import StepName
 from pricing_demo.domain.system_status import SystemStatus, Verdict, build_verdict
 
@@ -35,17 +35,18 @@ def plan_for(
     sources: BuildSources,
     builds: Builds | None = None,
 ) -> BuildPlan:
-    """The four steps of `version`: their keys, whether each is kept, and why a step differs
+    """The build steps of `version`: their keys, whether each is kept, and why a step differs
     from the version it is based on (the inputs stored with that version's artefacts)."""
-    context = _context(version, instances, datasets)
-    instance_dataset, period = context
-    fingerprint, manifest = sources.package_fingerprint(), sources.graph_manifest()
-    inputs = step_inputs(version.parameters, instance_dataset, period, fingerprint, manifest)
+    instance_dataset = _dataset(version, instances, datasets)
+    fingerprint = sources.package_fingerprint()
+    inputs = step_inputs(version.parameters, instance_dataset, fingerprint)
     stored = artifacts.stored_keys([input_key(item) for item in inputs.values() if item])
     based_on_inputs: dict[StepName, Any] | None = None
     if version.based_on_id is not None:
         based_on_inputs = {}
         for step, key in artifacts.links_of(version.based_on_id).items():
+            if step not in BUILD_STEPS:
+                continue
             artifact = artifacts.get(key)
             if artifact is not None:
                 based_on_inputs[step] = artifact.inputs
@@ -57,25 +58,22 @@ def plan_for(
     return plan_build(
         version.parameters,
         instance_dataset,
-        period,
         fingerprint,
-        manifest,
         stored,
         based_on_inputs,
         durations,
     )
 
 
-def _context(
+def _dataset(
     version: InstanceVersion, instances: CityInstances, datasets: CityDatasets
-) -> tuple[CityDataset, InstancePeriod]:
+) -> CityDataset:
     instance = instances.get_instance(version.instance_id)
     dataset = datasets.get(instance.dataset_id) if instance else None
-    periods = instances.periods_of(version.id)
-    # A version always has an instance, a data set and a period (foreign keys, creation).
-    if dataset is None or not periods:
+    # A version always has an instance and a data set (foreign keys, creation).
+    if dataset is None:
         raise InstanceVersionNotFound(version.id)
-    return dataset, periods[0]
+    return dataset
 
 
 class BuildPlanning:
@@ -118,3 +116,14 @@ class BuildPlanning:
         """The state of the version and the id of its latest build run (None when it has none)."""
         run = self._builds.latest_build_run(version.id)
         return version_state(version.status, run.state if run else None), run.id if run else None
+
+    def last_slot_duration_s(self, version: InstanceVersion) -> float | None:
+        """Seconds the most recent slot priced on the version's city instance and hubs artefact
+        took (`last_slot_duration`); None for a draft, a version without hubs, or before the
+        first slot."""
+        if version.status == "draft":
+            return None
+        hubs = self._artifacts.links_of(version.id).get(StepName.HUBS)
+        if hubs is None:
+            return None
+        return last_slot_duration(self._builds.slot_timings(version.id), hubs)

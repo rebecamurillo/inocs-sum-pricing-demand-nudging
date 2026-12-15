@@ -17,6 +17,9 @@ from pricing_demo.domain.comparison import (
     flat_references,
     goal_numbers,
     identical_solve_groups,
+    is_well_formed_time,
+    nearest_slots,
+    version_day_line,
 )
 from pricing_demo.domain.derived_result import (
     HubNumbers,
@@ -24,8 +27,10 @@ from pricing_demo.domain.derived_result import (
     ResultNumbers,
     SimulationSummary,
 )
-from pricing_demo.domain.numbers import Number
-from pricing_demo.domain.pricing_versions import GOAL_NAMES, new_draft_goals
+from pricing_demo.domain.numbers import Number, OptionalNumber
+from pricing_demo.domain.pricing_versions import GOAL_NAMES, Slot, new_draft_goals
+from pricing_demo.domain.slot_summary import SlotSummary
+from tests.support.runs import T0
 
 
 def num(value: float, unit: str = "travellers", source: Any = "model") -> Number:
@@ -471,3 +476,74 @@ def test_the_solver_terms_row_exists_only_when_a_version_has_terms() -> None:
     rows = group(comparison_groups([with_terms, b], flat_references([with_terms, b])), "solver")
     assert rows["objective_term_revenue"].values["B"] is None
     assert rows["bike_options_offered"].values["A"].value == 3
+
+
+def test_nearest_slots_are_the_latest_priced_before_and_the_earliest_priced_after() -> None:
+    found = nearest_slots(["0600", "0700", "0800", "1000"], "0730")
+    assert (found.before, found.after) == ("0700", "0800")
+
+
+def test_nearest_slots_skip_the_asked_time_itself_and_ignore_the_given_order() -> None:
+    found = nearest_slots(["1000", "0800", "0600"], "0800")
+    assert (found.before, found.after) == ("0600", "1000")
+
+
+def test_nearest_slots_have_only_the_side_that_exists() -> None:
+    early = nearest_slots(["0800", "0900"], "0700")
+    late = nearest_slots(["0800", "0900"], "1000")
+    assert (early.before, early.after) == (None, "0800")
+    assert (late.before, late.after) == ("0900", None)
+
+
+def test_nearest_slots_of_no_priced_slot_are_none() -> None:
+    found = nearest_slots([], "0800")
+    assert (found.before, found.after) == (None, None)
+    alone = nearest_slots(["0800"], "0800")
+    assert (alone.before, alone.after) == (None, None)
+
+
+def test_a_well_formed_time_is_hhmm_of_a_clock_time() -> None:
+    assert all(is_well_formed_time(item) for item in ("0000", "0730", "0835", "2359"))
+    assert not any(
+        is_well_formed_time(item) for item in ("2400", "0760", "730", "07:30", "mon-08", "")
+    )
+
+
+def _slot(time: str, is_last: bool = False) -> Slot:
+    return Slot(f"v.{time}", time, 100, is_last)
+
+
+def _summary(mean: float | None) -> SlotSummary:
+    price = OptionalNumber(mean, "chf_per_bike_leg", "derived", "headline")
+    numbers = {"mean_bike_price": price}
+    return SlotSummary("v.0800", 1, "balanced-score", 1, numbers, None, None, (), "2", T0)
+
+
+def test_the_day_line_maps_each_slot_reading_to_priced_not_priced_or_not_summarised() -> None:
+    line = version_day_line(
+        [
+            (_slot("0800"), "summarised", _summary(1.25)),
+            (_slot("0900"), "not_summarised", None),
+            (_slot("1000"), "not_priced", None),
+            (_slot("1100"), "waiting_again", None),
+            (_slot("1200", is_last=True), "running_again", None),
+        ]
+    )
+
+    assert [(item.slot, item.is_last, item.state) for item in line] == [
+        ("0800", False, "priced"),
+        ("0900", False, "not_summarised"),
+        ("1000", False, "not_priced"),
+        ("1100", False, "not_priced"),
+        ("1200", True, "not_priced"),
+    ]
+    first = line[0].mean_bike_price
+    assert first == OptionalNumber(1.25, "chf_per_bike_leg", "derived", "headline")
+    assert [item.mean_bike_price for item in line[1:]] == [None] * 4
+
+
+def test_a_priced_slot_over_no_bike_ride_keeps_a_null_mean_never_a_zero() -> None:
+    (point,) = version_day_line([(_slot("0800"), "summarised", _summary(None))])
+    assert point.state == "priced"
+    assert point.mean_bike_price is not None
+    assert point.mean_bike_price.value is None

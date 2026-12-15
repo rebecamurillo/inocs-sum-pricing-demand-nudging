@@ -1,6 +1,9 @@
+from dataclasses import replace
+from datetime import date
+
 import pytest
 
-from tests.unit.interface.http.conftest import Faked
+from tests.unit.interface.http.conftest import Faked, ResultsApp
 
 
 def stored(faked: Faked) -> dict[str, dict[str, object]]:
@@ -39,8 +42,11 @@ def test_the_solver_can_be_set_limited(faked: Faked) -> None:
     assert stored(faked)["solver"] == {"state": "limited", "reason": "Size-limited."}
 
 
-@pytest.mark.parametrize("name", ["package", "trip_planner"])
-def test_limited_is_refused_for_every_component_but_the_solver(faked: Faked, name: str) -> None:
+# The trip planner can be limited too (its graph reads the live bike feed or has no manifest).
+@pytest.mark.parametrize("name", ["package"])
+def test_limited_is_refused_for_every_component_but_the_solver_and_the_trip_planner(
+    faked: Faked, name: str
+) -> None:
     response = faked.client.put(
         f"/api/test-control/components/{name}", json={"state": "limited", "reason": "Small."}
     )
@@ -249,3 +255,98 @@ def test_a_staged_rule_below_version_2_or_with_a_weight_outside_0_to_1_is_refuse
 
     assert response.status_code == 422
     assert "simulation_rule" in response.json()["errors"][0]["field"]
+
+
+def origin_path(version: str) -> str:
+    return f"/api/test-control/pricing-versions/{version}/origin"
+
+
+def test_a_sealed_one_slot_version_at_the_routing_moment_takes_the_origin_one_period(
+    results_app: ResultsApp,
+) -> None:
+    version = results_app.results.finished()
+
+    response = results_app.client.put(origin_path(version), json={"origin": "one_period"})
+
+    assert response.status_code == 204
+    stored = results_app.results.rig.pricing.get(version)
+    assert stored is not None
+    assert stored.origin == "one_period"
+    assert results_app.client.get(f"/api/v1/pricing-versions/{version}").json()["origin"] == (
+        "one_period"
+    )
+
+
+def test_a_draft_or_another_day_answers_409_not_one_period_shape(results_app: ResultsApp) -> None:
+    draft = results_app.results.version()
+    sealed = results_app.results.finished()
+    pricing = results_app.results.rig.pricing
+    stored = pricing.get(sealed)
+    assert stored is not None
+    assert stored.day is not None
+    pricing._versions[sealed] = replace(stored, day=replace(stored.day, date=date(2025, 3, 11)))
+
+    for version in (draft, sealed):
+        response = results_app.client.put(origin_path(version), json={"origin": "one_period"})
+        assert (response.status_code, response.json()["code"]) == (409, "not_one_period_shape")
+        assert pricing.get(version).origin == "day"  # type: ignore[union-attr]
+
+
+def test_an_unknown_version_answers_404(results_app: ResultsApp) -> None:
+    response = results_app.client.put(origin_path("geneva-3km.v1.Q"), json={"origin": "one_period"})
+
+    assert (response.status_code, response.json()["code"]) == (404, "pricing_version_not_found")
+
+
+def test_another_origin_is_a_validation_problem(results_app: ResultsApp) -> None:
+    version = results_app.results.finished()
+
+    response = results_app.client.put(origin_path(version), json={"origin": "day"})
+
+    assert response.status_code == 422
+
+
+def test_the_trip_planner_graph_settings_are_written_as_sent(faked: Faked) -> None:
+    response = faked.client.put(
+        "/api/test-control/trip-planner-graph", json={"bike_feed": "live", "timetable": "other"}
+    )
+
+    assert response.status_code == 204
+    assert faked.settings.read()["trip_planner_graph"] == {
+        "bike_feed": "live",
+        "timetable": "other",
+    }
+
+
+def test_an_empty_trip_planner_graph_body_sets_the_frozen_feed_and_the_matching_timetable(
+    faked: Faked,
+) -> None:
+    faked.client.put("/api/test-control/trip-planner-graph", json={"bike_feed": "live"})
+
+    response = faked.client.put("/api/test-control/trip-planner-graph", json={})
+
+    assert response.status_code == 204
+    assert faked.settings.read()["trip_planner_graph"] == {
+        "bike_feed": "frozen",
+        "timetable": "matching",
+    }
+
+
+@pytest.mark.parametrize(
+    "body", [{"bike_feed": "online"}, {"timetable": "older"}, {"graph": "other"}]
+)
+def test_an_unknown_trip_planner_graph_setting_is_refused(
+    faked: Faked, body: dict[str, str]
+) -> None:
+    response = faked.client.put("/api/test-control/trip-planner-graph", json=body)
+
+    assert response.status_code == 422
+    assert "trip_planner_graph" not in faked.settings.read()
+
+
+def test_the_reset_removes_the_trip_planner_graph_settings(faked: Faked) -> None:
+    faked.client.put("/api/test-control/trip-planner-graph", json={"timetable": "other"})
+
+    faked.client.post("/api/test-control/reset")
+
+    assert "trip_planner_graph" not in faked.settings.read()

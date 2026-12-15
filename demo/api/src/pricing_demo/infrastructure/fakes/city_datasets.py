@@ -1,5 +1,6 @@
 from collections.abc import Collection, Sequence
-from datetime import UTC, date, datetime
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
 
 from pricing_demo.domain.city_datasets import (
     GENEVA_NAME,
@@ -44,6 +45,23 @@ class InMemoryCityDatasets:
     def count(self) -> int:
         return len(self._datasets)
 
+    def without_service_dates(self) -> Sequence[CityDataset]:
+        return [item for item in self.list() if item.service_dates is None]
+
+    def set_service_dates(self, dataset_id: str, dates: Collection[date]) -> None:
+        self._datasets = [
+            replace(item, service_dates=tuple(sorted(dates))) if item.id == dataset_id else item
+            for item in self._datasets
+        ]
+
+
+# Every date from 2024-12-01 to 2025-12-31: with the fake manifest's window (2024-12-15 to
+# 2025-12-13) some service dates fall outside it.
+FAKE_SERVICE_DATES = tuple(
+    date(2024, 12, 1) + timedelta(days=offset)
+    for offset in range((date(2025, 12, 31) - date(2024, 12, 1)).days + 1)
+)
+
 
 def fake_city_dataset(dataset_id: str, now: datetime) -> CityDataset:
     """The data set the e2e suite inserts: no file behind it, an area that covers the preset."""
@@ -70,4 +88,5 @@ def fake_city_dataset(dataset_id: str, now: datetime) -> CityDataset:
         routing_moment=GENEVA_ROUTING_MOMENT,
         bus_shapes=BusShapes.generated(FAKE_SHAPE_TOOL_IMAGE),
         created_at=now,
+        service_dates=FAKE_SERVICE_DATES,
     )

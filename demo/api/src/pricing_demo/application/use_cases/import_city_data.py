@@ -100,6 +100,8 @@ class ImportCityData:
                 routing_moment=GENEVA_ROUTING_MOMENT,
                 bus_shapes=bus_shapes,
                 created_at=now,
+                # Read from the stored copy, after the bus shapes are written into it.
+                service_dates=tuple(sorted(self._timetable.service_dates(copy))),
             )
             self._datasets.add(dataset)
         except BaseException:

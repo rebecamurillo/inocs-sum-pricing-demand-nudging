@@ -83,6 +83,28 @@ def test_a_routes_spec_round_trips_and_a_spec_without_routes_reads_as_empty() ->
     assert StageSpec.from_json(legacy).routes == {}
 
 
+def test_a_travellers_spec_round_trips_with_the_slots_demand_and_parking() -> None:
+    spec = StageSpec(
+        "travellers_and_bikes",
+        "/w",
+        7,
+        {"seed": 1},
+        {"min_demand": 1},
+        slot_demand={"1_0": 17, "0_1": 4},
+        parking={"1_0": 2.5, "0_1": 7.0},
+    )
+
+    read = StageSpec.from_json(spec.to_json())
+
+    assert read == spec
+    assert read.slot_demand == {"1_0": 17, "0_1": 4}
+    assert read.parking == {"1_0": 2.5, "0_1": 7.0}
+    assert StageSpec.from_json(StageSpec("area", "/w", 1).to_json()).slot_demand == {}
+    legacy = '{"step": "area", "working_dir": "/w", "parent_pid": 1}'
+    assert StageSpec.from_json(legacy).slot_demand == {}
+    assert StageSpec.from_json(legacy).parking == {}
+
+
 def test_a_pricing_model_spec_round_trips_with_its_optimizer_fields() -> None:
     spec = StageSpec(
         "pricing_model",

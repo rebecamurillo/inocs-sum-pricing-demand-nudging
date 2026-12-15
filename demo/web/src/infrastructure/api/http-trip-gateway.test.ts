@@ -216,14 +216,14 @@ describe('HttpTripGateway', () => {
     });
 
     const list = await new HttpTripGateway(fetchImpl).routeOptions(
-      'geneva-3km.v1',
+      'geneva-3km.v1.B',
       'mon-08',
       'H4',
       'H1',
     );
 
     expect(fetchImpl.mock.calls[0]?.[0]).toBe(
-      '/api/v1/route-options?instance_version=geneva-3km.v1&origin_hub=H4&destination_hub=H1&period=mon-08',
+      '/api/v1/route-options?pricing_version=geneva-3km.v1.B&origin_hub=H4&destination_hub=H1&period=mon-08',
     );
     expect(list).toEqual({
       busShapes: false,
@@ -266,11 +266,67 @@ describe('HttpTripGateway', () => {
       detail: 'No such pair.',
     });
     const gateway = new HttpTripGateway(fetchImpl);
-    await expect(gateway.routeOptions('v1', null, 'H4', 'H1')).rejects.toBeInstanceOf(
+    await expect(gateway.routeOptions('v1.A', null, 'H4', 'H1')).rejects.toBeInstanceOf(
       ApiProblemError,
     );
     expect(fetchImpl.mock.calls[0]?.[0]).toBe(
-      '/api/v1/route-options?instance_version=v1&origin_hub=H4&destination_hub=H1',
+      '/api/v1/route-options?pricing_version=v1.A&origin_hub=H4&destination_hub=H1',
+    );
+  });
+
+  it('asks for the day row of a trip with the points as lat,lon and maps every slot', async () => {
+    const fetchImpl = answering(200, {
+      date: '2025-03-11',
+      status: 'hub_pair',
+      from_point: null,
+      to_point: null,
+      origin_hub: { hub_id: 'H4', hub_name: 'Plainpalais' },
+      destination_hub: { hub_id: 'H18', hub_name: 'Eaux-Vives' },
+      min_trip_distance_m: null,
+      slots: [
+        { slot: '0600', is_last: false, state: 'priced', price: number(2.7), cheapest: true },
+        { slot: '0700', is_last: false, state: 'no_bike_option', price: null, cheapest: false },
+        { slot: '0800', is_last: true, state: 'not_priced', price: null, cheapest: false },
+      ],
+    });
+
+    const day = await new HttpTripGateway(fetchImpl).quoteDay(
+      'geneva-3km.v1.C',
+      { lat: 46.2, lon: 6.14 },
+      { lat: 46.21, lon: 6.15 },
+    );
+
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe(
+      '/api/v1/trip-quotes/day?pricing_version=geneva-3km.v1.C&from=46.2,6.14&to=46.21,6.15',
+    );
+    expect(day).toEqual({
+      status: 'hub_pair',
+      date: '2025-03-11',
+      fromPoint: null,
+      toPoint: null,
+      originHub: { hubId: 'H4', hubName: 'Plainpalais' },
+      destinationHub: { hubId: 'H18', hubName: 'Eaux-Vives' },
+      minTripDistanceM: null,
+      slots: [
+        { slot: '0600', isLast: false, state: 'priced', price: 2.7, cheapest: true },
+        { slot: '0700', isLast: false, state: 'no_bike_option', price: null, cheapest: false },
+        { slot: '0800', isLast: true, state: 'not_priced', price: null, cheapest: false },
+      ],
+    });
+  });
+
+  it('leaves a missing point out of the day row and reads its problem', async () => {
+    const fetchImpl = answering(404, {
+      code: 'no_result',
+      title: 'No result',
+      detail: 'The version has no priced slot.',
+    });
+
+    await expect(
+      new HttpTripGateway(fetchImpl).quoteDay('v.A', { lat: 1, lon: 2 }, null),
+    ).rejects.toMatchObject({ code: 'no_result' });
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe(
+      '/api/v1/trip-quotes/day?pricing_version=v.A&from=1,2',
     );
   });
 });

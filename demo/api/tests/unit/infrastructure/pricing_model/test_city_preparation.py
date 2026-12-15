@@ -3,13 +3,15 @@ import os
 import threading
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 
 import pytest
 
-from pricing_demo.application.ports.city_preparation import PreparationRequest
+from pricing_demo.application.ports.city_preparation import PreparationRequest, SlotMoment
 from pricing_demo.application.ports.step_executor import StepOutcome, StopSignal
-from pricing_demo.domain.city_instances import first_period, parameters_from_defaults
+from pricing_demo.domain.build_plan import SLOT_STEPS
+from pricing_demo.domain.city_instances import parameters_from_defaults
 from pricing_demo.domain.read_model import RouteFailure
 from pricing_demo.domain.runs import StepName
 from pricing_demo.infrastructure.fakes.city_datasets import fake_city_dataset
@@ -28,7 +30,15 @@ from tests.support.runs import T0
 DATASET = fake_city_dataset("geneva-2026-11-26", T0)
 PARAMETERS = replace(parameters_from_defaults(FAKE_FINGERPRINT.defaults, DATASET.preset), seed=7)
 OTP_URL = "http://otp.test/otp/gtfs/v1"
-PERIOD = first_period("geneva-3km.v1", DATASET)
+# A slot of a day run: its date and its departure time are what the routes are asked on.
+SLOT = SlotMoment("geneva-3km.v1.A.0915", date(2025, 3, 12), "0915", 120)
+# The slot's travellers and parking times the travellers step writes into its instance.
+SLOT_DEMAND = {"H1_H2": 18, "H2_H1": 6}
+PARKING = {"H1_H2": 3.5, "H2_H1": 8.25}
+
+
+def moment_of(step: StepName) -> SlotMoment | None:
+    return SLOT if step in SLOT_STEPS else None
 
 
 class Recording(StageChild):
@@ -45,7 +55,11 @@ class Recording(StageChild):
 def prepare(step: StepName, tmp_path: Path) -> tuple[StepOutcome, Recording]:
     child = Recording()
     port = PackageCityPreparation(tmp_path / "data", child, OTP_URL)
-    request = PreparationRequest("run-1", step, tmp_path / "w", PARAMETERS, DATASET, PERIOD)
+    request = PreparationRequest(
+        "run-1", step, tmp_path / "w", PARAMETERS, DATASET, moment_of(step)
+    )
+    if step is StepName.TRAVELLERS_AND_BIKES:
+        request = replace(request, slot_demand=SLOT_DEMAND, parking=PARKING)
     return port.prepare(request, lambda done, total: None, threading.Event()), child
 
 
@@ -92,6 +106,8 @@ def test_the_travellers_step_gets_the_seed_and_the_instance_parameters(tmp_path:
         "min_park_time": PARAMETERS.min_park_time_min,
         "max_park_time": PARAMETERS.max_park_time_min,
     }
+    assert spec.slot_demand == SLOT_DEMAND
+    assert spec.parking == PARKING
 
 
 def test_the_routes_step_gets_the_timestamp_the_url_the_workers_and_the_retry_settings(
@@ -100,7 +116,7 @@ def test_the_routes_step_gets_the_timestamp_the_url_the_workers_and_the_retry_se
     child = Recording()
     port = PackageCityPreparation(tmp_path / "data", child, OTP_URL, 6, 5, 0.5)
     request = PreparationRequest(
-        "run-1", StepName.ROUTES, tmp_path / "w", PARAMETERS, DATASET, PERIOD
+        "run-1", StepName.ROUTES, tmp_path / "w", PARAMETERS, DATASET, SLOT
     )
 
     port.prepare(request, lambda done, total: None, threading.Event())
@@ -116,13 +132,17 @@ def test_the_routes_step_gets_the_timestamp_the_url_the_workers_and_the_retry_se
         "min_od_distance_m": PARAMETERS.min_od_distance_m,
         "otp_url": OTP_URL,
         "otp_workers": 6,
-        "otp_timestamp": f"{PERIOD.routing_date}T{PERIOD.routing_time:%H:%M:%S}.000000Z",
+        "otp_timestamp": f"{SLOT.date}T{SLOT.time[:2]}:{SLOT.time[2:]}:00.000000Z",
     }
     assert spec.routes == {
         "retries": 5,
         "retry_wait_s": 0.5,
-        "routing_date": PERIOD.routing_date.isoformat(),
+        "routing_date": SLOT.date.isoformat(),
+        "direction": "depart_at",
+        "override": "depart-at v1",
     }
+    assert spec.slot_demand == {}
+    assert spec.parking == {}
     assert moment is not None
 
 
@@ -163,7 +183,7 @@ def test_the_routes_step_reports_the_failures_the_progress_and_the_three_counts(
         tmp_path / "data", Writing(StepOutcome.done({"x": 1})), OTP_URL, retries=2
     )
     request = PreparationRequest(
-        "run-1", StepName.ROUTES, tmp_path / "w", PARAMETERS, DATASET, PERIOD
+        "run-1", StepName.ROUTES, tmp_path / "w", PARAMETERS, DATASET, SLOT
     )
     failures: list[RouteFailure] = []
     steps: list[tuple[int, int]] = []
@@ -189,7 +209,7 @@ def test_a_failed_routes_step_is_returned_as_it_is(tmp_path: Path) -> None:
     failed = StepOutcome.failed("no_public_transport", "none")
     port = PackageCityPreparation(tmp_path / "data", Writing(failed), OTP_URL)
     request = PreparationRequest(
-        "run-1", StepName.ROUTES, tmp_path / "w", PARAMETERS, DATASET, PERIOD
+        "run-1", StepName.ROUTES, tmp_path / "w", PARAMETERS, DATASET, SLOT
     )
 
     outcome = port.prepare(request, lambda done, total: None, threading.Event())
@@ -206,7 +226,7 @@ def test_relative_folders_reach_the_child_as_absolute_paths(
     monkeypatch.chdir(tmp_path)
     child = Recording()
     port = PackageCityPreparation(Path("data"), child, OTP_URL)
-    request = PreparationRequest("run-1", StepName.AREA, Path("w"), PARAMETERS, DATASET, PERIOD)
+    request = PreparationRequest("run-1", StepName.AREA, Path("w"), PARAMETERS, DATASET, None)
 
     port.prepare(request, lambda done, total: None, threading.Event())
 

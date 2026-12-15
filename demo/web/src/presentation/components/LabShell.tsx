@@ -11,13 +11,29 @@ import {
 } from '../../domain/layout';
 import { NEW_INSTANCE_ACTION, NO_CITY_DATA } from '../../domain/draft-text';
 import { compareBreadcrumb } from '../../domain/comparison-text';
-import { breadcrumb, periodChip } from '../../domain/l1-text';
+import { breadcrumb } from '../../domain/l1-text';
+import { linkedBreadcrumb } from '../../domain/day-view-text';
+import { selectedSlot } from '../../domain/day-chart';
+import {
+  compareSlotOptions,
+  lettersPart,
+  shownSlot,
+  slotDatePart,
+  slotOptions,
+  type SlotOption,
+} from '../../domain/slot-selector';
 import { pricingBreadcrumb, pricingVersionName } from '../../domain/pricing-goals-text';
-import { pricingVersionId, type PricingVersionState } from '../../domain/pricing-version';
-import { travellerRoute, type LabRoute } from '../../domain/route';
+import {
+  pricingVersionId,
+  type PricingVersion,
+  type PricingVersionSlots,
+  type PricingVersionState,
+} from '../../domain/pricing-version';
+import { serialiseRoute, travellerRoute, type LabRoute } from '../../domain/route';
 import {
   RUN_A_PRICING_VERSION_FIRST,
   firstFinished,
+  travellerCrumb,
   type VersionChoice,
 } from '../../domain/traveller';
 import { PRICING_VERSIONS_OFF } from '../../domain/run-text';
@@ -27,11 +43,20 @@ import {
   missingPricingVersionLabel,
   nothingAtThisLink,
 } from '../../domain/unknown-link';
-import { useInstanceMenu, useInstanceView, useNewInstanceBasis } from '../hooks/useCityInstances';
+import { useInstanceMenu, useNewInstanceBasis } from '../hooks/useCityInstances';
 import { useActiveRuns, useEndedRun } from '../hooks/useRuns';
 import { useLabRoute } from '../hooks/useHashRoute';
 import { useLayoutPreferences } from '../hooks/useLayoutPreferences';
-import { usePricingVersion } from '../hooks/usePricingVersions';
+import {
+  useComparison,
+  usePricingDay,
+  usePricingList,
+  usePricingResult,
+  usePricingSlots,
+  usePricingSlotsOf,
+  usePricingVersion,
+  useSlotsFollowDay,
+} from '../hooks/usePricingVersions';
 import { useSystemStatus } from '../hooks/useSystemStatus';
 import { useTravellerChoices } from '../hooks/useTrips';
 import { MapPane } from '../map/MapPane';
@@ -39,6 +64,7 @@ import { MapProvider } from '../map/MapContext';
 import { LoadingCard } from './LoadingCard';
 import { Footer } from './Footer';
 import { CompareView } from './CompareView';
+import { DayView } from './DayView';
 import { InstanceMenu } from './InstanceMenu';
 import { DraftForm } from './DraftForm';
 import { InstanceView, type OpenedDraft } from './InstanceView';
@@ -48,10 +74,17 @@ import { PricingResultView } from './PricingResultView';
 import { PricingRunView } from './PricingRunView';
 import { TravellerView } from './TravellerView';
 import { RunLine } from './RunLine';
+import { SlotSelector } from './SlotSelector';
 import styles from './LabShell.module.css';
 
 /** The states of a sealed version whose L-2 is the run's card, not the goals form. */
-const SHOWN_AS_RUN: readonly PricingVersionState[] = ['queued', 'running', 'failed', 'cancelled'];
+const SHOWN_AS_RUN: readonly PricingVersionState[] = [
+  'queued',
+  'running',
+  'failed',
+  'cancelled',
+  'result',
+];
 
 const MENU_WIDTH_PX = 264;
 const GRIP_WIDTH_PX = 8;
@@ -66,7 +99,7 @@ const choiceLabels: Readonly<Record<MenuChoice, string>> = {
 
 const cardTexts: Readonly<Record<MenuChoice, string>> = {
   instances:
-    'No city instance yet. Create one from the Geneva data: it prepares the area, the hubs, the routes and the travellers of one period.',
+    "No city instance yet. Create one from the Geneva data: it prepares the area, the hubs and the travellers' baseline.",
   compare: 'Compare needs two pricing versions of this city instance.',
   traveller: RUN_A_PRICING_VERSION_FIRST,
 };
@@ -112,6 +145,102 @@ function MenuItem({
     >
       {choiceLabels[choice]}
     </button>
+  );
+}
+
+/** A version's slots as the selector reads them: its grid and `is_last`, `priced` from `/slots`. */
+function selectorSlots(version: PricingVersion, slots: PricingVersionSlots) {
+  const priced = new Map(slots.slots.map((item) => [item.slot, item.priced]));
+  return version.slots.map((item) => ({
+    slot: item.slot,
+    isLast: item.isLast,
+    priced: priced.get(item.slot) ?? false,
+  }));
+}
+
+/** One version's options and date part; nothing until its version and its slots are read. */
+function useVersionOptions(
+  id: string,
+): { readonly datePart: string | null; readonly options: readonly SlotOption[] } | null {
+  const version = usePricingVersion(id).data;
+  const slots = usePricingSlots(id, false).data;
+  if (version == null || slots == null) return null;
+  return {
+    datePart: slotDatePart(version.day.date),
+    options: slotOptions(selectorSlots(version, slots), version.origin),
+  };
+}
+
+interface SelectorProps {
+  readonly period: string | null;
+  readonly onChoose: (slot: string) => void;
+}
+
+/** Results per time slot: the slot the API answered (its default or its not-priced fallback). */
+function ResultSlotSelector({ id, period, onChoose }: SelectorProps & { readonly id: string }) {
+  const shown = useVersionOptions(id);
+  // The view's own read: one query key, no second fetch.
+  const result = usePricingResult(id, period);
+  if (shown === null) return null;
+  const selected = shownSlot(
+    result.data?.slot ?? null,
+    period,
+    result.isPending || result.isPlaceholderData,
+    shown.options,
+  );
+  return <SlotSelector {...shown} selected={selected} onChoose={onChoose} />;
+}
+
+/** Results for full day: the S-3 chart's selected slot, read by the rule the chart reads. */
+function DaySlotSelector({ id, period, onChoose }: SelectorProps & { readonly id: string }) {
+  const shown = useVersionOptions(id);
+  const day = usePricingDay(id).data;
+  // The day is polled while a slot runs again; `priced` of its slots follows it.
+  useSlotsFollowDay(id, day);
+  if (shown === null) return null;
+  const selected = day == null ? null : selectedSlot(day.slots, period);
+  return <SlotSelector {...shown} selected={selected} onChoose={onChoose} />;
+}
+
+/** Compare: the union of the compared versions' slot times, the date part their letters. */
+function CompareSlotSelector({
+  instanceVersionId,
+  letters,
+  period,
+  onChoose,
+}: SelectorProps & { readonly instanceVersionId: string; readonly letters: readonly string[] }) {
+  const list = usePricingList(instanceVersionId).data;
+  const sorted = [...new Set(letters)].sort();
+  const versions = sorted.flatMap((letter) => {
+    const found = list?.find((item) => item.letter === letter && item.state === 'result');
+    return found === undefined ? [] : [found];
+  });
+  const slots = usePricingSlotsOf(versions.map((item) => item.id));
+  // As the view reads it: two finished versions or more, every letter one of them.
+  const canRead = versions.length >= 2 && versions.length === sorted.length;
+  const comparison = useComparison(canRead ? instanceVersionId : null, sorted, period);
+  if (!canRead || slots.some((item) => item == null)) return null;
+  const options = compareSlotOptions(
+    versions.map((version, at) => {
+      const read = slots[at];
+      return {
+        origin: version.origin,
+        slots: read == null ? [] : selectorSlots(version, read),
+      };
+    }),
+  );
+  return (
+    <SlotSelector
+      datePart={lettersPart(sorted)}
+      options={options}
+      selected={shownSlot(
+        comparison.data?.slot ?? null,
+        period,
+        comparison.isPending || comparison.isPlaceholderData,
+        options,
+      )}
+      onChoose={onChoose}
+    />
   );
 }
 
@@ -168,6 +297,7 @@ export function LabShell() {
     route.kind === 'instance' ||
     route.kind === 'pricing' ||
     route.kind === 'result' ||
+    route.kind === 'day' ||
     route.kind === 'compare' ||
     route.kind === 'traveller'
       ? route
@@ -180,24 +310,19 @@ export function LabShell() {
     linkedRoute === null
       ? undefined
       : linkedEntry?.versions.find((version) => version.number === linkedRoute.instance.version);
-  // L-2, and L-3 of a version without a result, have no map: the pane and its grip go, the
+  // L-2, S-3, and L-3 of a version without a result, have no map: the pane and its grip go, the
   // stored preference stays.
-  const pricingRoute = route.kind === 'pricing' || route.kind === 'result' ? route : null;
+  const pricingRoute =
+    route.kind === 'pricing' || route.kind === 'result' || route.kind === 'day' ? route : null;
   const pricingOpen = usePricingVersion(
     pricingRoute !== null && linkedVersion !== undefined
       ? pricingVersionId(linkedVersion.id, pricingRoute.letter)
       : null,
   ).data;
-  // The run card stays for a version that gets its result under it: the run list and the
-  // version can answer before the card's own run does, and the card opens the result route.
-  const [runCardId, setRunCardId] = useState<string | null>(null);
+  // L-2 of a version that was run is S-2 in every state, its ended day included: the end of a
+  // run never leaves it, and a reload keeps it.
   const showsRunCard =
-    route.kind === 'pricing' &&
-    pricingOpen != null &&
-    (SHOWN_AS_RUN.includes(pricingOpen.state) ||
-      (pricingOpen.state === 'result' && runCardId === pricingOpen.id));
-  const runCardNow = showsRunCard ? pricingOpen.id : null;
-  if (runCardNow !== runCardId) setRunCardId(runCardNow);
+    route.kind === 'pricing' && pricingOpen != null && SHOWN_AS_RUN.includes(pricingOpen.state);
   // L-5 is no view of one instance version: it has no open version, its card names its own.
   const travelling = route.kind === 'traveller';
   const openVersion =
@@ -303,24 +428,43 @@ export function LabShell() {
   const simulatingIds = new Set(
     activeRuns.filter((run) => run.kind === 'simulation').map((run) => run.subject.id),
   );
-  const openedView = useInstanceView(openVersion?.versionId ?? null).data ?? null;
   // Held here, not in the run line: the line is unmounted while the menu is closed.
   const openPricingId =
     pricingRoute !== null && openVersion !== null
       ? pricingVersionId(openVersion.versionId, pricingRoute.letter)
       : null;
   const endedRun = useEndedRun([openVersion?.versionId ?? null, openPricingId]);
-  const firstPeriod = openedView?.version.periods[0];
 
-  const openResult = (instanceId: string, number: number, letter: string) => {
+  // The slot selector of the top bar: on Results for full day, Results per time slot and Compare
+  // of a built instance version, never on L-1, L-2, the traveller view or Home. It writes the
+  // route's `period` through `navigate`, so reload and back keep the slot.
+  const chooseSlot = (slot: string) => {
+    if (route.kind === 'day' || route.kind === 'result' || route.kind === 'compare') {
+      navigate({ ...route, period: slot });
+    }
+  };
+  const slotSelector =
+    openVersion === null || linkedVersion?.state !== 'ready' ? null : compareShown ? (
+      route.kind === 'compare' ? (
+        <CompareSlotSelector
+          instanceVersionId={openVersion.versionId}
+          letters={route.letters}
+          period={route.period}
+          onChoose={chooseSlot}
+        />
+      ) : null
+    ) : openPricingId !== null && pricingOpen?.state === 'result' ? (
+      route.kind === 'result' ? (
+        <ResultSlotSelector id={openPricingId} period={route.period} onChoose={chooseSlot} />
+      ) : route.kind === 'day' ? (
+        <DaySlotSelector id={openPricingId} period={route.period} onChoose={chooseSlot} />
+      ) : null
+    ) : null;
+
+  const openDay = (instanceId: string, number: number, letter: string) => {
     setCreating(false);
     setCompareFor(null);
-    navigate({
-      kind: 'result',
-      instance: { instanceId, version: number },
-      letter,
-      period: null,
-    });
+    navigate({ kind: 'day', instance: { instanceId, version: number }, letter, period: null });
   };
 
   const openVersionRow = (instanceId: string, number: number) => {
@@ -366,7 +510,10 @@ export function LabShell() {
   const openTraveller = (finished: readonly VersionChoice[]) => {
     // The version of the current link when it is finished, else the first finished one.
     const sameVersion =
-      route.kind === 'pricing' || route.kind === 'result' || route.kind === 'traveller'
+      route.kind === 'pricing' ||
+      route.kind === 'result' ||
+      route.kind === 'day' ||
+      route.kind === 'traveller'
         ? finished.find(
             (item) =>
               item.instanceId === route.instance.instanceId &&
@@ -486,6 +633,7 @@ export function LabShell() {
                       openVersion !== null && route.kind === 'instance' && !compareShown
                     }
                     currentLetter={compareShown ? null : (pricingRoute?.letter ?? null)}
+                    currentKind={compareShown ? null : (pricingRoute?.kind ?? null)}
                     queued={queuedPlaces}
                     simulating={simulatingIds}
                     onOpenVersion={openVersionRow}
@@ -533,7 +681,7 @@ export function LabShell() {
                   openVersionId={openVersion?.versionId ?? null}
                   openPricingId={openPricingId}
                   onOpen={openVersionRow}
-                  onOpenResult={openResult}
+                  onOpenDay={openDay}
                   tracker={endedRun}
                 />
               </div>
@@ -558,18 +706,50 @@ export function LabShell() {
                   ? compareBreadcrumb(linkedEntry.name, linkedVersion.number)
                   : pricingRoute === null
                     ? breadcrumb(linkedEntry.name, linkedVersion.number)
-                    : pricingBreadcrumb(
-                        linkedEntry.name,
-                        linkedVersion.number,
-                        pricingOpen === undefined || pricingOpen === null
-                          ? `Version ${pricingRoute.letter}`
-                          : pricingVersionName(pricingOpen),
-                      )
-                : choiceLabels[current ?? 'instances']}
+                    : (() => {
+                        const name =
+                          pricingOpen === undefined || pricingOpen === null
+                            ? `Version ${pricingRoute.letter}`
+                            : pricingVersionName(pricingOpen);
+                        const view =
+                          pricingRoute.kind === 'day'
+                            ? 'day'
+                            : pricingRoute.kind === 'result' && pricingOpen?.state === 'result'
+                              ? 'result'
+                              : null;
+                        if (view === null) {
+                          return pricingBreadcrumb(linkedEntry.name, linkedVersion.number, name);
+                        }
+                        // The version's name opens its pricing goals and run (L-2), from either view.
+                        const parts = linkedBreadcrumb(
+                          linkedEntry.name,
+                          linkedVersion.number,
+                          name,
+                          view,
+                        );
+                        return (
+                          <>
+                            {parts.before}
+                            <a
+                              className={styles.crumbLink}
+                              href={serialiseRoute({
+                                ...pricingRoute,
+                                kind: 'pricing',
+                                period: null,
+                              })}
+                            >
+                              {parts.name}
+                            </a>
+                            {parts.after}
+                          </>
+                        );
+                      })()
+                : travellerChoice !== undefined
+                  ? travellerCrumb(travellerChoice.letter, travellerChoice.date)
+                  : choiceLabels[current ?? 'instances']}
             </nav>
-            {firstPeriod !== undefined && (
-              <span className={styles.chip}>{periodChip(firstPeriod.label)}</span>
-            )}
+            {slotSelector}
+            <span className={styles.spacer} />
             {!noMap && (
               <button
                 type="button"
@@ -639,7 +819,22 @@ export function LabShell() {
                       onNavigate={navigate}
                     />
                   )
-                ) : pricingOpen?.state === 'result' ? (
+                ) : pricingRoute.kind === 'day' && pricingOpen?.state === 'result' ? (
+                  <DayView
+                    key={`${openVersion.versionId}.${pricingRoute.letter}`}
+                    instanceVersionId={openVersion.versionId}
+                    instanceId={openVersion.instanceId}
+                    number={linkedVersion.number}
+                    letter={pricingRoute.letter}
+                    advancedView={advancedView}
+                    period={route.period}
+                    onNavigate={navigate}
+                    onReplace={replace}
+                    onCompareOff={() => {
+                      setCompareFor(openVersion.versionId);
+                    }}
+                  />
+                ) : pricingRoute.kind === 'result' && pricingOpen?.state === 'result' ? (
                   <PricingResultView
                     key={`${openVersion.versionId}.${pricingRoute.letter}`}
                     instanceVersionId={openVersion.versionId}
@@ -647,6 +842,7 @@ export function LabShell() {
                     number={linkedVersion.number}
                     letter={pricingRoute.letter}
                     advancedView={advancedView}
+                    period={route.period}
                     onNavigate={navigate}
                     onCompareOff={() => {
                       setCompareFor(openVersion.versionId);

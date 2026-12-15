@@ -440,18 +440,22 @@ def routes_summary(
 def headline_counts(
     area: Mapping[str, Any],
     hubs: Mapping[str, Any],
-    routes: Mapping[str, Any],
-    instance: Mapping[str, Any],
+    routes: Mapping[str, Any] | None = None,
+    instance: Mapping[str, Any] | None = None,
 ) -> dict[str, Number]:
-    """The five numbers of the first screen, in the order the screen lists them."""
+    """The numbers of the first screen, in the order the screen lists them: the routes and
+    instance counts only for a build that had those steps (one made before the day runs)."""
 
     def read(value: float | int, unit: str) -> Number:
         return Number(value, unit, "input", "headline")
 
-    return {
+    found = {
         "stops": read(area["stops"], "stops"),
         "bike_stations": read(area["bike_stations"], "bike_stations"),
         "hubs": read(hubs["hubs"], "hubs"),
-        "hub_pairs_with_routes": read(routes["hub_pairs_with_routes"], "hub_pairs"),
-        "travellers": read(instance["travellers"], "travellers"),
     }
+    if routes is not None:
+        found["hub_pairs_with_routes"] = read(routes["hub_pairs_with_routes"], "hub_pairs")
+    if instance is not None:
+        found["travellers"] = read(instance["travellers"], "travellers")
+    return found

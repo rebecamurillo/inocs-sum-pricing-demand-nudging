@@ -2,8 +2,6 @@ import { useEffect, useRef } from 'react';
 import {
   DETAILS_HEADING,
   EXPLAIN_TABS,
-  NEXT_VERSION_TAG,
-  PERIOD_TEXTS,
   PRICE_TEXTS,
   SOURCE_LINE,
   WEIGHT_TEXTS,
@@ -11,6 +9,7 @@ import {
   numberLine,
   type ExplainTopic,
 } from '../../domain/pricing-goals-text';
+import { AC14_SENTENCE, DAY_PANEL_TEXT } from '../../domain/day-text';
 import type { PricingGoals } from '../../domain/pricing-version';
 import styles from './PricingDetailsPanel.module.css';
 
@@ -21,15 +20,11 @@ interface PricingDetailsPanelProps {
   readonly onClose: () => void;
 }
 
-function PeriodTab() {
+function DayTab() {
   return (
     <section>
-      <h4>{PERIOD_TEXTS.heading}</h4>
-      <p>{PERIOD_TEXTS.prices}</p>
-      <p>{PERIOD_TEXTS.instance}</p>
-      <p>
-        <span className={styles.tag}>{NEXT_VERSION_TAG}</span> {PERIOD_TEXTS.next}
-      </p>
+      <p>{DAY_PANEL_TEXT}</p>
+      <p>{AC14_SENTENCE}</p>
     </section>
   );
 }
@@ -162,7 +157,7 @@ export function PricingDetailsPanel({ topic, goals, onTopic, onClose }: PricingD
         ))}
       </div>
       <div role="tabpanel">
-        {topic === 'period' && <PeriodTab />}
+        {topic === 'day' && <DayTab />}
         {topic === 'price' && <PriceTab goals={goals} />}
         {topic === 'weights' && <WeightsTab goals={goals} />}
       </div>

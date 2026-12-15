@@ -1,6 +1,9 @@
+import type { Locator, Page, Response } from '@playwright/test';
 import { expect, test } from '../support/fixtures';
 import { buildFakeInstance, queueFakeInstance } from '../support/build';
 import {
+  ONE_SLOT_DAY,
+  type PricingDay,
   createPricingVersion,
   runPricingVersion,
   simulatePricingVersion,
@@ -13,6 +16,8 @@ const SOLVER_REASON = 'Size-limited Gurobi licence: a model of 2001 variables is
 // Its own distance, so no other scenario's build finds this one's routes already computed.
 const PRICING_DISTANCE_M = 940;
 const KEPT_REASON = 'kept: these goals were already solved on this instance';
+/** Two slots, 08:30 and 09:30, on a date the fake trip planner serves. */
+const TWO_SLOT_DAY: PricingDay = { date: '2025-03-10', from: '0830', to: '0930', every: 60 };
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -61,8 +66,9 @@ test.describe('Pricing · run', () => {
     await expect(page.getByText(`${sentence} Stored results stay available.`)).toBeVisible();
     // The same reason is the note of the disabled primary.
     await expect(page.getByText(sentence, { exact: true })).toBeVisible();
+    // A new draft prices the default day, 06:00 to 18:00 every hour.
     await expect(
-      page.getByRole('button', { name: 'Run the pricing model · 08:00–09:00' }),
+      page.getByRole('button', { name: 'Run the pricing model · 13 slots' }),
     ).toBeDisabled();
 
     // A build needs no solver: an edit of the built instance still starts its build.
@@ -89,6 +95,11 @@ test.describe('Pricing · run', () => {
     const menu = page.getByRole('complementary', { name: 'Menu' });
     await menu.getByRole('button', { name: '+ New pricing version' }).click();
     await expect(page).toHaveURL(new RegExp(`#/lab/${escaped(built.version)}/pricing/A$`));
+    // A run needs a date, which a new draft has not; the screen's autosave sends the goals only.
+    const dayed = await request.patch(`/api/v1/pricing-versions/${built.version}.A`, {
+      data: { day: ONE_SLOT_DAY },
+    });
+    expect(dayed.status()).toBe(200);
 
     // The defaults say what each goal means: break-even, and the order the model favours.
     await expect(page.getByText('Pricing version · pipeline step 5')).toBeVisible();
@@ -127,26 +138,31 @@ test.describe('Pricing · run', () => {
     await panel.getByRole('button', { name: 'Close the details' }).click();
     await expect(panel).toHaveCount(0);
 
-    // A broken rule names its value and disables the primary; restoring the value enables it.
+    // A broken rule names its value and disables the primary; restoring the value removes the
+    // rule's red line and enables the primary again (the draft's date is served).
     const options = page.getByRole('textbox', { name: 'Options shown per hub pair' });
-    const run = page.getByRole('button', { name: 'Run the pricing model · 08:00–09:00' });
+    const run = page.getByRole('button', { name: 'Run the pricing model · 1 slot' });
     await options.fill('0');
     await expect(
       page.getByText('Options shown per hub pair must be at least 1: now 0'),
     ).toBeVisible();
     await expect(run).toBeDisabled();
+    await expect(page.getByText('One rule is not met.')).toBeVisible();
     await options.fill('10');
+    await expect(page.getByText('Options shown per hub pair: at least 1')).toBeVisible();
+    await expect(page.getByText('One rule is not met.')).toHaveCount(0);
     await expect(run).toBeEnabled();
 
-    // The run waits for the pending save, seals the version and queues the pricing run.
-    await run.click();
+    // Run seals the version and queues the run.
+    expect((await clickRun(page, run)).status()).toBe(202);
+    await page.reload();
     await expect(
       menu.getByRole('button', { name: /^Version A (◷ queued|● running|✓ result)/ }),
     ).toBeVisible();
     await expect(menu.getByRole('button', { name: 'New version draft' })).toHaveCount(0);
-    // The L-2 route turns into the run's card (or, once the fake run has finished, the result
-    // route of Version A opens): the goals form is gone either way.
-    await expect(page).toHaveURL(new RegExp(`#/lab/${escaped(built.version)}/(pricing|result)/A$`));
+    // The L-2 route turns into the run's card and stays on it when the fake run has finished
+    // (no run end navigates): the goals form is gone either way.
+    await expect(page).toHaveURL(new RegExp(`#/lab/${escaped(built.version)}/pricing/A$`));
     await expect(lowest).toHaveCount(0);
 
     // "Discard draft" on another draft asks, deletes it and opens L-1.
@@ -181,7 +197,10 @@ test.describe('Pricing · run', () => {
 
     const done = await waitForRun(request, run.id, 'succeeded');
     expect(done.subject).toEqual({ type: 'pricing_version', id: first.id });
+    // A day run of one slot: the slot's routes, travellers and bikes, pricing model and simulation.
     expect(done.steps.map((step) => [step.step, step.state])).toEqual([
+      ['routes', 'done'],
+      ['travellers_and_bikes', 'done'],
       ['pricing_model', 'done'],
       ['traveller_simulation', 'done'],
     ]);
@@ -200,12 +219,15 @@ test.describe('Pricing · run', () => {
     const rerun = (await (await runPricingVersion(request, second.id)).json()) as { id: string };
 
     const kept = await waitForRun(request, rerun.id, 'succeeded');
-    expect(kept.steps[0]).toMatchObject({
+    // The same date and slot: the slot's routes, travellers and bikes are kept too.
+    expect(kept.steps[0]).toMatchObject({ step: 'routes', state: 'kept' });
+    expect(kept.steps[1]).toMatchObject({ step: 'travellers_and_bikes', state: 'kept' });
+    expect(kept.steps[2]).toMatchObject({
       step: 'pricing_model',
       state: 'kept',
       reason: KEPT_REASON,
     });
-    expect(kept.steps[1]).toMatchObject({ step: 'traveller_simulation', state: 'done' });
+    expect(kept.steps[3]).toMatchObject({ step: 'traveller_simulation', state: 'done' });
   });
 
   test('Pricing · simulating a stored version again with a staged rule adds the new rule’s simulations without solving', async ({
@@ -213,8 +235,12 @@ test.describe('Pricing · run', () => {
     control,
   }) => {
     const built = await buildFakeInstance(request, control, PRICING_DISTANCE_M);
-    const version = await createPricingVersion(request, built.version);
-    const queued = (await (await runPricingVersion(request, version.id)).json()) as { id: string };
+    // A day of two slots: each priced slot is simulated again (story h2-5).
+    const version = await createPricingVersion(request, built.version, { day: TWO_SLOT_DAY });
+    // Run as created: `runPricingVersion` would give the draft the one-slot day first.
+    const queued = (await (
+      await request.post(`/api/v1/pricing-versions/${version.id}/runs`)
+    ).json()) as { id: string };
     await waitForRun(request, queued.id, 'succeeded');
     await waitForSimulationRule(request, 1);
 
@@ -232,23 +258,31 @@ test.describe('Pricing · run', () => {
     expect(simulate.headers().location).toBe(`/api/v1/runs/${run.id}`);
     expect(run).toMatchObject({ kind: 'simulation', state: 'queued' });
     const done = await waitForRun(request, run.id, 'succeeded');
-    expect(done.steps.map((step) => [step.step, step.state])).toEqual([
-      ['traveller_simulation', 'done'],
+    expect(done.scope).toBe('day');
+    // One step per slot, each with its slot, in slot order.
+    expect(done.steps.map((step) => [step.step, step.slot, step.state])).toEqual([
+      ['traveller_simulation', '0830', 'done'],
+      ['traveller_simulation', '0930', 'done'],
     ]);
 
     const listed = (await (
       await request.get(`/api/v1/pricing-versions/${version.id}/simulations`)
     ).json()) as {
-      items: { price_scheme: string; rule_version: number; rule_current: boolean }[];
+      items: { slot: string; price_scheme: string; rule_version: number; rule_current: boolean }[];
     };
-    expect(
-      listed.items.map((item) => [item.price_scheme, item.rule_version, item.rule_current]),
-    ).toEqual([
-      ['flat', 1, false],
-      ['flat', 2, true],
-      ['model_prices', 1, false],
-      ['model_prices', 2, true],
-    ]);
+    const ofSlot = (slot: string) =>
+      listed.items
+        .filter((item) => item.slot === slot)
+        .map((item) => [item.price_scheme, item.rule_version, item.rule_current]);
+    for (const slot of ['0830', '0930']) {
+      expect(ofSlot(slot)).toEqual([
+        ['flat', 1, false],
+        ['flat', 2, true],
+        ['model_prices', 1, false],
+        ['model_prices', 2, true],
+      ]);
+    }
+    expect(listed.items).toHaveLength(8);
     const stored = (await (await request.get(`/api/v1/pricing-versions/${version.id}`)).json()) as {
       state: string;
     };
@@ -266,44 +300,40 @@ test.describe('Pricing · run', () => {
   }) => {
     const built = await buildFakeInstance(request, control, PRICING_DISTANCE_M);
     await control.setPricingModel({ hold_at: 'pricing_model' });
-    const first = await createPricingVersion(request, built.version);
+    const first = await createPricingVersion(request, built.version, { day: ONE_SLOT_DAY });
     const menu = page.getByRole('complementary', { name: 'Menu' });
 
     await page.goto(`/#/lab/${built.version}/pricing/${first.letter}`);
     await page.reload();
-    await page.getByRole('button', { name: 'Run the pricing model · 08:00–09:00' }).click();
+    // The draft's date is served and its rules pass: Run is enabled and starts the day run.
+    const run = page.getByRole('button', { name: 'Run the pricing model · 1 slot' });
+    await expect(run).toBeEnabled();
+    expect((await clickRun(page, run)).status()).toBe(202);
+    await page.reload();
 
-    // Step 5 runs (held by the fake), with its clock; 5b waits.
-    await expect(
-      page.getByText(
-        'The pricing model is setting the bike prices for Monday 08:00–09:00; then the travellers are simulated.',
-      ),
-    ).toBeVisible({ timeout: 30_000 });
-    await expect(
-      page.getByText(/^✓ City instance · Geneva 3 km v1 · \d[\d ]* hub pairs with routes$/),
-    ).toBeVisible();
-    const step5 = page.getByText(/5 Pricing model — running for \d+ s/);
-    await expect(step5).toBeVisible();
-    const clock = async () => /running for (\d+) s/.exec((await step5.textContent()) ?? '')?.[1];
+    // S-2: the day's one slot runs its pricing model (held by the fake), with its clock; the
+    // traveller simulation waits.
+    await expect(page.getByText('Pricing version · running')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: 'Slot 1 of 1 · 08:30' })).toBeVisible();
+    const panel = page.getByRole('region', { name: '08:30 · in progress' });
+    const model = panel.getByRole('listitem').filter({ hasText: 'Pricing model' });
+    await expect(model).toHaveText(/^Pricing model (\d+ min )?\d+ s$/);
+    const clock = async () => /(\d+) s$/.exec((await model.textContent()) ?? '')?.[1];
     const before = await clock();
     await expect.poll(clock, { message: 'the elapsed clock ticks' }).not.toBe(before);
     await expect(
-      page.getByText(
-        "5b Traveller simulation — waiting · with Version A's prices, then with the flat price 1.00 CHF · placeholder rule: half price, half travel time",
-      ),
-    ).toBeVisible();
-    await expect(page.getByText('The result opens when both steps are done.')).toBeVisible();
+      panel
+        .getByRole('listitem')
+        .filter({ hasText: 'Traveller simulation, with these prices and with the flat price' }),
+    ).toHaveText(/^Traveller simulation, with these prices and with the flat price\s*$/);
     await expect(
-      page.getByText(
-        'It continues if you open another page, and you can queue another version meanwhile.',
-      ),
+      page.getByText('The results for full day open when the last slot has ended.'),
     ).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Running…' })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Cancel run' })).toBeVisible();
-    // No finished version lies below Version A.
-    await expect(page.getByRole('button', { name: /meanwhile$/ })).toHaveCount(0);
-    await expect(menu.getByRole('button', { name: /^Version A ● running$/ })).toBeVisible();
-    await expect(page.getByText(/^● Version A running · /)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Cancel the run…' })).toBeVisible();
+    await expect(
+      menu.getByRole('button', { name: /^Version A ● running · 0 of 1$/ }),
+    ).toBeVisible();
+    await expect(page.getByText(/^● Version A · slot 1 of 1 · 08:30 · /)).toBeVisible();
     expect(await page.content()).not.toMatch(/time limit/i);
 
     // A second version queued meanwhile.
@@ -311,7 +341,9 @@ test.describe('Pricing · run', () => {
     const queued = await runPricingVersion(request, second.id);
     expect(queued.status()).toBe(202);
     await expect(menu.getByRole('button', { name: /^Version B ◷ queued · 2nd$/ })).toBeVisible();
-    await expect(page.getByText(/^● Version A running · .* · 1 queued$/)).toBeVisible();
+    await expect(
+      page.getByText(/^● Version A · slot 1 of 1 · 08:30 · .* · 1 queued$/),
+    ).toBeVisible();
     await menu.getByRole('button', { name: /^Version B/ }).click();
     await expect(page).toHaveURL(new RegExp(`#/lab/${escaped(built.version)}/pricing/B$`));
     await expect(
@@ -321,19 +353,23 @@ test.describe('Pricing · run', () => {
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Remove from the queue' })).toBeVisible();
 
-    // Version A's run is released: its result route opens on its own view.
+    // Version A's run is released: S-2 stays on its ended state, and "Open the results for full
+    // day" opens Results for full day.
     await menu.getByRole('button', { name: /^Version A/ }).click();
-    await expect(step5).toBeVisible();
+    await expect(model).toBeVisible();
     const running = (await (await request.get(`/api/v1/pricing-versions/${first.id}`)).json()) as {
       run_id: string;
     };
     await control.releaseRun(running.run_id);
-    await expect(page).toHaveURL(new RegExp(`#/lab/${escaped(built.version)}/result/A$`), {
-      timeout: 30_000,
-    });
+    await expect(
+      page.getByRole('heading', { name: 'The day has ended · 1 of 1 slots priced' }),
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(page).toHaveURL(new RegExp(`#/lab/${escaped(built.version)}/pricing/A$`));
+    await page.getByRole('button', { name: 'Open the results for full day' }).click();
+    await expect(page).toHaveURL(new RegExp(`#/lab/${escaped(built.version)}/day/A$`));
   });
 
-  test('L-2 · cancelling a run, running it again and a failed step name what happened and keep the way on', async ({
+  test('L-2 · cancelling a run and a failed step name what happened and keep the way on', async ({
     page,
     request,
     control,
@@ -345,44 +381,239 @@ test.describe('Pricing · run', () => {
 
     await page.goto(`/#/lab/${built.version}/pricing/${version.letter}`);
     await page.reload();
-    await expect(page.getByText(/5 Pricing model — running for/)).toBeVisible({ timeout: 30_000 });
+    const panel = page.getByRole('region', { name: '08:30 · in progress' });
+    await expect(panel.getByRole('listitem').filter({ hasText: 'Pricing model' })).toHaveText(
+      /^Pricing model (\d+ min )?\d+ s$/,
+      { timeout: 30_000 },
+    );
 
     // The confirmation is in place; "Keep running" goes back, "Cancel the run" stops the run.
-    await page.getByRole('button', { name: 'Cancel run' }).click();
+    await page.getByRole('button', { name: 'Cancel the run…' }).click();
     await expect(
       page.getByText(
-        'Cancel this run? The running step stops and is not stored; steps already done are kept. Version A stays in the menu as cancelled: you can run it again or duplicate it.',
+        'Cancel this run? The running slot stops and is not stored; slots already ended are kept. Version A keeps them: you can run each slot not priced again, or duplicate it.',
       ),
     ).toBeVisible();
     await page.getByRole('button', { name: 'Keep running' }).click();
-    await expect(page.getByRole('button', { name: 'Cancel run' })).toBeVisible();
-    await page.getByRole('button', { name: 'Cancel run' }).click();
+    await expect(page.getByRole('button', { name: 'Cancel the run…' })).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel the run…' }).click();
     await page.getByRole('button', { name: 'Cancel the run' }).click();
     await expect(
       page.getByText(
         /^Run cancelled during Pricing model on \d{1,2} [A-Z][a-z]{2} \d{4}\. Steps before it are kept\.$/,
       ),
     ).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole('button', { name: 'Run again', exact: true })).toBeVisible();
+    await expect(page.getByText('08:30 failed: the run stopped.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Run this slot again' })).toBeVisible();
+    // The run had started: its day is completed slot by slot, never run again (story h2-4).
+    await expect(page.getByRole('button', { name: 'Run again', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Duplicate' })).toBeVisible();
 
     // "Duplicate" starts a draft based on it and opens its L-2.
     await page.getByRole('button', { name: 'Duplicate' }).click();
     await expect(page).toHaveURL(new RegExp(`#/lab/${escaped(built.version)}/pricing/B$`));
     await expect(page.getByRole('heading', { name: 'Pricing goals' })).toBeVisible();
 
-    // "Run again" queues the version again; this time the pricing model fails.
+    // The draft runs; this time the pricing model fails.
     await control.setPricingModel({
       fail_at: { step: 'pricing_model', code: 'solver_no_solution' },
     });
-    await page.goto(`/#/lab/${built.version}/pricing/A`);
-    await page.getByRole('button', { name: 'Run again', exact: true }).click();
-    await expect(
-      page.getByText(
-        'Pricing model failed: the solver ended without a solution (no set of prices meets every constraint). Steps before it are kept.',
-      ),
-    ).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole('button', { name: 'Run again from Pricing model' })).toBeVisible();
+    const draft = (await (
+      await request.get(`/api/v1/pricing-versions/${built.version}.B`)
+    ).json()) as { id: string };
+    expect((await runPricingVersion(request, draft.id)).status()).toBe(202);
+    // The page is already on Version B's L-2: it is read again with its run.
+    await page.reload();
+    await expect(page.getByText('08:30 failed: the pricing model found no solution.')).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByRole('button', { name: 'Run again from Pricing model' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Duplicate' })).toBeVisible();
     expect(await page.content()).not.toMatch(/time limit/i);
+  });
+});
+
+/** Clicks S-1's run button and returns the answer to the `POST …/runs` it sends. */
+async function clickRun(page: Page, run: Locator): Promise<Response> {
+  const [answer] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        /\/api\/v1\/pricing-versions\/[^/]+\/runs$/.test(new URL(response.url()).pathname),
+    ),
+    run.click(),
+  ]);
+  return answer;
+}
+
+/** Reloads S-1 until `shown` is visible: the worker reports the trip planner every second. */
+async function reloadUntilVisible(page: Page, shown: Locator): Promise<void> {
+  await expect(async () => {
+    await page.reload();
+    await expect(shown).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+}
+
+test.describe('S-1 · Day to price', () => {
+  test('S-1 · Day to price shows the slots, their demand and the cost of the day from the draft; shift-click sets a range; Run is disabled until a date is chosen, then enabled', async ({
+    page,
+    request,
+    control,
+  }) => {
+    const built = await buildFakeInstance(request, control, 950);
+    const draft = await createPricingVersion(request, built.version);
+    const instance = (await (
+      await request.get(`/api/v1/instance-versions/${built.version}`)
+    ).json()) as { baseline: { lowest: number; highest: number } };
+    const storedLevels = async () =>
+      Object.fromEntries(
+        (
+          (await (await request.get(`/api/v1/pricing-versions/${draft.id}`)).json()) as {
+            slots: { slot: string; level: number }[];
+          }
+        ).slots.map((item) => [item.slot, item.level]),
+      );
+
+    await page.goto(`/#/lab/${built.version}/pricing/${draft.letter}`);
+    // The dates are offered once the worker has reported the trip planner's graph.
+    await reloadUntilVisible(
+      page,
+      page.getByText('Dates with service: 15 Dec 2024 to 13 Dec 2025'),
+    );
+    const step = page.getByRole('region', { name: 'Day to price' });
+    await expect(step).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Periods to price, Monday' })).toHaveCount(0);
+
+    // The slot line, the baseline and the cost of the day, read from the draft's default day.
+    await expect(
+      step.getByText(
+        '13 time slots · 06:00, 07:00 … 18:00 · each slot is a departure time; its prices hold until the next slot, and the 18:00 slot covers departures at 18:00 only.',
+      ),
+    ).toBeVisible();
+    await expect(
+      step.getByText(
+        new RegExp(
+          `^100% = the baseline of city instance Geneva 3 km v1: ${String(instance.baseline.lowest)} to ${String(instance.baseline.highest)} travellers per hub pair, drawn once for this city instance version`,
+        ),
+      ),
+    ).toBeVisible();
+    await expect(step.getByRole('link', { name: 'Edit the city instance →' })).toBeVisible();
+    await expect(
+      page.getByText('13 slots · first run on this instance: no duration measured yet'),
+    ).toBeVisible();
+    // A new draft has no date: Run is disabled and says why.
+    await expect(
+      page.getByRole('button', { name: 'Run the pricing model · 13 slots' }),
+    ).toBeDisabled();
+    await expect(page.getByText('Choose a date to run the day.', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(
+        'Each time slot is priced alone: its bikes are drawn at random, not carried from the slot before.',
+      ),
+    ).toBeVisible();
+
+    // Shift-click selects a range; the stepper raises every slot of it and the API stores it.
+    const cells = step.getByRole('group', { name: 'Time slots' });
+    await expect(cells.getByRole('button')).toHaveCount(13);
+    await cells.getByRole('button', { name: '07:00 · 100%' }).click();
+    await cells.getByRole('button', { name: '09:00 · 100%' }).click({ modifiers: ['Shift'] });
+    await expect(step.getByText('07:00 to 09:00', { exact: true })).toBeVisible();
+    await step.getByRole('button', { name: 'Raise by 10%' }).click();
+    for (const time of ['07:00', '08:00', '09:00']) {
+      await expect(cells.getByRole('button', { name: `${time} · 110%` })).toBeVisible();
+    }
+    await expect(step.getByText(/^Results do not scale with the demand level\./)).toBeVisible();
+    await expect(step.getByText(/^each hub pair's baseline × 1\.1: /)).toBeVisible();
+    await expect
+      .poll(storedLevels)
+      .toMatchObject({ '0600': 100, '0700': 110, '0800': 110, '0900': 110, '1000': 100 });
+
+    // A served date chosen: Run is enabled and the line goes.
+    await page.getByRole('combobox', { name: /^Date/ }).selectOption('2025-03-10');
+    await expect(
+      page.getByRole('button', { name: 'Run the pricing model · 13 slots' }),
+    ).toBeEnabled();
+    await expect(page.getByText('Choose a date to run the day.', { exact: true })).toHaveCount(0);
+
+    // A change of Every sends the day alone: the levels stay where their times do.
+    await step
+      .getByRole('group', { name: 'Every' })
+      .getByRole('button', { name: '30 min' })
+      .click();
+    await expect(step.getByText(/^25 time slots · 06:00, 06:30 … 18:00 · /)).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Run the pricing model · 25 slots' }),
+    ).toBeEnabled();
+    await expect.poll(storedLevels).toMatchObject({ '0700': 110, '0730': 100, '0900': 110 });
+    // The range is held by its time span on the new grid.
+    await expect(step.getByText('07:00 to 09:00', { exact: true })).toBeVisible();
+
+    // The stored day opens again after a reload.
+    await page.reload();
+    await expect(cells.getByRole('button', { name: '08:00 · 110%' })).toBeVisible();
+    await expect(cells.getByRole('button')).toHaveCount(25);
+  });
+
+  test('S-1 · the date list holds the dates with service; when they cannot be offered the date field is disabled with the trip planner’s reason', async ({
+    page,
+    request,
+    control,
+  }) => {
+    const built = await buildFakeInstance(request, control, 955);
+    const draft = await createPricingVersion(request, built.version);
+    const date = page.getByRole('combobox', { name: /^Date/ });
+
+    await page.goto(`/#/lab/${built.version}/pricing/${draft.letter}`);
+    await reloadUntilVisible(
+      page,
+      page.getByText('Dates with service: 15 Dec 2024 to 13 Dec 2025'),
+    );
+    await expect(date).toBeEnabled();
+    // The fake window's 364 dates, and the empty choice of a draft with no date yet.
+    await expect(date.getByRole('option')).toHaveCount(365);
+    await expect(date.getByRole('option', { name: 'Sun 15 Dec 2024' })).toHaveCount(1);
+    await expect(date.getByRole('option', { name: 'Sat 13 Dec 2025' })).toHaveCount(1);
+    await expect(date.getByRole('option', { name: 'Sun 1 Dec 2024' })).toHaveCount(0);
+
+    // A date chosen is stored at once.
+    await date.selectOption('2025-03-11');
+    await expect
+      .poll(
+        async () =>
+          (
+            (await (await request.get(`/api/v1/pricing-versions/${draft.id}`)).json()) as {
+              day: { date: string | null };
+            }
+          ).day.date,
+      )
+      .toBe('2025-03-11');
+
+    await control.makeUnavailable('trip_planner', 'No answer from OpenTripPlanner.');
+    await reloadUntilVisible(
+      page,
+      page.getByText(
+        'The trip planner does not answer, or no worker reports it: dates cannot be offered.',
+      ),
+    );
+    await expect(date).toBeDisabled();
+    await control.setComponent('trip_planner', { state: 'available', reason: null });
+
+    await control.setTripPlannerGraph({ bike_feed: 'live' });
+    await reloadUntilVisible(
+      page,
+      page.getByText(
+        "The trip planner's graph was built before the frozen bike feed and reads the live one: dates cannot be offered.",
+      ),
+    );
+    await expect(date).toBeDisabled();
+
+    await control.setTripPlannerGraph({ timetable: 'other' });
+    await reloadUntilVisible(
+      page,
+      page.getByText(
+        "The trip planner's graph was built from another timetable than this city data's: dates cannot be offered.",
+      ),
+    );
+    await expect(date).toBeDisabled();
   });
 });

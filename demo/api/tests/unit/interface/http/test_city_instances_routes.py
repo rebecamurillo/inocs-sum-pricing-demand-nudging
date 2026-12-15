@@ -7,12 +7,20 @@ from typing import Any
 
 import pytest
 
+from pricing_demo.application.ports.artifacts import Artifact, StoredFile
+from pricing_demo.domain.day_runs import DAY_SLOT_STEPS
 from pricing_demo.domain.instance_rules import RULE_IDS
-from pricing_demo.domain.runs import RunState
+from pricing_demo.domain.runs import RunKind, RunState, StepName, StepState
 from pricing_demo.domain.system_status import ComponentName
+from pricing_demo.infrastructure.fakes.graph_fingerprints import (
+    FAKE_GRAPH_MANIFEST,
+    LIVE_ROUTER_CONFIG,
+    OTHER_GTFS_SHA256,
+)
 from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPRINT
 from tests.support.builds import build_fake_city, unavailable
-from tests.support.runs import make_run
+from tests.support.pricing_versions import built_in_memory
+from tests.support.runs import later, make_run, step
 from tests.unit.interface.http.conftest import SERVER_TIME, CityInstancesApp
 
 CREATE = {
@@ -43,10 +51,7 @@ def test_creating_an_instance_answers_201_with_its_first_draft(
     assert body["changes"] == []
     assert body["parameters"]["seed"] == 42
     assert body["parameters"]["radius_m"] == 3000
-    (period,) = body["periods"]
-    assert period["id"] == "geneva-3km.v1.mon-08"
-    assert period["label"] == "Monday 08:00–09:00"  # noqa: RUF001
-    assert period["routing_date_provisional"] is True
+    assert "periods" not in body
     assert [rule["rule"] for rule in body["rules"]] == list(RULE_IDS)
     assert all(len(rule["values"]) == 2 for rule in body["rules"])
 
@@ -334,7 +339,7 @@ def test_discarding_the_only_draft_answers_204_and_deletes_the_instance(
 
 VERSION = "/api/v1/instance-versions/geneva-3km.v1"
 BUILDS = f"{VERSION}/builds"
-STEPS = ["area", "hubs", "routes", "travellers_and_bikes"]
+STEPS = ["area", "hubs"]
 
 
 def valid_draft(app: CityInstancesApp) -> dict[str, Any]:
@@ -346,19 +351,14 @@ def valid_draft(app: CityInstancesApp) -> dict[str, Any]:
     return body
 
 
-def test_a_draft_carries_its_build_plan_of_four_steps(instances_app: CityInstancesApp) -> None:
+def test_a_draft_carries_its_build_plan_of_two_steps(instances_app: CityInstancesApp) -> None:
     created = create(instances_app)
 
     for body in (created, instances_app.client.get(VERSION).json()):
         plan = body["build_plan"]
         assert [item["step"] for item in plan["steps"]] == STEPS
-        assert [item["number"] for item in plan["steps"]] == [1, 2, 3, 4]
-        assert [item["period_id"] for item in plan["steps"]] == [
-            None,
-            None,
-            "geneva-3km.v1.mon-08",
-            "geneva-3km.v1.mon-08",
-        ]
+        assert [item["number"] for item in plan["steps"]] == [1, 2]
+        assert [item["period_id"] for item in plan["steps"]] == [None, None]
         assert all(len(item["input_key"]) == 64 for item in plan["steps"])
         assert {item["action"] for item in plan["steps"]} == {"rebuilt"}
         assert all(item["causes"] == [] for item in plan["steps"])
@@ -371,11 +371,10 @@ def test_a_patch_answers_the_plan_of_the_edited_draft(instances_app: CityInstanc
 
     after = instances_app.client.patch(VERSION, json={"seed": 7}).json()["build_plan"]["steps"]
 
+    # No build step reads the seed: a slot's travellers step does.
     assert [a["input_key"] == b["input_key"] for a, b in zip(before, after, strict=True)] == [
         True,
         True,
-        True,
-        False,
     ]
 
 
@@ -386,7 +385,7 @@ def test_a_plan_without_a_fingerprint_has_no_keys_and_says_why() -> None:
 
     plan = created["build_plan"]
 
-    assert [item["input_key"] for item in plan["steps"]] == [None] * 4
+    assert [item["input_key"] for item in plan["steps"]] == [None] * 2
     assert {item["action"] for item in plan["steps"]} == {"rebuilt"}
     assert plan["build_verdict"]["allowed"] is False
     assert [item["component"] for item in plan["build_verdict"]["reasons"]] == ["package"]
@@ -400,11 +399,24 @@ def test_the_verdict_names_each_missing_component(instances_app: CityInstancesAp
 
     assert verdict == {
         "allowed": False,
-        "reasons": [
-            {"component": "runner", "reason": "runner is down."},
-            {"component": "trip_planner", "reason": "trip_planner is down."},
-        ],
+        "reasons": [{"component": "runner", "reason": "runner is down."}],
     }
+
+
+def test_a_build_answers_202_while_the_trip_planner_is_down(
+    instances_app: CityInstancesApp,
+) -> None:
+    valid_draft(instances_app)
+    instances_app.status.value = unavailable(ComponentName.TRIP_PLANNER)
+    assert instances_app.client.get(VERSION).json()["build_plan"]["build_verdict"] == {
+        "allowed": True,
+        "reasons": [],
+    }
+
+    response = instances_app.client.post(BUILDS)
+
+    assert response.status_code == 202
+    assert response.json()["kind"] == "build"
 
 
 def test_a_build_answers_202_with_the_run_and_its_location(
@@ -558,10 +570,10 @@ def build_with_failures(app: CityInstancesApp, folder: Path, failures: list[dict
     return build_fake_city(app.rig, folder, failures)
 
 
-def test_a_built_version_reports_five_headline_counts_and_the_routes_summary(
+def test_a_two_step_build_reports_three_headline_counts_and_no_routes_summary(
     instances_app: CityInstancesApp, tmp_path: Path
 ) -> None:
-    run_id = build_with_failures(
+    build_with_failures(
         instances_app,
         tmp_path,
         [
@@ -584,32 +596,18 @@ def test_a_built_version_reports_five_headline_counts_and_the_routes_summary(
 
     body = instances_app.client.get("/api/v1/instance-versions/geneva-3km.v1").json()
 
-    assert list(body["counts"]) == [
-        "stops",
-        "bike_stations",
-        "hubs",
-        "hub_pairs_with_routes",
-        "travellers",
-    ]
+    # No routes and no travellers belong to the instance: they are each slot's.
+    assert list(body["counts"]) == ["stops", "bike_stations", "hubs"]
     assert body["counts"]["stops"] == {
         "value": 30,
         "unit": "stops",
         "source": "input",
         "group": "headline",
     }
-    assert body["counts"]["hub_pairs_with_routes"]["value"] == 23
     assert all(
         (item["source"], item["group"]) == ("input", "headline") for item in body["counts"].values()
     )
-    assert body["routes"] == {
-        "queries": 48,
-        "queries_failed": 2,
-        "failure_pct": pytest.approx(100 * 2 / 48),
-        "pairs_without_public_transport": 1,
-        "pairs_without_car": 1,
-        "retries": 3,
-        "run_id": run_id,
-    }
+    assert body["routes"] is None
 
 
 def test_a_version_that_is_not_built_has_no_counts_and_no_routes(
@@ -621,6 +619,16 @@ def test_a_version_that_is_not_built_has_no_counts_and_no_routes(
 
     assert body["counts"] is None
     assert body["routes"] is None
+
+
+def test_a_version_answers_no_periods(instances_app: CityInstancesApp) -> None:
+    valid_draft(instances_app)
+    assert instances_app.client.post(BUILDS).status_code == 202
+
+    body = instances_app.client.get(VERSION).json()
+
+    assert body["status"] == "sealed"
+    assert "periods" not in body
 
 
 def test_a_sealed_version_carries_the_instant_it_was_saved_and_a_draft_none(
@@ -672,3 +680,156 @@ def test_a_draft_answers_null_package_defaults_while_no_package_is_recorded() ->
     body = app.client.get(VERSION).json()
 
     assert body["package_defaults"] is None
+
+
+def dates_app(manifest: dict[str, object] | None = FAKE_GRAPH_MANIFEST) -> CityInstancesApp:
+    """The instances app with a draft of the fake data set and the trip planner reporting the
+    given manifest (`tests/support/builds.py`'s has no window and no router config)."""
+    app = CityInstancesApp()
+    create(app)
+    app.rig.sources.manifest = manifest
+    return app
+
+
+def dates_of(app: CityInstancesApp) -> Any:
+    return app.client.get("/api/v1/instance-versions/geneva-3km.v1/dates")
+
+
+def test_the_dates_route_answers_the_service_dates_in_the_window_as_iso_dates() -> None:
+    response = dates_of(dates_app())
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["window"] == {"start": "2024-12-15", "end": "2025-12-13"}
+    assert (body["dates"][0], body["dates"][-1]) == ("2024-12-15", "2025-12-13")
+    assert "2025-03-10" in body["dates"]
+    assert "2024-12-01" not in body["dates"]
+    assert len(body["dates"]) == 364
+
+
+def test_the_dates_route_answers_an_empty_list_when_no_date_is_in_the_window() -> None:
+    window = {"transitServiceStart": "2026-01-01", "transitServiceEnd": "2026-01-31"}
+    response = dates_of(dates_app({**FAKE_GRAPH_MANIFEST, "build_config": window}))
+
+    assert response.status_code == 200
+    assert response.json() == {"dates": [], "window": {"start": "2026-01-01", "end": "2026-01-31"}}
+
+
+def test_the_dates_of_an_unknown_version_answer_404(instances_app: CityInstancesApp) -> None:
+    response = instances_app.client.get("/api/v1/instance-versions/nope.v1/dates")
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "instance_version_not_found"
+
+
+@pytest.mark.parametrize(
+    ("manifest", "trip_planner_down", "code"),
+    [
+        (FAKE_GRAPH_MANIFEST, True, "trip_planner_unavailable"),
+        (None, False, "dates_unavailable"),
+        ({**FAKE_GRAPH_MANIFEST, "gtfs_sha256": OTHER_GTFS_SHA256}, False, "timetable_mismatch"),
+        ({**FAKE_GRAPH_MANIFEST, "router_config": LIVE_ROUTER_CONFIG}, False, "bike_feed_live"),
+        ({**FAKE_GRAPH_MANIFEST, "build_config": {}}, False, "dates_unavailable"),
+    ],
+)
+def test_the_dates_route_answers_409_with_the_first_failing_check(
+    manifest: dict[str, object] | None, trip_planner_down: bool, code: str
+) -> None:
+    app = dates_app(manifest)
+    if trip_planner_down:
+        app.rig.status.value = unavailable(ComponentName.TRIP_PLANNER)
+
+    response = dates_of(app)
+
+    assert response.status_code == 409
+    assert response.json()["code"] == code
+
+
+def test_the_dates_of_a_data_set_without_service_dates_answer_409() -> None:
+    app = dates_app()
+    dataset = app.datasets.get("geneva-2026-11-26")
+    assert dataset is not None
+    app.datasets.clear()
+    app.datasets.add(replace(dataset, service_dates=None))
+
+    response = dates_of(app)
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "dates_unavailable"
+
+
+def hubs_linked(app: CityInstancesApp, version_id: str, key: str) -> None:
+    app.rig.artifacts.add(
+        Artifact(
+            input_key=key,
+            step=StepName.HUBS,
+            inputs={"step": "hubs", "key": key},
+            files=(StoredFile("hubs.geojson", "ab" * 32, 10),),
+            path=f"artifacts/hubs/{key}",
+            package_fingerprint=FAKE_FINGERPRINT.fingerprint,
+            created_at=SERVER_TIME,
+        )
+    )
+    app.rig.artifacts.link(version_id, StepName.HUBS, key)
+
+
+def a_slot_ran(app: CityInstancesApp, minutes: tuple[int, ...], first: StepState) -> None:
+    """Version A of `geneva-3km.v1` on one slot whose pricing run ended its four steps, each
+    the given minutes, the first in state `first`."""
+    built_in_memory(app.rig)
+    app.rig.sources.manifest = dict(FAKE_GRAPH_MANIFEST)
+    day = {"date": "2025-03-10", "from": "0830", "to": "0845", "every": 60}
+    pricing = app.client.post(f"{VERSION}/pricing-versions", json={"day": day}).json()["id"]
+    at = 0
+    steps = []
+    for position, (name, length) in enumerate(zip(DAY_SLOT_STEPS, minutes, strict=True), 1):
+        steps.append(
+            step(
+                position,
+                name,
+                first if position == 1 else StepState.DONE,
+                slot=f"{pricing}.0830",
+                started_at=later(at),
+                finished_at=later(at + length * 60),
+            )
+        )
+        at += length * 60
+    app.rig.runs.add(
+        make_run(
+            "pricing-1",
+            kind=RunKind.PRICING,
+            subject_id=pricing,
+            state=RunState.SUCCEEDED,
+            steps=tuple(steps),
+        )
+    )
+
+
+def test_a_version_answers_the_last_slot_duration_once_a_slot_has_run(
+    instances_app: CityInstancesApp,
+) -> None:
+    a_slot_ran(instances_app, (1, 2, 3, 4), StepState.DONE)
+    hubs_linked(instances_app, "geneva-3km.v1", "hubs-1")
+
+    body = instances_app.client.get(VERSION).json()
+
+    assert body["last_slot_duration_s"] == 10 * 60
+
+
+def test_a_slot_with_a_kept_step_gives_no_last_slot_duration(
+    instances_app: CityInstancesApp,
+) -> None:
+    a_slot_ran(instances_app, (1, 2, 3, 4), StepState.KEPT)
+    hubs_linked(instances_app, "geneva-3km.v1", "hubs-1")
+
+    kept = instances_app.client.get(VERSION).json()
+
+    assert kept["last_slot_duration_s"] is None
+
+
+def test_a_version_without_hubs_gives_no_last_slot_duration(
+    instances_app: CityInstancesApp,
+) -> None:
+    a_slot_ran(instances_app, (1, 2, 3, 4), StepState.DONE)
+
+    assert instances_app.client.get(VERSION).json()["last_slot_duration_s"] is None

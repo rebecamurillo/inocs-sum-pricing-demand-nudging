@@ -5,7 +5,9 @@ import pytest
 
 from pricing_demo.domain.errors import DomainError
 from pricing_demo.domain.system_status import (
+    LIVE_BIKE_FEED_REASON,
     NO_CITY_DATA_REASON,
+    NO_GRAPH_MANIFEST_REASON,
     NO_RUNNER_REASON,
     PROBED_COMPONENTS,
     STORAGE_UNKNOWN_REASON,
@@ -80,10 +82,22 @@ def test_a_limited_solver_keeps_its_reason() -> None:
     assert status.reason == "Size-limited licence."
 
 
+def test_a_limited_trip_planner_keeps_its_reason() -> None:
+    status = ComponentStatus.limited(ComponentName.TRIP_PLANNER, LIVE_BIKE_FEED_REASON)
+
+    assert status.state is ComponentState.LIMITED
+    assert status.reason == LIVE_BIKE_FEED_REASON
+
+
 @pytest.mark.parametrize(
-    "name", [name for name in ComponentName if name is not ComponentName.SOLVER]
+    "name",
+    [
+        name
+        for name in ComponentName
+        if name not in (ComponentName.SOLVER, ComponentName.TRIP_PLANNER)
+    ],
 )
-def test_limited_is_a_state_of_the_solver_only(name: ComponentName) -> None:
+def test_limited_is_a_state_of_the_solver_and_the_trip_planner_only(name: ComponentName) -> None:
     with pytest.raises(InvalidComponentStatus):
         ComponentStatus.limited(name, "limited")
 
@@ -168,6 +182,18 @@ def test_an_unavailable_solver_refuses_pricing_runs_only() -> None:
     assert status.can_simulate.allowed
 
 
+def test_a_limited_trip_planner_refuses_no_verdict() -> None:
+    # It answers: what its graph cannot do is refused by the request that needs it (the dates
+    # and the pricing run answer `bike_feed_live`), so the verdicts stay those of an answering
+    # trip planner.
+    status = system_status(limited=("trip_planner",))
+
+    for verdict in (status.can_build_instances, status.can_run_pricing, status.can_simulate):
+        assert verdict.allowed
+        assert verdict.reasons == ()
+    assert status.verdict_for(frozenset({ComponentName.TRIP_PLANNER})).allowed
+
+
 def test_an_unavailable_trip_planner_refuses_builds_only() -> None:
     status = system_status({"trip_planner": "OTP is down"})
 
@@ -231,6 +257,7 @@ def report(
     *,
     heartbeat_age: float | None = 1,
     status: ComponentStatus | None = None,
+    details: Mapping[str, object] | None = None,
 ) -> ComponentReport:
     heartbeat = None if heartbeat_age is None else NOW - timedelta(seconds=heartbeat_age)
     return ComponentReport(
@@ -238,7 +265,7 @@ def report(
         reported_at=NOW,
         worker_id="w-1",
         worker_heartbeat_at=heartbeat,
-        details={},
+        details=details or {},
     )
 
 
@@ -324,6 +351,65 @@ def test_a_fresh_report_is_used_as_it_is() -> None:
     items = by_name(status)
     assert items[ComponentName.SOLVER] == limited
     assert items[ComponentName.TRIP_PLANNER] == down
+
+
+def trip_planner_reported(
+    details: Mapping[str, object], status: ComponentStatus | None = None
+) -> ComponentStatus:
+    found = system_status_from(
+        STORAGE_OK,
+        NOW,
+        reports(trip_planner=report(ComponentName.TRIP_PLANNER, status=status, details=details)),
+        NOW,
+        CITY_OK,
+    )
+    return by_name(found)[ComponentName.TRIP_PLANNER]
+
+
+def test_a_trip_planner_whose_graph_reads_the_live_bike_feed_is_limited_with_the_fix() -> None:
+    # The bug: it read `available` while its graph read the live feed and no date was offered.
+    found = trip_planner_reported({"graph_manifest": {}, "bike_feed": "live"})
+
+    assert found == ComponentStatus.limited(ComponentName.TRIP_PLANNER, LIVE_BIKE_FEED_REASON)
+    assert "make otp-graph" in LIVE_BIKE_FEED_REASON
+    assert "docker compose --profile otp restart otp" in LIVE_BIKE_FEED_REASON
+
+
+def test_a_trip_planner_whose_graph_has_no_manifest_is_limited_with_the_fix() -> None:
+    found = trip_planner_reported({"graph_manifest": None, "bike_feed": None})
+
+    assert found == ComponentStatus.limited(ComponentName.TRIP_PLANNER, NO_GRAPH_MANIFEST_REASON)
+    assert "make otp-graph" in NO_GRAPH_MANIFEST_REASON
+    assert "docker compose --profile otp restart otp" in NO_GRAPH_MANIFEST_REASON
+
+
+@pytest.mark.parametrize(
+    "details",
+    [{"graph_manifest": {}, "bike_feed": "frozen"}, {}],
+    ids=["the frozen feed", "a report without the graph's details"],
+)
+def test_a_trip_planner_with_the_frozen_feed_or_no_graph_details_is_available(
+    details: Mapping[str, object],
+) -> None:
+    assert trip_planner_reported(details) == ComponentStatus.ready(ComponentName.TRIP_PLANNER)
+
+
+def test_a_trip_planner_that_does_not_answer_keeps_its_own_reason_whatever_its_graph() -> None:
+    down = ComponentStatus.unavailable(ComponentName.TRIP_PLANNER, "OTP does not answer.")
+
+    assert trip_planner_reported({"bike_feed": "live"}, down) == down
+
+
+def test_the_graph_details_of_another_component_change_nothing() -> None:
+    status = system_status_from(
+        STORAGE_OK,
+        NOW,
+        reports(package=report(ComponentName.PACKAGE, details={"bike_feed": "live"})),
+        NOW,
+        CITY_OK,
+    )
+
+    assert by_name(status)[ComponentName.PACKAGE].state is ComponentState.AVAILABLE
 
 
 def test_storage_down_makes_every_other_component_not_known() -> None:

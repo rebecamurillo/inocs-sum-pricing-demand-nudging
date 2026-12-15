@@ -19,7 +19,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
 from pricing_demo.infrastructure.persistence.metadata import metadata
 
@@ -41,6 +41,8 @@ PRICE_SCHEMES = ("model_prices", "flat")
 SIMULATION_ADAPTERS = ("domain", "package")
 ROUTE_MODES = ("pt_bike", "pt_only", "car")
 VERSION_STATUSES = ("draft", "sealed")
+ORIGINS = ("one_period", "day")
+SLOT_STEP_NAMES = ("routes", "travellers_and_bikes")
 PRICING_GOAL_COLUMNS = (
     "cost_bike_chf",
     "lowest_price_chf",
@@ -73,6 +75,17 @@ KIND_SUBJECT_CHECK = (
     "(kind = 'build' AND instance_version_id IS NOT NULL AND pricing_version_id IS NULL)"
     " OR (kind IN ('pricing', 'simulation') AND pricing_version_id IS NOT NULL"
     " AND instance_version_id IS NULL)"
+)
+# A build has no scope and no slot; a pricing or simulation run has a scope, written so that a
+# null scope fails the check instead of passing it, and a slot exactly when its scope is `slot`;
+# the scope `slots` (the slots not priced of an ended day, named by the run's steps) is a
+# pricing run's only.
+RUN_SCOPE_CHECK = (
+    "(kind = 'build' AND scope IS NULL AND slot_id IS NULL)"
+    " OR (kind IN ('pricing', 'simulation') AND scope IS NOT NULL"
+    " AND scope IN ('day', 'slot', 'slots')"
+    " AND ((scope = 'slot' AND slot_id IS NOT NULL) OR (scope = 'day' AND slot_id IS NULL)"
+    " OR (scope = 'slots' AND kind = 'pricing' AND slot_id IS NULL)))"
 )
 ACTIVE_RUN_PREDICATE = "state IN ('queued', 'running')"
 
@@ -115,9 +128,17 @@ runs = Table(
     Column("failure_code", Text),
     Column("failure_reason", Text),
     Column("failure_pct", Double),
+    # `day`, `slot` or `slots` for a pricing or simulation run, null for a build; the slot of a
+    # run whose scope is `slot`. No cascade: a slot is deleted with its version's runs first.
+    Column("scope", Text),
+    Column("slot_id", Text, ForeignKey("pricing_version_slots.id")),
+    # The hash of the trip planner's graph manifest at the run's first claim; null for a build
+    # and for a run no worker has started.
+    Column("graph_manifest_sha256", Text),
     CheckConstraint(one_of("kind", RUN_KINDS), name="kind"),
     CheckConstraint(one_of("state", RUN_STATES), name="state"),
     CheckConstraint(KIND_SUBJECT_CHECK, name="kind_subject"),
+    CheckConstraint(RUN_SCOPE_CHECK, name="scope"),
     Index(
         "uq_runs_active_subject",
         text("coalesce(instance_version_id, pricing_version_id)"),
@@ -133,7 +154,8 @@ run_steps = Table(
     Column("run_id", Text, ForeignKey("runs.id"), nullable=False),
     Column("position", Integer, nullable=False),
     Column("step", Text, nullable=False),
-    Column("period_id", Text, ForeignKey("instance_periods.id")),
+    # The slot of a pricing or simulation run's step; null for a build step.
+    Column("slot_id", Text, ForeignKey("pricing_version_slots.id")),
     Column("state", Text, nullable=False),
     Column("started_at", DateTime(timezone=True)),
     Column("finished_at", DateTime(timezone=True)),
@@ -144,6 +166,8 @@ run_steps = Table(
     Column("input_key", Text),
     Column("peak_rss_bytes", BigInteger),
     Column("log_excerpt", Text),
+    # The failed step's own code; null on every other step.
+    Column("failure_code", Text),
     UniqueConstraint("run_id", "position", name="uq_run_steps_run_id_position"),
     CheckConstraint(one_of("step", STEP_NAMES), name="step"),
     CheckConstraint(one_of("state", STEP_STATES), name="state"),
@@ -206,6 +230,8 @@ city_datasets = Table(
     Column("shape_tool_image", Text),
     # The agency names of the timetable; null for data sets stored before it was kept.
     Column("gtfs_operator", Text),
+    # The dates the timetable serves; null until the worker computes them.
+    Column("service_dates", ARRAY(Date)),
     CheckConstraint("gtfs_valid_from <= gtfs_valid_to", name="gtfs_validity"),
     CheckConstraint(one_of("bus_shapes", BUS_SHAPES_STATUSES), name="bus_shapes"),
     CheckConstraint(
@@ -270,28 +296,6 @@ instance_versions = Table(
     ),
 )
 
-instance_periods = Table(
-    "instance_periods",
-    metadata,
-    Column("id", Text, primary_key=True),
-    Column(
-        "instance_version_id",
-        Text,
-        ForeignKey("instance_versions.id", ondelete="CASCADE"),
-        nullable=False,
-    ),
-    Column("key", Text, nullable=False),
-    Column("label", Text, nullable=False),
-    Column("weekday", Integer, nullable=False),
-    Column("start_time", Time, nullable=False),
-    Column("end_time", Time, nullable=False),
-    Column("routing_date", Date, nullable=False),
-    Column("routing_time", Time, nullable=False),
-    Column("arrive_by", Boolean, nullable=False),
-    Column("routing_date_provisional", Boolean, nullable=False),
-    UniqueConstraint("instance_version_id", "key", name="uq_instance_periods_version_key"),
-)
-
 # The goals are doubles: a value is stored as sent. The trigger that refuses an UPDATE of a goal
 # once `status = 'sealed'` exists in the migration only.
 pricing_versions = Table(
@@ -313,23 +317,57 @@ pricing_versions = Table(
     *(Column(name, Double, nullable=False) for name in PRICING_GOAL_COLUMNS),
     Column("flat_price_kind", Text, nullable=False),
     Column("flat_price_per_ride_chf", Double, nullable=False),
+    # The day: its date (null until set), the first and last slot times `HHMM` and the minutes
+    # between two slots; `origin` says whether it was migrated from the one period.
+    Column("date", Date),
+    Column("from", Text, nullable=False),
+    Column("to", Text, nullable=False),
+    Column("every", Integer, nullable=False),
+    Column("origin", Text, nullable=False),
     UniqueConstraint(
         "instance_version_id", "letter", name="uq_pricing_versions_instance_version_id"
     ),
     CheckConstraint(one_of("status", VERSION_STATUSES), name="status"),
     CheckConstraint(one_of("flat_price_kind", FLAT_PRICE_KINDS), name="flat_price_kind"),
+    CheckConstraint("every IN (15, 30, 60, 120)", name="every"),
+    CheckConstraint(one_of("origin", ORIGINS), name="origin"),
 )
 
-pricing_version_periods = Table(
-    "pricing_version_periods",
+# The slots of a pricing version's day: id `{pricing_version_id}.{HHMM}`.
+pricing_version_slots = Table(
+    "pricing_version_slots",
     metadata,
+    Column("id", Text, primary_key=True),
     Column(
         "pricing_version_id",
         Text,
         ForeignKey("pricing_versions.id", ondelete="CASCADE"),
-        primary_key=True,
+        nullable=False,
     ),
-    Column("period_id", Text, ForeignKey("instance_periods.id"), primary_key=True),
+    Column("time", Text, nullable=False),
+    Column("level", Integer, nullable=False),
+    Column("is_last", Boolean, nullable=False),
+    UniqueConstraint(
+        "pricing_version_id", "time", name="uq_pricing_version_slots_pricing_version_id"
+    ),
+    CheckConstraint("level >= 10 AND level <= 300 AND level % 10 = 0", name="level"),
+)
+
+# The numbers of one priced slot (ARCHITECTURE.md § 6.1), one row per derivation version and
+# simulation rule, written by `domain/slot_summary.py` only. No cascade: the deletion of a
+# pricing version removes its slots' rows first.
+slot_summaries = Table(
+    "slot_summaries",
+    metadata,
+    Column("slot_id", Text, ForeignKey("pricing_version_slots.id"), nullable=False),
+    Column("derivation_version", Integer, nullable=False),
+    Column("rule_id", Text, nullable=False),
+    Column("rule_version", Integer, nullable=False),
+    Column("numbers", JSONB, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    PrimaryKeyConstraint(
+        "slot_id", "derivation_version", "rule_id", "rule_version", name="pk_slot_summaries"
+    ),
 )
 
 # The outputs of one build step, named by its input key. `inputs` is the canonical JSON the key
@@ -359,8 +397,7 @@ artifacts = Table(
     CheckConstraint(one_of("step", ARTIFACT_STEP_NAMES), name="step"),
 )
 
-# The artefact of each step of a version. The period is null for the steps that have none, so
-# the key is a unique constraint that treats two nulls as equal.
+# The artefact of each build step of an instance version.
 instance_version_steps = Table(
     "instance_version_steps",
     metadata,
@@ -372,16 +409,46 @@ instance_version_steps = Table(
         nullable=False,
     ),
     Column("step", Text, nullable=False),
-    Column("period_id", Text, ForeignKey("instance_periods.id", ondelete="CASCADE")),
     Column("input_key", Text, ForeignKey("artifacts.input_key"), nullable=False),
     UniqueConstraint(
-        "instance_version_id",
-        "step",
-        "period_id",
-        name="uq_instance_version_steps_instance_version_id",
-        postgresql_nulls_not_distinct=True,
+        "instance_version_id", "step", name="uq_instance_version_steps_instance_version_id"
     ),
     CheckConstraint(one_of("step", BUILD_STEP_NAMES), name="step"),
+)
+
+# The routes and travellers artefacts a slot used: a slot's routes and instance are read only
+# through these rows (ARCHITECTURE.md § 3.3). No ON DELETE rule: deleting a pricing version
+# removes them before its slots.
+slot_steps = Table(
+    "slot_steps",
+    metadata,
+    Column("slot_id", Text, ForeignKey("pricing_version_slots.id"), nullable=False),
+    Column("step", Text, nullable=False),
+    Column("input_key", Text, ForeignKey("artifacts.input_key"), nullable=False),
+    PrimaryKeyConstraint("slot_id", "step", name="pk_slot_steps"),
+    CheckConstraint(one_of("step", SLOT_STEP_NAMES), name="step"),
+)
+
+# The constants of each hub pair of an instance version: its baseline travellers (at 100%) and
+# parking time.
+pair_constants = Table(
+    "pair_constants",
+    metadata,
+    Column(
+        "instance_version_id",
+        Text,
+        ForeignKey("instance_versions.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column("origin_hub", Text, nullable=False),
+    Column("destination_hub", Text, nullable=False),
+    Column("baseline", Integer, nullable=False),
+    Column("parking_time_min", Double, nullable=False),
+    Column("rule_id", Text, nullable=False),
+    PrimaryKeyConstraint(
+        "instance_version_id", "origin_hub", "destination_hub", name="pk_pair_constants"
+    ),
+    CheckConstraint("baseline >= 1", name="baseline"),
 )
 
 
@@ -503,7 +570,8 @@ route_failures = Table(
     Column(
         "run_step_id", BigInteger, ForeignKey("run_steps.id", ondelete="CASCADE"), nullable=False
     ),
-    Column("instance_period_id", Text, ForeignKey("instance_periods.id", ondelete="CASCADE")),
+    # Null for a build's routes step; a route failure goes with its run.
+    Column("slot_id", Text, ForeignKey("pricing_version_slots.id")),
     Column("origin_hub", Text, nullable=False),
     Column("destination_hub", Text, nullable=False),
     Column("query", Text, nullable=False),
@@ -518,15 +586,15 @@ route_failures = Table(
 )
 
 
-# The result of the pricing model for one pricing version and period. Two versions with the same
-# solver inputs point to one artefact (`input_key`); each has its own row, which carries the
-# quality and the provenance of the solve it reuses.
+# The result of the pricing model for one slot of a pricing version; its id is the slot's. Two
+# versions with the same solver inputs point to one artefact (`input_key`); each has its own row,
+# which carries the quality and the provenance of the solve it reuses.
 solves = Table(
     "solves",
     metadata,
     Column("id", Text, primary_key=True),
     Column("pricing_version_id", Text, ForeignKey("pricing_versions.id"), nullable=False),
-    Column("period_id", Text, ForeignKey("instance_periods.id"), nullable=False),
+    Column("slot_id", Text, ForeignKey("pricing_version_slots.id"), nullable=False),
     Column("input_key", Text, ForeignKey("artifacts.input_key"), nullable=False),
     Column("solver_status", Integer, nullable=False),
     Column("solver_status_name", Text, nullable=False),
@@ -543,7 +611,7 @@ solves = Table(
     Column("dependency_lock_sha256", Text, nullable=False),
     Column("platform", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
-    UniqueConstraint("pricing_version_id", "period_id", name="uq_solves_pricing_version_id"),
+    UniqueConstraint("pricing_version_id", "slot_id", name="uq_solves_pricing_version_id"),
 )
 
 
@@ -586,7 +654,6 @@ simulations = Table(
     metadata,
     Column("simulation_key", Text, primary_key=True),
     Column("instance_key", Text, nullable=False),
-    Column("period_id", Text, nullable=False),
     Column("rule_id", Text, nullable=False),
     Column("rule_version", Integer, nullable=False),
     Column("rule_parameters", JSONB, nullable=False),
@@ -682,19 +749,14 @@ pricing_version_simulations = Table(
         ForeignKey("pricing_versions.id", name="fk_pvs_pricing_version_id_pricing_versions"),
         nullable=False,
     ),
-    Column("period_id", Text, ForeignKey("instance_periods.id"), nullable=False),
+    Column("slot_id", Text, ForeignKey("pricing_version_slots.id"), nullable=False),
     Column("price_scheme", Text, nullable=False),
     Column("rule_id", Text, nullable=False),
     Column("rule_version", Integer, nullable=False),
     Column("simulation_key", Text, ForeignKey("simulations.simulation_key"), nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     PrimaryKeyConstraint(
-        "pricing_version_id",
-        "period_id",
-        "price_scheme",
-        "rule_id",
-        "rule_version",
-        name="pk_pricing_version_simulations",
+        "pricing_version_id", "slot_id", "simulation_key", name="pk_pricing_version_simulations"
     ),
     CheckConstraint(one_of("price_scheme", PRICE_SCHEMES), name="price_scheme"),
 )
@@ -712,7 +774,7 @@ result_summaries = Table(
     PrimaryKeyConstraint("solve_key", "derivation_version", name="pk_result_summaries"),
 )
 
-# The one pricing version (and period) the Home screen shows; deleting the version removes it.
+# The one pricing version (and slot) the Home screen shows; deleting the version removes it.
 showcase = Table(
     "showcase",
     metadata,
@@ -723,7 +785,7 @@ showcase = Table(
         ForeignKey("pricing_versions.id", ondelete="CASCADE"),
         nullable=False,
     ),
-    Column("period_id", Text, ForeignKey("instance_periods.id"), nullable=False),
+    Column("slot_id", Text, ForeignKey("pricing_version_slots.id"), nullable=False),
     Column("marked_at", DateTime(timezone=True), nullable=False),
     CheckConstraint("id = 1", name="one_row"),
 )

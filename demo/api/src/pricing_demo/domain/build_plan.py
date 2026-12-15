@@ -1,5 +1,6 @@
-"""The plan of a build: the input key of each of the four steps, whether the step is kept or
-rebuilt, and why it is rebuilt (ARCHITECTURE.md § 4.3).
+"""The plan of a build: the input key of each of its two steps, whether the step is kept or
+rebuilt, and why it is rebuilt (ARCHITECTURE.md § 4.3); and the inputs of the two steps a day
+run repeats for each slot, routes and travellers (§ 3.3).
 
 A step's key is the sha256 of a canonical JSON of what the step reads, so an unchanged input
 finds the stored artefact again whichever version asks for it. Pure: no I/O.
@@ -9,18 +10,24 @@ import hashlib
 import json
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Literal
 
 from pricing_demo.domain.city_datasets import CityDataset
-from pricing_demo.domain.city_instances import PARAMETER_NAMES, InstanceParameters, InstancePeriod
+from pricing_demo.domain.city_instances import PARAMETER_NAMES, InstanceParameters
 from pricing_demo.domain.runs import StepName
 
-BUILD_STEPS = (
-    StepName.AREA,
-    StepName.HUBS,
-    StepName.ROUTES,
-    StepName.TRAVELLERS_AND_BIKES,
-)
+# The steps of an instance version's build: they read neither the trip planner nor a moment.
+BUILD_STEPS = (StepName.AREA, StepName.HUBS)
+
+# The steps a day run runs for each slot before the pricing model: they read the slot's date,
+# time and level.
+SLOT_STEPS = (StepName.ROUTES, StepName.TRAVELLERS_AND_BIKES)
+
+# The rules of a slot step's inputs, by id and version: the routes are asked as depart-at, the
+# travellers of a pair come from its baseline at the slot's level.
+DEPART_AT_OVERRIDE = "depart-at v1"
+DEMAND_RULE = "baseline-per-pair v1"
 
 # The parameters each step reads (`pipeline.py`, `config.py`). `otp_workers` is not one of them:
 # the routes do not depend on it (ARCHITECTURE.md § 4.6).
@@ -73,9 +80,6 @@ STEP_UPSTREAM_FILES: Mapping[StepName, tuple[str, ...]] = {
     StepName.TRAVELLERS_AND_BIKES: ("od_routes.json", "stations.json", "hubs.geojson"),
 }
 
-# Steps 3 and 4 depend on the routing moment of the period.
-PERIOD_STEPS = (StepName.ROUTES, StepName.TRAVELLERS_AND_BIKES)
-
 CauseKind = Literal["parameter", "city_data", "package", "trip_planner_graph"]
 CAUSE_ORDER: tuple[CauseKind, ...] = ("parameter", "city_data", "package", "trip_planner_graph")
 CITY_DATA_SNAPSHOTS = ("gtfs_sha256", "gbfs_sha256")
@@ -104,47 +108,76 @@ def graph_manifest_sha256(manifest: Mapping[str, object]) -> str:
     return sha256_of(manifest)
 
 
-def canonical_inputs(
+def _inputs(
     step: StepName,
-    parameters: InstanceParameters,
-    dataset: CityDataset,
-    period: InstancePeriod,
+    values: Mapping[str, Any],
     upstream_keys: Mapping[StepName, str | None],
+    snapshots: Mapping[str, str | None],
     package_fingerprint: str | None,
-    graph_manifest: Mapping[str, object] | None,
 ) -> dict[str, Any] | None:
-    """What the step reads, or None when something it needs is not known yet: the package
-    fingerprint, the trip planner's graph manifest (steps 3 and 4) or an upstream key."""
     if package_fingerprint is None:
         return None
     upstream = {name.value: upstream_keys.get(name) for name in STEP_UPSTREAM[step]}
     if any(key is None for key in upstream.values()):
         return None
-    if step in PERIOD_STEPS and graph_manifest is None:
+    if any(snapshots.get(name) is None for name in STEP_SNAPSHOTS[step]):
         return None
-    values = parameters.as_dict()
-    snapshots: dict[str, str] = {}
-    for name in STEP_SNAPSHOTS[step]:
-        if name == "gtfs_sha256":
-            snapshots[name] = dataset.gtfs.sha256
-        elif name == "gbfs_sha256":
-            snapshots[name] = dataset.gbfs.sha256
-        else:
-            assert graph_manifest is not None
-            snapshots[name] = graph_manifest_sha256(graph_manifest)
-    inputs: dict[str, Any] = {
+    return {
         "step": step.value,
         "parameters": {name: _normal(values[name]) for name in STEP_PARAMETERS[step]},
         "upstream": upstream,
-        "snapshots": snapshots,
+        "snapshots": {name: snapshots[name] for name in STEP_SNAPSHOTS[step]},
         "package_fingerprint": package_fingerprint,
     }
-    if step in PERIOD_STEPS:
+
+
+def canonical_inputs(
+    step: StepName,
+    parameters: InstanceParameters,
+    dataset: CityDataset,
+    upstream_keys: Mapping[StepName, str | None],
+    package_fingerprint: str | None,
+) -> dict[str, Any] | None:
+    """What a build step reads, or None when something it needs is not known yet: the package
+    fingerprint or an upstream key."""
+    if step not in BUILD_STEPS:
+        raise ValueError(f"{step.value} is not a build step")
+    snapshots = {"gtfs_sha256": dataset.gtfs.sha256, "gbfs_sha256": dataset.gbfs.sha256}
+    return _inputs(step, parameters.as_dict(), upstream_keys, snapshots, package_fingerprint)
+
+
+def slot_step_inputs(
+    step: StepName,
+    parameters: InstanceParameters,
+    upstream_keys: Mapping[StepName, str | None],
+    routing_date: date,
+    slot_time: str,
+    level: int,
+    package_fingerprint: str | None,
+    graph_manifest: Mapping[str, object] | None,
+) -> dict[str, Any] | None:
+    """What a slot's routes or travellers step reads (`slot_time` an `HHMM`), or None when the
+    package fingerprint, the trip planner's graph manifest or an upstream key is not known.
+
+    The routes read the slot's moment, asked as depart-at; the travellers read the slot's
+    demand level. Both read the manifest through the routes key."""
+    if step not in SLOT_STEPS:
+        raise ValueError(f"{step.value} is not a slot step")
+    if graph_manifest is None:
+        return None
+    snapshots = {"graph_manifest_sha256": graph_manifest_sha256(graph_manifest)}
+    inputs = _inputs(step, parameters.as_dict(), upstream_keys, snapshots, package_fingerprint)
+    if inputs is None:
+        return None
+    if step is StepName.ROUTES:
         inputs["routing_moment"] = {
-            "date": period.routing_date.isoformat(),
-            "time": period.routing_time.strftime("%H:%M"),
-            "arrive_by": period.arrive_by,
+            "date": routing_date.isoformat(),
+            "time": f"{slot_time[:2]}:{slot_time[2:]}",
+            "direction": "depart_at",
+            "override": DEPART_AT_OVERRIDE,
         }
+    else:
+        inputs["demand"] = {"level": level, "rule": DEMAND_RULE}
     return inputs
 
 
@@ -223,24 +256,21 @@ class BuildPlan:
 
     @property
     def needs_trip_planner(self) -> bool:
-        """The trip planner is needed unless the routes step is kept."""
-        return self.step(StepName.ROUTES).action != "kept"
+        """A build reads neither the trip planner nor its graph manifest: the routes are a slot
+        step of a day run."""
+        return False
 
 
 def step_inputs(
     parameters: InstanceParameters,
     dataset: CityDataset,
-    period: InstancePeriod,
     package_fingerprint: str | None,
-    graph_manifest: Mapping[str, object] | None,
 ) -> dict[StepName, dict[str, Any] | None]:
-    """The canonical inputs of the four steps, each with the keys of the steps before it."""
+    """The canonical inputs of the build's steps, each with the keys of the steps before it."""
     keys: dict[StepName, str | None] = {}
     found: dict[StepName, dict[str, Any] | None] = {}
     for step in BUILD_STEPS:
-        inputs = canonical_inputs(
-            step, parameters, dataset, period, keys, package_fingerprint, graph_manifest
-        )
+        inputs = canonical_inputs(step, parameters, dataset, keys, package_fingerprint)
         found[step] = inputs
         keys[step] = input_key(inputs) if inputs is not None else None
     return found
@@ -249,16 +279,14 @@ def step_inputs(
 def plan_build(
     parameters: InstanceParameters,
     dataset: CityDataset,
-    period: InstancePeriod,
     package_fingerprint: str | None,
-    graph_manifest: Mapping[str, object] | None,
     stored_keys: Collection[str],
     based_on_inputs: Mapping[StepName, Mapping[str, Any]] | None,
     durations: Mapping[StepName, float | None],
 ) -> BuildPlan:
-    """The four steps with their keys; a step is kept when its key is stored, and a step with
-    no key yet (the fingerprint or the manifest is unknown) is rebuilt."""
-    inputs_by_step = step_inputs(parameters, dataset, period, package_fingerprint, graph_manifest)
+    """The build's steps with their keys; a step is kept when its key is stored, and a step
+    with no key yet (the fingerprint is unknown) is rebuilt."""
+    inputs_by_step = step_inputs(parameters, dataset, package_fingerprint)
     planned: list[PlannedStep] = []
     causes_by_step: dict[StepName, tuple[Cause, ...]] = {}
     for position, step in enumerate(BUILD_STEPS, start=1):
@@ -274,7 +302,8 @@ def plan_build(
             PlannedStep(
                 step=step,
                 position=position,
-                period_id=period.id if step in PERIOD_STEPS else None,
+                # No build step reads a routing moment.
+                period_id=None,
                 input_key=key,
                 inputs=inputs,
                 action="kept" if key is not None and key in stored_keys else "rebuilt",
@@ -282,9 +311,6 @@ def plan_build(
                 last_duration_s=durations.get(step),
             )
         )
-    plan = BuildPlan(tuple(planned))
     return BuildPlan(
-        plan.steps,
-        package_missing=package_fingerprint is None,
-        manifest_missing=graph_manifest is None and plan.step(StepName.ROUTES).action == "rebuilt",
+        tuple(planned), package_missing=package_fingerprint is None, manifest_missing=False
     )

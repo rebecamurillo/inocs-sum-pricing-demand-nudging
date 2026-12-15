@@ -97,7 +97,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One version: parameters, periods, rule results and what changes */
+        /** One version: parameters, period, rule results and what changes */
         get: operations["getInstanceVersion"];
         put?: never;
         post?: never;
@@ -126,6 +126,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/instance-versions/{version_id}/dates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The dates a day may be priced on, and the trip planner's service window
+         * @description The data set's service dates within the trip planner's service window, sorted; empty when none falls in it.
+         */
+        get: operations["listServiceDates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/instance-versions/{version_id}/hub-pairs": {
         parameters: {
             query?: never;
@@ -134,8 +154,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The hub pairs of one period of a built version
-         * @description Ordered by `origin_hub`, then `destination_hub`.
+         * The hub pairs of a built version's travellers step
+         * @description Ordered by `origin_hub`, then `destination_hub`; empty without the step.
          */
         get: operations["listHubPairs"];
         put?: never;
@@ -251,7 +271,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One pricing version: goals, periods, state and rule results */
+        /** One pricing version: goals, day, slots, state and rule results */
         get: operations["getPricingVersion"];
         put?: never;
         post?: never;
@@ -259,8 +279,25 @@ export interface paths {
         delete: operations["deletePricingVersion"];
         options?: never;
         head?: never;
-        /** Change the goals or the name of a draft; the answer reports every rule */
+        /** Change the goals, the name, the day or the slots' levels of a draft; the answer reports every rule */
         patch: operations["updatePricingVersion"];
+        trace?: never;
+    };
+    "/api/v1/pricing-versions/{pricing_version_id}/day": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The day of a version: every slot with its state and summary, the day's figures computed from the summarised slots, and the compute time of every run */
+        get: operations["getPricingVersionDay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/pricing-versions/{pricing_version_id}/hub-pair-results": {
@@ -272,6 +309,23 @@ export interface paths {
         };
         /** Per hub pair: the bike price, the travellers per mode and the options */
         get: operations["listHubPairResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pricing-versions/{pricing_version_id}/hub-pair-slot-prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The mean bike price of every candidate hub pair at every slot */
+        get: operations["listHubPairSlotPrices"];
         put?: never;
         post?: never;
         delete?: never;
@@ -323,7 +377,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Seal a draft and queue its pricing run, or queue the run again after a failure */
+        /** Seal a draft and queue its day run (a slot runs again alone, through its slot's runs) */
         post: operations["runPricingVersion"];
         delete?: never;
         options?: never;
@@ -341,8 +395,59 @@ export interface paths {
         /** Every stored simulation of a version, with its rule and whether it is current */
         get: operations["listPricingVersionSimulations"];
         put?: never;
-        /** Queue a simulation run: the stored solve, simulated again with the current rule */
+        /** Queue a simulation run: the stored solve of each priced slot, simulated again with the current rule */
         post: operations["simulatePricingVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pricing-versions/{pricing_version_id}/slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every slot of a version with its state merged across its pricing runs, and the version's state */
+        get: operations["listPricingVersionSlots"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pricing-versions/{pricing_version_id}/slots/{slot}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue a run of one slot of a version whose day run has ended */
+        post: operations["runPricingVersionSlot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pricing-versions/{pricing_version_id}/unpriced-slots/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue one run of every slot not priced of a version whose day run has ended, the slots one after the other */
+        post: operations["runUnpricedSlots"];
         delete?: never;
         options?: never;
         head?: never;
@@ -357,8 +462,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The stored options of one hub pair, with legs and geometry
-         * @description Each leg says whether its line follows a street path, a timetable shape or a straight line.
+         * The stored options of one hub pair of a pricing version's slot, with legs and geometry
+         * @description The slot's options, read through the routes it used. Each leg says whether its line follows a street path, a timetable shape or a straight line.
          */
         get: operations["listRouteOptions"];
         put?: never;
@@ -466,7 +571,7 @@ export interface paths {
         };
         /** The showcased pricing version with what Home draws */
         get: operations["getShowcase"];
-        /** Make a finished pricing version and period the showcase */
+        /** Make a finished pricing version and slot the showcase */
         put: operations["markShowcase"];
         post?: never;
         delete?: never;
@@ -512,6 +617,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/trip-quotes/day": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A trip between two points, priced at every slot of a pricing version
+         * @description Reads the stored day only: no trip planner is called. One row per slot of the version, in time order, with the cheapest PT + bike trip price of the hub pair at that slot. Without a hub pair the answer is 200 with the reason in `status` and no slot.
+         */
+        get: operations["quoteTripDay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -532,6 +657,27 @@ export interface components {
             package_metrics: components["schemas"]["PackageMetricResource"][];
             /** Solver Status Name */
             solver_status_name: string;
+        };
+        /**
+         * BaselineResource
+         * @description Rule `baseline-per-pair v1`: each hub pair's travellers at a demand level of 100 %.
+         */
+        BaselineResource: {
+            /**
+             * Highest
+             * @description The highest baseline a hub pair can have: a whole number of travellers at 100 %, from `max_demand` rounded down and at least `lowest`.
+             */
+            highest: number;
+            /**
+             * Lowest
+             * @description The lowest baseline a hub pair can have: a whole number of travellers at 100 %, from `min_demand` rounded up and at least 1.
+             */
+            lowest: number;
+            /**
+             * Total
+             * @description The sum of the stored baselines over the version's hub pairs; null until the per-pair constants are stored, just after the version's build succeeds.
+             */
+            total: number | null;
         };
         /**
          * BlockingReasonResponse
@@ -645,10 +791,21 @@ export interface components {
         /** ComparedVersionResource */
         ComparedVersionResource: {
             /**
-             * Flat Reference
-             * @description The `id` of its entry in `flat_references`.
+             * Date
+             * @description The version's date; null when it has none.
              */
-            flat_reference: string;
+            date: string | null;
+            day: components["schemas"]["PricingDayResource"];
+            /**
+             * Day Line
+             * @description Every slot of its day, in order.
+             */
+            day_line: components["schemas"]["DayLinePointResource"][];
+            /**
+             * Flat Reference
+             * @description The `id` of its entry in `flat_references`; null when not priced at the slot.
+             */
+            flat_reference: string | null;
             /**
              * Goals
              * @description The eight goals of the version, keyed by goal name.
@@ -660,20 +817,48 @@ export interface components {
             id: string;
             /** Letter */
             letter: string;
-            /** Model Split */
+            /**
+             * Model Split
+             * @description Null when not priced at the slot.
+             */
             model_split: {
                 [key: string]: components["schemas"]["NumberResource"];
-            };
+            } | null;
             /** Name */
             name: string;
-            package: components["schemas"]["PackageResource"];
+            nearest_slots: components["schemas"]["NearestSlotsResource"];
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "one_period" | "day";
+            /** @description Null when not priced at the slot. */
+            package: components["schemas"]["PackageResource"] | null;
             /**
              * Simulations
-             * @description `model_prices`, then `flat`.
+             * @description `model_prices`, then `flat`; empty when not priced at the slot.
              */
             simulations: components["schemas"]["ComparedSimulationResource"][];
-            /** Solve Key */
-            solve_key: string;
+            /**
+             * Slot Level
+             * @description That slot's demand level, in percent; null when the time is not a slot.
+             */
+            slot_level: number | null;
+            /**
+             * Slot Present
+             * @description True when the time compared is a slot of its day.
+             */
+            slot_present: boolean;
+            /**
+             * Slot State
+             * @description Whether that slot is priced; null when the time is not a slot of its day.
+             */
+            slot_state: ("priced" | "not_priced") | null;
+            /**
+             * Solve Key
+             * @description Null when not priced at the slot.
+             */
+            solve_key: string | null;
         };
         /** ComparisonGroupResource */
         ComparisonGroupResource: {
@@ -695,20 +880,21 @@ export interface components {
              */
             name: string;
         };
-        /** ComparisonPeriod */
-        ComparisonPeriod: {
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-        };
         /** ComparisonResponse */
         ComparisonResponse: {
-            /** Flat References */
+            /**
+             * Date
+             * @description The pricing version's date; null when it has none.
+             */
+            date: string | null;
+            /**
+             * Flat References
+             * @description Of the versions priced at the slot.
+             */
             flat_references: components["schemas"]["FlatReferenceResource"][];
             /**
              * Groups
-             * @description `simulated`, `model`, `derived`, `goals_that_differ`, `solver`.
+             * @description `simulated`, `model`, `derived`, `goals_that_differ`, `solver`, over the versions priced at the slot; empty when none is.
              */
             groups: components["schemas"]["ComparisonGroupResource"][];
             /** Hub Differences */
@@ -720,10 +906,29 @@ export interface components {
             identical_solves: string[][];
             instance_version: components["schemas"]["ComparisonInstanceVersion"];
             pair_differences: components["schemas"]["PairDifferences"];
-            period: components["schemas"]["ComparisonPeriod"];
+            /**
+             * Slot
+             * @description The slot's time, `HHMM`.
+             */
+            slot: string;
+            /**
+             * Slot Defaulted
+             * @description True when no slot was asked and the first slot with a result was chosen.
+             */
+            slot_defaulted: boolean;
+            /**
+             * Slot Not Priced
+             * @description The `HHMM` asked when that slot has no result and the first slot with a result was chosen instead; null otherwise.
+             */
+            slot_not_priced: string | null;
+            /**
+             * Slot Resolved From Legacy
+             * @description True when the slot was asked by the period id or key of before days.
+             */
+            slot_resolved_from_legacy: boolean;
             /**
              * Versions
-             * @description In letter order.
+             * @description Every compared version, in letter order, each at the slot compared.
              */
             versions: components["schemas"]["ComparedVersionResource"][];
         };
@@ -779,6 +984,84 @@ export interface components {
             reason: string | null;
             state: components["schemas"]["ComponentState"];
         };
+        /** ComputeCellResource */
+        ComputeCellResource: {
+            /** Seconds */
+            seconds: number;
+            /**
+             * State
+             * @description `reused`: the step was kept; `none`: cancelled, pending or not run.
+             * @enum {string}
+             */
+            state: "done" | "reused" | "failed" | "none";
+        };
+        /** ComputeCellsResource */
+        ComputeCellsResource: {
+            pricing_model: components["schemas"]["ComputeCellResource"];
+            routes: components["schemas"]["ComputeCellResource"];
+            traveller_simulation: components["schemas"]["ComputeCellResource"];
+            travellers_and_bikes: components["schemas"]["ComputeCellResource"];
+        };
+        /** ComputeRowResource */
+        ComputeRowResource: {
+            cells: components["schemas"]["ComputeCellsResource"];
+            /**
+             * Instance Building
+             * @description Routes + travellers and bikes, seconds.
+             */
+            instance_building: number;
+            /** Run Id */
+            run_id: string;
+            /**
+             * Slot
+             * @description The slot's time, `HHMM`.
+             */
+            slot: string;
+            /**
+             * Total
+             * @description Instance building + pricing model + simulation, seconds.
+             */
+            total: number;
+        };
+        /** ComputeSecondsResource */
+        ComputeSecondsResource: {
+            /** Pricing Model */
+            pricing_model: number;
+            /** Routes */
+            routes: number;
+            /** Traveller Simulation */
+            traveller_simulation: number;
+            /** Travellers And Bikes */
+            travellers_and_bikes: number;
+        };
+        /**
+         * ComputeTimeResource
+         * @description One row per (slot, ended run) in which a step of the slot started; the instance
+         *     version's build is outside every total.
+         */
+        ComputeTimeResource: {
+            /** @description The latest succeeded build run of the instance version; null without one. */
+            instance_build: components["schemas"]["InstanceBuildResource"] | null;
+            /**
+             * Rows
+             * @description By slot, then by the run's queue time.
+             */
+            rows: components["schemas"]["ComputeRowResource"][];
+            totals: components["schemas"]["ComputeTotalsResource"];
+        };
+        /** ComputeTotalsResource */
+        ComputeTotalsResource: {
+            cells: components["schemas"]["ComputeSecondsResource"];
+            /** Instance Building */
+            instance_building: number;
+            /**
+             * Runs
+             * @description The number of rows.
+             */
+            runs: number;
+            /** Total */
+            total: number;
+        };
         /** CopyStart */
         CopyStart: {
             /** Instance Version Id */
@@ -810,8 +1093,263 @@ export interface components {
              * @description A pricing version of the same instance version to copy.
              */
             based_on?: string | null;
+            /** @description The day; absent, the default day (no date, 0600 to 1800 every 60), or the day of `based_on` when it was set up as a day. */
+            day?: components["schemas"]["PricingDayRequest"] | null;
+            /**
+             * Levels
+             * @description The demand level of each slot, by its `HHMM`, in percent of the baseline: 10 to 300 in steps of 10. Complete: a slot of the day's grid absent from it is at 100. A time not on the grid is 422 `slot_not_on_grid`.
+             */
+            levels?: {
+                [key: string]: number;
+            } | null;
             /** Name */
             name?: string | null;
+        };
+        /** DayComparisonResource */
+        DayComparisonResource: {
+            /** @description The model's figure minus the flat figure. */
+            change: components["schemas"]["DayNumberResource"];
+            /** @description With the flat price. */
+            flat: components["schemas"]["DayNumberResource"];
+            /** @description With the model's prices. */
+            model: components["schemas"]["DayNumberResource"];
+        };
+        /**
+         * DayFiguresResource
+         * @description The day's figures, computed by the demonstrator from the summarised slots only, each
+         *     mean weighted by the model's bike rides; no day figure of stations empty or full.
+         */
+        DayFiguresResource: {
+            bike_price_max: components["schemas"]["DayNumberResource"];
+            bike_price_min: components["schemas"]["DayNumberResource"];
+            /** @description The model's car share minus the flat one over the day, in points. */
+            car_share_change: components["schemas"]["DayNumberResource"];
+            highest: components["schemas"]["DayHighestResource"];
+            lowest: components["schemas"]["DayLowestResource"];
+            mean_bike_leg_distance: components["schemas"]["DayNumberResource"];
+            mean_bike_price: components["schemas"]["DayNumberResource"];
+            mean_price_paid: components["schemas"]["DayComparisonResource"];
+            mean_trip_distance: components["schemas"]["DayNumberResource"];
+            modal_split_flat: components["schemas"]["DayModalSplitResource"];
+            modal_split_model: components["schemas"]["DayModalSplitResource"];
+            profit: components["schemas"]["DayComparisonResource"];
+            ridership: components["schemas"]["DayComparisonResource"];
+            /**
+             * Rule Name
+             * @description The simulation rule, `{rule id} v{rule version}`.
+             */
+            rule_name: string;
+            /**
+             * Runs
+             * @description The summarised slots.
+             */
+            runs: number;
+            /**
+             * Slots
+             * @description The summarised slots, in order.
+             */
+            slots: components["schemas"]["DaySlotFiguresResource"][];
+        };
+        /**
+         * DayFloorGroupResource
+         * @description The options at the day's lowest price over the slots whose lowest price it is.
+         */
+        DayFloorGroupResource: {
+            bike_leg_distance_max: components["schemas"]["DayNumberResource"];
+            bike_leg_distance_median: components["schemas"]["DayNumberResource"];
+            bike_leg_distance_min: components["schemas"]["DayNumberResource"];
+            options: components["schemas"]["DayNumberResource"];
+            trip_distance_median: components["schemas"]["DayNumberResource"];
+        };
+        /** DayHighestResource */
+        DayHighestResource: {
+            option: components["schemas"]["SlotOptionResource"] | null;
+            other_options_at_price: components["schemas"]["DayNumberResource"] | null;
+            price: components["schemas"]["DayNumberResource"];
+            /**
+             * Slot
+             * @description The earliest slot at that price, `HHMM`.
+             */
+            slot: string | null;
+        };
+        /** DayLinePointResource */
+        DayLinePointResource: {
+            /** Is Last */
+            is_last: boolean;
+            /** @description At a `priced` point, the slot's ride-weighted mean bike price (its value null over no ride); null at the others. */
+            mean_bike_price: components["schemas"]["OptionalNumberResource"] | null;
+            /**
+             * Slot
+             * @description The slot's time, `HHMM`.
+             */
+            slot: string;
+            /**
+             * State
+             * @description `priced` with its current summary, `not_summarised` (priced, without a summary under the current rule) or `not_priced` (a re-run queued or running included).
+             * @enum {string}
+             */
+            state: "priced" | "not_priced" | "not_summarised";
+        };
+        /** DayLowestResource */
+        DayLowestResource: {
+            /**
+             * At Lowest Allowed
+             * @description True when the price equals the lowest price allowed (within 1e-9); null with the price.
+             */
+            at_lowest_allowed: boolean | null;
+            floor: components["schemas"]["DayFloorGroupResource"] | null;
+            option: components["schemas"]["SlotOptionResource"] | null;
+            price: components["schemas"]["DayNumberResource"];
+            /**
+             * Slot
+             * @description The earliest slot at that price, `HHMM`.
+             */
+            slot: string | null;
+        };
+        /** DayModalSplitResource */
+        DayModalSplitResource: {
+            car_share: components["schemas"]["DayNumberResource"];
+            /**
+             * Travellers
+             * @description Per mode (`pt_bike`, `pt_only`, `car`), summed over the slots.
+             */
+            travellers: {
+                [key: string]: components["schemas"]["DayNumberResource"];
+            };
+        };
+        /**
+         * DayNumberResource
+         * @description A day figure, computed by the demonstrator from `runs` independent runs (the slots in
+         *     the figure); null when no slot in it has the value.
+         */
+        DayNumberResource: {
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "headline" | "advanced";
+            /**
+             * Runs
+             * @description n: the number of priced slots in the figure.
+             */
+            runs: number;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "model" | "package_summary" | "input" | "trip_planner" | "derived" | "simulation";
+            /** Unit */
+            unit: string;
+            /** Value */
+            value: number | null;
+        };
+        /**
+         * DayResource
+         * @description The day of a version whose day run has started.
+         */
+        DayResource: {
+            compute_time: components["schemas"]["ComputeTimeResource"];
+            day: components["schemas"]["PricingDayResource"];
+            /** @description Null when no slot is summarised. */
+            day_figures: components["schemas"]["DayFiguresResource"] | null;
+            /**
+             * Flat Price
+             * @description The flat price per ride, CHF.
+             */
+            flat_price: number;
+            /** Letter */
+            letter: string;
+            /**
+             * Lowest Price Allowed
+             * @description The goal of the lowest price, CHF.
+             */
+            lowest_price_allowed: number;
+            /** Name */
+            name: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "one_period" | "day";
+            /** Pricing Version Id */
+            pricing_version_id: string;
+            /**
+             * Slots
+             * @description In slot order.
+             */
+            slots: components["schemas"]["DaySlotResource"][];
+        };
+        /**
+         * DaySlotFiguresResource
+         * @description A summarised slot's figures for the charts; stations empty or full exist only here.
+         */
+        DaySlotFiguresResource: {
+            bike_price_max: components["schemas"]["OptionalNumberResource"];
+            bike_price_min: components["schemas"]["OptionalNumberResource"];
+            /** @description The model's car share minus the flat one, in points. */
+            car_share_change: components["schemas"]["OptionalNumberResource"];
+            car_share_flat: components["schemas"]["OptionalNumberResource"];
+            car_share_model: components["schemas"]["OptionalNumberResource"];
+            /**
+             * Slot
+             * @description The slot's time, `HHMM`.
+             */
+            slot: string;
+            stations_empty_flat: components["schemas"]["OptionalNumberResource"];
+            stations_empty_model: components["schemas"]["OptionalNumberResource"];
+            stations_full_flat: components["schemas"]["OptionalNumberResource"];
+            stations_full_model: components["schemas"]["OptionalNumberResource"];
+        };
+        /** DaySlotQuoteResponse */
+        DaySlotQuoteResponse: {
+            /**
+             * Cheapest
+             * @description True on every `priced` slot whose price, rounded to 0.01 CHF, equals the lowest of the row.
+             */
+            cheapest: boolean;
+            /**
+             * Is Last
+             * @description True for the last slot of the day.
+             */
+            is_last: boolean;
+            /** @description On `priced`: the trip price of the cheapest offered PT + bike option (bike legs x the model's bike price + the version's fare), from the price function of `/trip-quotes`; null otherwise. */
+            price: components["schemas"]["NumberResource"] | null;
+            /**
+             * Slot
+             * @description The slot's time, `HHMM`.
+             */
+            slot: string;
+            /**
+             * State
+             * @description `not_priced`: the slot is not priced; `no_bike_option`: it is priced and the pair has no offered PT + bike option at it (no route at that slot, removed by the quality check, or none offered by the solve); else `priced`.
+             * @enum {string}
+             */
+            state: "priced" | "no_bike_option" | "not_priced";
+        };
+        /** DaySlotResource */
+        DaySlotResource: {
+            /** @description Why the latest run that touched the slot failed it; null otherwise. */
+            failure: components["schemas"]["RunSlotFailureResource"] | null;
+            /** Is Last */
+            is_last: boolean;
+            /**
+             * Level
+             * @description The slot's demand level, in percent of the baseline.
+             */
+            level: number;
+            /**
+             * Slot
+             * @description The slot's time, `HHMM`.
+             */
+            slot: string;
+            /**
+             * State
+             * @description `waiting_again` while a run of scope `slot` on the slot is queued, `running_again` while it runs; else `summarised` (priced, with a summary for the current derivation and rule), `not_summarised` (priced, without one) or `not_priced`.
+             * @enum {string}
+             */
+            state: "summarised" | "not_summarised" | "not_priced" | "waiting_again" | "running_again";
+            /** @description The slot's current summary; null without one. */
+            summary: components["schemas"]["SlotSummaryResource"] | null;
         };
         /** FieldError */
         FieldError: {
@@ -853,6 +1391,17 @@ export interface components {
             values: {
                 [key: string]: components["schemas"]["NumberResource"];
             };
+        };
+        /** FloorOptionResource */
+        FloorOptionResource: {
+            /** Arc Id */
+            arc_id: string;
+            bike_leg_distance: components["schemas"]["OptionalNumberResource"];
+            /** Destination Hub */
+            destination_hub: string;
+            /** Origin Hub */
+            origin_hub: string;
+            trip_distance: components["schemas"]["OptionalNumberResource"];
         };
         /**
          * GoalResource
@@ -907,8 +1456,33 @@ export interface components {
         };
         /** HubPairResultList */
         HubPairResultList: {
+            /**
+             * Date
+             * @description The pricing version's date; null when it has none.
+             */
+            date: string | null;
             /** Items */
             items: components["schemas"]["HubPairResultResource"][];
+            /**
+             * Slot
+             * @description The slot's time, `HHMM`.
+             */
+            slot: string;
+            /**
+             * Slot Defaulted
+             * @description True when no slot was asked and the first slot with a result was chosen.
+             */
+            slot_defaulted: boolean;
+            /**
+             * Slot Not Priced
+             * @description The `HHMM` asked when that slot has no result and the first slot with a result was chosen instead; null otherwise.
+             */
+            slot_not_priced: string | null;
+            /**
+             * Slot Resolved From Legacy
+             * @description True when the slot was asked by the period id or key of before days.
+             */
+            slot_resolved_from_legacy: boolean;
         };
         /** HubPairResultResource */
         HubPairResultResource: {
@@ -929,6 +1503,51 @@ export interface components {
             travellers: {
                 [key: string]: components["schemas"]["NumberResource"];
             };
+        };
+        /** HubPairSlotPriceCell */
+        HubPairSlotPriceCell: {
+            /** @description At a `priced` cell, the pair's mean bike price (null over no ride); null at the others. */
+            mean_bike_price: components["schemas"]["OptionalNumberResource"] | null;
+            /**
+             * Slot
+             * @description The slot's time, `HHMM`.
+             */
+            slot: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "priced" | "no_bike_option" | "not_priced";
+        };
+        /** HubPairSlotPriceList */
+        HubPairSlotPriceList: {
+            /**
+             * Pairs
+             * @description One per candidate hub pair of the instance version.
+             */
+            pairs: components["schemas"]["HubPairSlotPriceRow"][];
+            /**
+             * Slots
+             * @description Every slot of the version, `HHMM`, in order.
+             */
+            slots: string[];
+        };
+        /** HubPairSlotPriceRow */
+        HubPairSlotPriceRow: {
+            /**
+             * Cells
+             * @description One per slot, in slot order.
+             */
+            cells: components["schemas"]["HubPairSlotPriceCell"][];
+            destination_hub: components["schemas"]["HubRefResource"];
+            origin_hub: components["schemas"]["HubRefResource"];
+        };
+        /** HubRefResource */
+        HubRefResource: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** HubResource */
         HubResource: {
@@ -956,8 +1575,33 @@ export interface components {
         };
         /** HubResultList */
         HubResultList: {
+            /**
+             * Date
+             * @description The pricing version's date; null when it has none.
+             */
+            date: string | null;
             /** Items */
             items: components["schemas"]["HubResultResource"][];
+            /**
+             * Slot
+             * @description The slot's time, `HHMM`.
+             */
+            slot: string;
+            /**
+             * Slot Defaulted
+             * @description True when no slot was asked and the first slot with a result was chosen.
+             */
+            slot_defaulted: boolean;
+            /**
+             * Slot Not Priced
+             * @description The `HHMM` asked when that slot has no result and the first slot with a result was chosen instead; null otherwise.
+             */
+            slot_not_priced: string | null;
+            /**
+             * Slot Resolved From Legacy
+             * @description True when the slot was asked by the period id or key of before days.
+             */
+            slot_resolved_from_legacy: boolean;
         };
         /** HubResultResource */
         HubResultResource: {
@@ -974,16 +1618,27 @@ export interface components {
             rides_ending: components["schemas"]["NumberResource"];
             rides_starting: components["schemas"]["NumberResource"];
         };
+        /** InstanceBuildResource */
+        InstanceBuildResource: {
+            /**
+             * Finished On
+             * Format: date
+             */
+            finished_on: string;
+            /** Seconds */
+            seconds: number;
+        };
+        InstanceCounts: components["schemas"]["InstanceCountsJson"];
         /**
-         * InstanceCounts
-         * @description The five headline counts of a built version.
+         * InstanceCountsJson
+         * @description The JSON of `InstanceCounts`: a count the version does not have is left out.
          */
-        InstanceCounts: {
+        InstanceCountsJson: {
             bike_stations: components["schemas"]["NumberResource"];
-            hub_pairs_with_routes: components["schemas"]["NumberResource"];
+            hub_pairs_with_routes?: components["schemas"]["NumberResource"];
             hubs: components["schemas"]["NumberResource"];
             stops: components["schemas"]["NumberResource"];
-            travellers: components["schemas"]["NumberResource"];
+            travellers?: components["schemas"]["NumberResource"];
         };
         /** InstanceParametersResource */
         InstanceParametersResource: {
@@ -1015,41 +1670,6 @@ export interface components {
             radius_m: number;
             /** Seed */
             seed: number;
-        };
-        /** InstancePeriodResource */
-        InstancePeriodResource: {
-            /** Arrive By */
-            arrive_by: boolean;
-            /**
-             * End Time
-             * Format: time
-             */
-            end_time: string;
-            /** Id */
-            id: string;
-            /** Key */
-            key: string;
-            /** Label */
-            label: string;
-            /**
-             * Routing Date
-             * Format: date
-             */
-            routing_date: string;
-            /** Routing Date Provisional */
-            routing_date_provisional: boolean;
-            /**
-             * Routing Time
-             * Format: time
-             */
-            routing_time: string;
-            /**
-             * Start Time
-             * Format: time
-             */
-            start_time: string;
-            /** Weekday */
-            weekday: number;
         };
         /**
          * InstanceVersionPatch
@@ -1090,6 +1710,7 @@ export interface components {
         InstanceVersionResource: {
             /** Based On Id */
             based_on_id: string | null;
+            baseline: components["schemas"]["BaselineResource"];
             build_plan: components["schemas"]["BuildPlanResource"];
             /**
              * Build Run Id
@@ -1113,13 +1734,16 @@ export interface components {
             id: string;
             /** Instance Id */
             instance_id: string;
+            /**
+             * Last Slot Duration S
+             * @description Seconds the last slot of a day run took on this version; null until a day run measures one.
+             */
+            last_slot_duration_s: number | null;
             /** Number */
             number: number;
             /** @description The model package's default values with the data set's preset centre and radius, for a draft; null for a saved version or while the package is not known. */
             package_defaults: components["schemas"]["InstanceParametersResource"] | null;
             parameters: components["schemas"]["InstanceParametersResource"];
-            /** Periods */
-            periods: components["schemas"]["InstancePeriodResource"][];
             /** @description Null until the version is built. */
             routes: components["schemas"]["RoutesSummaryResource"] | null;
             /** Rules */
@@ -1177,6 +1801,19 @@ export interface components {
              */
             status: "draft" | "sealed";
         };
+        /** NearestSlotsResource */
+        NearestSlotsResource: {
+            /**
+             * After
+             * @description The earliest priced slot after the time compared, `HHMM`; null when none.
+             */
+            after: string | null;
+            /**
+             * Before
+             * @description The latest priced slot before the time compared, `HHMM`; null when none.
+             */
+            before: string | null;
+        };
         /**
          * NumberResource
          * @description A number with its unit and where it comes from.
@@ -1214,6 +1851,27 @@ export interface components {
             mode: "pt_bike" | "pt_only" | "car";
             /** @description Absent when the model has no row for it. */
             riders: components["schemas"]["NumberResource"] | null;
+        };
+        /**
+         * OptionalNumberResource
+         * @description A number that may be absent, with the unit and the source it has when present: a mean
+         *     over no ride or a price with no offered option is null, never 0.
+         */
+        OptionalNumberResource: {
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "headline" | "advanced";
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "model" | "package_summary" | "input" | "trip_planner" | "derived" | "simulation";
+            /** Unit */
+            unit: string;
+            /** Value */
+            value: number | null;
         };
         /** PackageDefaultsStart */
         PackageDefaultsStart: {
@@ -1257,14 +1915,14 @@ export interface components {
         PairDifferences: {
             /**
              * A
-             * @description The letter of the version before the last.
+             * @description The letter of the version before the last priced at the slot; null, with `b`, when fewer than two versions are priced there.
              */
-            a: string;
+            a: string | null;
             /**
              * B
-             * @description The letter of the last version; differences are `b` minus `a`.
+             * @description The letter of the last version priced at the slot; differences are `b` minus `a`.
              */
-            b: string;
+            b: string | null;
             /** Pairs */
             pairs: components["schemas"]["PairDifferenceResource"][];
         };
@@ -1351,6 +2009,57 @@ export interface components {
             /** Radius M */
             radius_m: number;
         };
+        /**
+         * PricingDayRequest
+         * @description The day of a pricing version as a request sets it. The server derives its slots; the
+         *     rules of the values are the domain's (422 `time_not_allowed`, `every_not_allowed`,
+         *     `to_not_after_from`, `date_not_offered`).
+         */
+        PricingDayRequest: {
+            /**
+             * Date
+             * @description The day's date, one of the dates offered by `GET /api/v1/instance-versions/{id}/dates`; null leaves it unset. Checked only when it differs from the stored date.
+             */
+            date: string | null;
+            /**
+             * Every
+             * @description Minutes between two slots: 15, 30, 60 or 120.
+             */
+            every: number;
+            /**
+             * From
+             * @description The first slot's time, `HHMM` on the 15-min grid (0000 to 2345).
+             */
+            from: string;
+            /**
+             * To
+             * @description The last slot's time at the latest, `HHMM` on the 15-min grid, after `from`.
+             */
+            to: string;
+        };
+        /** PricingDayResource */
+        PricingDayResource: {
+            /**
+             * Date
+             * @description The day's date; null until it is set.
+             */
+            date: string | null;
+            /**
+             * Every
+             * @description Minutes between two slots: 15, 30, 60 or 120.
+             */
+            every: number;
+            /**
+             * From
+             * @description The first slot's time, `HHMM`.
+             */
+            from: string;
+            /**
+             * To
+             * @description The last slot's time at the latest, `HHMM`.
+             */
+            to: string;
+        };
         /** PricingGoalsResource */
         PricingGoalsResource: {
             /** Car Parking Fee Chf */
@@ -1375,15 +2084,6 @@ export interface components {
             /** Station Balance Weight */
             station_balance_weight: number;
         };
-        /** PricingPeriodResource */
-        PricingPeriodResource: {
-            /** Id */
-            id: string;
-            /** Key */
-            key: string;
-            /** Label */
-            label: string;
-        };
         /** PricingResultResponse */
         PricingResultResponse: {
             advanced: components["schemas"]["AdvancedResource"];
@@ -1394,6 +2094,11 @@ export interface components {
             coefficients: {
                 [key: string]: components["schemas"]["NumberResource"] | null;
             } | null;
+            /**
+             * Date
+             * @description The pricing version's date; null when it has none.
+             */
+            date: string | null;
             /** Goals */
             goals: components["schemas"]["GoalResource"][];
             /** Headline */
@@ -1401,12 +2106,12 @@ export interface components {
                 [key: string]: components["schemas"]["NumberResource"];
             };
             hub_pairs_with_bike_option: components["schemas"]["NumberResource"];
+            /** @description The hub pairs the open slot's routes step routed, counted from its routes artefact; null when the slot has none. */
+            hub_pairs_with_routes: components["schemas"]["NumberResource"] | null;
             /** Model Split */
             model_split: {
                 [key: string]: components["schemas"]["NumberResource"];
             };
-            /** Period Id */
-            period_id: string;
             /** Pricing Version Id */
             pricing_version_id: string;
             provenance: components["schemas"]["ProvenanceResource"];
@@ -1417,6 +2122,26 @@ export interface components {
              * @description The latest simulation of each scheme: `model_prices`, then `flat`.
              */
             simulations: components["schemas"]["SimulationResultResource"][];
+            /**
+             * Slot
+             * @description The slot's time, `HHMM`.
+             */
+            slot: string;
+            /**
+             * Slot Defaulted
+             * @description True when no slot was asked and the first slot with a result was chosen.
+             */
+            slot_defaulted: boolean;
+            /**
+             * Slot Not Priced
+             * @description The `HHMM` asked when that slot has no result and the first slot with a result was chosen instead; null otherwise.
+             */
+            slot_not_priced: string | null;
+            /**
+             * Slot Resolved From Legacy
+             * @description True when the slot was asked by the period id or key of before days.
+             */
+            slot_resolved_from_legacy: boolean;
         };
         /** PricingRuleResultResource */
         PricingRuleResultResource: {
@@ -1437,6 +2162,22 @@ export interface components {
             /** Value */
             value: number;
         };
+        /** PricingSlotResource */
+        PricingSlotResource: {
+            /** Is Last */
+            is_last: boolean;
+            /**
+             * Level
+             * @description The slot's demand level, in percent of the baseline.
+             */
+            level: number;
+            /**
+             * Slot
+             * @description The slot's time, `HHMM`.
+             */
+            slot: string;
+            travellers: components["schemas"]["SlotTravellersResource"];
+        };
         /** PricingVersionList */
         PricingVersionList: {
             /** Items */
@@ -1444,16 +2185,26 @@ export interface components {
         };
         /**
          * PricingVersionPatch
-         * @description Any subset of the eight goal values. A value is stored as sent: a rule it breaks is
-         *     reported in the answer, never corrected.
+         * @description Any subset of the eight goal values, the name, the day and the slots' levels. A goal is
+         *     stored as sent: a rule it breaks is reported in the answer, never corrected. A day or levels
+         *     breaking a rule of the day is refused (422) and nothing is stored.
          */
         PricingVersionPatch: {
             /** Car Parking Fee Chf */
             car_parking_fee_chf?: number;
             /** Cost Bike Chf */
             cost_bike_chf?: number;
+            /** @description The new day; its slots are derived again. Without `levels`, each time still on the grid keeps its stored level and a new time is at 100. */
+            day?: components["schemas"]["PricingDayRequest"];
             /** Flat Price Per Ride Chf */
             flat_price_per_ride_chf?: number;
+            /**
+             * Levels
+             * @description The demand level of each slot, by its `HHMM`, in percent of the baseline: 10 to 300 in steps of 10. Complete: a slot of the day's grid absent from it is at 100. A time not on the grid is 422 `slot_not_on_grid`.
+             */
+            levels?: {
+                [key: string]: number;
+            };
             /** Lowest Price Chf */
             lowest_price_chf?: number;
             /** Max Displayed Options */
@@ -1486,6 +2237,12 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            day: components["schemas"]["PricingDayResource"];
+            /**
+             * Day Run Id
+             * @description The id of the version's day run: its latest pricing run of scope `day` that a worker claimed or that is still queued. Null for a draft, and for a version whose only day run was cancelled while queued and never claimed. A slot run again never replaces it.
+             */
+            day_run_id: string | null;
             goals: components["schemas"]["PricingGoalsResource"];
             /** Id */
             id: string;
@@ -1502,8 +2259,17 @@ export interface components {
             letter: string;
             /** Name */
             name: string;
-            /** Periods */
-            periods: components["schemas"]["PricingPeriodResource"][];
+            /**
+             * Origin
+             * @description `one_period`: priced as the one period before days, migrated to a one-slot day; `day`: set up as a day.
+             * @enum {string}
+             */
+            origin: "one_period" | "day";
+            /**
+             * Queue Position
+             * @description The day run's place in the queue, 1 first; set only when `queued`.
+             */
+            queue_position: number | null;
             /** Rules */
             rules: components["schemas"]["PricingRuleResultResource"][];
             /**
@@ -1514,8 +2280,28 @@ export interface components {
             /** Sealed At */
             sealed_at: string | null;
             /**
+             * Slots
+             * @description In time order.
+             */
+            slots: components["schemas"]["PricingSlotResource"][];
+            /**
+             * Slots Ended
+             * @description How many slots of the running day run have ended; set only when `running`.
+             */
+            slots_ended: number | null;
+            /**
+             * Slots Priced
+             * @description How many slots are priced.
+             */
+            slots_priced: number;
+            /**
+             * Slots Total
+             * @description How many slots the version's day has.
+             */
+            slots_total: number;
+            /**
              * State
-             * @description Derived from the status and the version's last run.
+             * @description Derived from the day run, the slots and the active run (version_state).
              * @enum {string}
              */
             state: "draft" | "queued" | "running" | "failed" | "cancelled" | "result";
@@ -1532,7 +2318,7 @@ export interface components {
         };
         /**
          * PricingVersionSimulationResource
-         * @description One stored simulation of a pricing version: a period under a price scheme and a rule.
+         * @description One stored simulation of a pricing version: a slot under a price scheme and a rule.
          */
         PricingVersionSimulationResource: {
             /**
@@ -1540,8 +2326,6 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            /** Period Id */
-            period_id: string;
             /**
              * Price Scheme
              * @enum {string}
@@ -1562,6 +2346,72 @@ export interface components {
             rule_version: number;
             /** Simulation Key */
             simulation_key: string;
+            /**
+             * Slot
+             * @description The slot's time, `HHMM`.
+             */
+            slot: string;
+        };
+        /** PricingVersionSlotList */
+        PricingVersionSlotList: {
+            /** Queue Position */
+            queue_position: number | null;
+            /**
+             * Slots
+             * @description In slot order.
+             */
+            slots: components["schemas"]["PricingVersionSlotResource"][];
+            /** Slots Ended */
+            slots_ended: number | null;
+            /** Slots Priced */
+            slots_priced: number;
+            /** Slots Total */
+            slots_total: number;
+            /**
+             * State
+             * @description The version's state, as on the version (version_state).
+             * @enum {string}
+             */
+            state: "draft" | "queued" | "running" | "failed" | "cancelled" | "result";
+        };
+        /**
+         * PricingVersionSlotResource
+         * @description One slot of a pricing version, its state merged across the version's pricing runs.
+         */
+        PricingVersionSlotResource: {
+            /** @description The step the slot is in while it is running; null in every other state. */
+            current_step: components["schemas"]["StepName"] | null;
+            failure: components["schemas"]["RunSlotFailureResource"] | null;
+            /** Is Last */
+            is_last: boolean;
+            /**
+             * Level
+             * @description The slot's demand level, in percent of the baseline.
+             */
+            level: number;
+            /** @description The slot's mean bike price, CHF per bike leg, from its result summary at the current derivation version; null when the slot is not priced or its solve has no summary at that version. */
+            mean_bike_price: components["schemas"]["SlotMeanBikePriceResource"] | null;
+            /**
+             * Priced
+             * @description True when the slot has a solve with a solution and both simulations under one same rule.
+             */
+            priced: boolean;
+            /**
+             * Run Id
+             * @description The run the state comes from; null for a slot no run touched.
+             */
+            run_id: string | null;
+            /**
+             * Slot
+             * @description The slot's time, `HHMM`.
+             */
+            slot: string;
+            /**
+             * State
+             * @description Its state in the active pricing run that planned it; else `done` when priced; else `failed` or `not_run` from the latest ended run that touched it.
+             * @enum {string}
+             */
+            state: "waiting" | "running" | "done" | "failed" | "not_run";
         };
         /**
          * ProblemDetails
@@ -1778,15 +2628,15 @@ export interface components {
             /** Origin Hub */
             origin_hub: string;
             /**
-             * Period
-             * @description The id of the period the query was made for.
-             */
-            period: string | null;
-            /**
              * Query
              * @enum {string}
              */
             query: "pt_bike" | "car";
+            /**
+             * Slot
+             * @description The `HHMM` of the slot the query was made for; null for a build's query.
+             */
+            slot: string | null;
         };
         /** RouteLegResource */
         RouteLegResource: {
@@ -1859,10 +2709,35 @@ export interface components {
              */
             bus_shapes: boolean;
             /**
+             * Date
+             * @description The pricing version's date; null when it has none.
+             */
+            date: string | null;
+            /**
              * Items
              * @description Ordered by arc id.
              */
             items: components["schemas"]["RouteOptionItem"][];
+            /**
+             * Slot
+             * @description The slot's time, `HHMM`.
+             */
+            slot: string;
+            /**
+             * Slot Defaulted
+             * @description True when no slot was asked and the first slot with a result was chosen.
+             */
+            slot_defaulted: boolean;
+            /**
+             * Slot Not Priced
+             * @description The `HHMM` asked when that slot has no result and the first slot with a result was chosen instead; null otherwise.
+             */
+            slot_not_priced: string | null;
+            /**
+             * Slot Resolved From Legacy
+             * @description True when the slot was asked by the period id or key of before days.
+             */
+            slot_resolved_from_legacy: boolean;
         };
         /** RoutePairList */
         RoutePairList: {
@@ -1979,17 +2854,91 @@ export interface components {
              */
             queued_at: string;
             runner: components["schemas"]["RunnerResource"];
+            /** @description `day` or `slot` for a pricing or simulation run, `slots` for a pricing run of the slots not priced of an ended day; null for a build. */
+            scope: components["schemas"]["RunScope"] | null;
             /**
              * Server Time
              * Format: date-time
              */
             server_time: string;
+            /**
+             * Slot
+             * @description The `HHMM` of the slot of a run whose scope is `slot`.
+             */
+            slot: string | null;
+            /** @description How many of the run's slots are done and failed, read from its steps; null for a build. */
+            slot_counts: components["schemas"]["RunSlotCountsResource"] | null;
+            /**
+             * Slots
+             * @description One entry per slot of the run, in slot order; empty for a build.
+             */
+            slots: components["schemas"]["RunSlotResource"][];
             /** Started At */
             started_at: string | null;
             state: components["schemas"]["RunState"];
             /** Steps */
             steps: components["schemas"]["RunStepResource"][];
             subject: components["schemas"]["RunSubject"];
+        };
+        /**
+         * RunScope
+         * @description What a pricing or simulation run covers: the version's whole day, one slot of it, or
+         *     the slots of an ended day that are not priced, run again together one after the other
+         *     (`slots`, a pricing run only). A build has none.
+         * @enum {string}
+         */
+        RunScope: "day" | "slot" | "slots";
+        /** RunSlotCountsResource */
+        RunSlotCountsResource: {
+            /** Done */
+            done: number;
+            /** Failed */
+            failed: number;
+            /** Total */
+            total: number;
+        };
+        /**
+         * RunSlotFailureResource
+         * @description Why a slot failed, read from its failed step; never stored on the slot.
+         */
+        RunSlotFailureResource: {
+            /**
+             * Code
+             * @description The slot code: `trip_planner_failures`, `solver_no_solution`, `stopped`, `date_not_served`, `graph_changed` or `baseline_missing`.
+             */
+            code: string;
+            /**
+             * Hub Pairs
+             * @description The number of hub pairs the reason names (`trip_planner_failures`, `baseline_missing`); null otherwise.
+             */
+            hub_pairs: number | null;
+            /** Reason */
+            reason: string;
+            /** Step */
+            step: string;
+        };
+        /**
+         * RunSlotResource
+         * @description One slot of a pricing or simulation run, read from the steps the run planned for it.
+         */
+        RunSlotResource: {
+            /** @description The step the slot is in while it is running; null in every other state. */
+            current_step: components["schemas"]["StepName"] | null;
+            failure: components["schemas"]["RunSlotFailureResource"] | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Slot
+             * @description The slot's `HHMM`.
+             */
+            slot: string;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "waiting" | "running" | "done" | "failed" | "not_run";
         };
         /**
          * RunState
@@ -2002,17 +2951,30 @@ export interface components {
             counts: {
                 [key: string]: unknown;
             };
+            /**
+             * Failure Code
+             * @description The failed step's own code; null on every other step.
+             */
+            failure_code: string | null;
             /** Finished At */
             finished_at: string | null;
             /** Last Duration S */
             last_duration_s: number | null;
             /** Number */
             number: number;
-            /** Period */
+            /**
+             * Period
+             * @description The id of the step's slot; null for a build step.
+             */
             period: string | null;
             progress: components["schemas"]["StepProgress"] | null;
             /** Reason */
             reason: string | null;
+            /**
+             * Slot
+             * @description The `HHMM` of the step's slot; null for a build step.
+             */
+            slot: string | null;
             /** Started At */
             started_at: string | null;
             state: components["schemas"]["StepState"];
@@ -2033,6 +2995,32 @@ export interface components {
             alive: boolean;
             /** Last Heartbeat At */
             last_heartbeat_at: string | null;
+        };
+        /**
+         * ServiceDatesResponse
+         * @description The dates a day may be priced on: the data set's service dates within the trip
+         *     planner's service window, sorted.
+         */
+        ServiceDatesResponse: {
+            /** Dates */
+            dates: string[];
+            window: components["schemas"]["ServiceWindowResponse"];
+        };
+        /**
+         * ServiceWindowResponse
+         * @description The first and last day the trip planner keeps services for.
+         */
+        ServiceWindowResponse: {
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
         };
         /** ShowcaseHubPairResource */
         ShowcaseHubPairResource: {
@@ -2069,13 +3057,13 @@ export interface components {
         };
         /** ShowcaseRequest */
         ShowcaseRequest: {
-            /**
-             * Period Id
-             * @description The period to show; the version's first when absent.
-             */
-            period_id?: string | null;
             /** Pricing Version Id */
             pricing_version_id: string;
+            /**
+             * Slot
+             * @description The slot's `HHMM`, read as `?period=` is; on a migrated version its legacy key resolves. A slot without a result is refused, never replaced.
+             */
+            slot: string;
         };
         /** ShowcaseResponse */
         ShowcaseResponse: {
@@ -2085,6 +3073,11 @@ export interface components {
             car_share_flat: components["schemas"]["NumberResource"];
             /** @description Car trips per 100 simulated travellers with the version's prices, in points. */
             car_share_version: components["schemas"]["NumberResource"];
+            /**
+             * Date
+             * @description The version's date; null when it has none.
+             */
+            date: string | null;
             /** @description The version's flat price per ride, in CHF. */
             flat_price: components["schemas"]["NumberResource"];
             /** Headline */
@@ -2109,12 +3102,15 @@ export interface components {
              * Format: date-time
              */
             marked_at: string;
-            /** Period Id */
-            period_id: string;
             /** Pricing Version Id */
             pricing_version_id: string;
             rule: components["schemas"]["ShowcaseRule"];
             scope: components["schemas"]["ShowcaseScope"];
+            /**
+             * Slot
+             * @description The marked slot's time, `HHMM`.
+             */
+            slot: string;
             study_circle: components["schemas"]["ShowcaseStudyCircle"];
         };
         /** ShowcaseRule */
@@ -2147,11 +3143,6 @@ export interface components {
              * @description The city data set of the instance version.
              */
             dataset_id: string;
-            /**
-             * Period Label
-             * @description The label of the period priced.
-             */
-            period_label: string;
             /** @description The radius of the instance version, in km. */
             radius_km: components["schemas"]["NumberResource"];
         };
@@ -2190,8 +3181,6 @@ export interface components {
              */
             created_at: string;
             displaced: components["schemas"]["NumberResource"];
-            /** Period Id */
-            period_id: string;
             /**
              * Price Scheme
              * @enum {string}
@@ -2210,6 +3199,11 @@ export interface components {
             rule_version: number;
             /** Simulation Key */
             simulation_key: string;
+            /**
+             * Slot
+             * @description The slot's time, `HHMM`.
+             */
+            slot: string;
             /**
              * Travellers
              * @description Travellers per mode: `pt_bike`, `pt_only`, `car`.
@@ -2232,6 +3226,103 @@ export interface components {
             };
             /** Version */
             version: number;
+        };
+        /**
+         * SlotMeanBikePriceResource
+         * @description A slot's mean bike price, derived from the model's flows.
+         */
+        SlotMeanBikePriceResource: {
+            /**
+             * Source
+             * @constant
+             */
+            source: "derived";
+            /** Unit */
+            unit: string;
+            /**
+             * Value
+             * @description Null when the slot's result has no bike ride.
+             */
+            value: number | null;
+        };
+        /** SlotOptionLegResource */
+        SlotOptionLegResource: {
+            distance: components["schemas"]["OptionalNumberResource"];
+            /** Line */
+            line: string | null;
+            /** Mode */
+            mode: string;
+        };
+        /**
+         * SlotOptionResource
+         * @description An offered PT + bike option of a slot: its lowest- or its highest-priced one.
+         */
+        SlotOptionResource: {
+            /** Arc Id */
+            arc_id: string;
+            bike_leg_distance: components["schemas"]["OptionalNumberResource"];
+            bike_legs: components["schemas"]["OptionalNumberResource"];
+            bike_price: components["schemas"]["OptionalNumberResource"];
+            /** Destination Hub */
+            destination_hub: string;
+            /** Destination Name */
+            destination_name: string;
+            duration: components["schemas"]["OptionalNumberResource"];
+            /** Legs */
+            legs: components["schemas"]["SlotOptionLegResource"][];
+            options_at_price: components["schemas"]["OptionalNumberResource"];
+            /** Origin Hub */
+            origin_hub: string;
+            /** Origin Name */
+            origin_name: string;
+            trip_distance: components["schemas"]["OptionalNumberResource"];
+        };
+        /**
+         * SlotSummaryResource
+         * @description A slot's stored numbers for the current derivation and simulation rule.
+         */
+        SlotSummaryResource: {
+            /** Derivation Version */
+            derivation_version: number;
+            /**
+             * Floor Options
+             * @description The options offered at the slot's lowest price, with their distances.
+             */
+            floor_options: components["schemas"]["FloorOptionResource"][];
+            highest_option: components["schemas"]["SlotOptionResource"] | null;
+            lowest_option: components["schemas"]["SlotOptionResource"] | null;
+            /** Numbers */
+            numbers: {
+                [key: string]: components["schemas"]["OptionalNumberResource"];
+            };
+            /** Rule Id */
+            rule_id: string;
+            /** Rule Version */
+            rule_version: number;
+            /** Solver Status Name */
+            solver_status_name: string;
+        };
+        /**
+         * SlotTravellersResource
+         * @description Rule `baseline-per-pair v1`: the slot's travellers, each figure `slot_travellers(baseline,
+         *     level)` = the baseline times the level, rounded half up, at least 1.
+         */
+        SlotTravellersResource: {
+            /**
+             * Per Pair High
+             * @description A hub pair's travellers at the slot's level from the highest baseline of the instance version (`baseline.highest`).
+             */
+            per_pair_high: number;
+            /**
+             * Per Pair Low
+             * @description A hub pair's travellers at the slot's level from the lowest baseline of the instance version (`baseline.lowest`).
+             */
+            per_pair_low: number;
+            /**
+             * Total
+             * @description The sum of `slot_travellers` over the instance version's stored hub pair baselines; null until they are stored.
+             */
+            total: number | null;
         };
         /** StationList */
         StationList: {
@@ -2285,8 +3376,6 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            /** Period Id */
-            period_id: string;
             /**
              * Price Scheme
              * @enum {string}
@@ -2299,6 +3388,11 @@ export interface components {
             rule_version: number;
             /** Simulation Key */
             simulation_key: string;
+            /**
+             * Slot
+             * @description The slot's time, `HHMM`.
+             */
+            slot: string;
         };
         /**
          * SubjectType
@@ -2315,8 +3409,40 @@ export interface components {
             /** @description The traveller simulation rule of the worker with the latest live heartbeat; null when no worker is live. */
             simulation_rule: components["schemas"]["SimulationRuleResource"] | null;
         };
+        /** TripDayQuoteResponse */
+        TripDayQuoteResponse: {
+            /**
+             * Date
+             * @description The pricing version's date; null when it has none.
+             */
+            date: string | null;
+            destination_hub: components["schemas"]["QuotedHubResource"] | null;
+            /** @description Point A; null when not given. */
+            from_point: components["schemas"]["QuotedPointResource"] | null;
+            /** @description Set on `under_minimum_distance`. */
+            min_trip_distance_m: components["schemas"]["NumberResource"] | null;
+            origin_hub: components["schemas"]["QuotedHubResource"] | null;
+            /**
+             * Slots
+             * @description On `hub_pair`: every slot of the version in time order; empty otherwise.
+             */
+            slots: components["schemas"]["DaySlotQuoteResponse"][];
+            /**
+             * Status
+             * @description The first slot-independent status of `/trip-quotes` that applies, or `hub_pair` when both points match two hubs at or above the minimum trip distance.
+             * @enum {string}
+             */
+            status: "one_point" | "outside_zone" | "no_hub_here" | "same_hub" | "under_minimum_distance" | "hub_pair";
+            /** @description Point B; null when not given. */
+            to_point: components["schemas"]["QuotedPointResource"] | null;
+        };
         /** TripQuoteResponse */
         TripQuoteResponse: {
+            /**
+             * Date
+             * @description The pricing version's date; null when it has none.
+             */
+            date: string | null;
             destination_hub: components["schemas"]["QuotedHubResource"] | null;
             /** @description Point A; null when not given. */
             from_point: components["schemas"]["QuotedPointResource"] | null;
@@ -2333,6 +3459,26 @@ export interface components {
              */
             options: components["schemas"]["QuotedOptionResource"][];
             origin_hub: components["schemas"]["QuotedHubResource"] | null;
+            /**
+             * Slot
+             * @description The slot's time, `HHMM`.
+             */
+            slot: string;
+            /**
+             * Slot Defaulted
+             * @description True when no slot was asked and the first slot with a result was chosen.
+             */
+            slot_defaulted: boolean;
+            /**
+             * Slot Not Priced
+             * @description The `HHMM` asked when that slot has no result and the first slot with a result was chosen instead; null otherwise.
+             */
+            slot_not_priced: string | null;
+            /**
+             * Slot Resolved From Legacy
+             * @description True when the slot was asked by the period id or key of before days.
+             */
+            slot_resolved_from_legacy: boolean;
             /**
              * Status
              * @description The first that applies, in this order.
@@ -2596,7 +3742,7 @@ export interface operations {
             query: {
                 /** @description Two to four pricing version ids, separated by commas. */
                 pricing_versions: string;
-                /** @description The period's id; the versions' first period when absent. */
+                /** @description The time compared, as `HHMM`, read in every version: a version that has no slot at that time answers `slot_present: false`, one that does not price it `slot_state: not_priced`, and only the versions priced there enter the table and the differences. The legacy period id or `mon-08` reads `0830` in every version when one of them is priced as one period. Absent: the earliest priced slot time among the versions (`slot_defaulted`). */
                 period?: string | null;
             };
             header?: never;
@@ -2623,7 +3769,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description `different_instances`: the versions belong to different instance versions, or `no_result`: a version has no result */
+            /** @description `different_instances`: the versions belong to different instance versions, or `no_result`: a version has no priced slot */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2632,7 +3778,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description `version_count_out_of_range`: fewer than two or more than four versions, or the request is not valid */
+            /** @description `version_count_out_of_range`: fewer than two or more than four versions, `slot_unknown`: `period` is neither an `HHMM` nor the legacy key of a version priced as one period, or the request is not valid */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2890,12 +4036,67 @@ export interface operations {
             };
         };
     };
+    listServiceDates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceDatesResponse"];
+                };
+            };
+            /** @description No instance version has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The first failing check: `trip_planner_unavailable` (the trip planner is not ready), `dates_unavailable` (no graph manifest, no service window in it, or the data set's service dates not computed yet), `timetable_mismatch` (the graph is of another timetable) or `bike_feed_live` (the graph reads a live bike feed) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request is not valid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     listHubPairs: {
         parameters: {
-            query?: {
-                /** @description The id of a period of the version; the only period by default. */
-                period?: string | null;
-            };
+            query?: never;
             header?: never;
             path: {
                 version_id: string;
@@ -2913,7 +4114,7 @@ export interface operations {
                     "application/json": components["schemas"]["HubPairList"];
                 };
             };
-            /** @description `instance_version_not_found`, or `period_not_found` (the period is not one of the version's) */
+            /** @description `instance_version_not_found` */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3075,7 +4276,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The instance version is not built: `instance_not_built` */
+            /** @description The instance version is not built: `instance_not_built`; or the request sets a date and the dates offered cannot be read: `trip_planner_unavailable`, `dates_unavailable`, `timetable_mismatch` or `bike_feed_live`; nothing is stored */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3084,7 +4285,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The request is not valid, or `based_on` is not a version of this one */
+            /** @description The request is not valid (`validation_failed`), `based_on` is not a version of this one (`unknown_based_on`), or the day breaks a rule, the first in this order answering: `time_not_allowed` (`from`, then `to`, off the 15-min grid of 0000 to 2345), `every_not_allowed` (not 15, 30, 60 or 120), `to_not_after_from`, `slot_not_on_grid` (a level at a time off the grid), `level_not_allowed` (not 10 to 300 in steps of 10); then, when the request sets a date other than the stored one, the dates' 409 and `date_not_offered` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3392,7 +4593,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The version is saved: `version_sealed` */
+            /** @description The version is saved: `version_sealed`; or the request changes the date and the dates offered cannot be read: `trip_planner_unavailable`, `dates_unavailable`, `timetable_mismatch` or `bike_feed_live`; nothing is stored */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3401,7 +4602,65 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description A value is not a JSON number, a field is not a goal or the name, or the name is blank */
+            /** @description `validation_failed` (a value is not a JSON number, a field is not a goal, the name, the day or the levels, or the name is blank), or the day breaks a rule, the first in this order answering: `time_not_allowed` (`from`, then `to`, off the 15-min grid of 0000 to 2345), `every_not_allowed` (not 15, 30, 60 or 120), `to_not_after_from`, `slot_not_on_grid` (a level at a time off the grid), `level_not_allowed` (not 10 to 300 in steps of 10); then, when the request sets a date other than the stored one, the dates' 409 and `date_not_offered` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getPricingVersionDay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pricing_version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DayResource"];
+                };
+            };
+            /** @description No pricing version has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description `no_result`: the version is a draft, its day run is queued and has not started a slot, or it has no day run (every day run it had was cancelled while queued) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request is not valid */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3424,7 +4683,7 @@ export interface operations {
     listHubPairResults: {
         parameters: {
             query?: {
-                /** @description The period's id; the version's first period when absent. */
+                /** @description The slot, as `HHMM`; on a version priced as one period also its legacy period id or `mon-08`. Absent: the first slot with a result. A slot without a result: the first slot with one, named in `slot_not_priced`. */
                 period?: string | null;
             };
             header?: never;
@@ -3444,8 +4703,66 @@ export interface operations {
                     "application/json": components["schemas"]["HubPairResultList"];
                 };
             };
-            /** @description `pricing_version_not_found`, or `no_result`: the version's latest pricing run has not succeeded, or its solve, its summary or one of its two simulations is missing */
+            /** @description `pricing_version_not_found`, or `no_result`: no slot of the version has a result (its latest pricing run has not succeeded, or a slot's solve, summary or one of its two simulations is missing) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description `slot_unknown`: `period` names no slot of the version */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listHubPairSlotPrices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pricing_version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HubPairSlotPriceList"];
+                };
+            };
+            /** @description No pricing version has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description `no_result`: the version is a draft, its day run is queued and has not started a slot, or it has no day run (every day run it had was cancelled while queued) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3476,7 +4793,7 @@ export interface operations {
     listHubResults: {
         parameters: {
             query?: {
-                /** @description The period's id; the version's first period when absent. */
+                /** @description The slot, as `HHMM`; on a version priced as one period also its legacy period id or `mon-08`. Absent: the first slot with a result. A slot without a result: the first slot with one, named in `slot_not_priced`. */
                 period?: string | null;
             };
             header?: never;
@@ -3496,7 +4813,7 @@ export interface operations {
                     "application/json": components["schemas"]["HubResultList"];
                 };
             };
-            /** @description `pricing_version_not_found`, or `no_result`: the version's latest pricing run has not succeeded, or its solve, its summary or one of its two simulations is missing */
+            /** @description `pricing_version_not_found`, or `no_result`: no slot of the version has a result (its latest pricing run has not succeeded, or a slot's solve, summary or one of its two simulations is missing) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3505,7 +4822,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The request is not valid */
+            /** @description `slot_unknown`: `period` names no slot of the version */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3528,7 +4845,7 @@ export interface operations {
     getPricingResult: {
         parameters: {
             query?: {
-                /** @description The period's id; the version's first period when absent. */
+                /** @description The slot, as `HHMM`; on a version priced as one period also its legacy period id or `mon-08`. Absent: the first slot with a result. A slot without a result: the first slot with one, named in `slot_not_priced`. */
                 period?: string | null;
             };
             header?: never;
@@ -3548,7 +4865,7 @@ export interface operations {
                     "application/json": components["schemas"]["PricingResultResponse"];
                 };
             };
-            /** @description `pricing_version_not_found`, or `no_result`: the version's latest pricing run has not succeeded, or its solve, its summary or one of its two simulations is missing */
+            /** @description `pricing_version_not_found`, or `no_result`: no slot of the version has a result (its latest pricing run has not succeeded, or a slot's solve, summary or one of its two simulations is missing) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3557,7 +4874,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The request is not valid */
+            /** @description `slot_unknown`: `period` names no slot of the version */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3608,7 +4925,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description `rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its goal and value), `run_active` (`run_id` is the run) or `already_run` */
+            /** @description `rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its goal and value), `date_not_set` (the version's day has no date), `run_active` (`run_id` is the run), `already_run` (the version has a day run, or was priced as one period) or `bike_feed_live` (the trip planner the worker reports reads a live bike feed) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3726,7 +5043,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description `run_active` (`run_id` is the run), `no_result` (no succeeded pricing run) or `simulation_current` (both schemes already have a simulation with the current rule) */
+            /** @description `run_active` (`run_id` is the run), `no_result` (no slot of the version is priced) or `simulation_current` (every priced slot has both schemes simulated with the current rule) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3764,16 +5081,204 @@ export interface operations {
             };
         };
     };
+    listPricingVersionSlots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pricing_version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PricingVersionSlotList"];
+                };
+            };
+            /** @description No pricing version has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request is not valid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    runPricingVersionSlot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pricing_version_id: string;
+                slot: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The slot's run is queued (scope `slot`); the body is the run */
+            202: {
+                headers: {
+                    /** @description The run */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunResource"];
+                };
+            };
+            /** @description No pricing version has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The first in this order: `no_day_run` (a draft, or no ended day run), `date_not_served` (the day run failed: the trip planner does not serve its date), `run_active` (`run_id` is the run), `slot_priced`, `graph_changed` (the trip planner's graph is not the one the day run used, or none is known) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description `slot_unknown`: `slot` names no slot of the version */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description `component_unavailable`: the worker has not reported the trip planner (before `graph_changed`), or a component a pricing run needs is not available; `reasons` names each */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    runUnpricedSlots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pricing_version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run is queued (scope `slots`: the four steps of each slot not priced, in time order); the body is the run */
+            202: {
+                headers: {
+                    /** @description The run */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunResource"];
+                };
+            };
+            /** @description No pricing version has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The first in this order: `no_day_run` (a draft, or no ended day run), `date_not_served` (the day run failed: the trip planner does not serve its date), `run_active` (`run_id` is the run), `all_slots_priced`, `graph_changed` (the trip planner's graph is not the one the day run used, or none is known) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request is not valid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description `component_unavailable`: the worker has not reported the trip planner (before `graph_changed`), or a component a pricing run needs is not available; `reasons` names each */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     listRouteOptions: {
         parameters: {
             query: {
-                /** @description The instance version's id. */
-                instance_version: string;
+                /** @description The pricing version's id. */
+                pricing_version: string;
                 /** @description The origin hub's id. */
                 origin_hub: string;
                 /** @description The destination hub's id. */
                 destination_hub: string;
-                /** @description The period's key; checked against the version. */
+                /** @description The slot, as `HHMM` (or a legacy period id or `mon-08` on a version priced as one period); the first slot with a result when absent. */
                 period?: string | null;
             };
             header?: never;
@@ -3791,7 +5296,7 @@ export interface operations {
                     "application/json": components["schemas"]["RouteOptionList"];
                 };
             };
-            /** @description `instance_version_not_found`, or `hub_pair_not_found` */
+            /** @description `pricing_version_not_found`, `no_result` (no slot of the version has a result), or `hub_pair_not_found` */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3800,7 +5305,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description `unknown_period`, or the request is not valid */
+            /** @description `slot_unknown`, or the request is not valid */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4146,7 +5651,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description `no_result`: the version has no result, or does not price the period */
+            /** @description `no_result`: the version has no result, or not at the slot asked */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4155,7 +5660,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description The request is not valid */
+            /** @description `slot_unknown`: `slot` names no slot of the version, or `slot` is missing */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4209,7 +5714,7 @@ export interface operations {
             query: {
                 /** @description The pricing version's id. */
                 pricing_version: string;
-                /** @description The period's key; the version's only period when absent. */
+                /** @description The slot, as `HHMM` (or a legacy period id or `mon-08` on a version priced as one period); the first slot with a result when absent. */
                 period?: string | null;
                 /** @description Point A as `lat,lon`. */
                 from?: string | null;
@@ -4231,7 +5736,7 @@ export interface operations {
                     "application/json": components["schemas"]["TripQuoteResponse"];
                 };
             };
-            /** @description `pricing_version_not_found`, or `no_result`: the version has no finished result */
+            /** @description `pricing_version_not_found`, or `no_result`: no slot of the version has a result */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4240,7 +5745,61 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description `no_point`, `malformed_point`, `period_not_priced`, or the request is not valid */
+            /** @description `no_point`, `malformed_point`, `slot_unknown`, or the request is not valid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    quoteTripDay: {
+        parameters: {
+            query: {
+                /** @description The pricing version's id. */
+                pricing_version: string;
+                /** @description Point A as `lat,lon`. */
+                from?: string | null;
+                /** @description Point B as `lat,lon`. */
+                to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripDayQuoteResponse"];
+                };
+            };
+            /** @description `pricing_version_not_found`, or `no_result`: no slot of the version has a result */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description `no_point`, `malformed_point`, or the request is not valid */
             422: {
                 headers: {
                     [name: string]: unknown;

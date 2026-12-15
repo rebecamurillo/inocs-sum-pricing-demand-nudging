@@ -21,6 +21,12 @@ class TimetableReader(Protocol):
         """Raises InvalidTimetable when the validity, the time zone or the stops are missing."""
         ...
 
+    def service_dates(self, gtfs_zip: Path) -> frozenset[date]:
+        """The dates on which at least one service runs, from `calendar.txt` and
+        `calendar_dates.txt` (either may be absent). Raises InvalidTimetable when the zip or a
+        row cannot be read."""
+        ...
+
 
 class StreetExtract(Protocol):
     def bounds(self, osm_dir: Path) -> BoundingBox:
@@ -64,5 +70,9 @@ class DatasetFiles(Protocol):
     def relative(self, path: Path) -> str: ...
 
     def sha256(self, path: Path) -> str: ...
+
+    def read_json(self, path: Path) -> object:
+        """The file's JSON content; raises OSError when missing, ValueError when not JSON."""
+        ...
 
     def remove(self, dataset_id: str) -> None: ...

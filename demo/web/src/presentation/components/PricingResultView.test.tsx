@@ -6,19 +6,31 @@ import { describe, expect, it, vi } from 'vitest';
 import { fakeCityInstances, sampleMenu } from '../../application/ports/fake-city-instance-gateway';
 import {
   fakePricing,
+  sampleDayPricing,
+  sampleDaySlots,
   samplePricingResult,
   sampleSealedPricing,
   sampleShowcase,
 } from '../../application/ports/fake-pricing-gateway';
-import { fakeRunGateway, sampleStep } from '../../application/ports/fake-run-gateway';
+import {
+  fakeRunGateway,
+  sampleDaySimulationRun,
+  sampleStep,
+} from '../../application/ports/fake-run-gateway';
 import type { Gateways } from '../../application/ports/gateways';
 import type { PricingResult } from '../../domain/pricing-result';
+import type { PricingVersion } from '../../domain/pricing-version';
 import type { Run } from '../../domain/run';
 import type { SystemStatus, Verdict } from '../../domain/system-status';
 import type { LabRoute } from '../../domain/route';
 import { GatewaysProvider } from '../hooks/gateways';
-import { MapProvider } from '../map/MapContext';
+import { MapProvider, useMapPaneContext } from '../map/MapContext';
 import { PricingResultView } from './PricingResultView';
+
+/** The view's panel over the map (its "Map shows" and legend), as the map pane shows it. */
+function MapPanel() {
+  return <>{useMapPaneContext().panel}</>;
+}
 
 function nth<T>(list: readonly T[], at: number): T {
   const found = list[at];
@@ -26,7 +38,11 @@ function nth<T>(list: readonly T[], at: number): T {
   return found;
 }
 
-const version = sampleSealedPricing({ name: 'Incentive', state: 'result' });
+// A day of three slots, 08:30 to 10:30 every 1 h: the result shown is its 08:30.
+const version = sampleDayPricing({ name: 'Incentive', state: 'result' });
+const SCOPE =
+  /^Version A · Incentive · Geneva 3 km v1 · Mon 10 Mar 2025 · 08:30 · prices hold until 09:30 · demand 100% of the baseline, 10 to 70 travellers per hub pair$/;
+const EYEBROW = 'Results per time slot · pipeline step 6';
 
 function mount(
   options: {
@@ -39,10 +55,14 @@ function mount(
     /** Other versions stored with the open one. */
     extra?: readonly ReturnType<typeof sampleSealedPricing>[];
     onCompareOff?: () => void;
+    /** The link's `?period=`. */
+    period?: string | null;
+    /** The open version, Version A, in place of the three-slot day. */
+    version?: PricingVersion;
   } = {},
 ) {
   const fake = fakePricing(
-    [version, ...(options.extra ?? [])],
+    [options.version ?? version, ...(options.extra ?? [])],
     { 'geneva-3km.v1.A': options.result ?? samplePricingResult() },
     options.details,
   );
@@ -73,9 +93,11 @@ function mount(
             number={1}
             letter="A"
             advancedView={options.advancedView ?? false}
+            period={options.period ?? null}
             onNavigate={onNavigate}
             onCompareOff={options.onCompareOff}
           />
+          <MapPanel />
         </MapProvider>
       </GatewaysProvider>
     </QueryClientProvider>,
@@ -146,13 +168,33 @@ const withUnserved = (unserved: number): PricingResult => {
 };
 
 describe('PricingResultView', () => {
+  it('reads the result, the hub pairs and the hubs of the slot the link names', async () => {
+    const { fake } = mount({ period: '0830' });
+
+    await screen.findByText(SCOPE);
+
+    await vi.waitFor(() => {
+      expect(
+        new Set(fake.resultCalls().map((call) => `${call.kind}:${String(call.period)}`)),
+      ).toEqual(new Set(['result:0830', 'hub-pairs:0830', 'hubs:0830']));
+    });
+  });
+
+  it('leaves the slot to the API when the link names none', async () => {
+    const { fake } = mount();
+
+    await screen.findByText(SCOPE);
+
+    await vi.waitFor(() => {
+      expect(fake.resultCalls().map((call) => call.period)).toEqual([null, null, null]);
+    });
+  });
+
   it('reads top to bottom: brief, scope, simulation group, the model group, the goal tiles', async () => {
     mount();
 
-    expect(await screen.findByText('Result · pipeline step 6')).toBeVisible();
-    expect(
-      screen.getByText(/^Version A · Incentive · Geneva 3 km v1 · Monday 08:00–09:00$/),
-    ).toBeVisible();
+    expect(await screen.findByText(EYEBROW)).toBeVisible();
+    expect(screen.getByText(SCOPE)).toBeVisible();
     const simulation = screen.getByTestId('simulation-group');
     const model = screen.getByTestId('model-group');
     const goals = screen.getByRole('heading', { name: 'The three goals of this version' });
@@ -213,7 +255,7 @@ describe('PricingResultView', () => {
     const caption = (await screen.findByText(/^Each of the 72 240 travellers/)).closest('p');
 
     expect(caption?.textContent).toBe(
-      "Each of the 72 240 travellers of the period takes the option that scores best on half price, half travel time, while a bike and a dock remain at its stations. 1 240 did not get their first choice (no bike or dock); 2 115 with the flat price. Travellers left with no option: 0 · 0. A placeholder until the model's author defines the simulation. The pricing model prices a shared bike only together with a public transport trip: trips by shared bike alone are not part of these results.",
+      "Each of the 72 240 travellers of the slot takes the option that scores best on half price, half travel time, while a bike and a dock remain at its stations. 1 240 did not get their first choice (no bike or dock); 2 115 with the flat price. Travellers left with no option: 0 · 0. A placeholder until the model's author defines the simulation. The pricing model prices a shared bike only together with a public transport trip: trips by shared bike alone are not part of these results.",
     );
     expect(within(caption as HTMLElement).queryByRole('link')).not.toBeInTheDocument();
   });
@@ -258,14 +300,14 @@ describe('PricingResultView', () => {
     ).toBeVisible();
     expect(
       within(balance).getByText(
-        '22 of 118 stations empty or full at 09:00 · 26 with the flat price · 7 at 08:00',
+        '22 of 118 stations empty or full at the end of the 08:30 slot · 26 with the flat price',
       ),
     ).toBeVisible();
   });
 
   it('puts the blue tag over model numbers only, never over a simulated one', async () => {
     mount();
-    await screen.findByText('Result · pipeline step 6');
+    await screen.findByText(EYEBROW);
 
     const blue = screen.getAllByText("PRICING MODEL'S RESULT");
     // The model group's own tag, and the tags of the two tiles whose model line is the model's.
@@ -311,9 +353,9 @@ describe('PricingResultView', () => {
 
     expect(await screen.findByRole('status', { name: 'Loading' })).toBeVisible();
     expect(screen.queryByTestId('previous-render')).not.toBeInTheDocument();
-    expect(screen.queryByText('Result · pipeline step 6')).not.toBeInTheDocument();
+    expect(screen.queryByText(EYEBROW)).not.toBeInTheDocument();
     await answerRead();
-    expect(await screen.findByText('Result · pipeline step 6')).toBeVisible();
+    expect(await screen.findByText(EYEBROW)).toBeVisible();
     expect(screen.queryByTestId('previous-render')).not.toBeInTheDocument();
 
     await act(() => {
@@ -321,13 +363,13 @@ describe('PricingResultView', () => {
       return Promise.resolve();
     });
     const previous = await screen.findByTestId('previous-render');
-    expect(within(previous).getByText('Result · pipeline step 6')).toBeInTheDocument();
+    expect(within(previous).getByText(EYEBROW)).toBeInTheDocument();
     expect(screen.getByRole('status', { name: 'Loading' })).toBeVisible();
     await answerRead();
     await vi.waitFor(() => {
       expect(screen.queryByTestId('previous-render')).not.toBeInTheDocument();
     });
-    expect(screen.getByText('Result · pipeline step 6')).toBeVisible();
+    expect(screen.getByText(EYEBROW)).toBeVisible();
   });
 
   it('keeps the shown result when a re-read fails', async () => {
@@ -338,13 +380,13 @@ describe('PricingResultView', () => {
       result: (id) => (fail ? Promise.reject(new Error('network')) : fake.gateway.result(id)),
     };
     const { client } = mount({ gateway });
-    expect(await screen.findByText('Result · pipeline step 6')).toBeVisible();
+    expect(await screen.findByText(EYEBROW)).toBeVisible();
 
     fail = true;
     await act(async () => {
       await client.invalidateQueries({ queryKey: ['pricing-result'] });
     });
-    expect(screen.getByText('Result · pipeline step 6')).toBeVisible();
+    expect(screen.getByText(EYEBROW)).toBeVisible();
     expect(screen.queryByText(/^The result could not be read/)).not.toBeInTheDocument();
   });
 
@@ -441,6 +483,20 @@ describe('PricingResultView', () => {
       for (const name of groups) {
         expect(screen.getByRole('heading', { name })).toBeInTheDocument();
       }
+    });
+
+    it("the hub-pair link and the Advanced row read the result's hub_pairs_with_routes", async () => {
+      // The instance version counts 1 806 hub pairs with routes; the open slot's routes step 24.
+      mount({ advancedView: true, result: samplePricingResult({ hubPairsWithRoutes: 24 }) });
+
+      const link = await screen.findByRole('button', { name: /^Price and flow per hub pair \(/ });
+      expect(link).toHaveTextContent(
+        /Price and flow per hub pair \(24 hub pairs, 2 with a bike option offered\)$/,
+      );
+      const solver = screen.getByRole('heading', { name: 'Solver' }).closest('section');
+      if (solver === null) throw new Error('No Solver group.');
+      expect(await within(solver).findByText('24 · 4')).toBeVisible();
+      expect(screen.queryByText(/1 806/)).toBeNull();
     });
 
     it('counts the hub pairs and the offered bike options once the table is read', async () => {
@@ -566,6 +622,44 @@ describe('PricingResultView', () => {
       expect(within(box).queryByRole('button')).toBeNull();
     });
 
+    it('on a day version, replaces the action by the running line of its simulation run', async () => {
+      const day = fakePricing([sampleDayPricing({ name: 'Incentive', state: 'result' })], {
+        'geneva-3km.v1.A': olderResult(),
+      });
+      mount({ gateway: day.gateway, status: status(), runs: [sampleDaySimulationRun('running')] });
+
+      const box = await screen.findByTestId('older-rule');
+      const line = await within(box).findByRole('status');
+      expect(line).toHaveTextContent(/^● Traveller simulation · running for 1 min 30 s$/);
+      expect(within(box).queryByRole('button')).toBeNull();
+      expect(
+        within(box).getByText(
+          "Simulated with an older rule. These simulations used the placeholder rule v1; the Lab now simulates with v2. The pricing model's numbers do not change.",
+        ),
+      ).toBeVisible();
+    });
+
+    it('on a day version, says its queued simulation run is queued behind the run ahead', async () => {
+      const day = fakePricing([sampleDayPricing({ name: 'Incentive', state: 'result' })], {
+        'geneva-3km.v1.A': olderResult(),
+      });
+      const ahead: Run = {
+        ...simulationRun('running'),
+        id: 'run-pricing-B',
+        kind: 'pricing',
+        subject: { type: 'pricing_version', id: 'geneva-3km.v1.B' },
+      };
+      mount({
+        gateway: day.gateway,
+        status: status(),
+        runs: [ahead, { ...sampleDaySimulationRun('queued'), queuePosition: 1 }],
+      });
+
+      const box = await screen.findByTestId('older-rule');
+      expect(await within(box).findByText(/^Queued, 2nd in line:/)).toBeVisible();
+      expect(within(box).queryByRole('button')).toBeNull();
+    });
+
     it('turns the action off with the reason when the runner is not running', async () => {
       const off: Verdict = {
         allowed: false,
@@ -596,9 +690,10 @@ describe('PricingResultView', () => {
   });
 
   describe('actions', () => {
-    it('holds "Compare versions →" (primary), "Duplicate" and "Delete…", after the goals', async () => {
+    it('holds "← Results for full day", "Compare versions →" (primary), "Duplicate" and "Delete…", after the goals', async () => {
       mount();
       const compare = await screen.findByRole('button', { name: 'Compare versions →' });
+      const back = screen.getByRole('button', { name: '← Results for full day' });
       const duplicate = screen.getByRole('button', { name: 'Duplicate' });
       const remove = screen.getByRole('button', { name: 'Delete…' });
       const goals = screen.getByRole('heading', { name: 'The three goals of this version' });
@@ -607,17 +702,19 @@ describe('PricingResultView', () => {
       expect(bar).toBe(duplicate.parentElement);
       expect(bar).toBe(remove.parentElement);
       const buttons = within(bar).getAllByRole('button');
-      expect(buttons).toHaveLength(4);
-      expect(buttons[0]).toBe(compare);
-      expect(buttons[1]).toBe(screen.getByRole('button', { name: 'Open in the traveller view' }));
+      expect(buttons).toHaveLength(5);
+      expect(buttons[0]).toBe(back);
+      expect(buttons[1]).toBe(compare);
+      expect(buttons[2]).toBe(screen.getByRole('button', { name: 'Open in the traveller view' }));
       expect(compare.className).toMatch(/primary/);
+      expect(back.className).not.toMatch(/primary/);
       expect(duplicate.className).not.toMatch(/primary/);
       expect(
         goals.compareDocumentPosition(compare) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
     });
 
-    it('opens L-4 with the finished versions of the instance version, the open one included', async () => {
+    it('opens L-4 with the finished versions of the instance version, the open one included, at the slot shown', async () => {
       const { onNavigate } = mount({
         extra: ['B', 'C', 'D', 'E'].map((letter) =>
           sampleSealedPricing({ id: `geneva-3km.v1.${letter}`, letter, name: `Version ${letter}` }),
@@ -630,11 +727,11 @@ describe('PricingResultView', () => {
         kind: 'compare',
         instance: { instanceId: 'geneva-3km', version: 1 },
         letters: ['A', 'B', 'C', 'D'],
-        period: null,
+        period: '0830',
       });
     });
 
-    it('opens L-5 with this version', async () => {
+    it('opens L-5 with this version at the slot shown', async () => {
       const { onNavigate } = mount();
 
       await userEvent.click(
@@ -645,7 +742,20 @@ describe('PricingResultView', () => {
         kind: 'traveller',
         instance: { instanceId: 'geneva-3km', version: 1 },
         letter: 'A',
-        period: null,
+        period: '0830',
+      });
+    });
+
+    it('opens Results for full day of this version at the slot shown', async () => {
+      const { onNavigate } = mount({ result: samplePricingResult({ slot: '0930' }) });
+
+      await userEvent.click(await screen.findByRole('button', { name: '← Results for full day' }));
+
+      expect(onNavigate).toHaveBeenCalledWith({
+        kind: 'day',
+        instance: { instanceId: 'geneva-3km', version: 1 },
+        letter: 'A',
+        period: '0930',
       });
     });
 
@@ -774,7 +884,7 @@ describe('PricingResultView · the home page', () => {
 
     await vi.waitFor(() => {
       expect(fake.showcaseSet()).toEqual([
-        { pricingVersionId: 'geneva-3km.v1.A', periodId: samplePricingResult().periodId },
+        { pricingVersionId: 'geneva-3km.v1.A', slot: samplePricingResult().slot },
       ]);
     });
     const link = await screen.findByRole('link', { name: 'On the home page' });
@@ -814,5 +924,117 @@ describe('PricingResultView · the home page', () => {
       screen.getByText("Version A is the home page's result: choose another one first."),
     ).toBeVisible();
     expect(screen.queryByRole('group', { name: 'Delete' })).toBeNull();
+  });
+});
+
+describe('PricingResultView · the slot shown (S-4)', () => {
+  /** 13 slots, 06:00 to 18:00 every 1 h, at 100 %. */
+  const hourly = sampleDayPricing({
+    name: 'Incentive',
+    state: 'result',
+    day: { date: '2025-03-11', from: '0600', to: '1800', every: 60 },
+    slots: sampleDaySlots({ from: '0600', to: '1800', every: 60 }),
+  });
+  const at = (slot: string, overrides: Partial<PricingResult> = {}) =>
+    samplePricingResult({ slot, date: '2025-03-11', ...overrides });
+  const info = () => screen.queryAllByRole('note').map((item) => item.textContent);
+
+  it('titles the view with the version and the slot shown', async () => {
+    mount({ version: hourly, result: at('0800') });
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: 'Results per time slot · Version A at 08:00',
+      }),
+    ).toBeVisible();
+    expect(screen.getByText(EYEBROW)).toBeVisible();
+    expect(
+      screen.getByText(
+        "The pricing model's prices for this time slot, and the same travellers simulated twice: with these prices and with a flat bike price.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        'Version A · Incentive · Geneva 3 km v1 · Tue 11 Mar 2025 · 08:00 · prices hold until 09:00 · demand 100% of the baseline, 10 to 70 travellers per hub pair',
+      ),
+    ).toBeVisible();
+    expect(info()).toEqual([]);
+  });
+
+  it('names 14:00 and its next slot only, never 08:00 or 09:00', async () => {
+    const { onNavigate } = mount({ version: hourly, result: at('1400') });
+
+    const title = await screen.findByRole('heading', { level: 2, name: /^Results per time slot/ });
+    expect(title).toHaveTextContent('Results per time slot · Version A at 14:00');
+    expect(
+      screen.getByText(/· Tue 11 Mar 2025 · 14:00 · prices hold until 15:00 · demand 100%/),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        '22 of 118 stations empty or full at the end of the 14:00 slot · 26 with the flat price',
+      ),
+    ).toBeVisible();
+    expect(await screen.findByText(/^Bike rides starting at each hub, 14:00 slot/)).toBeVisible();
+    const brief = screen.getByText(/^The pricing model's prices for this time slot/);
+    const caption = screen.getByText(/^Each of the 72 240 travellers of the slot/);
+    expect(brief.textContent).not.toMatch(/\d\d:\d\d/);
+    expect(caption.textContent).not.toMatch(/08:00|09:00/);
+    expect(document.body.textContent).not.toMatch(/08:00|09:00/);
+
+    await userEvent.click(screen.getByRole('button', { name: '← Results for full day' }));
+    expect(onNavigate).toHaveBeenCalledWith({
+      kind: 'day',
+      instance: { instanceId: 'geneva-3km', version: 1 },
+      letter: 'A',
+      period: '1400',
+    });
+  });
+
+  it('reads the last slot as covering its departures only, with its info line', async () => {
+    mount({ version: hourly, result: at('1800') });
+
+    expect(
+      await screen.findByText(
+        'Version A · Incentive · Geneva 3 km v1 · Tue 11 Mar 2025 · 18:00 · departures at 18:00 only · demand 100% of the baseline, 10 to 70 travellers per hub pair',
+      ),
+    ).toBeVisible();
+    expect(info()).toEqual([
+      '18:00 is the last slot of the day: its prices cover departures at 18:00 only.',
+    ]);
+  });
+
+  it('says the link named no time slot when the API answered its default', async () => {
+    mount({ version: hourly, result: at('0700', { slotDefaulted: true }) });
+
+    await screen.findByRole('heading', { level: 2, name: /Version A at 07:00$/ });
+    expect(info()).toEqual([
+      'The link names no time slot: this is 07:00, the first priced slot of the version. Choose another in the bar above.',
+    ]);
+  });
+
+  it('says the slot the link named is not priced, and which slot is shown', async () => {
+    mount({ version: hourly, period: '0900', result: at('0600', { slotNotPriced: '0900' }) });
+
+    await screen.findByRole('heading', { level: 2, name: /Version A at 06:00$/ });
+    expect(info()).toEqual(['09:00 is not priced in this version: showing 06:00.']);
+  });
+
+  it('scopes a migrated version with its earlier one-period label and no last-slot text', async () => {
+    mount({
+      version: sampleSealedPricing({ name: 'Incentive', state: 'result' }),
+      result: samplePricingResult({ slot: '0830' }),
+    });
+
+    expect(
+      await screen.findByText(
+        'Version A · Incentive · Geneva 3 km v1 · Mon 10 Mar 2025 · Earlier one-period result · routes asked as arriving by 08:30 · travellers drawn by the package',
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Results per time slot · Version A at 08:30' }),
+    ).toBeVisible();
+    expect(info()).toEqual([]);
+    expect(document.body.textContent).not.toMatch(/departures at .* only/);
   });
 });

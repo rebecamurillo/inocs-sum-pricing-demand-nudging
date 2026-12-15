@@ -7,21 +7,24 @@ from pathlib import Path
 
 from pricing_demo.application.result_lookup import ResultLookup
 from pricing_demo.application.use_cases.compare_pricing_versions import ComparePricingVersions
+from pricing_demo.application.use_cases.get_day import GetDay
 from pricing_demo.application.use_cases.get_pricing_result import GetPricingResult
 from pricing_demo.application.use_cases.get_showcase import GetShowcase
 from pricing_demo.application.use_cases.list_hub_pair_results import ListHubPairResults
+from pricing_demo.application.use_cases.list_hub_pair_slot_prices import ListHubPairSlotPrices
 from pricing_demo.application.use_cases.list_hub_results import ListHubResults
 from pricing_demo.application.use_cases.list_place_names import ListPlaceNames
 from pricing_demo.application.use_cases.list_route_options import ListRouteOptions
 from pricing_demo.application.use_cases.mark_showcase import MarkShowcase
 from pricing_demo.application.use_cases.quote_trip import QuoteTrip
+from pricing_demo.application.use_cases.quote_trip_day import QuoteTripDay
 from pricing_demo.domain.traveller_simulation import BalancedScore, SimulationRule
 from pricing_demo.infrastructure.fakes.package_fingerprints import (
     FAKE_FINGERPRINT,
     InMemoryPackageFingerprints,
 )
 from pricing_demo.infrastructure.fakes.trip_reads import InMemoryTripReads
-from tests.support.pricing_runs import PERIOD, PricingRig
+from tests.support.pricing_runs import LEGACY_PERIOD, SLOT, PricingRig, slot_id_of
 from tests.support.runs import T0
 
 
@@ -47,20 +50,39 @@ class ResultRig(PricingRig):
             base.artifacts,
             self.fingerprints,
             base.status,
+            base.read_model,
+        )
+        # The day of a version, under the rule `current_rule` sets.
+        self.day = GetDay(
+            base.pricing, base.status, base.slot_summaries, base.runs, base.solves, base.builds
         )
         self.compare = ComparePricingVersions(
-            base.pricing, self.result, base.solves, base.instances
+            base.pricing, self.result, base.solves, base.instances, self.lookup, self.day
         )
         self.hub_pairs = ListHubPairResults(
             self.lookup, base.solves, base.artifacts, base.read_model
         )
         self.hubs = ListHubResults(self.lookup, base.artifacts, base.read_model)
+        self.hub_pair_slot_prices = ListHubPairSlotPrices(
+            base.pricing,
+            base.runs,
+            base.solves,
+            base.artifacts,
+            base.read_model,
+            base.pair_constants,
+        )
         self.trips = InMemoryTripReads(
-            base.instances, base.datasets, base.artifacts, base.read_model, base.route_failures
+            base.instances,
+            base.datasets,
+            base.artifacts,
+            base.read_model,
+            base.route_failures,
+            base.runs,
         )
         self.quote = QuoteTrip(self.lookup, base.pricing, base.solves, self.trips)
+        self.quote_day = QuoteTripDay(self.lookup, base.pricing, base.solves, self.trips)
         self.place_names = ListPlaceNames(base.instances, self.trips)
-        self.route_options = ListRouteOptions(base.instances, self.trips)
+        self.route_options = ListRouteOptions(self.lookup, self.trips)
         self.mark = MarkShowcase(self.lookup, base.showcase, base.clock)
         self.get_showcase = GetShowcase(
             base.showcase,
@@ -88,4 +110,4 @@ class ResultRig(PricingRig):
         )
 
 
-__all__ = ["PERIOD", "ResultRig"]
+__all__ = ["LEGACY_PERIOD", "SLOT", "ResultRig", "slot_id_of"]

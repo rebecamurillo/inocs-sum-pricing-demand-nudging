@@ -13,7 +13,7 @@ The rules that bind every change are in `AGENTS.md` (rules 3, 4 and 7).
 | Characterisation | what the unmodified package writes and the adapter depends on: the files and fields of the four steps, the routes step's log templates, retries, dropped pairs and sorted file against a local trip-planner stub, integer demand, the sign of `delta_ia`, the bike-leg count, the Geneva stop, station and hub counts; step 5 on a tiny committed instance under the size-limited licence of the PyPI `gurobipy` (test 5: pinned rows, identical rows on a second solve, a `PT+Bike` row only for an offered option, the four objective terms adding up to the objective), the twelve choice-model coefficients found in the installed solver (test 6), and the real `PricingSolver` passing the contract suite | `api/tests/characterisation/` | `make test-model`; the CI job `model` | the package's dependencies; no licence, trip planner or internet |
 | Integration | repositories, migrations and the worker's claim, lease and cancellation against a real PostgreSQL | `api/tests/integration/` | `make test-integration` | Docker |
 | End-to-end | a user's scenario through the browser, the API and the database | `e2e/tests/` | `make e2e` | Docker |
-| Live smoke | the real package, solver and trip planner answer; OpenTripPlanner answers a Monday (2025-03-10, arrive by 08:30) query with a transit leg, its graph was built from the latest data set's timetable, a 500 m instance builds steps 1 to 4 on the real adapters, the licence is `available`, and a 500 m instance solves end to end under a full licence | `api/tests/live/` | `make live-smoke` | licence, OpenTripPlanner |
+| Live smoke | the real package, solver and trip planner answer; OpenTripPlanner answers a Monday (2025-03-10, arrive by 08:30) query with a transit leg, its graph was built from the latest data set's timetable, it answers a rented-bike leg with the frozen feed, a 500 m instance builds steps 1 to 4 on the real adapters, the licence is `available`, and a 500 m instance solves end to end under a full licence | `api/tests/live/` | `make live-smoke` | licence, OpenTripPlanner |
 
 Most tests are unit tests: the domain and the use cases hold the behaviour and need no
 set-up. End-to-end tests are few and each covers one thing a user does.
@@ -110,9 +110,17 @@ e2e/
   Tests do not depend on each other's order.
 - **The test-control API** (`/api/test-control/…`) exists only when the API runs with the
   fake adapters. It resets stored data and sets what the fakes answer (a component
-  unavailable or, for the solver, limited; a run that fails at a named step, a build step or
-  `pricing_model` (`fail_at`; `hold_at` holds a build step, `pricing_model` or
-  `traveller_simulation`, until `POST /api/test-control/runs/{id}/release` or a cancellation;
+  unavailable or, for the solver and the trip planner, limited; a run that fails at a named step, a build step, a
+  slot's routes or travellers step or `pricing_model` (`fail_at {step, code, slot}`, `code` one
+  of the eleven step failure codes of `domain/failure_codes.py`: `trip_planner_unreachable`,
+  `no_public_transport`, `timetable_mismatch`, `instance_unbalanced`, `solver_size_limited`,
+  `solver_no_solution`, `simulation_check_failed`, `stage_error`, `killed`,
+  `baseline_missing`, `graph_changed`; in a day run a failed step fails its slot only, and the
+  run goes on with the next slot; `hold_at`
+  holds one of those steps or `traveller_simulation`, until
+  `POST /api/test-control/runs/{id}/release` or a cancellation; `fail_at.slot` and `hold_slot`
+  name the `HHMM` of the one slot whose step fails or is held, null acting on every slot and
+  being left out of the stored settings;
   the traveller simulation is never failed, and its hold is wired in the fake worker only,
   around the executor, so it also holds step 5b of a pricing run: a scenario sets it after the
   first run succeeded); the licence kind the fake
@@ -122,7 +130,24 @@ e2e/
   is at least 2, because a staged version 1 with other weights would replace the links of the
   version 1 simulations and leave them unlinked, and the worker records it on its next
   heartbeat, so a scenario waits for `/system-status` to show it); failed
-  route queries at named hub pairs). An
+  route queries at named hub pairs). `PUT /api/test-control/pricing-versions/{id}/origin` with
+  `{origin: "one_period"}` gives a sealed version whose day is one slot at its data set's routing
+  moment the origin the migration gives versions priced before days (204; 409
+  `not_one_period_shape` for any other version, 404 for an unknown id): `setOnePeriodOrigin` and
+  `seedOnePeriodVersion` of `e2e/support/pricing.ts` call it. A draft on the default day has no
+  date and cannot run (`date_not_set`), so `runPricingVersion` first gives a draft the one-slot
+  day `ONE_SLOT_DAY` (2025-03-10, `0830` to `0845` every 60), which runs as a one-slot day run,
+  and `seedOnePeriodVersion` creates its draft with it. `GET
+  /api/test-control/trip-planner-queries` lists, in the order recorded, the query each fake
+  routes step of a day run would send the trip planner (`{slot, date, time, arrive_by}`;
+  emptied by the reset). `PUT
+  /api/test-control/trip-planner-graph` with `{bike_feed: "frozen" | "live", timetable:
+  "matching" | "other"}` (an omitted field takes the first value) sets what the worker's fake
+  graph fingerprints report at their next report: a router config that reads a live bike feed
+  (the status then reads the trip planner `limited`), a timetable hash no data set has
+  (`setTripPlannerGraph`); the reset restores `frozen` and `matching` by leaving the key out. The fake data set (`POST /api/test-control/city-datasets`)
+  has every date from 2024-12-01 to 2025-12-31 as its service dates, and the fake manifest's
+  window is 2024-12-15 to 2025-12-13, so the dates route offers the window's dates only. An
   architecture test asserts it is not mounted with the real adapters. It is the only test
   seam: a scenario never stubs the network in the browser (it may hold an answer back with
   `page.route` and then `continue()` it, to look at a loading state).

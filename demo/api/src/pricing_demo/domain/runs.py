@@ -41,6 +41,16 @@ class StepState(StrEnum):
     CANCELLED = "cancelled"
 
 
+class RunScope(StrEnum):
+    """What a pricing or simulation run covers: the version's whole day, one slot of it, or
+    the slots of an ended day that are not priced, run again together one after the other
+    (`slots`, a pricing run only). A build has none."""
+
+    DAY = "day"
+    SLOT = "slot"
+    SLOTS = "slots"
+
+
 class SubjectType(StrEnum):
     INSTANCE_VERSION = "instance_version"
     PRICING_VERSION = "pricing_version"
@@ -93,7 +103,8 @@ class RunStep:
     position: int
     step: StepName
     state: StepState = StepState.PENDING
-    period: str | None = None
+    # The id of the slot the step works on (`{pricing version}.{HHMM}`); None for a build step.
+    slot: str | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
     counts: Mapping[str, Any] = field(default_factory=dict)
@@ -103,6 +114,9 @@ class RunStep:
     input_key: str | None = None
     peak_rss_bytes: int | None = None
     log_excerpt: str | None = None
+    # The step's own failure code (`failure_codes`, `interrupted`, `run_cancelled`); None but
+    # on a failed step, and on a step failed before the column existed.
+    failure_code: str | None = None
 
 
 @dataclass(frozen=True)
@@ -122,6 +136,13 @@ class Run:
     failure: RunFailure | None = None
     failure_pct: float | None = None
     steps: tuple[RunStep, ...] = ()
+    # `day`, `slot` or `slots` for a pricing or simulation run, None for a build; the slot's
+    # id when the scope is `slot` (a run of scope `slots` names its slots by its steps).
+    scope: RunScope | None = None
+    slot: str | None = None
+    # The hash of the trip planner's graph manifest the run recorded when a worker first
+    # claimed it; its slot steps fail `graph_changed` when the graph is another.
+    graph_manifest_sha256: str | None = None
 
 
 ALLOWED_RUN_TRANSITIONS = frozenset(
@@ -146,6 +167,23 @@ ALLOWED_STEP_TRANSITIONS = frozenset(
 )
 
 FINISHED_STATES = frozenset({RunState.SUCCEEDED, RunState.FAILED, RunState.CANCELLED})
+
+
+def was_claimed(run: Run) -> bool:
+    """True once a worker has claimed the run: it started, or the restart rule queued it again
+    (which clears `started_at` and raises `attempt`)."""
+    return run.started_at is not None or run.attempt > 1
+
+
+def is_scoped_pricing(run: Run) -> bool:
+    """A pricing run with a scope: a failed step fails its slot, not the run."""
+    return run.kind is RunKind.PRICING and run.scope is not None
+
+
+def is_scoped_run(run: Run) -> bool:
+    """A run with a scope: a failed step fails its slot, not the run. Every pricing and
+    simulation run has a scope (story h2-1); a build run has none."""
+    return run.scope is not None
 
 
 def ensure_run_transition(origin: RunState, target: RunState) -> None:
@@ -271,3 +309,25 @@ def queue_positions(runs: Iterable[Run]) -> dict[str, int]:
         key=lambda run: (run.queued_at, run.id),
     )
     return {run.id: rank for rank, run in enumerate(queued, start=1)}
+
+
+def routes_step_position(run: Run, routing_time: str | None) -> int | None:
+    """The position of the step of `run` that produced a routes artefact asked at
+    `routing_time` (`HH:MM`, the artefact's `inputs["routing_moment"]["time"]`).
+
+    A build has one routes step, number 3, whatever the time. Another run has one routes step
+    per slot: the one whose slot time (`HHMM` of its slot id) is the routing time without its
+    colon. None when the time is unknown or no step matches."""
+    if run.kind is RunKind.BUILD:
+        return STEP_NUMBERS[StepName.ROUTES]
+    if routing_time is None:
+        return None
+    wanted = routing_time.replace(":", "")
+    for item in run.steps:
+        if (
+            item.step is StepName.ROUTES
+            and item.slot is not None
+            and item.slot.rsplit(".", 1)[-1] == wanted
+        ):
+            return item.position
+    return None

@@ -26,10 +26,13 @@ from pricing_demo.application.use_cases.build_instance_version import BuildInsta
 from pricing_demo.application.use_cases.list_pricing_version_simulations import (
     ListPricingVersionSimulations,
 )
+from pricing_demo.application.use_cases.record_pair_constants import RecordPairConstants
 from pricing_demo.application.use_cases.run_build_step import BuildStepExecutor
+from pricing_demo.application.use_cases.run_pricing_slot import RunPricingSlot
 from pricing_demo.application.use_cases.run_pricing_version import RunPricingVersion
+from pricing_demo.application.use_cases.run_unpriced_slots import RunUnpricedSlots
 from pricing_demo.application.use_cases.simulate_pricing_version import SimulatePricingVersion
-from pricing_demo.domain.build_plan import STEP_OUTPUTS
+from pricing_demo.domain.build_plan import BUILD_STEPS, STEP_OUTPUTS
 from pricing_demo.domain.city_datasets import CityDataset
 from pricing_demo.domain.city_instances import (
     CityInstance,
@@ -44,19 +47,24 @@ from pricing_demo.infrastructure.artifact_store.local import LocalArtifactStore
 from pricing_demo.infrastructure.fakes.artifacts import InMemoryArtifacts
 from pricing_demo.infrastructure.fakes.build_sources import InMemoryBuildSources
 from pricing_demo.infrastructure.fakes.builds import InMemoryBuilds
+from pricing_demo.infrastructure.fakes.candidate_pairs import FakeCandidatePairs
 from pricing_demo.infrastructure.fakes.city_datasets import InMemoryCityDatasets, fake_city_dataset
 from pricing_demo.infrastructure.fakes.city_instances import InMemoryCityInstances
 from pricing_demo.infrastructure.fakes.city_preparation import FakeCityPreparation
 from pricing_demo.infrastructure.fakes.clock import FixedClock
+from pricing_demo.infrastructure.fakes.component_reports import InMemoryComponentReports
 from pricing_demo.infrastructure.fakes.fake_settings import InMemoryFakeSettings
 from pricing_demo.infrastructure.fakes.feed_shapes import FakeFeedShapes
+from pricing_demo.infrastructure.fakes.graph_fingerprints import FAKE_GRAPH_MANIFEST
 from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPRINT
+from pricing_demo.infrastructure.fakes.pair_constants import InMemoryPairConstants
 from pricing_demo.infrastructure.fakes.pricing_versions import FakePricingVersions
 from pricing_demo.infrastructure.fakes.read_model import InMemoryReadModel
 from pricing_demo.infrastructure.fakes.route_failures import InMemoryRouteFailures
 from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
 from pricing_demo.infrastructure.fakes.showcase import InMemoryShowcase
 from pricing_demo.infrastructure.fakes.simulations import InMemorySimulations
+from pricing_demo.infrastructure.fakes.slot_summaries import InMemorySlotSummaries
 from pricing_demo.infrastructure.fakes.solves import InMemorySolves
 from pricing_demo.infrastructure.fakes.waiter import FakeWaiter
 from pricing_demo.infrastructure.persistence.artifacts import PostgresArtifacts
@@ -131,15 +139,26 @@ class MemoryBuilds:
         self.built = BuiltCounts(self.artifacts, self.read_model, self.route_failures)
         self.runs = InMemoryRunRepository()
         self.solves = InMemorySolves(self.artifacts)
-        self.simulations = InMemorySimulations()
+        # The slot summaries a step 5b writes with its links, and a deleted version removes.
+        self.slot_summaries = InMemorySlotSummaries()
+        self.simulations = InMemorySimulations(summaries=self.slot_summaries)
         self.showcase = InMemoryShowcase()
         self.pricing = FakePricingVersions(
-            self.runs, solves=self.solves, simulations=self.simulations, showcase=self.showcase
+            self.runs,
+            solves=self.solves,
+            simulations=self.simulations,
+            showcase=self.showcase,
+            summaries=self.slot_summaries,
         )
         self.builds = InMemoryBuilds(
             self.runs, self.instances, self.artifacts, self.route_failures, self.pricing
         )
         self.sources = InMemoryBuildSources(fingerprint, MANIFEST if manifest else None)
+        # The manifest the worker reports, which `RunPricingVersion` reads for its bike feed
+        # check: the fake trip planner's, which reads the frozen feed.
+        self.reported = InMemoryBuildSources(fingerprint, dict(FAKE_GRAPH_MANIFEST))
+        # The per-pair constants a build records at its end and the slot executor reads.
+        self.pair_constants = InMemoryPairConstants()
         self.status = Status()
         self.ids = SequentialIds()
         self.waiter = FakeWaiter(self.clock)
@@ -149,7 +168,17 @@ class MemoryBuilds:
         self.build = BuildInstanceVersion(
             self.instances, self.datasets, self.builds, self.planning, self.ids, self.clock
         )
-        self.run_pricing = RunPricingVersion(self.pricing, self.status, self.ids, self.clock)
+        self.run_pricing = RunPricingVersion(
+            self.pricing, self.status, self.ids, self.clock, self.reported
+        )
+        # The components the worker reported, which `RunPricingSlot` reads for the trip planner.
+        self.reports = InMemoryComponentReports()
+        self.run_pricing_slot = RunPricingSlot(
+            self.pricing, self.sources, self.reports, self.status, self.ids, self.clock
+        )
+        self.run_unpriced_slots = RunUnpricedSlots(
+            self.pricing, self.sources, self.reports, self.status, self.ids, self.clock
+        )
         self.simulate = SimulatePricingVersion(
             self.pricing, self.simulations, self.status, self.ids, self.clock
         )
@@ -191,11 +220,22 @@ class MemoryBuilds:
             ingestion or CountsOnlyIngestion(self.read_model),  # type: ignore[arg-type]
             self.read_model,
             self.route_failures,
+            self.pricing,
+            self.pair_constants,
         )
+
+    def record_pair_constants(self, version_id: str) -> None:
+        """What the worker does at a build's end (story h1-2): the constants of the fake hub
+        pairs, the pairs the fake routes step routes."""
+        RecordPairConstants(
+            self.instances, self.artifacts, FakeCandidatePairs(), self.pair_constants
+        ).execute(version_id)
 
     def ingestion(self, files: ArtifactFiles) -> StepIngestion:
         """The real ingestion, reading the files `files` serves."""
-        return StepIngestion(files, self.read_model, self.route_failures, self.feed_shapes)
+        return StepIngestion(
+            files, self.read_model, self.route_failures, self.feed_shapes, self.runs
+        )
 
 
 def postgres_planning(
@@ -214,20 +254,22 @@ def postgres_planning(
 def build_fake_city(
     rig: MemoryBuilds, folder: Path, route_failures: Sequence[Mapping[str, str]] = ()
 ) -> str:
-    """Queue the build of the rig's draft and run its four steps with the fake preparation, the
-    real ingestion and a local artefact store; returns the run id."""
+    """Queue the build of the rig's draft and run its two steps, area and hubs, with the fake
+    preparation, the real ingestion and a local artefact store; returns the run id.
+    `route_failures` is set in the fake's settings, where no step of a build reads it."""
     settings = InMemoryFakeSettings()
     settings.set_pricing_model({"route_failures": list(route_failures)})
     files = LocalArtifactStore(folder)
     executor = rig.executor(FakeCityPreparation(settings, rig.waiter), files, rig.ingestion(files))
     run = rig.build.execute(f"{SLUG}.v1")
-    for step in STEP_OUTPUTS:
+    for step in BUILD_STEPS:
         stored = rig.runs.get(run.id)
         assert stored is not None
         item = next(candidate for candidate in stored.steps if candidate.step is step)
         if not executor.keep(stored, item):
             outcome = executor.execute(stored, item, threading.Event())
             assert outcome.failure_code is None, outcome.failure_reason
+    rig.record_pair_constants(f"{SLUG}.v1")
     return run.id
 
 

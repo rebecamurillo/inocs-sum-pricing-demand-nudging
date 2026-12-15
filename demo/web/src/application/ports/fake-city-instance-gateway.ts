@@ -6,6 +6,7 @@ import {
   type InstanceVersion,
   type ParameterName,
   type RoutesSummary,
+  type ServiceDates,
 } from '../../domain/city-instance';
 import type { CityInstanceGateway } from './city-instance-gateway';
 
@@ -40,17 +41,6 @@ export const sampleVersion: InstanceVersion = {
     maxParkTimeMin: 5,
     seed: 42,
   },
-  periods: [
-    {
-      id: 'geneva-3km.v1.mon-08',
-      label: 'Monday 08:00–09:00',
-      startTime: '08:00:00',
-      routingDate: '2025-03-10',
-      routingTime: '08:30:00',
-      arriveBy: true,
-      provisional: true,
-    },
-  ],
   counts: { stops: 1412, bikeStations: 118, hubs: 64, hubPairsWithRoutes: 1806, travellers: 72240 },
   routes: {
     queries: 3960,
@@ -61,13 +51,15 @@ export const sampleVersion: InstanceVersion = {
     retries: 3,
     runId: 'run-1',
   },
+  baseline: { lowest: 10, highest: 70, total: 72240 },
+  lastSlotDurationS: null,
 };
 
-/** The four steps of a plan, `kept` or `rebuilt` each; the sample has no measured duration. */
+/** The two steps of a plan, `area` and `hubs`, `kept` or `rebuilt` each; no measured duration. */
 export function samplePlan(
-  actions: readonly ('kept' | 'rebuilt')[] = ['kept', 'rebuilt', 'rebuilt', 'rebuilt'],
+  actions: readonly ('kept' | 'rebuilt')[] = ['kept', 'rebuilt'],
 ): BuildPlan {
-  const names = ['area', 'hubs', 'routes', 'travellers_and_bikes'] as const;
+  const names = ['area', 'hubs'] as const;
   return {
     steps: actions.map((action, at) => ({
       step: names[at] ?? 'area',
@@ -154,6 +146,13 @@ export const sampleDataset: DatasetInfo = {
   timetableValidFrom: '2024-12-15',
   timetableValidTo: '2025-12-13',
   bikeStationsFetchedAt: '2026-11-10T09:30:00Z',
+  routingDate: '2025-03-10',
+};
+
+/** The dates the sample's trip planner offers: a few days of its window, the sample draft's among them. */
+export const sampleServiceDates: ServiceDates = {
+  dates: ['2025-03-10', '2025-03-11', '2025-03-12', '2025-03-15'],
+  window: { start: '2024-12-15', end: '2025-12-13' },
 };
 
 export const sampleMenu: InstanceMenuEntry[] = [
@@ -202,6 +201,7 @@ export function fakeCityInstances(
         id === sampleVersion.id ? sampleVersion : id === sampleDraft.id ? sampleDraft : null,
       ),
     dataset: () => Promise.resolve(sampleDataset),
+    dates: () => Promise.resolve(sampleServiceDates),
     stations: () =>
       Promise.resolve([
         { id: 'p1', kind: 'pt', lat: 46.21, lon: 6.14 },

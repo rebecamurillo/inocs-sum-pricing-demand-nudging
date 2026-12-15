@@ -13,13 +13,14 @@ from pricing_demo.domain.city_instances import (
 
 
 class CityInstances(Protocol):
-    """City instances, their versions and their periods."""
+    """City instances and their versions."""
 
     def create(
         self, instance: CityInstance, draft: InstanceVersion, period: InstancePeriod
     ) -> None:
-        """Store the three together. Raises `CityInstanceNameTaken` when the id or the name is
-        used."""
+        """Store the instance and its draft together. Raises `CityInstanceNameTaken` when the id
+        or the name is used. `period` is ignored: an instance version's routing moment is its
+        data set's (`first_period`), no longer stored."""
         ...
 
     def get_instance(self, instance_id: str) -> CityInstance | None: ...
@@ -33,13 +34,11 @@ class CityInstances(Protocol):
         period_for: Callable[[str], InstancePeriod],
     ) -> InstanceVersion:
         """Take `next_number` of the instance and increment it in one transaction, and store
-        the draft and its period `period_for(version id)`. Raises `CityInstanceNotFound` and
-        `DraftExists`."""
+        the draft. Raises `CityInstanceNotFound` and `DraftExists`. `period_for` is ignored:
+        an instance version's routing moment is its data set's, no longer stored."""
         ...
 
     def get_version(self, version_id: str) -> InstanceVersion | None: ...
-
-    def periods_of(self, version_id: str) -> Sequence[InstancePeriod]: ...
 
     def update_draft_parameters(
         self, version_id: str, changes: Mapping[str, Number]

@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Literal, Protocol
 
 from pricing_demo.domain.derived_result import SimulationSummary
+from pricing_demo.domain.slot_summary import SlotSummary
 from pricing_demo.domain.solve_verification import SimulationRows
 from pricing_demo.domain.traveller_simulation import SimulationOutputs, SimulationRule
 
@@ -16,7 +17,6 @@ class StoredSimulation:
 
     key: str
     instance_key: str
-    period_id: str
     outputs: SimulationOutputs
     scheme_kind: Literal["model_prices", "flat"]
     solve_key: str | None
@@ -33,10 +33,10 @@ class StoredSimulation:
 
 @dataclass(frozen=True)
 class SimulationLink:
-    """A pricing version's simulation of one period under one scheme and rule."""
+    """A pricing version's simulation of one slot under one scheme and rule."""
 
     pricing_version_id: str
-    period_id: str
+    slot_id: str
     price_scheme: str
     rule_id: str
     rule_version: int
@@ -49,7 +49,7 @@ class LinkedSimulation:
     """A link with the parameters of the rule its simulation ran under."""
 
     pricing_version_id: str
-    period_id: str
+    slot_id: str
     price_scheme: str
     rule_id: str
     rule_version: int
@@ -77,14 +77,22 @@ class StoredSimulationRows:
 class Simulations(Protocol):
     def is_stored(self, key: str) -> bool: ...
 
-    def store(self, new: Sequence[StoredSimulation], links: Sequence[SimulationLink]) -> None:
+    def store(
+        self,
+        new: Sequence[StoredSimulation],
+        links: Sequence[SimulationLink],
+        *,
+        summary: SlotSummary | None = None,
+    ) -> None:
         """In one transaction: each simulation with its child rows (one stored under the key
-        already is left as it is), then the links (a link of the same version, period, scheme,
-        rule id and rule version is replaced). Nothing is stored when any part fails."""
+        already is left as it is), then the links (a link of the same version, slot, scheme,
+        rule id and rule version is replaced), then the slot summary when given (insert on
+        conflict do nothing: a row of the same key is left as it is). Nothing is stored when
+        any part fails."""
         ...
 
     def links_of(self, pricing_version_id: str) -> list[SimulationLink]:
-        """The version's links, ordered by period, scheme, rule id and rule version."""
+        """The version's links, ordered by slot, scheme, rule id and rule version."""
         ...
 
     def linked_of(self, pricing_version_id: str) -> list[LinkedSimulation]:

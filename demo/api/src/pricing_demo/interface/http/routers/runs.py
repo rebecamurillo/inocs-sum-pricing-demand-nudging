@@ -98,8 +98,8 @@ def build_runs_router(
     def read_route_failures(run_id: str) -> RouteFailureList:
         return RouteFailureList(
             items=[
-                RouteFailureResource.from_domain(failure, period)
-                for failure, period in list_route_failures.execute(run_id)
+                RouteFailureResource.from_domain(failure, slot_id)
+                for failure, slot_id in list_route_failures.execute(run_id)
             ]
         )
 

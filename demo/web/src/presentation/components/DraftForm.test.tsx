@@ -202,7 +202,7 @@ describe('DraftForm · the edit form', () => {
     expect(input('Travellers per hub pair, lowest')).toHaveValue('10');
     expect(input('Travellers per hub pair, highest')).toHaveValue('70');
     // The package keeps a share of docks: the form writes it in percent.
-    expect(input('Bikes at 08:00, highest')).toHaveValue('100');
+    expect(input('Bikes at the stations, highest')).toHaveValue('100');
     expect(screen.getAllByText('% of docks')).toHaveLength(2);
     expect(input('Random seed')).toHaveValue('42');
     expect(button('Save and build')).toBeInTheDocument();
@@ -229,7 +229,7 @@ describe('DraftForm · the edit form', () => {
     ).toBeInTheDocument();
   });
 
-  it('lists every rule with its mark, the routing date on the Periods line', async () => {
+  it('lists every rule with its mark, the routing date at the end of step 3 Routes', async () => {
     mount();
     await ready();
 
@@ -252,7 +252,7 @@ describe('DraftForm · the edit form', () => {
       ...sampleDraft,
       parameters: { ...sampleDraft.parameters, clusteringThresholdM: 400 },
       changes: [{ parameter: 'clustering_threshold_m' as const, before: 500, after: 400 }],
-      buildPlan: samplePlan(['kept', 'rebuilt', 'rebuilt', 'rebuilt']),
+      buildPlan: samplePlan(['kept', 'rebuilt']),
     };
     mount(changed);
     await ready();
@@ -261,7 +261,7 @@ describe('DraftForm · the edit form', () => {
     expect(within(grouping).getByText('500 m').tagName).toBe('S');
     expect(
       screen.getByText(
-        'Saving creates Geneva 3 km v2. v1 and its 3 pricing versions stay as they are. Will rebuild: 2 Hubs, 3 Routes, 4 Travellers and bikes; step 1 is kept.',
+        'Saving creates Geneva 3 km v2. v1 and its 3 pricing versions stay as they are. Will rebuild: 2 Hubs; step 1 is kept.',
       ),
     ).toBeInTheDocument();
     const table = screen.getByRole('table');
@@ -288,8 +288,6 @@ describe('DraftForm · the edit form', () => {
             { kind: 'trip_planner_graph', parameters: [] },
           ],
         },
-        { ...planStep(2), lastDurationS: 180 },
-        { ...planStep(3), lastDurationS: 180 },
       ],
       verdict: { allowed: true, reasons: [] },
     };
@@ -297,9 +295,7 @@ describe('DraftForm · the edit form', () => {
     await ready();
 
     expect(
-      screen.getByText(
-        /Will rebuild: 1 Area, 2 Hubs, 3 Routes, 4 Travellers and bikes\. Last build of this size: about 9 min\.$/,
-      ),
+      screen.getByText(/Will rebuild: 1 Area, 2 Hubs\. Last build of this size: about 3 min\.$/),
     ).toBeInTheDocument();
     expect(
       screen.getByText("The pricing model's package changed since v1: every step is rebuilt."),
@@ -446,8 +442,8 @@ describe('DraftForm · autosave', () => {
 
     await user.clear(input('Radius'));
     await user.type(input('Radius'), '3.5');
-    await user.clear(input('Bikes at 08:00, highest'));
-    await user.type(input('Bikes at 08:00, highest'), '80');
+    await user.clear(input('Bikes at the stations, highest'));
+    await user.type(input('Bikes at the stations, highest'), '80');
     await act(async () => {
       await vi.advanceTimersByTimeAsync(500);
     });

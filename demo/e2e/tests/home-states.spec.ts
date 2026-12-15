@@ -93,7 +93,7 @@ test.describe('Home states', () => {
     const second = await createPricingVersion(request, version, { name: 'Second' });
     const firstResult = await runToResult(request, first.id);
     await runToResult(request, second.id);
-    await putShowcase(request, first.id, firstResult.period_id);
+    await putShowcase(request, first.id, firstResult.slot);
     const main = page.getByRole('main');
     const action = main.getByRole('button', { name: 'Use on the home page' });
     const onHome = main.getByRole('link', { name: 'On the home page' });

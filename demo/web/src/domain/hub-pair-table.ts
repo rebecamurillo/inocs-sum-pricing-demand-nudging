@@ -26,8 +26,8 @@ export const COLUMN_HEADINGS: Readonly<Record<SortColumn, string>> = {
   ptBike: 'PT + bike',
 };
 export type SortDirection = 'asc' | 'desc';
-export interface SortState {
-  readonly column: SortColumn;
+export interface SortState<C extends string = SortColumn> {
+  readonly column: C;
   readonly direction: SortDirection;
 }
 
@@ -40,13 +40,16 @@ export function HUB_PAIRS_LINK(counts: HubPairCounts): string {
   return `Price and flow per hub pair (${groupThousands(counts.pairs)} hub pairs, ${groupThousands(counts.withBikeOption)} with a bike option offered)`;
 }
 
-/** {n}: the hub pairs with routes (as L-1 counts them); {m}: the rows with an offered bike option. */
+/**
+ * {n}: the open slot's hub pairs with routes (the result's own count; the rows listed when the slot
+ * has none); {m}: the rows with an offered bike option.
+ */
 export function hubPairCounts(
   results: readonly HubPairResult[],
-  hubPairsWithRoutes: number,
+  hubPairsWithRoutes: number | null,
 ): HubPairCounts {
   return {
-    pairs: hubPairsWithRoutes,
+    pairs: hubPairsWithRoutes ?? results.length,
     withBikeOption: results.filter((item) => item.minBikePrice !== null).length,
   };
 }
@@ -122,17 +125,16 @@ export function hubPairRow(
 }
 
 /** Ascending, then descending; rows without a value last both ways; ties keep their order. */
-export function sortRows(
-  rows: readonly HubPairRow[],
-  column: SortColumn,
-  direction: SortDirection,
-): HubPairRow[] {
+export function sortRows<
+  C extends string,
+  R extends { readonly sortValues: Readonly<Record<C, number | string | null>> },
+>(rows: readonly R[], column: C, direction: SortDirection): R[] {
   const sign = direction === 'asc' ? 1 : -1;
   return rows
     .map((row, at) => ({ row, at }))
     .sort((a, b) => {
-      const left = a.row.sortValues[column];
-      const right = b.row.sortValues[column];
+      const left: number | string | null = a.row.sortValues[column];
+      const right: number | string | null = b.row.sortValues[column];
       if (left === null || right === null) {
         if (left === right) return a.at - b.at;
         return left === null ? 1 : -1;
@@ -146,7 +148,7 @@ export function sortRows(
     .map((item) => item.row);
 }
 
-export function nextSort(current: SortState | null, column: SortColumn): SortState {
+export function nextSort<C extends string>(current: SortState<C> | null, column: C): SortState<C> {
   if (current !== null && current.column === column) {
     return { column, direction: current.direction === 'asc' ? 'desc' : 'asc' };
   }
@@ -200,13 +202,8 @@ export function measureValue(hub: HubResult, measure: MapMeasure): number | null
   return hub.meanBikePrice === null ? null : hub.meanBikePrice.value;
 }
 
-export function mapLegend(measure: MapMeasure, periodSpanText: string): string {
+/** The legend of the map and the caption of the hub pairs: `slotSpanText` is "08:30 slot". */
+export function mapLegend(measure: MapMeasure, slotSpanText: string): string {
   const label = MAP_MEASURES.find((item) => item.key === measure)?.label ?? '';
-  return `${label}, ${periodSpanText} · One disc per hub; a bike ride is one bike leg. Computed from the model's flows.`;
-}
-
-/** "Monday 08:00–09:00" → "08:00–09:00": the part after the day. */
-export function periodSpan(periodLabel: string): string {
-  const found = /\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}/.exec(periodLabel);
-  return found === null ? periodLabel : found[0];
+  return `${label}, ${slotSpanText} · One disc per hub; a bike ride is one bike leg. Computed from the model's flows.`;
 }

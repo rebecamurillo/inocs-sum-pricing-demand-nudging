@@ -7,9 +7,16 @@ import { periodTravellers, sumModes, type PricingResult } from '../../domain/pri
 import { initialLetters } from '../../domain/comparison';
 import { COMPARE_VERSIONS } from '../../domain/comparison-text';
 import { pricingVersionId, type PricingVersion } from '../../domain/pricing-version';
-import { compareRoute, serialiseRoute, travellerRoute, type LabRoute } from '../../domain/route';
+import {
+  compareRoute,
+  dayRoute,
+  serialiseRoute,
+  travellerRoute,
+  type LabRoute,
+} from '../../domain/route';
 import { OPEN_IN_TRAVELLER_VIEW } from '../../domain/traveller';
 import {
+  BACK_TO_FULL_DAY,
   GOALS_TITLE,
   MODEL_SPLIT_TITLE,
   NO_STORED_RESULT,
@@ -24,8 +31,13 @@ import {
   flatBarLabel,
   goalTiles,
   insightTitle,
+  lastSlotLine,
   modelBarLabel,
+  noSlotLine,
+  notPricedLine,
+  resultTitle,
   scopeLine,
+  scopeSlotOf,
   versionBarLabel,
 } from '../../domain/result-text';
 import {
@@ -77,6 +89,8 @@ interface PricingResultViewProps {
   readonly number: number;
   readonly letter: string;
   readonly advancedView: boolean;
+  /** The link's `?period=` (`HHMM`, or a legacy key); null leaves the slot to the API's default. */
+  readonly period?: string | null;
   readonly onNavigate: (route: LabRoute) => void;
   /** "Compare versions →" with fewer than two finished versions: the shell shows L-4's off state. */
   readonly onCompareOff?: () => void;
@@ -178,7 +192,6 @@ interface CardProps extends PricingResultViewProps {
   readonly result: PricingResult;
   readonly instanceName: string;
   readonly instanceLabel: string;
-  readonly periodLabel: string;
   readonly bikeStations: number;
   readonly hubPairsWithRoutes: number | null;
   readonly centre: GeoPoint;
@@ -192,12 +205,12 @@ function ResultCard({
   number,
   instanceName,
   instanceLabel,
-  periodLabel,
   bikeStations,
   hubPairsWithRoutes,
   centre,
   radiusM,
   advancedView,
+  period = null,
   onNavigate,
   onCompareOff,
 }: CardProps) {
@@ -207,8 +220,8 @@ function ResultCard({
   const showcaseQuery = useShowcase();
   const showcase = showcaseQuery.data ?? null;
   const setShowcase = useSetShowcase();
-  const hubPairs = useHubPairResults(id).data ?? null;
-  const hubs = useHubResults(id).data ?? null;
+  const hubPairs = useHubPairResults(id, period).data ?? null;
+  const hubs = useHubResults(id, period).data ?? null;
   const stored = usePricingSimulations(advancedView ? id : null).data ?? null;
   const [tableOpen, setTableOpen] = useState(false);
   const [measure, setMeasure] = useState<MapMeasure>('ridesStarting');
@@ -235,16 +248,30 @@ function ResultCard({
     instance: { instanceId, version: number },
     period: null,
   };
+  const instance = { instanceId, version: number };
+  // Every time the view names is the slot the API answered (XD-8).
+  const scope = scopeSlotOf(version, result.slot);
+  const infoLines = [
+    scope.last ? lastSlotLine(result.slot) : null,
+    result.slotDefaulted ? noSlotLine(result.slot) : null,
+    result.slotNotPriced === null ? null : notPricedLine(result.slotNotPriced, result.slot),
+  ].filter((line): line is string => line !== null);
 
   return (
     <div className={styles.view}>
-      <p className={styles.brief}>
+      <div className={styles.brief}>
         <span className={styles.rhythm}>{RESULT_BRIEF}</span>
-        <span>{RESULT_SENTENCE}</span>
-      </p>
+        <h2 className={styles.title}>{resultTitle(version.letter, result.slot)}</h2>
+        <p className={styles.sentence}>{RESULT_SENTENCE}</p>
+      </div>
       <p className={styles.scope}>
-        {scopeLine(version.letter, pricingVersionName(version), instanceLabel, periodLabel)}
+        {scopeLine(version.letter, pricingVersionName(version), instanceLabel, scope)}
       </p>
+      {infoLines.map((line) => (
+        <p key={line} className={styles.info} role="note">
+          {line}
+        </p>
+      ))}
       {showcase?.pricingVersionId === id && (
         <p className={styles.small}>
           <a href="#/">{ON_THE_HOME_PAGE}</a>
@@ -375,6 +402,15 @@ function ResultCard({
       <div className={styles.actions}>
         <button
           type="button"
+          className={styles.secondary}
+          onClick={() => {
+            onNavigate(dayRoute(instance, version.letter, result.slot));
+          }}
+        >
+          {BACK_TO_FULL_DAY}
+        </button>
+        <button
+          type="button"
           className={styles.primary}
           disabled={list.data === undefined}
           onClick={() => {
@@ -386,11 +422,7 @@ function ResultCard({
               return;
             }
             onNavigate(
-              compareRoute(
-                { instanceId, version: number },
-                initialLetters(finished, version.letter),
-                null,
-              ),
+              compareRoute(instance, initialLetters(finished, version.letter), result.slot),
             );
           }}
         >
@@ -400,7 +432,7 @@ function ResultCard({
           type="button"
           className={styles.secondary}
           onClick={() => {
-            onNavigate(travellerRoute({ instanceId, version: number }, version.letter, null));
+            onNavigate(travellerRoute(instance, version.letter, result.slot));
           }}
         >
           {OPEN_IN_TRAVELLER_VIEW}
@@ -431,7 +463,7 @@ function ResultCard({
             title={homeTitle(showcase?.letter ?? null)}
             disabled={setShowcase.isPending}
             onClick={() => {
-              setShowcase.mutate({ pricingVersionId: id, periodId: result.periodId });
+              setShowcase.mutate({ pricingVersionId: id, slot: result.slot });
             }}
           >
             {USE_ON_HOME_PAGE}
@@ -463,7 +495,7 @@ function ResultCard({
               }}
             >
               <span aria-hidden="true">{tableOpen ? '▾' : '▸'}</span>{' '}
-              {HUB_PAIRS_LINK(hubPairCounts(hubPairs, hubPairsWithRoutes ?? hubPairs.length))}
+              {HUB_PAIRS_LINK(hubPairCounts(hubPairs, hubPairsWithRoutes))}
             </button>
           </h2>
           {tableOpen && (
@@ -485,6 +517,7 @@ function ResultCard({
           hubPairs={hubPairsWithRoutes}
           hubPairResults={hubPairs}
           stored={stored}
+          origin={version.origin}
         />
       )}
       <PackageMetricsTable metrics={result.advanced.packageMetrics} />
@@ -495,7 +528,7 @@ function ResultCard({
         measure={measure}
         onMeasure={setMeasure}
         shownPair={shown}
-        periodLabel={periodLabel}
+        slot={result.slot}
       />
     </div>
   );
@@ -506,7 +539,10 @@ export function PricingResultView(props: PricingResultViewProps) {
   const id = pricingVersionId(props.instanceVersionId, props.letter);
   const version = usePricingVersion(id);
   const view = useInstanceView(props.instanceVersionId);
-  const result = usePricingResult(version.data?.state === 'result' ? id : null);
+  const result = usePricingResult(
+    version.data?.state === 'result' ? id : null,
+    props.period ?? null,
+  );
 
   if (version.isPending || view.isPending || result.isPending) return <LoadingCard />;
   // A failed re-read keeps the result already shown; only a read with nothing to show is an error.
@@ -523,8 +559,6 @@ export function PricingResultView(props: PricingResultViewProps) {
   if (stored === null) {
     return <p className={styles.error}>{NO_STORED_RESULT}</p>;
   }
-  const periods = view.data?.version.periods ?? [];
-  const period = periods.find((item) => item.id === stored.periodId) ?? periods[0];
   const card = (
     <ResultCard
       {...props}
@@ -532,9 +566,8 @@ export function PricingResultView(props: PricingResultViewProps) {
       result={stored}
       instanceName={instanceName}
       instanceLabel={instanceLabel}
-      periodLabel={period?.label ?? ''}
       bikeStations={view.data?.version.counts?.bikeStations ?? 0}
-      hubPairsWithRoutes={view.data?.version.counts?.hubPairsWithRoutes ?? null}
+      hubPairsWithRoutes={stored.hubPairsWithRoutes ?? null}
       centre={{
         lat: view.data?.version.parameters.centerLat ?? 0,
         lon: view.data?.version.parameters.centerLon ?? 0,

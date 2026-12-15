@@ -1,9 +1,10 @@
 from dataclasses import replace
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
 
+from pricing_demo.domain.day_runs import SOLVER_NO_SOLUTION
 from pricing_demo.domain.derived_result import DERIVATION_VERSION
 from pricing_demo.domain.pricing_versions import (
     PricingVersionNotFound,
@@ -11,10 +12,20 @@ from pricing_demo.domain.pricing_versions import (
     new_draft_goals,
 )
 from pricing_demo.domain.runs import RunState
+from pricing_demo.domain.slots import ResolvedSlot, SlotUnknown
 from pricing_demo.domain.traveller_simulation import BalancedScore
 from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPRINT
-from tests.support.pricing_versions import sealed_pricing_version
-from tests.support.results import PERIOD, ResultRig
+from tests.support.day_slots import (
+    FAILED,
+    a_day_with_0900_failed,
+    a_day_with_no_priced_slot,
+    rerun_failing,
+    simulate_under_a_later_rule,
+    slots_priced,
+)
+from tests.support.day_slots import TIMES as DAY_TIMES
+from tests.support.pricing_versions import ONE_SLOT_DAY, sealed_pricing_version
+from tests.support.results import LEGACY_PERIOD, SLOT, ResultRig, slot_id_of
 from tests.support.runs import T0
 from tests.support.simulations import simulate_under
 
@@ -29,7 +40,8 @@ def test_a_finished_version_has_a_result_with_every_number_sourced(rig: ResultRi
 
     result = rig.result.execute(version)
 
-    assert result.period_id == PERIOD
+    assert result.slot == ResolvedSlot(SLOT, defaulted=True)
+    assert result.date == date(2025, 3, 10)
     assert result.headline["ridership"].source == "model"
     assert result.headline["mean_bike_price"].source == "derived"
     assert result.headline["stations_empty_start"].source == "input"
@@ -119,7 +131,7 @@ def test_the_latest_simulation_of_each_scheme_is_shown_and_all_of_them_are_liste
     newer = BalancedScore(0.6, 0.4, rule_version=2)
     # Later than the run's own: its heartbeat may have moved the clock past T0.
     later = rig.rig.clock.now() + timedelta(seconds=1)
-    simulate_under(rig.rig.simulations, version, PERIOD, newer, created_at=later)
+    simulate_under(rig.rig.simulations, version, slot_id_of(version), newer, created_at=later)
     rig.current_rule(newer)
 
     result = rig.result.execute(version)
@@ -227,13 +239,22 @@ def test_a_draft_has_no_result(rig: ResultRig, use_case: str) -> None:
 
 
 @pytest.mark.parametrize("state", [RunState.QUEUED, RunState.RUNNING, RunState.FAILED])
-def test_a_version_whose_latest_run_did_not_succeed_has_no_result(
-    rig: ResultRig, state: RunState
-) -> None:
-    version = rig.finished()
-    run = rig.rig.pricing.latest_run(version)
-    assert run is not None
-    rig.rig.runs.update(run.id, lambda item: replace(item, state=state))
+def test_a_version_with_no_priced_slot_has_no_result(rig: ResultRig, state: RunState) -> None:
+    # A slot's result follows its priced-ness, never the latest run's state (retro H2 F-1): a
+    # version whose day run is queued, running, or failed with nothing priced has none.
+    version = rig.version()
+    if state is RunState.FAILED:
+        rig.settings.set_pricing_model(
+            {"fail_at": {"step": "pricing_model", "code": SOLVER_NO_SOLUTION}}
+        )
+        assert rig.run(version).state is RunState.FAILED
+    else:
+        queued = rig.rig.run_pricing.execute(version)
+        if state is RunState.RUNNING:
+            rig.rig.runs.update(
+                queued.id, lambda item: replace(item, state=state, started_at=T0, worker_id="w-1")
+            )
+    assert rig.rig.pricing.priced_slots(version) == frozenset()
 
     with pytest.raises(ResultNotFound):
         rig.result.execute(version)
@@ -257,22 +278,101 @@ def test_a_version_missing_one_of_its_two_simulations_has_no_result(rig: ResultR
         rig.result.execute(version)
 
 
-def test_a_period_the_version_does_not_price_has_no_result(rig: ResultRig) -> None:
+def test_a_key_that_names_no_slot_of_the_version_is_slot_unknown(rig: ResultRig) -> None:
     version = rig.finished()
 
-    with pytest.raises(ResultNotFound):
+    with pytest.raises(SlotUnknown):
         rig.result.execute(version, "geneva-3km.v1.tue-08")
-    assert rig.result.execute(version, PERIOD).period_id == PERIOD
+    assert rig.result.execute(version, SLOT).slot == ResolvedSlot(SLOT)
+
+
+def test_a_legacy_period_names_the_slot_of_a_one_period_version(rig: ResultRig) -> None:
+    version = rig.finished()
+    rig.rig.pricing.set_origin(version, "one_period")
+
+    for key in (LEGACY_PERIOD, "mon-08"):
+        assert rig.result.execute(version, key).slot == ResolvedSlot(
+            SLOT, resolved_from_legacy=True
+        )
 
 
 def test_a_sealed_version_with_a_succeeded_run_and_no_stored_solve_has_no_result(
     rig: ResultRig,
 ) -> None:
     version = rig.rig.pricing.create_draft(
-        "geneva-3km.v1", None, new_draft_goals(None), PERIOD, None, T0
+        "geneva-3km.v1", None, new_draft_goals(None), ONE_SLOT_DAY, None, T0
     ).id
     sealed_pricing_version(rig.rig, version, RunState.SUCCEEDED)
-    simulate_under(rig.rig.simulations, version, PERIOD, BalancedScore())
+    simulate_under(rig.rig.simulations, version, slot_id_of(version), BalancedScore())
 
     with pytest.raises(ResultNotFound):
         rig.result.execute(version)
+
+
+# Story h4-1, criterion 1: the slot `/result` answers on a day of thirteen slots whose 09:00
+# failed, and its choosable set is the `priced` of `/slots`.
+
+
+def test_a_priced_slot_named_is_the_slot_answered(rig: ResultRig) -> None:
+    version = a_day_with_0900_failed(rig)
+
+    assert rig.result.execute(version, "0800").slot == ResolvedSlot("0800")
+
+
+def test_a_slot_named_and_not_priced_answers_the_first_priced_slot(rig: ResultRig) -> None:
+    version = a_day_with_0900_failed(rig)
+
+    assert rig.result.execute(version, FAILED).slot == ResolvedSlot("0600", not_priced=FAILED)
+
+
+def test_no_slot_named_answers_the_first_priced_slot_defaulted(rig: ResultRig) -> None:
+    version = a_day_with_0900_failed(rig)
+
+    assert rig.result.execute(version).slot == ResolvedSlot("0600", defaulted=True)
+
+
+def test_a_time_that_is_no_slot_of_the_day_is_slot_unknown(rig: ResultRig) -> None:
+    version = a_day_with_0900_failed(rig)
+
+    with pytest.raises(SlotUnknown):
+        rig.result.execute(version, "0730")
+
+
+def test_a_day_with_no_priced_slot_has_no_result_whatever_the_slot(rig: ResultRig) -> None:
+    version = a_day_with_no_priced_slot(rig)
+
+    for key in (None, "0800"):
+        with pytest.raises(ResultNotFound):
+            rig.result.execute(version, key)
+
+
+def test_the_choosable_slots_are_the_priced_slots_of_the_slots_list(rig: ResultRig) -> None:
+    version = a_day_with_0900_failed(rig)
+    expected = [time for time in DAY_TIMES if time != FAILED]
+
+    assert slots_priced(rig, version) == expected
+    assert rig.lookup.priced_times(version) == expected
+    for time in DAY_TIMES:
+        answered = rig.result.execute(version, time).slot
+        assert (answered.time == time) is (time in expected)
+
+
+def test_a_slot_priced_under_an_earlier_rule_stays_choosable(rig: ResultRig) -> None:
+    version = a_day_with_0900_failed(rig)
+    simulate_under_a_later_rule(rig, version, "0800")
+    # 10:00 keeps only its simulations under the earlier rule; 08:00 has both rules'.
+    expected = [time for time in DAY_TIMES if time != FAILED]
+
+    assert slots_priced(rig, version) == expected
+    assert rig.lookup.priced_times(version) == expected
+    assert rig.result.execute(version, "1000").slot == ResolvedSlot("1000")
+    assert rig.result.execute(version, "0800").simulations[0].link.rule_version == 2
+
+
+def test_a_failed_slot_run_again_and_failed_again_stays_not_choosable(rig: ResultRig) -> None:
+    version = a_day_with_0900_failed(rig)
+    assert rerun_failing(rig, version, FAILED).state is RunState.FAILED
+
+    assert FAILED not in slots_priced(rig, version)
+    assert slots_priced(rig, version) == rig.lookup.priced_times(version)
+    assert rig.result.execute(version, FAILED).slot == ResolvedSlot("0600", not_priced=FAILED)

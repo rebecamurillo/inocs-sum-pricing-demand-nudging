@@ -4,6 +4,7 @@ import type {
   InstanceVersion,
   ParameterName,
   RouteFailure,
+  ServiceDates,
 } from '../../domain/city-instance';
 import type { MapHub, MapHubPair, MapStation } from '../../domain/map';
 
@@ -42,6 +43,11 @@ export interface CityInstanceGateway {
   menu(): Promise<InstanceMenuEntry[]>;
   /** One version; null when the API has none by this id. */
   version(id: string): Promise<InstanceVersion | null>;
+  /**
+   * The dates a day of the version may be priced on, and the trip planner's window; rejects with
+   * an `ApiProblemError` carrying the 409 `code` when they cannot be offered.
+   */
+  dates(versionId: string): Promise<ServiceDates>;
   /** The data set an instance is built on; null when the API has none by this id. */
   dataset(id: string): Promise<DatasetInfo | null>;
   stations(versionId: string): Promise<MapStation[]>;

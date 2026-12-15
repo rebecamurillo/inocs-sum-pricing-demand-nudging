@@ -16,7 +16,9 @@ export interface ShowcasePair {
 /** The result marked for the home page, with what Home draws from it (`GET /showcase`). */
 export interface Showcase {
   readonly pricingVersionId: string;
-  readonly periodId: string;
+  /** The marked slot, `HHMM`, and the version's date (null when it has none). */
+  readonly slot: string;
+  readonly date: string | null;
   readonly instanceVersionId: string;
   readonly instanceVersionName: string;
   readonly letter: string;
@@ -24,7 +26,6 @@ export interface Showcase {
   readonly datasetId: string;
   readonly city: string;
   readonly radiusKm: ResultNumber;
-  readonly periodLabel: string;
   /** Car trips per 100 simulated travellers with the flat price, in points. */
   readonly carShareFlat: ResultNumber;
   readonly carShareVersion: ResultNumber;

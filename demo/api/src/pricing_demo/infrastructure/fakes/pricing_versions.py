@@ -5,21 +5,29 @@ from datetime import datetime
 from pricing_demo.domain.builds import DraftChanged, RunActive
 from pricing_demo.domain.city_instances import InstanceVersionNotFound, Number, VersionSealed
 from pricing_demo.domain.pricing_versions import (
+    DraftDay,
     IsShowcase,
+    Origin,
     PricingGoals,
     PricingVersion,
     PricingVersionNotFound,
     PricingVersionSummary,
+    Slot,
     UnknownBasedOn,
+    VersionDay,
+    VersionState,
     pricing_letter,
     pricing_version_id,
-    pricing_version_state,
+    state_of_version,
 )
-from pricing_demo.domain.runs import Run, RunKind, RunState, StepName, StepState
+from pricing_demo.domain.runs import Run, RunKind, RunState, StepName, StepState, queue_positions
+from pricing_demo.domain.slot_states import SlotSimulation, is_priced
+from pricing_demo.infrastructure.fakes.artifacts import InMemoryArtifacts
 from pricing_demo.infrastructure.fakes.city_instances import InMemoryCityInstances
 from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
 from pricing_demo.infrastructure.fakes.showcase import InMemoryShowcase
 from pricing_demo.infrastructure.fakes.simulations import InMemorySimulations
+from pricing_demo.infrastructure.fakes.slot_summaries import InMemorySlotSummaries
 from pricing_demo.infrastructure.fakes.solves import InMemorySolves
 
 ACTIVE = (RunState.QUEUED, RunState.RUNNING)
@@ -40,14 +48,21 @@ class FakePricingVersions:
         solves: InMemorySolves | None = None,
         simulations: InMemorySimulations | None = None,
         showcase: InMemoryShowcase | None = None,
+        artifacts: InMemoryArtifacts | None = None,
+        *,
+        summaries: InMemorySlotSummaries | None = None,
     ) -> None:
         self._runs = runs
         self._instances = instances
         self._solves = solves
         self._simulations = simulations
         self._showcase = showcase
+        self._artifacts = artifacts
+        self._summaries = summaries
+        if solves is not None and simulations is not None:
+            solves.read_links_from(simulations)
         self._versions: dict[str, PricingVersion] = {}
-        self._periods: dict[str, list[str]] = {}
+        self._slots: dict[str, list[Slot]] = {}
         self._next_index: dict[str, int] = {}
         self._duration_instances = instances
 
@@ -61,7 +76,7 @@ class FakePricingVersions:
         instance_version_id: str,
         name: str | None,
         goals: PricingGoals,
-        period_id: str,
+        day: DraftDay,
         based_on_id: str | None,
         created_at: datetime,
         kept_from_id: str | None = None,
@@ -85,20 +100,63 @@ class FakePricingVersions:
             kept_from_id=kept_from_id,
             goals=goals,
             created_at=created_at,
+            origin="day",
+            day=VersionDay(day.date, day.from_, day.to, day.every),
         )
         self._versions[version.id] = version
-        self._periods[version.id] = [period_id]
+        self._slots[version.id] = self._slots_of_day(version.id, day)
         return version
 
     def get(self, version_id: str) -> PricingVersion | None:
         return self._versions.get(version_id)
 
-    def period_ids(self, version_id: str) -> Sequence[str]:
-        return list(self._periods.get(version_id, []))
+    def slot_ids(self, version_id: str) -> Sequence[str]:
+        return [item.id for item in self._slots.get(version_id, [])]
 
-    def _last_run_state(self, version_id: str) -> RunState | None:
-        latest = self.latest_run(version_id)
-        return None if latest is None else latest.state
+    def slots_of(self, version_id: str) -> Sequence[Slot]:
+        return list(self._slots.get(version_id, []))
+
+    def set_origin(self, version_id: str, origin: Origin) -> None:
+        """Set the version's origin, nothing else (the e2e suite's seam)."""
+        self._versions[version_id] = replace(self._versions[version_id], origin=origin)
+
+    def pricing_runs(self, version_id: str) -> Sequence[Run]:
+        return sorted(
+            (
+                run
+                for run in self._runs.list_by_states(list(RunState))
+                if run.kind is RunKind.PRICING and run.subject.id == version_id
+            ),
+            key=lambda run: (run.queued_at, run.id),
+        )
+
+    def priced_slots(self, version_id: str) -> frozenset[str]:
+        if self._solves is None:
+            return frozenset()
+        links = [] if self._simulations is None else self._simulations.links_of(version_id)
+        priced = set()
+        for slot in self.slot_ids(version_id):
+            solve = self._solves.solve_of(version_id, slot)
+            simulations = [
+                SlotSimulation(item.price_scheme, item.rule_id, item.rule_version)
+                for item in links
+                if item.slot_id == slot
+            ]
+            if is_priced(solve is not None and solve.quality.sol_count > 0, simulations):
+                priced.add(slot)
+        return frozenset(priced)
+
+    def version_state(self, version_id: str) -> VersionState:
+        version = self._versions.get(version_id)
+        if version is None:
+            raise PricingVersionNotFound(version_id)
+        return state_of_version(
+            version.status,
+            self.slot_ids(version_id),
+            self.pricing_runs(version_id),
+            self.priced_slots(version_id),
+            queue_positions(self._runs.list_by_states([RunState.QUEUED])),
+        )
 
     def latest_run(self, version_id: str) -> Run | None:
         runs = [
@@ -131,10 +189,7 @@ class FakePricingVersions:
 
     def list_for(self, instance_version_id: str) -> Sequence[PricingVersionSummary]:
         return [
-            PricingVersionSummary(
-                version,
-                pricing_version_state(version.status, self._last_run_state(version.id), version.id),
-            )
+            PricingVersionSummary(version, self.version_state(version.id))
             for version in self._of(instance_version_id)
         ]
 
@@ -143,7 +198,11 @@ class FakePricingVersions:
         return sealed[-1] if sealed else None
 
     def update_draft(
-        self, version_id: str, changes: Mapping[str, Number], name: str | None = None
+        self,
+        version_id: str,
+        changes: Mapping[str, Number],
+        name: str | None = None,
+        day: DraftDay | None = None,
     ) -> PricingVersion:
         version = self._versions.get(version_id)
         if version is None:
@@ -154,9 +213,22 @@ class FakePricingVersions:
             version,
             goals=version.goals.replacing(dict(changes)),
             name=version.name if name is None else name,
+            day=version.day if day is None else VersionDay(day.date, day.from_, day.to, day.every),
         )
         self._versions[version_id] = updated
+        if day is not None:
+            self._slots[version_id] = self._slots_of_day(version_id, day)
         return updated
+
+    @staticmethod
+    def _slots_of_day(version_id: str, day: DraftDay) -> list[Slot]:
+        return sorted(
+            (
+                Slot(f"{version_id}.{item.time}", item.time, item.level, item.is_last)
+                for item in day.slots
+            ),
+            key=lambda item: item.time,
+        )
 
     def last_pricing_model_duration_s(self, dataset_id: str, radius_m: float) -> float | None:
         instances = self._duration_instances
@@ -235,7 +307,11 @@ class FakePricingVersions:
             self._showcase.drop_version(ids)
         for version_id in ids:
             self._versions.pop(version_id, None)
-            self._periods.pop(version_id, None)
+            slots = self._slots.pop(version_id, [])
+            if self._artifacts is not None:
+                self._artifacts.drop_slot_links([item.id for item in slots])
+            if self._summaries is not None:
+                self._summaries.drop_slots([item.id for item in slots])
         for other_id, other in list(self._versions.items()):
             if other.based_on_id in ids:
                 self._versions[other_id] = replace(other, based_on_id=None)

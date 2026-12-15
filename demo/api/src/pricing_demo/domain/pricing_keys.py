@@ -44,6 +44,9 @@ FIXED_SOLVER_INPUTS: Mapping[str, object] = {
     "verbose": False,
 }
 
+# Version 2 of the simulation inputs (story h2-5): the instance key, no period.
+SIMULATION_INPUTS_VERSION = 2
+
 KEPT_SOLVE_REASON = "kept: these goals were already solved on this instance"
 KEPT_SIMULATION_REASON = "kept: already simulated with the same prices and rule"
 
@@ -58,8 +61,8 @@ def _normal(value: Any) -> Any:
 def solve_inputs(
     goals: PricingGoals, instance_key: str, package_fingerprint: str
 ) -> dict[str, Any]:
-    """What the solve of a period reads: the goals except the flat price, the fixed solver
-    inputs, the period's step-4 artefact and the package."""
+    """What the solve of a slot reads: the goals except the flat price, the fixed solver
+    inputs, the slot's step-4 artefact and the package."""
     values = goals.as_dict()
     return {
         "step": StepName.PRICING_MODEL.value,
@@ -74,13 +77,13 @@ def solve_key(goals: PricingGoals, instance_key: str, package_fingerprint: str) 
     return input_key(solve_inputs(goals, instance_key, package_fingerprint))
 
 
-def solve_id(pricing_version_id: str, period_key: str) -> str:
-    return f"{pricing_version_id}.{period_key}"
+def solve_id(pricing_version_id: str, slot_time: str) -> str:
+    """A solve's id is the id of its slot, `{pricing version}.{HHMM}`."""
+    return f"{pricing_version_id}.{slot_time}"
 
 
 def simulation_inputs(
     instance_key: str,
-    period_id: str,
     rule_id: str,
     rule_version: int,
     rule_parameters: Mapping[str, float],
@@ -92,16 +95,19 @@ def simulation_inputs(
     car_parking_fee_chf: float,
 ) -> dict[str, Any]:
     """What a simulation reads. The scheme names the solve (model prices) or the flat price,
-    never both: pricing versions of one period with the same flat price, fare and parking fee
-    share one flat simulation."""
+    never both: pricing versions of one instance with the same instance key, flat price, fare
+    and parking fee share one flat simulation. Version 2 of these inputs hashes the instance
+    key, which carries the slot's date, time and level, and no period; rows stored under
+    version 1 (which named the period the slot was) keep their keys and their links, never
+    re-keyed."""
     scheme: dict[str, Any] = {"kind": scheme_kind}
     if scheme_kind == "model_prices":
         scheme["solve_key"] = solve_key
     else:
         scheme["flat"] = {"kind": flat_price_kind, "amount_chf": _normal(flat_price_amount_chf)}
     return {
+        "inputs_version": SIMULATION_INPUTS_VERSION,
         "instance_key": instance_key,
-        "period_id": period_id,
         "rule": {
             "id": rule_id,
             "version": rule_version,
@@ -115,7 +121,6 @@ def simulation_inputs(
 
 def simulation_key(
     instance_key: str,
-    period_id: str,
     rule_id: str,
     rule_version: int,
     rule_parameters: Mapping[str, float],
@@ -129,7 +134,6 @@ def simulation_key(
     return input_key(
         simulation_inputs(
             instance_key,
-            period_id,
             rule_id,
             rule_version,
             rule_parameters,

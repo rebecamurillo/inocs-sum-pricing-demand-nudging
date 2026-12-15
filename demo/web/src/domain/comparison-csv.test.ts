@@ -57,11 +57,21 @@ function comparisonOf(goals: Record<string, Record<string, number>>): Comparison
   );
   return {
     instanceVersion: { id: 'geneva-3km.v1', name: 'Geneva 3 km v1' },
-    period: { id: 'monday', name: 'Monday 08:00–09:00' },
+    slot: '0830',
+    date: '2025-03-10',
+    slotDefaulted: false,
     versions: letters.map((letter) => ({
       id: `geneva-3km.v1.${letter}`,
       letter,
       name: `Version ${letter}`,
+      origin: 'day' as const,
+      date: '2025-03-10',
+      every: 60,
+      slotPresent: true,
+      slotState: 'priced' as const,
+      levelPercent: 100,
+      nearestSlots: { before: null, after: null },
+      dayLine: [],
       goals: Object.fromEntries(
         Object.entries(goalsOf(letter)).map(([key, value]) => [key, number(value, 'input')]),
       ),
@@ -134,12 +144,12 @@ const find = (lines: readonly string[], first: string): string[] =>
   fields(lines.find((line) => line.startsWith(`${first},`)));
 
 describe('buildComparisonCsv', () => {
-  it('opens with the names, the instance version, the period and the eight goals', () => {
+  it('opens with the names, the instance version, the slot and the eight goals', () => {
     const lines = records(buildComparisonCsv(three(), false));
     expect(lines.slice(0, 3)).toEqual([
       'version,Version A · Version A,Version B · Version B,Version C · Version C',
       'instance version,Geneva 3 km v1 (geneva-3km.v1),Geneva 3 km v1 (geneva-3km.v1),Geneva 3 km v1 (geneva-3km.v1)',
-      'period,Monday 08:00–09:00,Monday 08:00–09:00,Monday 08:00–09:00',
+      'slot,Mon 10 Mar 2025 · 08:30,Mon 10 Mar 2025 · 08:30,Mon 10 Mar 2025 · 08:30',
     ]);
     expect(lines.slice(3, 11).map((line) => fields(line)[0])).toEqual([
       'cost of one ride (CHF)',
@@ -171,7 +181,7 @@ describe('buildComparisonCsv', () => {
   it('heads the table with the flat column, the versions and source', () => {
     const lines = records(buildComparisonCsv(three(), false));
     expect(lines[12]).toBe(
-      'group,row,Flat price 1.00 CHF,Version A · Version A,Version B · Version B,Version C · Version C,source',
+      'group,row,Flat price 1.00 CHF,A · Mon 10 Mar,B · Mon 10 Mar,C · Mon 10 Mar,source',
     );
   });
 
@@ -183,10 +193,10 @@ describe('buildComparisonCsv', () => {
       'group',
       'row',
       'Flat price 1.00 CHF · for A, B',
-      'Version A · Version A',
-      'Version B · Version B',
+      'A · Mon 10 Mar',
+      'B · Mon 10 Mar',
       'Flat price 1.50 CHF · for C',
-      'Version C · Version C',
+      'C · Mon 10 Mar',
       'source',
     ]);
   });
@@ -256,7 +266,45 @@ describe('buildComparisonCsv', () => {
     expect(
       text.startsWith('version,"Version A · Low, ""cheap""","Version B · Two\nlines",Version C'),
     ).toBe(true);
-    expect(text).toContain(',Version C · Version C,source\r\n');
+    expect(text).toContain(',C · Mon 10 Mar,source\r\n');
+  });
+
+  it('writes one slot per version, each with its date, and heads each column with its date', () => {
+    const comparison = three();
+    const dated: Comparison = {
+      ...comparison,
+      slot: '0800',
+      versions: comparison.versions.map((version, at) => ({
+        ...version,
+        date: at === 2 ? '2025-03-15' : '2025-03-11',
+      })),
+    };
+    const lines = records(buildComparisonCsv(dated, false));
+    expect(lines[0]).toBe(
+      'version,Version A · Version A,Version B · Version B,Version C · Version C',
+    );
+    expect(lines[2]).toBe(
+      'slot,Tue 11 Mar 2025 · 08:00,Tue 11 Mar 2025 · 08:00,Sat 15 Mar 2025 · 08:00',
+    );
+    expect(lines[12]).toBe(
+      'group,row,Flat price 1.00 CHF,A · Tue 11 Mar,B · Tue 11 Mar,C · Sat 15 Mar,source',
+    );
+  });
+
+  it('leaves out a version without a column at the slot', () => {
+    const comparison = three();
+    const absent: Comparison = {
+      ...comparison,
+      versions: comparison.versions.map((version) =>
+        version.letter === 'B'
+          ? { ...version, slotPresent: false, slotState: null, flatReference: null }
+          : version,
+      ),
+    };
+    const lines = records(buildComparisonCsv(absent, false));
+    expect(lines[0]).toBe('version,Version A · Version A,Version C · Version C');
+    expect(lines[12]).toBe('group,row,Flat price 1.00 CHF,A · Mon 10 Mar,C · Mon 10 Mar,source');
+    expect(lines).toContain('Simulated travellers,Demand level of the slot (%),—,100,100,input');
   });
 });
 

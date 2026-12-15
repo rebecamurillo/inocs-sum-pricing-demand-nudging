@@ -44,8 +44,11 @@ class StepOutcome:
         *,
         log_excerpt: str | None = None,
         peak_rss_bytes: int | None = None,
+        counts: Mapping[str, Any] | None = None,
     ) -> Self:
+        """A failure; `counts` carries what its reason names (`hub_pairs`), else nothing."""
         return cls(
+            counts=dict(counts or {}),
             failure_code=code,
             failure_reason=reason,
             log_excerpt=log_excerpt,

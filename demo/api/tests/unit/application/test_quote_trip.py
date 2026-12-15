@@ -4,8 +4,9 @@ import pytest
 
 from pricing_demo.application.use_cases.quote_trip import TripQuote
 from pricing_demo.domain.pricing_versions import PricingVersionNotFound, ResultNotFound
-from pricing_demo.domain.trip_quotes import MalformedPoint, NoPoint, PeriodNotPriced
-from tests.support.results import ResultRig
+from pricing_demo.domain.slots import ResolvedSlot, SlotUnknown
+from pricing_demo.domain.trip_quotes import MalformedPoint, NoPoint
+from tests.support.results import SLOT, ResultRig
 from tests.support.trips import INSTANCE_CHANGES, ROUTE_FAILURES, at, near
 
 
@@ -27,6 +28,7 @@ def test_two_points_in_hubs_of_a_pair_with_options_are_priced(rig: ResultRig, ve
     found = quote(rig, version, near("H1"), near("H3"))
 
     assert found.status == "priced"
+    assert found.slot == ResolvedSlot(SLOT, defaulted=True)
     assert found.no_car_option is False
     assert found.from_point is not None
     assert found.from_point.status == "matched"
@@ -156,13 +158,27 @@ def test_statuses_without_options_carry_no_car_flag(rig: ResultRig, version: str
     assert quote(rig, version, near("H1"), near("H2")).no_car_option is None
 
 
-def test_a_period_key_the_version_did_not_price_is_refused(rig: ResultRig, version: str) -> None:
-    with pytest.raises(PeriodNotPriced):
+def test_a_key_that_names_no_slot_of_the_version_is_slot_unknown(
+    rig: ResultRig, version: str
+) -> None:
+    with pytest.raises(SlotUnknown):
         rig.quote.execute(version, "tue-17", near("H1"), near("H3"))
 
 
-def test_the_period_key_of_the_version_is_accepted(rig: ResultRig, version: str) -> None:
-    assert rig.quote.execute(version, "mon-08", near("H1"), near("H3")).status == "priced"
+def test_the_slot_of_the_version_is_accepted(rig: ResultRig, version: str) -> None:
+    found = rig.quote.execute(version, SLOT, near("H1"), near("H3"))
+
+    assert (found.status, found.slot) == ("priced", ResolvedSlot(SLOT))
+
+
+def test_the_legacy_key_names_the_slot_of_a_one_period_version(
+    rig: ResultRig, version: str
+) -> None:
+    rig.rig.pricing.set_origin(version, "one_period")
+
+    found = rig.quote.execute(version, "mon-08", near("H1"), near("H3"))
+
+    assert (found.status, found.slot) == ("priced", ResolvedSlot(SLOT, resolved_from_legacy=True))
 
 
 def test_no_point_is_refused(rig: ResultRig, version: str) -> None:

@@ -28,8 +28,10 @@ the Lab. This section is the short list.
 The steps that take an empty machine to a built Geneva instance, in order. `verify-build` and
 the live set-up are maintainer commands: neither `make check` nor `make e2e` runs them.
 
-1. **The Gurobi licence and Python.** The model's solver needs a Gurobi licence on the host
-   (see `docs/architecture.md`, the worker set-up). Python 3.13 comes through uv: nothing to
+1. **The Gurobi licence and Python.** The model's solver needs a Gurobi licence: a named-user
+   licence on the host for `make dev` and `make worker`, or a WLS licence file for the worker
+   container of `make up` (`GUROBI_WLS_LICENSE` in `.env.example`; see `docs/architecture.md`,
+   the worker set-up, and D-10 in `docs/decisions.md`). Python 3.13 comes through uv: nothing to
    install by hand. The OpenTripPlanner data is described in [`otp/README.md`](otp/README.md):
    put the one `.osm.pbf` extract of the area in `otp/data/`.
 2. **`make install`**: the API (`uv sync`), the web app and the e2e suite (`npm ci`), the
@@ -48,10 +50,12 @@ the live set-up are maintainer commands: neither `make check` nor `make e2e` run
    ```
 
 5. **`make otp-graph`**: OpenTripPlanner's graph from the latest data set, in `otp/data/`
-   (`DATASET=<id>` for another; see [`otp/README.md`](otp/README.md)).
+   (`DATASET=<id>` for another; see [`otp/README.md`](otp/README.md)). A trip planner already
+   running serves the graph it loaded until `docker compose --profile otp restart otp`.
 6. **`make basemap`**: the map's background `web/public/basemap/{dataset}.pmtiles` from the same
    `.osm.pbf`.
-7. **`make dev`**, or `make up` then `make worker`: the stack with the real adapters
+7. **`make dev`**, or `make up` (its worker container needs the WLS licence file; without one,
+   `docker compose stop worker` then `make worker`): the stack with the real adapters
    (`ADAPTERS=real`, the default; see `.env.example`). Open the web app and build an instance
    version in the Lab.
 8. **`make live-smoke`**: checks the real package, solver and trip planner: the licence is
@@ -91,11 +95,13 @@ with the stored one:
 uv --directory api run pricing-demo-worker verify-build geneva-3km.v1
 ```
 
-It runs steps 1 to 4 with reuse off in `var/data/verify/{uuid}/` (deleted at the end), writes
+It runs the build's steps 1 and 2 (area, hubs) with reuse off in `var/data/verify/{uuid}/` (deleted at the end), writes
 nothing to the database, prints one line per step (`match` or `differ`, with the stored and the
-rebuilt sha256 of each file) and a last line `verify-build {version}: match` or `: differ`.
-When a trip-planner query failed in either build, the routes and travellers steps compare the
-hub pairs both builds have and list the others. Exit status: 0 when everything compared
+rebuilt sha256 of each file), one line for the per-pair constants (each hub pair's baseline
+and parking time, drawn again from the rebuilt hubs and compared with the stored ones; a pair
+that differs or exists on one side only is listed) and a last line
+`verify-build {version}: match` or `: differ`.
+A build has no routes or travellers step: those belong to each slot of a day run. Exit status: 0 when everything compared
 matches, 1 when something differs, 2 when the version is unknown or not built, or a rebuild
 step fails (the reason is on stderr).
 
@@ -141,7 +147,8 @@ Run from this folder; `make help` lists them.
 | `make basemap` | builds the map's background `web/public/basemap/{dataset}.pmtiles` (git-ignored) from the `.osm.pbf` in `otp/data/` with Planetiler in Docker, clipped to the latest data set's available area (`DATASET=<id>` for another); without it the map is the ground colour |
 | `make up` / `make down` | the whole stack in Docker / stops it and keeps the database volume |
 | `make live-smoke` | checks the real package, solver and trip planner: the licence is `available` and a 500 m instance solves end to end (the maintainer's, with a full licence) |
-| `uv --directory api run pricing-demo-worker verify-build {instance version}` | rebuilds steps 1-4 of a built version with reuse off in a scratch folder and compares the file hashes with the stored build; exit 0 only when they match |
+| `uv --directory api run pricing-demo-worker verify-build {instance version}` | rebuilds steps 1-2 of a built version with reuse off in a scratch folder and compares the file hashes and the per-pair constants with the stored build; exit 0 only when they match |
+| `uv --directory api run pricing-demo-worker backfill-slot-summaries` | writes the missing slot summaries of every priced slot simulated under the current rule (the worker also does it at its start); prints `{n} slot summaries written`, exit 1 when a slot's stored inputs cannot be read (each on stderr with its slot id) |
 | `uv --directory api run pricing-demo-worker verify {solve id}` | solves a stored solve again in a scratch folder, simulates its stored simulations again and compares the rows with the stored ones; exit 0 only when they match |
 
 `make dev` and `make up` use the same database container and the same host ports; run one at a
@@ -187,12 +194,13 @@ The maintainer replaces it by `EN-Co-Funded-by-the-EU_POS-1.png` and updates the
 
 ## The showcase
 
-`PUT /api/v1/showcase` with `{"pricing_version_id": "...", "period_id": "..."}` (the period is
-optional) marks one finished pricing version and period as the showcase, replacing an earlier
-mark; `409 no_result` when the version has no result or does not price the period. `GET
-/api/v1/showcase` answers what Home draws: the marked version's id and period, its instance
+`PUT /api/v1/showcase` with `{"pricing_version_id": "...", "slot": "HHMM"}` (the slot is
+required; a missing one is `422`) marks one finished pricing version and slot as the showcase,
+replacing an earlier mark; `409 no_result` when the version has no result at that slot (it is
+never replaced by another), `422 slot_unknown` when the slot is not one of the version's. `GET
+/api/v1/showcase` answers what Home draws: the marked version's id and slot, its instance
 version's name, its letter, the headline numbers of its result, the scope (data set, city,
-radius, period label), the car share simulated with the flat price and with the version's prices
+radius), the car share simulated with the flat price and with the version's prices
 and their difference in points, the flat price, the simulation rule with `rule_current`, the study
 circle, the hubs and, per hub pair with bike rides, its two hub centres, mean bike price and bike
 rides (each number `{value, unit, source, group}`), or `404 no_showcase`. The Lab's

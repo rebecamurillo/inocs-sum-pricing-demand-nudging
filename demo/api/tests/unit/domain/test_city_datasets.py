@@ -1,4 +1,4 @@
-from datetime import date, time
+from datetime import date, time, timedelta
 
 import pytest
 
@@ -15,6 +15,7 @@ from pricing_demo.domain.city_datasets import (
     city_name,
     dataset_id_for,
     is_bus_route_type,
+    service_dates,
 )
 from pricing_demo.domain.errors import DomainError
 from pricing_demo.domain.system_status import NO_CITY_DATA_REASON, ComponentName, ComponentState
@@ -156,3 +157,95 @@ def test_the_reason_for_no_shape_is_the_quoted_sentence() -> None:
 def test_the_city_name_is_the_part_of_the_data_set_name_before_the_first_separator() -> None:
     assert city_name(GENEVA_NAME) == "Geneva"
     assert city_name("Zurich") == "Zurich"
+
+
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def calendar_row(service_id: str, start: str, end: str, *days: str) -> dict[str, str]:
+    return {
+        "service_id": service_id,
+        **{day: "1" if day in days else "0" for day in WEEKDAYS},
+        "start_date": start,
+        "end_date": end,
+    }
+
+
+def exception_row(service_id: str, day: str, exception_type: str) -> dict[str, str]:
+    return {"service_id": service_id, "date": day, "exception_type": exception_type}
+
+
+def test_a_calendar_row_runs_on_its_weekdays_within_its_range_only() -> None:
+    # 2025-03-10 is a Monday; the range ends on Sunday 2025-03-23.
+    rows = [calendar_row("WD", "20250310", "20250323", "monday", "wednesday")]
+
+    assert service_dates(rows, []) == frozenset(
+        {date(2025, 3, 10), date(2025, 3, 12), date(2025, 3, 17), date(2025, 3, 19)}
+    )
+
+
+def test_an_addition_adds_its_date() -> None:
+    rows = [calendar_row("WD", "20250310", "20250316", "monday")]
+    additions = [exception_row("WD", "20250401", "1")]
+
+    assert service_dates(rows, additions) == frozenset({date(2025, 3, 10), date(2025, 4, 1)})
+
+
+def test_a_removal_removes_the_date_of_its_own_service_only() -> None:
+    rows = [
+        calendar_row("A", "20250310", "20250316", "monday", "tuesday"),
+        calendar_row("B", "20250310", "20250316", "tuesday"),
+    ]
+    removals = [exception_row("A", "20250310", "2"), exception_row("A", "20250311", "2")]
+
+    # Monday runs only service A, which is removed; on Tuesday service B still runs.
+    assert service_dates(rows, removals) == frozenset({date(2025, 3, 11)})
+
+
+def test_a_removal_also_removes_an_addition_of_its_service() -> None:
+    changes = [exception_row("A", "20250401", "1"), exception_row("A", "20250401", "2")]
+
+    assert service_dates([], changes) == frozenset()
+
+
+def test_the_geneva_feed_shape_gives_its_364_addition_dates() -> None:
+    # The committed feed: one calendar row per service with no weekday flag set over its
+    # validity, and every service date given as an addition in calendar_dates.txt.
+    first, last = date(2024, 12, 15), date(2025, 12, 13)
+    days = [first + timedelta(days=offset) for offset in range((last - first).days + 1)]
+    rows = [calendar_row(service, "20241215", "20251213") for service in ("S1", "S2")]
+    additions = [
+        exception_row("S1" if index % 2 else "S2", day.strftime("%Y%m%d"), "1")
+        for index, day in enumerate(days)
+    ]
+
+    found = service_dates(rows, additions)
+
+    assert len(found) == 364
+    assert (min(found), max(found)) == (first, last)
+
+
+def test_no_rows_give_no_service_date() -> None:
+    assert service_dates([], []) == frozenset()
+
+
+@pytest.mark.parametrize(
+    ("calendar", "dates", "named"),
+    [
+        ([calendar_row("A", "2025-03-10", "20250316", "monday")], [], "calendar.txt"),
+        ([{**calendar_row("A", "20250310", "20250316"), "monday": "x"}], [], "calendar.txt"),
+        ([], [exception_row("A", "20250310", "3")], "calendar_dates.txt"),
+        ([], [exception_row("A", "tomorrow", "1")], "calendar_dates.txt"),
+    ],
+)
+def test_a_row_that_cannot_be_read_is_refused_naming_its_file(
+    calendar: list[dict[str, str]], dates: list[dict[str, str]], named: str
+) -> None:
+    with pytest.raises(ValueError, match=named):
+        service_dates(calendar, dates)
+
+
+def test_a_range_that_ends_on_the_last_representable_day_does_not_overflow() -> None:
+    rows = [calendar_row("LATE", "99991225", "99991231", "friday")]
+
+    assert service_dates(rows, []) == frozenset({date(9999, 12, 31)})

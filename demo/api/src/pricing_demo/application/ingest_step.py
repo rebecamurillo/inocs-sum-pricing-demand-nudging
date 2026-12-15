@@ -8,9 +8,11 @@ from pricing_demo.application.ports.artifacts import Artifact
 from pricing_demo.application.ports.feed_shapes import FeedShapes
 from pricing_demo.application.ports.read_model import IngestionBatch, ReadModel
 from pricing_demo.application.ports.route_failures import RouteFailures
+from pricing_demo.application.ports.run_repository import RunRepository
 from pricing_demo.domain import read_model as rows
 from pricing_demo.domain.city_datasets import CityDataset
-from pricing_demo.domain.runs import STEP_NUMBERS, StepName
+from pricing_demo.domain.read_model import RouteFailure
+from pricing_demo.domain.runs import StepName, routes_step_position
 
 
 class StepIngestion:
@@ -25,11 +27,13 @@ class StepIngestion:
         read_model: ReadModel,
         route_failures: RouteFailures,
         feed_shapes: FeedShapes,
+        runs: RunRepository,
     ) -> None:
         self._files = files
         self._read_model = read_model
         self._route_failures = route_failures
         self._feed_shapes = feed_shapes
+        self._runs = runs
 
     def ingest(
         self, artifact: Artifact, dataset: CityDataset, upstream: Mapping[StepName, Artifact]
@@ -37,6 +41,21 @@ class StepIngestion:
         batch = self._batch(artifact, dataset, upstream)
         self._read_model.ingest(batch)
         return batch.counts
+
+    def _failures_of(self, artifact: Artifact) -> list[RouteFailure]:
+        """The failed queries of the run step that produced the routes artefact: the build's
+        routes step, or the routes step of the slot asked at the artefact's routing time."""
+        if artifact.run_id is None:
+            return []
+        run = self._runs.get(artifact.run_id)
+        if run is None:
+            return []
+        moment = artifact.inputs.get("routing_moment")
+        time = moment.get("time") if isinstance(moment, Mapping) else None
+        position = routes_step_position(run, time)
+        if position is None:
+            return []
+        return self._route_failures.of_step(artifact.run_id, position)
 
     def _read(self, artifact: Artifact, name: str) -> Any:
         return self._files.read_json(artifact.path, name)
@@ -55,11 +74,7 @@ class StepIngestion:
             links = rows.station_hubs_from(self._read(artifact, "stations_hubs.geojson"))
             return IngestionBatch(key, step, rows.hubs_counts(hubs), hubs=hubs, station_hubs=links)
         if step is StepName.ROUTES:
-            failures = (
-                self._route_failures.of_step(artifact.run_id, STEP_NUMBERS[StepName.ROUTES])
-                if artifact.run_id is not None
-                else []
-            )
+            failures = self._failures_of(artifact)
             counts = rows.routes_counts(
                 self._read(artifact, "od_routes.json"), artifact.reported_counts, failures
             )

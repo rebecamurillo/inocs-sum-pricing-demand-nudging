@@ -1,7 +1,7 @@
 import { expect, test } from '../support/fixtures';
 
 const emptyLabSentence =
-  'No city instance yet. Create one from the Geneva data: it prepares the area, the hubs, the routes and the travellers of one period.';
+  "No city instance yet. Create one from the Geneva data: it prepares the area, the hubs and the travellers' baseline.";
 
 function present<T>(value: T | null): T {
   if (value === null) throw new Error('The element has no box.');

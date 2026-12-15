@@ -13,10 +13,15 @@ from pricing_demo.domain.pricing_versions import IsShowcase, new_draft_goals
 from pricing_demo.infrastructure.fakes.pricing_versions import FakePricingVersions
 from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
 from pricing_demo.infrastructure.fakes.showcase import InMemoryShowcase
+from tests.support.pricing_versions import ONE_SLOT_DAY
 from tests.support.runs import T0, later
 
 VERSION = "geneva-3km.v1"
-PERIOD = f"{VERSION}.mon-08"
+
+
+def slot_of(version: str) -> str:
+    """The one slot of a version stored with `ONE_SLOT_DAY`."""
+    return f"{version}.0830"
 
 
 @dataclass
@@ -27,7 +32,7 @@ class Env:
     def version(self) -> str:
         if isinstance(self.pricing, FakePricingVersions):
             return self.pricing.create_draft(
-                VERSION, None, new_draft_goals(None), PERIOD, None, T0
+                VERSION, None, new_draft_goals(None), ONE_SLOT_DAY, None, T0
             ).id
         raise AssertionError("the PostgreSQL env makes its versions itself")
 
@@ -64,16 +69,16 @@ def test_nothing_is_marked_at_first(env: Rig) -> None:
 def test_a_mark_is_read_back_and_a_new_mark_replaces_it(env: Rig) -> None:
     rig, (first, second) = env
 
-    rig.showcase.mark(first, PERIOD, T0)
-    assert rig.showcase.current() == ShowcaseMark(first, PERIOD, T0)
+    rig.showcase.mark(first, slot_of(first), T0)
+    assert rig.showcase.current() == ShowcaseMark(first, slot_of(first), T0)
 
-    rig.showcase.mark(second, PERIOD, later(5))
-    assert rig.showcase.current() == ShowcaseMark(second, PERIOD, later(5))
+    rig.showcase.mark(second, slot_of(second), later(5))
+    assert rig.showcase.current() == ShowcaseMark(second, slot_of(second), later(5))
 
 
 def test_the_showcased_version_is_not_deleted_and_another_is(env: Rig) -> None:
     rig, (first, second) = env
-    rig.showcase.mark(first, PERIOD, T0)
+    rig.showcase.mark(first, slot_of(first), T0)
 
     with pytest.raises(IsShowcase):
         rig.pricing.delete(first)
@@ -86,8 +91,8 @@ def test_the_showcased_version_is_not_deleted_and_another_is(env: Rig) -> None:
 
 def test_a_version_that_is_no_longer_marked_is_deleted(env: Rig) -> None:
     rig, (first, second) = env
-    rig.showcase.mark(first, PERIOD, T0)
-    rig.showcase.mark(second, PERIOD, later(1))
+    rig.showcase.mark(first, slot_of(first), T0)
+    rig.showcase.mark(second, slot_of(second), later(1))
 
     rig.pricing.delete(first)
 

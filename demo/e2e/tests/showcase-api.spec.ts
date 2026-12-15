@@ -1,7 +1,13 @@
 import type { APIResponse } from '@playwright/test';
 import { buildFakeInstance } from '../support/build';
 import { expect, test } from '../support/fixtures';
-import { createPricingVersion, finishVersion, putShowcase, runToResult } from '../support/pricing';
+import {
+  createPricingVersion,
+  finishVersion,
+  putShowcase,
+  runToResult,
+  versionSlotsOf,
+} from '../support/pricing';
 
 // The answers of `GET` and `PUT /api/v1/showcase` and the deletions the showcase refuses, on
 // the stack. Home's and L-3's scenarios are home.spec.ts and home-states.spec.ts; these cover
@@ -26,13 +32,14 @@ interface Point {
 
 interface Showcase {
   pricing_version_id: string;
-  period_id: string;
+  slot: string;
+  date: string | null;
   marked_at: string;
   letter: string;
   instance_version_id: string;
   instance_version_name: string;
   headline: Record<string, NumberResource>;
-  scope: { dataset_id: string; city: string; radius_km: NumberResource; period_label: string };
+  scope: { dataset_id: string; city: string; radius_km: NumberResource };
   car_share_flat: NumberResource;
   car_share_version: NumberResource;
   car_share_difference: NumberResource;
@@ -77,24 +84,65 @@ test.describe('Showcase API', () => {
     const { version } = await buildFakeInstance(request, control);
     await expectProblem(
       await request.put('/api/v1/showcase', {
-        data: { pricing_version_id: `${version}.Z` },
+        data: { pricing_version_id: `${version}.Z`, slot: '0800' },
       }),
       404,
       'pricing_version_not_found',
     );
 
+    // The draft's first slot is not priced: it is refused, never replaced by another.
     const draft = await createPricingVersion(request, version);
+    const [draftSlot] = await versionSlotsOf(request, draft.id);
     await expectProblem(
-      await request.put('/api/v1/showcase', { data: { pricing_version_id: draft.id } }),
+      await request.put('/api/v1/showcase', {
+        data: { pricing_version_id: draft.id, slot: draftSlot?.slot },
+      }),
       409,
       'no_result',
     );
 
-    const malformed = await request.put('/api/v1/showcase', { data: { period_id: 'p' } });
+    const malformed = await request.put('/api/v1/showcase', { data: { slot: 'p' } });
     expect(malformed.status()).toBe(422);
 
     // A refused PUT sets nothing.
     await expectProblem(await request.get('/api/v1/showcase'), 404, 'no_showcase');
+  });
+
+  test('Showcase · PUT {pricing_version_id, slot} stores the slot; a slot not priced is 409 no_result; GET answers the slot', async ({
+    request,
+    control,
+  }) => {
+    const { version } = await buildFakeInstance(request, control);
+    const { id } = await finishVersion(request, version, 'Showcased');
+    const result = (await (await request.get(`/api/v1/pricing-versions/${id}/result`)).json()) as {
+      slot: string;
+    };
+
+    // Without a slot nothing is marked: no silent first slot.
+    const missing = await request.put('/api/v1/showcase', { data: { pricing_version_id: id } });
+    expect(missing.status()).toBe(422);
+    await expectProblem(await request.get('/api/v1/showcase'), 404, 'no_showcase');
+
+    // A slot of a version that is not priced is refused and stores nothing.
+    const draft = await createPricingVersion(request, version, { name: 'Not priced' });
+    const [draftSlot] = await versionSlotsOf(request, draft.id);
+    await expectProblem(
+      await request.put('/api/v1/showcase', {
+        data: { pricing_version_id: draft.id, slot: draftSlot?.slot },
+      }),
+      409,
+      'no_result',
+    );
+    await expectProblem(await request.get('/api/v1/showcase'), 404, 'no_showcase');
+
+    const marked = await request.put('/api/v1/showcase', {
+      data: { pricing_version_id: id, slot: result.slot },
+    });
+    expect(marked.status()).toBe(200);
+    const read = (await (await request.get('/api/v1/showcase')).json()) as Showcase;
+    expect([read.pricing_version_id, read.slot]).toEqual([id, result.slot]);
+    expect(read).not.toHaveProperty('period');
+    expect(read).not.toHaveProperty('period_id');
   });
 
   test('Showcase · PUT on a finished version answers what Home draws, every number {value, unit, source, group} in the headline group', async ({
@@ -104,11 +152,16 @@ test.describe('Showcase API', () => {
     const { version } = await buildFakeInstance(request, control);
     const { id, letter } = await finishVersion(request, version, 'Showcased');
     const result = (await (await request.get(`/api/v1/pricing-versions/${id}/result`)).json()) as {
-      period_id: string;
+      slot: string;
+      date: string | null;
     };
 
-    // Without a period, the version's first one is shown.
-    const marked = await request.put('/api/v1/showcase', { data: { pricing_version_id: id } });
+    // Without a slot, nothing is marked (no silent first slot); with the slot, it is.
+    const missing = await request.put('/api/v1/showcase', { data: { pricing_version_id: id } });
+    expect(missing.status()).toBe(422);
+    const marked = await request.put('/api/v1/showcase', {
+      data: { pricing_version_id: id, slot: result.slot },
+    });
     expect(marked.status()).toBe(200);
     const answer = (await marked.json()) as Showcase;
     const read = await request.get('/api/v1/showcase');
@@ -117,7 +170,8 @@ test.describe('Showcase API', () => {
 
     expect(answer).toMatchObject({
       pricing_version_id: id,
-      period_id: result.period_id,
+      slot: result.slot,
+      date: result.date,
       letter,
       instance_version_id: version,
     });
@@ -125,7 +179,7 @@ test.describe('Showcase API', () => {
     expect(answer.instance_version_name).not.toBe('');
     expect(answer.scope.city).toBe('Geneva');
     expect(answer.scope.dataset_id).not.toBe('');
-    expect(answer.scope.period_label).not.toBe('');
+    expect([answer.slot, answer.date]).toEqual(['0830', '2025-03-10']);
     expect(answer.scope.radius_km).toMatchObject({ unit: 'km', source: 'input' });
     expect(answer.rule.id).toBe('balanced-score');
     expect(answer.rule.version).toBeGreaterThanOrEqual(1);
@@ -183,24 +237,24 @@ test.describe('Showcase API', () => {
     const firstResult = await runToResult(request, first.id);
     const secondResult = await runToResult(request, second.id);
 
-    await putShowcase(request, first.id, firstResult.period_id);
+    await putShowcase(request, first.id, firstResult.slot);
     expect(((await (await request.get('/api/v1/showcase')).json()) as Showcase).letter).toBe(
       first.letter,
     );
 
-    // A period the version does not price is refused, and the showcase stays.
+    // A slot the version does not have is refused, and the showcase stays.
     await expectProblem(
       await request.put('/api/v1/showcase', {
-        data: { pricing_version_id: second.id, period_id: 'no-such-period' },
+        data: { pricing_version_id: second.id, slot: '2330' },
       }),
-      409,
-      'no_result',
+      422,
+      'slot_unknown',
     );
     expect(((await (await request.get('/api/v1/showcase')).json()) as Showcase).letter).toBe(
       first.letter,
     );
 
-    await putShowcase(request, second.id, secondResult.period_id);
+    await putShowcase(request, second.id, secondResult.slot);
     const showcase = (await (await request.get('/api/v1/showcase')).json()) as Showcase;
     expect(showcase.pricing_version_id).toBe(second.id);
 

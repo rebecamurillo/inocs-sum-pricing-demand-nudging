@@ -15,6 +15,7 @@ import type {
   StoredSimulation,
 } from './pricing-result';
 import { COMPUTED_LABEL } from './result-text';
+import type { PricingOrigin } from './pricing-version';
 
 interface Advanced {
   readonly solverStatusName: string;
@@ -238,15 +239,22 @@ function hostOf(url: string): string {
   }
 }
 
-export function aboutRows(provenance: ResultProvenance, solverStatusName: string): AdvancedRow[] {
+export function aboutRows(
+  provenance: ResultProvenance,
+  solverStatusName: string,
+  origin: PricingOrigin,
+): AdvancedRow[] {
   // Compared as instants: the API leaves out a zero fraction of a second, so the text does not sort.
   const latest = [...provenance.simulations].sort(
     (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
   )[0];
+  // A day slot's routes are asked as leaving at its time; a migrated version's as arriving by it.
   const routes =
     provenance.routingDate === null
-      ? NOT_RECORDED
-      : `${longDate(provenance.routingDate)}, arrive by ${(provenance.routingTime ?? '').slice(0, 5) || NOT_RECORDED}${
+      ? `routes planned for ${NOT_RECORDED}`
+      : `${longDate(provenance.routingDate)}, routes asked as ${
+          origin === 'one_period' ? 'arriving by' : 'leaving at'
+        } ${(provenance.routingTime ?? '').slice(0, 5) || NOT_RECORDED}${
           provenance.routingDateProvisional === true ? ' · provisional' : ''
         }`;
   return [
@@ -270,7 +278,7 @@ export function aboutRows(provenance: ResultProvenance, solverStatusName: string
         provenance.timetableValidTo === null
           ? NOT_RECORDED
           : formatDate(provenance.timetableValidTo)
-      } · routes planned for ${routes}`,
+      } · ${routes}`,
     },
     {
       label: 'Bike stations',

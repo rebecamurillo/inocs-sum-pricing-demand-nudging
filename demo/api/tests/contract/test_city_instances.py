@@ -14,6 +14,7 @@ from pricing_demo.domain.city_instances import (
     CityInstanceNotFound,
     DraftExists,
     InstanceParameters,
+    InstancePeriod,
     InstanceVersion,
     InstanceVersionNotFound,
     VersionSealed,
@@ -77,25 +78,29 @@ def create(store: Store, name: str = "Geneva 3 km", slug: str = "geneva-3km", ag
     store.port.create(instance(name, slug, age), version, first_period(version.id, DATASET))
 
 
-def new_draft(store: Store, based_on: str = "geneva-3km.v1") -> InstanceVersion:
-    return store.port.create_draft(
-        "geneva-3km", based_on, PARAMETERS, later(10), lambda v: first_period(v, DATASET)
-    )
+def new_draft(
+    store: Store, based_on: str = "geneva-3km.v1", asked: list[str] | None = None
+) -> InstanceVersion:
+    def period_for(version_id: str) -> InstancePeriod:
+        if asked is not None:
+            asked.append(version_id)
+        return first_period(version_id, DATASET)
+
+    return store.port.create_draft("geneva-3km", based_on, PARAMETERS, later(10), period_for)
 
 
 def test_nothing_is_stored_at_first(store: Store) -> None:
     assert store.port.menu() == []
     assert store.port.get_instance("geneva-3km") is None
     assert store.port.get_version("geneva-3km.v1") is None
-    assert store.port.periods_of("geneva-3km.v1") == []
 
 
-def test_an_instance_is_read_back_with_its_draft_and_period(store: Store) -> None:
+def test_an_instance_is_read_back_with_its_draft(store: Store) -> None:
     create(store)
 
     assert store.port.get_instance("geneva-3km") == instance()
     assert store.port.get_version("geneva-3km.v1") == draft()
-    assert store.port.periods_of("geneva-3km.v1") == [first_period("geneva-3km.v1", DATASET)]
+    assert [item.versions for item in store.port.menu()] == [[draft()]]
 
 
 def test_a_used_id_or_name_is_refused_and_stores_nothing(store: Store) -> None:
@@ -112,10 +117,12 @@ def test_a_draft_takes_the_next_number_and_a_second_draft_is_refused(store: Stor
     create(store)
     store.seal("geneva-3km.v1")
 
-    second = new_draft(store)
+    asked: list[str] = []
+    second = new_draft(store, asked=asked)
 
     assert (second.id, second.number, second.based_on_id) == ("geneva-3km.v2", 2, "geneva-3km.v1")
-    assert store.port.periods_of("geneva-3km.v2") == [first_period("geneva-3km.v2", DATASET)]
+    # No period is stored any more: an instance version's routing moment is its data set's.
+    assert asked == []
     assert (store.port.get_instance("geneva-3km") or instance()).next_number == 3
     with pytest.raises(DraftExists) as raised:
         new_draft(store)
@@ -180,13 +187,13 @@ def test_an_unknown_version_is_not_found(store: Store) -> None:
         store.port.delete_draft("x.v1")
 
 
-def test_discarding_the_only_version_deletes_the_instance_and_its_period(store: Store) -> None:
+def test_discarding_the_only_version_deletes_the_instance(store: Store) -> None:
     create(store)
 
     store.port.delete_draft("geneva-3km.v1")
 
     assert store.port.get_instance("geneva-3km") is None
-    assert store.port.periods_of("geneva-3km.v1") == []
+    assert store.port.get_version("geneva-3km.v1") is None
     assert store.port.menu() == []
 
 

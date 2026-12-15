@@ -25,7 +25,7 @@ class PostgresRouteFailures:
         self,
         run_id: str,
         position: int,
-        period_id: str | None,
+        slot_id: str | None,
         failure: RouteFailure,
         occurred_at: datetime,
     ) -> None:
@@ -39,7 +39,7 @@ class PostgresRouteFailures:
                 insert(route_failures).values(
                     run_id=run_id,
                     run_step_id=step,
-                    instance_period_id=period_id,
+                    slot_id=slot_id,
                     origin_hub=failure.origin_hub,
                     destination_hub=failure.destination_hub,
                     query=failure.query,
@@ -62,7 +62,7 @@ class PostgresRouteFailures:
     def of_run(self, run_id: str) -> list[tuple[RouteFailure, str | None]]:
         query = select(route_failures).where(route_failures.c.run_id == run_id).order_by(*_ORDER)
         with self._engine.connect() as connection:
-            return [(_failure(row), row.instance_period_id) for row in connection.execute(query)]
+            return [(_failure(row), row.slot_id) for row in connection.execute(query)]
 
     def of_step(self, run_id: str, position: int) -> list[RouteFailure]:
         query = (

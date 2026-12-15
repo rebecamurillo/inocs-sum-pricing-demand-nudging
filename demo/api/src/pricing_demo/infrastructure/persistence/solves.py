@@ -6,14 +6,19 @@ from sqlalchemy import Engine, null, select
 from sqlalchemy.dialects.postgresql import insert
 
 from pricing_demo.application.ports.artifacts import Artifact
-from pricing_demo.application.ports.solves import SolveRecord, SolveRef, StoredResultSummary
+from pricing_demo.application.ports.solves import (
+    SlotPricedInputs,
+    SolveRecord,
+    SolveRef,
+    StoredResultSummary,
+)
 from pricing_demo.domain.derived_result import ResultNumbers
-from pricing_demo.domain.pricing_keys import solve_id
+from pricing_demo.domain.slot_states import SlotSimulation
 from pricing_demo.domain.solves import Solve, SolveProvenance, SolveQuality, SolveRow
 from pricing_demo.infrastructure.persistence.artifacts import PostgresArtifacts
 from pricing_demo.infrastructure.persistence.tables import (
     artifacts,
-    instance_periods,
+    pricing_version_simulations,
     result_summaries,
     solve_ods,
     solve_rows,
@@ -51,6 +56,21 @@ def _record(row: Any) -> SolveRecord:
     )
 
 
+def _solve_row(row: Any) -> SolveRow:
+    return SolveRow(
+        row.arc_id,
+        row.origin_hub,
+        row.destination_hub,
+        row.type,
+        row.nu,
+        row.flow,
+        row.bike_price,
+        row.total_price,
+        row.z_value,
+        row.relaxation_difference,
+    )
+
+
 class PostgresSolves:
     """The solves. A solve is stored in one transaction: its artefact, its rows and the
     version's `solves` row, or none of them."""
@@ -70,7 +90,7 @@ class PostgresSolves:
         artifact: Artifact,
         solve: Solve,
         pricing_version_id: str,
-        period_id: str,
+        slot_id: str,
         created_at: datetime,
         summary: StoredResultSummary | None = None,
     ) -> None:
@@ -121,7 +141,7 @@ class PostgresSolves:
             self._upsert_version_row(
                 connection,
                 pricing_version_id,
-                period_id,
+                slot_id,
                 SolveRecord(key, solve.quality, solve.provenance, created_at),
             )
 
@@ -161,7 +181,7 @@ class PostgresSolves:
         return found
 
     def link_stored(
-        self, key: str, pricing_version_id: str, period_id: str, created_at: datetime
+        self, key: str, pricing_version_id: str, slot_id: str, created_at: datetime
     ) -> None:
         with self._engine.begin() as connection:
             source = connection.execute(
@@ -173,7 +193,7 @@ class PostgresSolves:
             self._upsert_version_row(
                 connection,
                 pricing_version_id,
-                period_id,
+                slot_id,
                 SolveRecord(key, record.quality, record.provenance, created_at),
             )
 
@@ -182,36 +202,70 @@ class PostgresSolves:
             select(solve_rows).where(solve_rows.c.solve_key == key).order_by(solve_rows.c.arc_id)
         )
         with self._engine.connect() as connection:
-            return [
-                SolveRow(
-                    row.arc_id,
-                    row.origin_hub,
-                    row.destination_hub,
-                    row.type,
-                    row.nu,
-                    row.flow,
-                    row.bike_price,
-                    row.total_price,
-                    row.z_value,
-                    row.relaxation_difference,
-                )
-                for row in connection.execute(query)
-            ]
+            return [_solve_row(row) for row in connection.execute(query)]
 
-    def solve_key_of(self, pricing_version_id: str, period_id: str) -> str | None:
-        record = self.solve_of(pricing_version_id, period_id)
+    def solve_key_of(self, pricing_version_id: str, slot_id: str) -> str | None:
+        record = self.solve_of(pricing_version_id, slot_id)
         return None if record is None else record.key
 
-    def solve_of(self, pricing_version_id: str, period_id: str) -> SolveRecord | None:
+    def solve_of(self, pricing_version_id: str, slot_id: str) -> SolveRecord | None:
         query = select(solves).where(
-            solves.c.pricing_version_id == pricing_version_id, solves.c.period_id == period_id
+            solves.c.pricing_version_id == pricing_version_id, solves.c.slot_id == slot_id
         )
         with self._engine.connect() as connection:
             row = connection.execute(query).first()
         return None if row is None else _record(row)
 
+    def priced_inputs_of(self, pricing_version_id: str) -> Mapping[str, SlotPricedInputs]:
+        """Two statements: the version's solves, then its simulation links."""
+        links = pricing_version_simulations.c
+        with self._engine.connect() as connection:
+            solved = {
+                slot_id: count > 0
+                for slot_id, count in connection.execute(
+                    select(solves.c.slot_id, solves.c.sol_count).where(
+                        solves.c.pricing_version_id == pricing_version_id
+                    )
+                )
+            }
+            if not solved:
+                return {}
+            simulated: dict[str, list[SlotSimulation]] = {}
+            for slot_id, scheme, rule_id, rule_version in connection.execute(
+                select(links.slot_id, links.price_scheme, links.rule_id, links.rule_version)
+                .where(links.pricing_version_id == pricing_version_id)
+                .order_by(links.slot_id, links.price_scheme, links.rule_id, links.rule_version)
+            ):
+                simulated.setdefault(slot_id, []).append(
+                    SlotSimulation(scheme, rule_id, rule_version)
+                )
+        return {
+            slot_id: SlotPricedInputs(has_solution, tuple(simulated.get(slot_id, ())))
+            for slot_id, has_solution in solved.items()
+        }
+
+    def pair_rows_by_slot(
+        self, pricing_version_id: str, origin_hub: str, destination_hub: str
+    ) -> Mapping[str, list[SolveRow]]:
+        """One statement: the version's solves joined to their rows of the pair."""
+        query = (
+            select(solves.c.slot_id, solve_rows)
+            .join(solve_rows, solve_rows.c.solve_key == solves.c.input_key)
+            .where(
+                solves.c.pricing_version_id == pricing_version_id,
+                solve_rows.c.origin_hub == origin_hub,
+                solve_rows.c.destination_hub == destination_hub,
+            )
+            .order_by(solves.c.slot_id, solve_rows.c.arc_id)
+        )
+        found: dict[str, list[SolveRow]] = {}
+        with self._engine.connect() as connection:
+            for row in connection.execute(query):
+                found.setdefault(row.slot_id, []).append(_solve_row(row))
+        return found
+
     def find(self, solve_id: str) -> SolveRef | None:
-        query = select(solves.c.pricing_version_id, solves.c.period_id, solves.c.input_key).where(
+        query = select(solves.c.pricing_version_id, solves.c.slot_id, solves.c.input_key).where(
             solves.c.id == solve_id
         )
         with self._engine.connect() as connection:
@@ -243,15 +297,13 @@ class PostgresSolves:
 
     @staticmethod
     def _upsert_version_row(
-        connection: Any, pricing_version_id: str, period_id: str, record: SolveRecord
+        connection: Any, pricing_version_id: str, slot_id: str, record: SolveRecord
     ) -> None:
-        period_key = connection.execute(
-            select(instance_periods.c.key).where(instance_periods.c.id == period_id)
-        ).scalar()
+        # A solve's id is its slot's.
         values = {
-            "id": solve_id(pricing_version_id, period_key or period_id),
+            "id": slot_id,
             "pricing_version_id": pricing_version_id,
-            "period_id": period_id,
+            "slot_id": slot_id,
             "input_key": record.key,
             **{name: getattr(record.quality, name) for name in _QUALITY},
             **{

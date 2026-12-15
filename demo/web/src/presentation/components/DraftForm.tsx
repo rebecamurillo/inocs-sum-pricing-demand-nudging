@@ -257,14 +257,13 @@ function Editor({
     menu
       ?.find((entry) => entry.id === version.instanceId)
       ?.versions.find((candidate) => candidate.id === version.basedOnId)?.pricingVersionCount ?? 0;
-  const groups = l1Groups({ parameters: values, periods: version.periods }, dataset)
+  const groups = l1Groups({ parameters: values }, dataset)
     .map((group) => ({
       ...group,
       // The new-instance form shows the city data above the groups.
       fields: isNew ? group.fields.filter((item) => item.name !== 'City data') : group.fields,
     }))
     .filter((group) => group.fields.length > 0);
-  const [period] = version.periods;
   const routingRule = version.rules.find((rule) => rule.rule === ROUTING_DATE_RULE);
 
   return (
@@ -346,17 +345,17 @@ function Editor({
                 )}
                 {sentence !== null && <p className={styles.sentence}>{sentence}</p>}
                 {field.caption !== null && <p className={styles.caption}>{field.caption}</p>}
-                {field.packageNames === 'otp_timestamp' && period !== undefined && (
-                  <RoutingDate
-                    line={routingDateLine(routingRule, period, {
-                      from: dataset.timetableValidFrom,
-                      to: dataset.timetableValidTo,
-                    })}
-                  />
-                )}
               </div>
             );
           })}
+          {group.name === 'Routes' && (
+            <RoutingDate
+              line={routingDateLine(routingRule, dataset.routingDate, {
+                from: dataset.timetableValidFrom,
+                to: dataset.timetableValidTo,
+              })}
+            />
+          )}
         </section>
       ))}
       <RulesBox rules={version.rules} />

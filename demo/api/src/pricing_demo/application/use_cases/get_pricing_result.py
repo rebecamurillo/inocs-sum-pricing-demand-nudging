@@ -6,6 +6,7 @@ from pricing_demo.application.ports.artifacts import Artifacts
 from pricing_demo.application.ports.city_datasets import CityDatasets
 from pricing_demo.application.ports.city_instances import CityInstances
 from pricing_demo.application.ports.package_fingerprints import PackageFingerprints
+from pricing_demo.application.ports.read_model import ReadModel
 from pricing_demo.application.ports.simulations import (
     LinkedSimulation,
     SimulationLink,
@@ -28,6 +29,8 @@ from pricing_demo.domain.package_fingerprint import CHOICE_COEFFICIENT_NAMES
 from pricing_demo.domain.package_metrics import PackageMetric, package_metrics
 from pricing_demo.domain.pricing_keys import PACKAGE_GOAL_NAMES
 from pricing_demo.domain.pricing_versions import PricingVersion
+from pricing_demo.domain.runs import StepName
+from pricing_demo.domain.slots import ResolvedSlot
 from pricing_demo.domain.system_status import SystemStatus
 from pricing_demo.domain.traveller_simulation import SimulationRule
 
@@ -105,7 +108,9 @@ class Provenance:
 @dataclass(frozen=True)
 class PricingResult:
     version: PricingVersion
-    period_id: str
+    # The slot shown (`HHMM`) with how the request selected it, and the version's date.
+    slot: ResolvedSlot
+    date: date | None
     numbers: ResultNumbers
     headline: dict[str, Number]
     model_split: dict[str, Number]
@@ -117,6 +122,9 @@ class PricingResult:
     coefficients: dict[str, Number | None] | None
     package_metrics: tuple[PackageMetric, ...]
     provenance: Provenance
+    # The hub pairs the slot's routes step routed (its `slot_steps` routes row); None when the
+    # slot has no such row or its artefact is not ingested.
+    hub_pairs_with_routes: Number | None = None
 
 
 def headline_numbers(numbers: ResultNumbers) -> dict[str, Number]:
@@ -135,7 +143,9 @@ class GetPricingResult:
         artifacts: Artifacts,
         fingerprints: PackageFingerprints,
         system_status: Callable[[], SystemStatus],
+        read_model: ReadModel,
     ) -> None:
+        self._read_model = read_model
         self._lookup = lookup
         self._simulations = simulations
         self._instances = instances
@@ -144,15 +154,19 @@ class GetPricingResult:
         self._fingerprints = fingerprints
         self._system_status = system_status
 
-    def execute(self, version_id: str, period_id: str | None = None) -> PricingResult:
-        found = self._lookup.find(version_id, period_id)
+    def execute(self, version_id: str, slot: str | None = None) -> PricingResult:
+        """The result of the slot `slot` names (`?period=`), through the one slot parser."""
+        return self.of(self._lookup.find(version_id, slot))
+
+    def of(self, found: FoundResult) -> PricingResult:
         numbers = found.summary.numbers
         version = found.version
         simulations = self._simulation_results(found)
         advanced = self._advanced(found)
         return PricingResult(
             version,
-            found.period_id,
+            found.slot,
+            None if version.day is None else version.day.date,
             numbers,
             headline_numbers(numbers),
             {name: numbers.numbers[name] for name in SPLIT_NUMBERS if name in numbers.numbers},
@@ -164,7 +178,16 @@ class GetPricingResult:
             self._coefficients(found.solve.provenance.package_fingerprint),
             package_metrics(found.summary.package_summary),
             self._provenance(found, simulations),
+            self._hub_pairs_with_routes(found.slot_id),
         )
+
+    def _hub_pairs_with_routes(self, slot_id: str) -> Number | None:
+        key = self._artifacts.links_of_slot(slot_id).get(StepName.ROUTES)
+        counts = self._read_model.counts_of([key]).get(key) if key is not None else None
+        value = counts.get("hub_pairs_with_routes") if counts is not None else None
+        if not isinstance(value, int | float):
+            return None
+        return Number(value, "hub_pairs", "input", "headline")
 
     def _simulation_results(self, found: FoundResult) -> list[SimulationResult]:
         rule = self._system_status().simulation_rule
@@ -274,14 +297,9 @@ class GetPricingResult:
             else self._instances.get_instance(instance_version.instance_id)
         )
         dataset = None if instance is None else self._datasets.get(instance.dataset_id)
-        period = next(
-            (
-                item
-                for item in self._instances.periods_of(version.instance_version_id)
-                if item.id == found.period_id
-            ),
-            None,
-        )
+        # The routing moment of the data set: the moment the slot's routes were asked for
+        # (a migrated slot's period, an interim run's one slot).
+        moment = None if dataset is None else dataset.routing_moment
         return Provenance(
             run_id=found.run.id,
             solve_key=solve.key,
@@ -298,15 +316,18 @@ class GetPricingResult:
             demonstrator_version=solve.provenance.demonstrator_version,
             input_keys={
                 step.value: key
-                for step, key in self._artifacts.links_of(version.instance_version_id).items()
+                for step, key in {
+                    **self._artifacts.links_of(version.instance_version_id),
+                    **self._artifacts.links_of_slot(found.slot_id),
+                }.items()
             },
             gtfs_sha256=None if dataset is None else dataset.gtfs.sha256,
             gbfs_sha256=None if dataset is None else dataset.gbfs.sha256,
             timetable_valid_from=None if dataset is None else dataset.gtfs.valid_from,
             timetable_valid_to=None if dataset is None else dataset.gtfs.valid_to,
-            routing_date=None if period is None else period.routing_date,
-            routing_time=None if period is None else period.routing_time,
-            routing_date_provisional=None if period is None else period.routing_date_provisional,
+            routing_date=None if moment is None else moment.date,
+            routing_time=None if moment is None else moment.time,
+            routing_date_provisional=None if moment is None else moment.provisional,
             bike_stations_fetched_at=None if dataset is None else dataset.gbfs.fetched_at,
             timetable_operator=None if dataset is None else dataset.gtfs.operator,
             bike_stations_source_url=None if dataset is None else dataset.gbfs.source_url,
@@ -326,7 +347,7 @@ def _runs_under(link: SimulationLink, summary: SimulationSummary, rule: Simulati
     return has_rule(
         LinkedSimulation(
             link.pricing_version_id,
-            link.period_id,
+            link.slot_id,
             link.price_scheme,
             link.rule_id,
             link.rule_version,

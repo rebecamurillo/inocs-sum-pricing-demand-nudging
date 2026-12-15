@@ -1,5 +1,6 @@
 import pytest
 
+from pricing_demo.domain.pricing_versions import Slot
 from tests.unit.interface.http.conftest import SERVER_TIME, CityInstancesApp, ResultsApp
 
 SHOWCASE = "/api/v1/showcase"
@@ -17,7 +18,7 @@ def test_a_finished_version_is_marked_and_read_back_with_its_headline_numbers(
 ) -> None:
     version = results_app.results.finished()
 
-    put = results_app.client.put(SHOWCASE, json={"pricing_version_id": version})
+    put = results_app.client.put(SHOWCASE, json={"pricing_version_id": version, "slot": "0830"})
     get = results_app.client.get(SHOWCASE)
 
     assert put.status_code == 200
@@ -25,7 +26,7 @@ def test_a_finished_version_is_marked_and_read_back_with_its_headline_numbers(
     assert put.json() == get.json()
     body = get.json()
     assert body["pricing_version_id"] == version
-    assert body["period_id"] == "geneva-3km.v1.mon-08"
+    assert (body["slot"], body["date"]) == ("0830", "2025-03-10")
     assert body["letter"] == "A"
     assert body["instance_version_name"] == "Geneva 3 km v1"
     assert body["headline"]["ridership"]["source"] == "model"
@@ -37,9 +38,9 @@ def test_a_finished_version_is_marked_and_read_back_with_its_headline_numbers(
 def test_a_new_mark_replaces_the_old_one(results_app: ResultsApp) -> None:
     first = results_app.results.finished()
     second = results_app.results.finished(flat_price_per_ride_chf=2.5)
-    results_app.client.put(SHOWCASE, json={"pricing_version_id": first})
+    results_app.client.put(SHOWCASE, json={"pricing_version_id": first, "slot": "0830"})
 
-    results_app.client.put(SHOWCASE, json={"pricing_version_id": second})
+    results_app.client.put(SHOWCASE, json={"pricing_version_id": second, "slot": "0830"})
 
     assert results_app.client.get(SHOWCASE).json()["pricing_version_id"] == second
 
@@ -47,27 +48,59 @@ def test_a_new_mark_replaces_the_old_one(results_app: ResultsApp) -> None:
 def test_a_version_without_a_result_answers_409_no_result(results_app: ResultsApp) -> None:
     draft = results_app.results.version()
 
-    response = results_app.client.put(SHOWCASE, json={"pricing_version_id": draft})
+    response = results_app.client.put(SHOWCASE, json={"pricing_version_id": draft, "slot": "0830"})
 
     assert response.status_code == 409
     assert response.json()["code"] == "no_result"
 
 
-def test_a_period_the_version_does_not_price_answers_409_no_result(
+def test_a_key_that_names_no_slot_of_the_version_is_422_slot_unknown(
     results_app: ResultsApp,
 ) -> None:
     version = results_app.results.finished()
 
     response = results_app.client.put(
-        SHOWCASE, json={"pricing_version_id": version, "period_id": "other"}
+        SHOWCASE, json={"pricing_version_id": version, "slot": "other"}
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "slot_unknown"
+
+
+def test_a_slot_without_a_result_answers_409_no_result_and_is_never_replaced(
+    results_app: ResultsApp,
+) -> None:
+    version = results_app.results.finished()
+    results_app.results.rig.pricing._slots[version].append(
+        Slot(f"{version}.0930", "0930", 100, True)
+    )
+
+    response = results_app.client.put(
+        SHOWCASE, json={"pricing_version_id": version, "slot": "0930"}
     )
 
     assert response.status_code == 409
     assert response.json()["code"] == "no_result"
+    assert results_app.client.get(SHOWCASE).status_code == 404
+
+
+@pytest.mark.parametrize("key", ["0830", "mon-08", "geneva-3km.v1.mon-08"])
+def test_the_slot_or_a_legacy_period_of_a_one_period_version_is_marked(
+    results_app: ResultsApp, key: str
+) -> None:
+    version = results_app.results.finished()
+    results_app.results.rig.pricing.set_origin(version, "one_period")
+
+    response = results_app.client.put(SHOWCASE, json={"pricing_version_id": version, "slot": key})
+
+    assert response.status_code == 200
+    assert response.json()["slot"] == "0830"
 
 
 def test_an_unknown_version_answers_404(results_app: ResultsApp) -> None:
-    response = results_app.client.put(SHOWCASE, json={"pricing_version_id": "geneva-3km.v1.Z"})
+    response = results_app.client.put(
+        SHOWCASE, json={"pricing_version_id": "geneva-3km.v1.Z", "slot": "0830"}
+    )
 
     assert response.status_code == 404
     assert response.json()["code"] == "pricing_version_not_found"
@@ -77,12 +110,21 @@ def test_a_request_without_a_version_answers_422(results_app: ResultsApp) -> Non
     assert results_app.client.put(SHOWCASE, json={}).status_code == 422
 
 
+def test_a_request_without_a_slot_answers_422_and_marks_nothing(results_app: ResultsApp) -> None:
+    version = results_app.results.finished()
+
+    response = results_app.client.put(SHOWCASE, json={"pricing_version_id": version})
+
+    assert response.status_code == 422
+    assert results_app.client.get(SHOWCASE).status_code == 404
+
+
 def test_deleting_the_showcased_version_answers_409_is_showcase_and_another_204(
     results_app: ResultsApp,
 ) -> None:
     first = results_app.results.finished()
     second = results_app.results.finished(flat_price_per_ride_chf=2.5)
-    results_app.client.put(SHOWCASE, json={"pricing_version_id": first})
+    results_app.client.put(SHOWCASE, json={"pricing_version_id": first, "slot": "0830"})
 
     refused = results_app.client.delete(f"/api/v1/pricing-versions/{first}")
     allowed = results_app.client.delete(f"/api/v1/pricing-versions/{second}")
@@ -106,7 +148,7 @@ def test_deleting_what_holds_the_showcase_answers_409_is_showcase(
         },
     )
     assert created.status_code == 201
-    instances_app.rig.showcase.mark("geneva-3km.v1.A", "geneva-3km.v1.mon-08", SERVER_TIME)
+    instances_app.rig.showcase.mark("geneva-3km.v1.A", "geneva-3km.v1.A.0830", SERVER_TIME)
 
     for path in (
         f"/api/v1/instance-versions/geneva-3km.v1{flag}",
@@ -124,12 +166,13 @@ def test_the_showcase_answers_what_home_draws_with_every_number_sourced_and_grou
     results_app: ResultsApp,
 ) -> None:
     version = results_app.results.finished(flat_price_per_ride_chf=1.0)
-    results_app.client.put(SHOWCASE, json={"pricing_version_id": version})
+    results_app.client.put(SHOWCASE, json={"pricing_version_id": version, "slot": "0830"})
 
     body = results_app.client.get(SHOWCASE).json()
 
     assert body["scope"]["city"] == "Geneva"
-    assert body["scope"]["period_label"] == "Monday 08:00\u201309:00"
+    assert "period_label" not in body["scope"]
+    assert (body["slot"], body["date"]) == ("0830", "2025-03-10")
     assert body["scope"]["radius_km"]["value"] == 3
     assert body["scope"]["radius_km"]["source"] == "input"
     assert body["flat_price"] == {

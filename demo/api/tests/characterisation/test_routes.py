@@ -272,7 +272,7 @@ def test_no_pair_with_public_transport_fails_the_step_no_public_transport(
     assert outcome.failure_code == "no_public_transport"
     assert outcome.failure_reason == (
         "the trip planner found no public transport route; "
-        f"the routing date {city.period.routing_date.isoformat()} may be outside its timetable"
+        f"the routing date {city.slot.date.isoformat()} may be outside its timetable"
     )
     assert not (tmp_path / "w" / "od_cache.json").exists()
 
@@ -292,7 +292,7 @@ def test_a_trip_planner_that_is_not_there_fails_the_step_trip_planner_unreachabl
     assert time.monotonic() - started >= WAIT_S
 
 
-def test_the_timestamp_of_the_period_is_what_the_trip_planner_is_asked(
+def test_the_date_and_time_of_the_slot_are_what_the_trip_planner_is_asked(
     tmp_path: Path, otp_stub: OtpStub
 ) -> None:
     city = city_on(tmp_path, otp_stub.url)
@@ -301,7 +301,7 @@ def test_the_timestamp_of_the_period_is_what_the_trip_planner_is_asked(
 
     assert otp_stub.queried_at
     assert {(item["date"], item["time"]) for item in otp_stub.queried_at} == {
-        (city.period.routing_date.isoformat(), f"{city.period.routing_time:%H:%M:%S}")
+        (city.slot.date.isoformat(), f"{city.slot.time[:2]}:{city.slot.time[2:]}:00")
     }
 
 

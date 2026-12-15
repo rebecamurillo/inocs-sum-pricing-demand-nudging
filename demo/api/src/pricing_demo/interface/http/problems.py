@@ -35,31 +35,47 @@ from pricing_demo.domain.builds import (
     RuleBroken,
     RunActive,
 )
-from pricing_demo.domain.city_datasets import DisjointAreas
+from pricing_demo.domain.city_datasets import (
+    BikeFeedLive,
+    DatesUnavailable,
+    DisjointAreas,
+    TimetableMismatch,
+    TripPlannerUnavailable,
+)
 from pricing_demo.domain.city_instances import (
     CityInstanceNameTaken,
     CityInstanceNotFound,
     DraftExists,
     InstanceVersionNotFound,
     InvalidInstanceName,
-    PeriodNotFound,
     VersionSealed,
 )
 from pricing_demo.domain.comparison import DifferentInstances, VersionCountOutOfRange
+from pricing_demo.domain.day_grid import EveryNotAllowed, ToNotAfterFrom
 from pricing_demo.domain.errors import DomainError
 from pricing_demo.domain.failure_codes import UnknownFailureCode
 from pricing_demo.domain.pricing_rules import PricingRuleBroken
 from pricing_demo.domain.pricing_versions import (
+    AllSlotsPriced,
     AlreadyRun,
+    DateNotOffered,
+    DateNotServed,
+    DateNotSet,
+    GraphChanged,
     HasPricingVersions,
     InstanceNotBuilt,
     IsShowcase,
+    LevelNotAllowed,
+    NoDayRun,
     NoResult,
     NoShowcase,
+    NotOnePeriodShape,
     PricingVersionNotFound,
     ResultNotFound,
-    SealedWithoutRun,
     SimulationCurrent,
+    SlotNotOnGrid,
+    SlotPriced,
+    TimeNotAllowed,
     UnknownBasedOn,
 )
 from pricing_demo.domain.runs import (
@@ -68,14 +84,13 @@ from pricing_demo.domain.runs import (
     RunAlreadyFinished,
     RunNotFound,
 )
+from pricing_demo.domain.slots import SlotUnknown
 from pricing_demo.domain.system_status import IncompleteSystemStatus, InvalidComponentStatus
 from pricing_demo.domain.traveller_simulation import SimulationCheckFailed
 from pricing_demo.domain.trip_quotes import (
     HubPairNotFound,
     MalformedPoint,
     NoPoint,
-    PeriodNotPriced,
-    UnknownPeriodKey,
 )
 from pricing_demo.interface.http.schemas import (
     BlockingReasonResponse,
@@ -153,7 +168,14 @@ DOMAIN_PROBLEMS: Mapping[type[DomainError], Problem] = {
         404, "instance_version_not_found", "The instance version does not exist"
     ),
     VersionNotBuilt: Problem(409, "version_not_built", "The version has no stored build"),
-    PeriodNotFound: Problem(404, "period_not_found", "The version has no such period"),
+    TripPlannerUnavailable: Problem(
+        409, "trip_planner_unavailable", "The trip planner is not ready"
+    ),
+    DatesUnavailable: Problem(409, "dates_unavailable", "The service dates cannot be read"),
+    TimetableMismatch: Problem(
+        409, "timetable_mismatch", "The trip planner's graph is of another timetable"
+    ),
+    BikeFeedLive: Problem(409, "bike_feed_live", "The trip planner reads a live bike feed"),
     CityInstanceNotFound: Problem(
         404, "city_instance_not_found", "The city instance does not exist"
     ),
@@ -163,7 +185,16 @@ DOMAIN_PROBLEMS: Mapping[type[DomainError], Problem] = {
     RunActive: Problem(409, "run_active", "The version has a queued or running run"),
     AlreadyBuilt: Problem(409, "already_built", "The version is already built"),
     PricingRuleBroken: Problem(409, "rule_broken", "The pricing draft breaks a rule"),
-    AlreadyRun: Problem(409, "already_run", "The pricing version already has its result"),
+    AlreadyRun: Problem(409, "already_run", "The pricing version already has its day run"),
+    NoDayRun: Problem(409, "no_day_run", "The pricing version has no ended day run"),
+    DateNotServed: Problem(
+        409, "date_not_served", "The trip planner does not serve the day run's date"
+    ),
+    SlotPriced: Problem(409, "slot_priced", "The slot is priced"),
+    AllSlotsPriced: Problem(409, "all_slots_priced", "Every slot of the pricing version is priced"),
+    GraphChanged: Problem(
+        409, "graph_changed", "The trip planner's graph is not the one the day run used"
+    ),
     NoResult: Problem(409, "no_result", "The pricing version has no result yet"),
     ResultNotFound: Problem(404, "no_result", "The pricing version has no result yet"),
     DifferentInstances: Problem(
@@ -174,10 +205,21 @@ DOMAIN_PROBLEMS: Mapping[type[DomainError], Problem] = {
     ),
     NoPoint: Problem(422, "no_point", "A trip quote needs at least one point"),
     MalformedPoint: Problem(422, "malformed_point", "The point is not a latitude and longitude"),
-    PeriodNotPriced: Problem(
-        422, "period_not_priced", "The pricing version did not price the period"
+    SlotUnknown: Problem(422, "slot_unknown", "The pricing version has no such slot"),
+    DateNotSet: Problem(409, "date_not_set", "The pricing version's day has no date"),
+    NotOnePeriodShape: Problem(
+        409,
+        "not_one_period_shape",
+        "The pricing version is not a sealed day of one slot at its data set's routing moment",
     ),
-    UnknownPeriodKey: Problem(422, "unknown_period", "The instance version has no such period"),
+    TimeNotAllowed: Problem(
+        422, "time_not_allowed", "The time is not on the 15-min grid of the day"
+    ),
+    EveryNotAllowed: Problem(422, "every_not_allowed", "The step between two slots is not allowed"),
+    ToNotAfterFrom: Problem(422, "to_not_after_from", "To is not after From"),
+    SlotNotOnGrid: Problem(422, "slot_not_on_grid", "The time is not a slot of the day's grid"),
+    LevelNotAllowed: Problem(422, "level_not_allowed", "The demand level is not allowed"),
+    DateNotOffered: Problem(422, "date_not_offered", "The date is not among the dates offered"),
     HubPairNotFound: Problem(404, "hub_pair_not_found", "The instance has no such hub pair"),
     IsShowcase: Problem(409, "is_showcase", "The pricing version is the showcase"),
     NoShowcase: Problem(404, "no_showcase", "No pricing version is the showcase"),
@@ -196,8 +238,6 @@ DOMAIN_PROBLEMS: Mapping[type[DomainError], Problem] = {
     HasPricingVersions: Problem(
         409, "has_pricing_versions", "The version has pricing versions that go with it"
     ),
-    # Sealing and queueing the run are one transaction: a sealed version without a run is a bug.
-    SealedWithoutRun: INTERNAL_ERROR,
     ComponentUnavailable: Problem(
         503, "component_unavailable", "A component the action needs is not available"
     ),

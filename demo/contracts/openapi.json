@@ -32,6 +32,40 @@
         "title": "AdvancedResource",
         "type": "object"
       },
+      "BaselineResource": {
+        "description": "Rule `baseline-per-pair v1`: each hub pair's travellers at a demand level of 100 %.",
+        "properties": {
+          "highest": {
+            "description": "The highest baseline a hub pair can have: a whole number of travellers at 100 %, from `max_demand` rounded down and at least `lowest`.",
+            "title": "Highest",
+            "type": "integer"
+          },
+          "lowest": {
+            "description": "The lowest baseline a hub pair can have: a whole number of travellers at 100 %, from `min_demand` rounded up and at least 1.",
+            "title": "Lowest",
+            "type": "integer"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sum of the stored baselines over the version's hub pairs; null until the per-pair constants are stored, just after the version's build succeeds.",
+            "title": "Total"
+          }
+        },
+        "required": [
+          "lowest",
+          "highest",
+          "total"
+        ],
+        "title": "BaselineResource",
+        "type": "object"
+      },
       "BlockingReasonResponse": {
         "description": "The component that blocks an action, with that component's own reason.",
         "properties": {
@@ -296,10 +330,41 @@
       },
       "ComparedVersionResource": {
         "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version's date; null when it has none.",
+            "title": "Date"
+          },
+          "day": {
+            "$ref": "#/components/schemas/PricingDayResource"
+          },
+          "day_line": {
+            "description": "Every slot of its day, in order.",
+            "items": {
+              "$ref": "#/components/schemas/DayLinePointResource"
+            },
+            "title": "Day Line",
+            "type": "array"
+          },
           "flat_reference": {
-            "description": "The `id` of its entry in `flat_references`.",
-            "title": "Flat Reference",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `id` of its entry in `flat_references`; null when not priced at the slot.",
+            "title": "Flat Reference"
           },
           "goals": {
             "additionalProperties": {
@@ -318,37 +383,113 @@
             "type": "string"
           },
           "model_split": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/NumberResource"
-            },
-            "title": "Model Split",
-            "type": "object"
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/NumberResource"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when not priced at the slot.",
+            "title": "Model Split"
           },
           "name": {
             "title": "Name",
             "type": "string"
           },
+          "nearest_slots": {
+            "$ref": "#/components/schemas/NearestSlotsResource"
+          },
+          "origin": {
+            "enum": [
+              "one_period",
+              "day"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
           "package": {
-            "$ref": "#/components/schemas/PackageResource"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PackageResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when not priced at the slot."
           },
           "simulations": {
-            "description": "`model_prices`, then `flat`.",
+            "description": "`model_prices`, then `flat`; empty when not priced at the slot.",
             "items": {
               "$ref": "#/components/schemas/ComparedSimulationResource"
             },
             "title": "Simulations",
             "type": "array"
           },
+          "slot_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That slot's demand level, in percent; null when the time is not a slot.",
+            "title": "Slot Level"
+          },
+          "slot_present": {
+            "description": "True when the time compared is a slot of its day.",
+            "title": "Slot Present",
+            "type": "boolean"
+          },
+          "slot_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "priced",
+                  "not_priced"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether that slot is priced; null when the time is not a slot of its day.",
+            "title": "Slot State"
+          },
           "solve_key": {
-            "title": "Solve Key",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when not priced at the slot.",
+            "title": "Solve Key"
           }
         },
         "required": [
           "id",
           "letter",
           "name",
+          "origin",
+          "day",
+          "date",
           "goals",
+          "slot_present",
+          "slot_state",
+          "slot_level",
+          "nearest_slots",
+          "day_line",
           "package",
           "simulations",
           "model_split",
@@ -405,27 +546,23 @@
         "title": "ComparisonInstanceVersion",
         "type": "object"
       },
-      "ComparisonPeriod": {
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name"
-        ],
-        "title": "ComparisonPeriod",
-        "type": "object"
-      },
       "ComparisonResponse": {
         "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pricing version's date; null when it has none.",
+            "title": "Date"
+          },
           "flat_references": {
+            "description": "Of the versions priced at the slot.",
             "items": {
               "$ref": "#/components/schemas/FlatReferenceResource"
             },
@@ -433,7 +570,7 @@
             "type": "array"
           },
           "groups": {
-            "description": "`simulated`, `model`, `derived`, `goals_that_differ`, `solver`.",
+            "description": "`simulated`, `model`, `derived`, `goals_that_differ`, `solver`, over the versions priced at the slot; empty when none is.",
             "items": {
               "$ref": "#/components/schemas/ComparisonGroupResource"
             },
@@ -464,11 +601,35 @@
           "pair_differences": {
             "$ref": "#/components/schemas/PairDifferences"
           },
-          "period": {
-            "$ref": "#/components/schemas/ComparisonPeriod"
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "slot_defaulted": {
+            "description": "True when no slot was asked and the first slot with a result was chosen.",
+            "title": "Slot Defaulted",
+            "type": "boolean"
+          },
+          "slot_not_priced": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `HHMM` asked when that slot has no result and the first slot with a result was chosen instead; null otherwise.",
+            "title": "Slot Not Priced"
+          },
+          "slot_resolved_from_legacy": {
+            "description": "True when the slot was asked by the period id or key of before days.",
+            "title": "Slot Resolved From Legacy",
+            "type": "boolean"
           },
           "versions": {
-            "description": "In letter order.",
+            "description": "Every compared version, in letter order, each at the slot compared.",
             "items": {
               "$ref": "#/components/schemas/ComparedVersionResource"
             },
@@ -477,8 +638,12 @@
           }
         },
         "required": [
+          "slot",
+          "date",
+          "slot_defaulted",
+          "slot_not_priced",
+          "slot_resolved_from_legacy",
           "instance_version",
-          "period",
           "versions",
           "flat_references",
           "groups",
@@ -610,6 +775,180 @@
         "title": "ComponentStatusResponse",
         "type": "object"
       },
+      "ComputeCellResource": {
+        "properties": {
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "state": {
+            "description": "`reused`: the step was kept; `none`: cancelled, pending or not run.",
+            "enum": [
+              "done",
+              "reused",
+              "failed",
+              "none"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "seconds"
+        ],
+        "title": "ComputeCellResource",
+        "type": "object"
+      },
+      "ComputeCellsResource": {
+        "properties": {
+          "pricing_model": {
+            "$ref": "#/components/schemas/ComputeCellResource"
+          },
+          "routes": {
+            "$ref": "#/components/schemas/ComputeCellResource"
+          },
+          "traveller_simulation": {
+            "$ref": "#/components/schemas/ComputeCellResource"
+          },
+          "travellers_and_bikes": {
+            "$ref": "#/components/schemas/ComputeCellResource"
+          }
+        },
+        "required": [
+          "routes",
+          "travellers_and_bikes",
+          "pricing_model",
+          "traveller_simulation"
+        ],
+        "title": "ComputeCellsResource",
+        "type": "object"
+      },
+      "ComputeRowResource": {
+        "properties": {
+          "cells": {
+            "$ref": "#/components/schemas/ComputeCellsResource"
+          },
+          "instance_building": {
+            "description": "Routes + travellers and bikes, seconds.",
+            "title": "Instance Building",
+            "type": "number"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "total": {
+            "description": "Instance building + pricing model + simulation, seconds.",
+            "title": "Total",
+            "type": "number"
+          }
+        },
+        "required": [
+          "slot",
+          "run_id",
+          "cells",
+          "instance_building",
+          "total"
+        ],
+        "title": "ComputeRowResource",
+        "type": "object"
+      },
+      "ComputeSecondsResource": {
+        "properties": {
+          "pricing_model": {
+            "title": "Pricing Model",
+            "type": "number"
+          },
+          "routes": {
+            "title": "Routes",
+            "type": "number"
+          },
+          "traveller_simulation": {
+            "title": "Traveller Simulation",
+            "type": "number"
+          },
+          "travellers_and_bikes": {
+            "title": "Travellers And Bikes",
+            "type": "number"
+          }
+        },
+        "required": [
+          "routes",
+          "travellers_and_bikes",
+          "pricing_model",
+          "traveller_simulation"
+        ],
+        "title": "ComputeSecondsResource",
+        "type": "object"
+      },
+      "ComputeTimeResource": {
+        "description": "One row per (slot, ended run) in which a step of the slot started; the instance\nversion's build is outside every total.",
+        "properties": {
+          "instance_build": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstanceBuildResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest succeeded build run of the instance version; null without one."
+          },
+          "rows": {
+            "description": "By slot, then by the run's queue time.",
+            "items": {
+              "$ref": "#/components/schemas/ComputeRowResource"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/ComputeTotalsResource"
+          }
+        },
+        "required": [
+          "rows",
+          "totals",
+          "instance_build"
+        ],
+        "title": "ComputeTimeResource",
+        "type": "object"
+      },
+      "ComputeTotalsResource": {
+        "properties": {
+          "cells": {
+            "$ref": "#/components/schemas/ComputeSecondsResource"
+          },
+          "instance_building": {
+            "title": "Instance Building",
+            "type": "number"
+          },
+          "runs": {
+            "description": "The number of rows.",
+            "title": "Runs",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cells",
+          "instance_building",
+          "total",
+          "runs"
+        ],
+        "title": "ComputeTotalsResource",
+        "type": "object"
+      },
       "CopyStart": {
         "properties": {
           "instance_version_id": {
@@ -696,6 +1035,32 @@
             "description": "A pricing version of the same instance version to copy.",
             "title": "Based On"
           },
+          "day": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PricingDayRequest"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day; absent, the default day (no date, 0600 to 1800 every 60), or the day of `based_on` when it was set up as a day."
+          },
+          "levels": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The demand level of each slot, by its `HHMM`, in percent of the baseline: 10 to 300 in steps of 10. Complete: a slot of the day's grid absent from it is at 100. A time not on the grid is 422 `slot_not_on_grid`.",
+            "title": "Levels"
+          },
           "name": {
             "anyOf": [
               {
@@ -711,6 +1076,602 @@
           }
         },
         "title": "CreatePricingVersionRequest",
+        "type": "object"
+      },
+      "DayComparisonResource": {
+        "properties": {
+          "change": {
+            "$ref": "#/components/schemas/DayNumberResource",
+            "description": "The model's figure minus the flat figure."
+          },
+          "flat": {
+            "$ref": "#/components/schemas/DayNumberResource",
+            "description": "With the flat price."
+          },
+          "model": {
+            "$ref": "#/components/schemas/DayNumberResource",
+            "description": "With the model's prices."
+          }
+        },
+        "required": [
+          "model",
+          "flat",
+          "change"
+        ],
+        "title": "DayComparisonResource",
+        "type": "object"
+      },
+      "DayFiguresResource": {
+        "description": "The day's figures, computed by the demonstrator from the summarised slots only, each\nmean weighted by the model's bike rides; no day figure of stations empty or full.",
+        "properties": {
+          "bike_price_max": {
+            "$ref": "#/components/schemas/DayNumberResource"
+          },
+          "bike_price_min": {
+            "$ref": "#/components/schemas/DayNumberResource"
+          },
+          "car_share_change": {
+            "$ref": "#/components/schemas/DayNumberResource",
+            "description": "The model's car share minus the flat one over the day, in points."
+          },
+          "highest": {
+            "$ref": "#/components/schemas/DayHighestResource"
+          },
+          "lowest": {
+            "$ref": "#/components/schemas/DayLowestResource"
+          },
+          "mean_bike_leg_distance": {
+            "$ref": "#/components/schemas/DayNumberResource"
+          },
+          "mean_bike_price": {
+            "$ref": "#/components/schemas/DayNumberResource"
+          },
+          "mean_price_paid": {
+            "$ref": "#/components/schemas/DayComparisonResource"
+          },
+          "mean_trip_distance": {
+            "$ref": "#/components/schemas/DayNumberResource"
+          },
+          "modal_split_flat": {
+            "$ref": "#/components/schemas/DayModalSplitResource"
+          },
+          "modal_split_model": {
+            "$ref": "#/components/schemas/DayModalSplitResource"
+          },
+          "profit": {
+            "$ref": "#/components/schemas/DayComparisonResource"
+          },
+          "ridership": {
+            "$ref": "#/components/schemas/DayComparisonResource"
+          },
+          "rule_name": {
+            "description": "The simulation rule, `{rule id} v{rule version}`.",
+            "title": "Rule Name",
+            "type": "string"
+          },
+          "runs": {
+            "description": "The summarised slots.",
+            "title": "Runs",
+            "type": "integer"
+          },
+          "slots": {
+            "description": "The summarised slots, in order.",
+            "items": {
+              "$ref": "#/components/schemas/DaySlotFiguresResource"
+            },
+            "title": "Slots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs",
+          "mean_bike_price",
+          "mean_bike_leg_distance",
+          "mean_trip_distance",
+          "lowest",
+          "highest",
+          "bike_price_min",
+          "bike_price_max",
+          "modal_split_flat",
+          "modal_split_model",
+          "car_share_change",
+          "rule_name",
+          "profit",
+          "ridership",
+          "mean_price_paid",
+          "slots"
+        ],
+        "title": "DayFiguresResource",
+        "type": "object"
+      },
+      "DayFloorGroupResource": {
+        "description": "The options at the day's lowest price over the slots whose lowest price it is.",
+        "properties": {
+          "bike_leg_distance_max": {
+            "$ref": "#/components/schemas/DayNumberResource"
+          },
+          "bike_leg_distance_median": {
+            "$ref": "#/components/schemas/DayNumberResource"
+          },
+          "bike_leg_distance_min": {
+            "$ref": "#/components/schemas/DayNumberResource"
+          },
+          "options": {
+            "$ref": "#/components/schemas/DayNumberResource"
+          },
+          "trip_distance_median": {
+            "$ref": "#/components/schemas/DayNumberResource"
+          }
+        },
+        "required": [
+          "options",
+          "bike_leg_distance_min",
+          "bike_leg_distance_max",
+          "bike_leg_distance_median",
+          "trip_distance_median"
+        ],
+        "title": "DayFloorGroupResource",
+        "type": "object"
+      },
+      "DayHighestResource": {
+        "properties": {
+          "option": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlotOptionResource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "other_options_at_price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DayNumberResource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price": {
+            "$ref": "#/components/schemas/DayNumberResource"
+          },
+          "slot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The earliest slot at that price, `HHMM`.",
+            "title": "Slot"
+          }
+        },
+        "required": [
+          "price",
+          "slot",
+          "option",
+          "other_options_at_price"
+        ],
+        "title": "DayHighestResource",
+        "type": "object"
+      },
+      "DayLinePointResource": {
+        "properties": {
+          "is_last": {
+            "title": "Is Last",
+            "type": "boolean"
+          },
+          "mean_bike_price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptionalNumberResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At a `priced` point, the slot's ride-weighted mean bike price (its value null over no ride); null at the others."
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "state": {
+            "description": "`priced` with its current summary, `not_summarised` (priced, without a summary under the current rule) or `not_priced` (a re-run queued or running included).",
+            "enum": [
+              "priced",
+              "not_priced",
+              "not_summarised"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot",
+          "is_last",
+          "state",
+          "mean_bike_price"
+        ],
+        "title": "DayLinePointResource",
+        "type": "object"
+      },
+      "DayLowestResource": {
+        "properties": {
+          "at_lowest_allowed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True when the price equals the lowest price allowed (within 1e-9); null with the price.",
+            "title": "At Lowest Allowed"
+          },
+          "floor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DayFloorGroupResource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "option": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlotOptionResource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price": {
+            "$ref": "#/components/schemas/DayNumberResource"
+          },
+          "slot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The earliest slot at that price, `HHMM`.",
+            "title": "Slot"
+          }
+        },
+        "required": [
+          "price",
+          "slot",
+          "option",
+          "at_lowest_allowed",
+          "floor"
+        ],
+        "title": "DayLowestResource",
+        "type": "object"
+      },
+      "DayModalSplitResource": {
+        "properties": {
+          "car_share": {
+            "$ref": "#/components/schemas/DayNumberResource"
+          },
+          "travellers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DayNumberResource"
+            },
+            "description": "Per mode (`pt_bike`, `pt_only`, `car`), summed over the slots.",
+            "title": "Travellers",
+            "type": "object"
+          }
+        },
+        "required": [
+          "travellers",
+          "car_share"
+        ],
+        "title": "DayModalSplitResource",
+        "type": "object"
+      },
+      "DayNumberResource": {
+        "description": "A day figure, computed by the demonstrator from `runs` independent runs (the slots in\nthe figure); null when no slot in it has the value.",
+        "properties": {
+          "group": {
+            "enum": [
+              "headline",
+              "advanced"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "runs": {
+            "description": "n: the number of priced slots in the figure.",
+            "title": "Runs",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "model",
+              "package_summary",
+              "input",
+              "trip_planner",
+              "derived",
+              "simulation"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "source",
+          "group",
+          "runs"
+        ],
+        "title": "DayNumberResource",
+        "type": "object"
+      },
+      "DayResource": {
+        "description": "The day of a version whose day run has started.",
+        "properties": {
+          "compute_time": {
+            "$ref": "#/components/schemas/ComputeTimeResource"
+          },
+          "day": {
+            "$ref": "#/components/schemas/PricingDayResource"
+          },
+          "day_figures": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DayFiguresResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when no slot is summarised."
+          },
+          "flat_price": {
+            "description": "The flat price per ride, CHF.",
+            "title": "Flat Price",
+            "type": "number"
+          },
+          "letter": {
+            "title": "Letter",
+            "type": "string"
+          },
+          "lowest_price_allowed": {
+            "description": "The goal of the lowest price, CHF.",
+            "title": "Lowest Price Allowed",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "one_period",
+              "day"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "pricing_version_id": {
+            "title": "Pricing Version Id",
+            "type": "string"
+          },
+          "slots": {
+            "description": "In slot order.",
+            "items": {
+              "$ref": "#/components/schemas/DaySlotResource"
+            },
+            "title": "Slots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pricing_version_id",
+          "letter",
+          "name",
+          "origin",
+          "day",
+          "flat_price",
+          "lowest_price_allowed",
+          "slots",
+          "day_figures",
+          "compute_time"
+        ],
+        "title": "DayResource",
+        "type": "object"
+      },
+      "DaySlotFiguresResource": {
+        "description": "A summarised slot's figures for the charts; stations empty or full exist only here.",
+        "properties": {
+          "bike_price_max": {
+            "$ref": "#/components/schemas/OptionalNumberResource"
+          },
+          "bike_price_min": {
+            "$ref": "#/components/schemas/OptionalNumberResource"
+          },
+          "car_share_change": {
+            "$ref": "#/components/schemas/OptionalNumberResource",
+            "description": "The model's car share minus the flat one, in points."
+          },
+          "car_share_flat": {
+            "$ref": "#/components/schemas/OptionalNumberResource"
+          },
+          "car_share_model": {
+            "$ref": "#/components/schemas/OptionalNumberResource"
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "stations_empty_flat": {
+            "$ref": "#/components/schemas/OptionalNumberResource"
+          },
+          "stations_empty_model": {
+            "$ref": "#/components/schemas/OptionalNumberResource"
+          },
+          "stations_full_flat": {
+            "$ref": "#/components/schemas/OptionalNumberResource"
+          },
+          "stations_full_model": {
+            "$ref": "#/components/schemas/OptionalNumberResource"
+          }
+        },
+        "required": [
+          "slot",
+          "bike_price_min",
+          "bike_price_max",
+          "car_share_flat",
+          "car_share_model",
+          "car_share_change",
+          "stations_empty_model",
+          "stations_full_model",
+          "stations_empty_flat",
+          "stations_full_flat"
+        ],
+        "title": "DaySlotFiguresResource",
+        "type": "object"
+      },
+      "DaySlotQuoteResponse": {
+        "properties": {
+          "cheapest": {
+            "description": "True on every `priced` slot whose price, rounded to 0.01 CHF, equals the lowest of the row.",
+            "title": "Cheapest",
+            "type": "boolean"
+          },
+          "is_last": {
+            "description": "True for the last slot of the day.",
+            "title": "Is Last",
+            "type": "boolean"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NumberResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On `priced`: the trip price of the cheapest offered PT + bike option (bike legs x the model's bike price + the version's fare), from the price function of `/trip-quotes`; null otherwise."
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "state": {
+            "description": "`not_priced`: the slot is not priced; `no_bike_option`: it is priced and the pair has no offered PT + bike option at it (no route at that slot, removed by the quality check, or none offered by the solve); else `priced`.",
+            "enum": [
+              "priced",
+              "no_bike_option",
+              "not_priced"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot",
+          "is_last",
+          "state",
+          "price",
+          "cheapest"
+        ],
+        "title": "DaySlotQuoteResponse",
+        "type": "object"
+      },
+      "DaySlotResource": {
+        "properties": {
+          "failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunSlotFailureResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the latest run that touched the slot failed it; null otherwise."
+          },
+          "is_last": {
+            "title": "Is Last",
+            "type": "boolean"
+          },
+          "level": {
+            "description": "The slot's demand level, in percent of the baseline.",
+            "title": "Level",
+            "type": "integer"
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "state": {
+            "description": "`waiting_again` while a run of scope `slot` on the slot is queued, `running_again` while it runs; else `summarised` (priced, with a summary for the current derivation and rule), `not_summarised` (priced, without one) or `not_priced`.",
+            "enum": [
+              "summarised",
+              "not_summarised",
+              "not_priced",
+              "waiting_again",
+              "running_again"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlotSummaryResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The slot's current summary; null without one."
+          }
+        },
+        "required": [
+          "slot",
+          "level",
+          "is_last",
+          "state",
+          "failure",
+          "summary"
+        ],
+        "title": "DaySlotResource",
         "type": "object"
       },
       "FieldError": {
@@ -794,6 +1755,37 @@
           "rule_current"
         ],
         "title": "FlatReferenceResource",
+        "type": "object"
+      },
+      "FloorOptionResource": {
+        "properties": {
+          "arc_id": {
+            "title": "Arc Id",
+            "type": "string"
+          },
+          "bike_leg_distance": {
+            "$ref": "#/components/schemas/OptionalNumberResource"
+          },
+          "destination_hub": {
+            "title": "Destination Hub",
+            "type": "string"
+          },
+          "origin_hub": {
+            "title": "Origin Hub",
+            "type": "string"
+          },
+          "trip_distance": {
+            "$ref": "#/components/schemas/OptionalNumberResource"
+          }
+        },
+        "required": [
+          "arc_id",
+          "origin_hub",
+          "destination_hub",
+          "bike_leg_distance",
+          "trip_distance"
+        ],
+        "title": "FloorOptionResource",
         "type": "object"
       },
       "GoalResource": {
@@ -1017,15 +2009,60 @@
       },
       "HubPairResultList": {
         "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pricing version's date; null when it has none.",
+            "title": "Date"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/HubPairResultResource"
             },
             "title": "Items",
             "type": "array"
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "slot_defaulted": {
+            "description": "True when no slot was asked and the first slot with a result was chosen.",
+            "title": "Slot Defaulted",
+            "type": "boolean"
+          },
+          "slot_not_priced": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `HHMM` asked when that slot has no result and the first slot with a result was chosen instead; null otherwise.",
+            "title": "Slot Not Priced"
+          },
+          "slot_resolved_from_legacy": {
+            "description": "True when the slot was asked by the period id or key of before days.",
+            "title": "Slot Resolved From Legacy",
+            "type": "boolean"
           }
         },
         "required": [
+          "slot",
+          "date",
+          "slot_defaulted",
+          "slot_not_priced",
+          "slot_resolved_from_legacy",
           "items"
         ],
         "title": "HubPairResultList",
@@ -1100,6 +2137,111 @@
         "title": "HubPairResultResource",
         "type": "object"
       },
+      "HubPairSlotPriceCell": {
+        "properties": {
+          "mean_bike_price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptionalNumberResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At a `priced` cell, the pair's mean bike price (null over no ride); null at the others."
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "priced",
+              "no_bike_option",
+              "not_priced"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot",
+          "state",
+          "mean_bike_price"
+        ],
+        "title": "HubPairSlotPriceCell",
+        "type": "object"
+      },
+      "HubPairSlotPriceList": {
+        "properties": {
+          "pairs": {
+            "description": "One per candidate hub pair of the instance version.",
+            "items": {
+              "$ref": "#/components/schemas/HubPairSlotPriceRow"
+            },
+            "title": "Pairs",
+            "type": "array"
+          },
+          "slots": {
+            "description": "Every slot of the version, `HHMM`, in order.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Slots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "slots",
+          "pairs"
+        ],
+        "title": "HubPairSlotPriceList",
+        "type": "object"
+      },
+      "HubPairSlotPriceRow": {
+        "properties": {
+          "cells": {
+            "description": "One per slot, in slot order.",
+            "items": {
+              "$ref": "#/components/schemas/HubPairSlotPriceCell"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "destination_hub": {
+            "$ref": "#/components/schemas/HubRefResource"
+          },
+          "origin_hub": {
+            "$ref": "#/components/schemas/HubRefResource"
+          }
+        },
+        "required": [
+          "origin_hub",
+          "destination_hub",
+          "cells"
+        ],
+        "title": "HubPairSlotPriceRow",
+        "type": "object"
+      },
+      "HubRefResource": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "HubRefResource",
+        "type": "object"
+      },
       "HubResource": {
         "properties": {
           "bike_station_ids": {
@@ -1168,15 +2310,60 @@
       },
       "HubResultList": {
         "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pricing version's date; null when it has none.",
+            "title": "Date"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/HubResultResource"
             },
             "title": "Items",
             "type": "array"
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "slot_defaulted": {
+            "description": "True when no slot was asked and the first slot with a result was chosen.",
+            "title": "Slot Defaulted",
+            "type": "boolean"
+          },
+          "slot_not_priced": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `HHMM` asked when that slot has no result and the first slot with a result was chosen instead; null otherwise.",
+            "title": "Slot Not Priced"
+          },
+          "slot_resolved_from_legacy": {
+            "description": "True when the slot was asked by the period id or key of before days.",
+            "title": "Slot Resolved From Legacy",
+            "type": "boolean"
           }
         },
         "required": [
+          "slot",
+          "date",
+          "slot_defaulted",
+          "slot_not_priced",
+          "slot_resolved_from_legacy",
           "items"
         ],
         "title": "HubResultList",
@@ -1230,8 +2417,30 @@
         "title": "HubResultResource",
         "type": "object"
       },
+      "InstanceBuildResource": {
+        "properties": {
+          "finished_on": {
+            "format": "date",
+            "title": "Finished On",
+            "type": "string"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "finished_on",
+          "seconds"
+        ],
+        "title": "InstanceBuildResource",
+        "type": "object"
+      },
       "InstanceCounts": {
-        "description": "The five headline counts of a built version.",
+        "$ref": "#/components/schemas/InstanceCountsJson"
+      },
+      "InstanceCountsJson": {
+        "description": "The JSON of `InstanceCounts`: a count the version does not have is left out.",
         "properties": {
           "bike_stations": {
             "$ref": "#/components/schemas/NumberResource"
@@ -1252,11 +2461,9 @@
         "required": [
           "stops",
           "bike_stations",
-          "hubs",
-          "hub_pairs_with_routes",
-          "travellers"
+          "hubs"
         ],
-        "title": "InstanceCounts",
+        "title": "InstanceCountsJson",
         "type": "object"
       },
       "InstanceParametersResource": {
@@ -1335,68 +2542,6 @@
           "max_park_time_min"
         ],
         "title": "InstanceParametersResource",
-        "type": "object"
-      },
-      "InstancePeriodResource": {
-        "properties": {
-          "arrive_by": {
-            "title": "Arrive By",
-            "type": "boolean"
-          },
-          "end_time": {
-            "format": "time",
-            "title": "End Time",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "routing_date": {
-            "format": "date",
-            "title": "Routing Date",
-            "type": "string"
-          },
-          "routing_date_provisional": {
-            "title": "Routing Date Provisional",
-            "type": "boolean"
-          },
-          "routing_time": {
-            "format": "time",
-            "title": "Routing Time",
-            "type": "string"
-          },
-          "start_time": {
-            "format": "time",
-            "title": "Start Time",
-            "type": "string"
-          },
-          "weekday": {
-            "title": "Weekday",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "key",
-          "label",
-          "weekday",
-          "start_time",
-          "end_time",
-          "routing_date",
-          "routing_time",
-          "arrive_by",
-          "routing_date_provisional"
-        ],
-        "title": "InstancePeriodResource",
         "type": "object"
       },
       "InstanceVersionPatch": {
@@ -1602,6 +2747,9 @@
             ],
             "title": "Based On Id"
           },
+          "baseline": {
+            "$ref": "#/components/schemas/BaselineResource"
+          },
           "build_plan": {
             "$ref": "#/components/schemas/BuildPlanResource"
           },
@@ -1650,6 +2798,18 @@
             "title": "Instance Id",
             "type": "string"
           },
+          "last_slot_duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds the last slot of a day run took on this version; null until a day run measures one.",
+            "title": "Last Slot Duration S"
+          },
           "number": {
             "title": "Number",
             "type": "integer"
@@ -1667,13 +2827,6 @@
           },
           "parameters": {
             "$ref": "#/components/schemas/InstanceParametersResource"
-          },
-          "periods": {
-            "items": {
-              "$ref": "#/components/schemas/InstancePeriodResource"
-            },
-            "title": "Periods",
-            "type": "array"
           },
           "routes": {
             "anyOf": [
@@ -1730,14 +2883,15 @@
           "sealed_at",
           "state",
           "parameters",
-          "periods",
           "rules",
           "changes",
           "counts",
           "routes",
           "build_plan",
           "build_run_id",
-          "package_defaults"
+          "package_defaults",
+          "baseline",
+          "last_slot_duration_s"
         ],
         "title": "InstanceVersionResource",
         "type": "object"
@@ -1813,6 +2967,40 @@
           "pricing_version_letters"
         ],
         "title": "MenuVersion",
+        "type": "object"
+      },
+      "NearestSlotsResource": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The earliest priced slot after the time compared, `HHMM`; null when none.",
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest priced slot before the time compared, `HHMM`; null when none.",
+            "title": "Before"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "NearestSlotsResource",
         "type": "object"
       },
       "NumberResource": {
@@ -1926,6 +3114,54 @@
         "title": "OptionResultResource",
         "type": "object"
       },
+      "OptionalNumberResource": {
+        "description": "A number that may be absent, with the unit and the source it has when present: a mean\nover no ride or a price with no offered option is null, never 0.",
+        "properties": {
+          "group": {
+            "enum": [
+              "headline",
+              "advanced"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "model",
+              "package_summary",
+              "input",
+              "trip_planner",
+              "derived",
+              "simulation"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "source",
+          "group"
+        ],
+        "title": "OptionalNumberResource",
+        "type": "object"
+      },
       "PackageDefaultsStart": {
         "properties": {
           "kind": {
@@ -2036,14 +3272,28 @@
       "PairDifferences": {
         "properties": {
           "a": {
-            "description": "The letter of the version before the last.",
-            "title": "A",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The letter of the version before the last priced at the slot; null, with `b`, when fewer than two versions are priced there.",
+            "title": "A"
           },
           "b": {
-            "description": "The letter of the last version; differences are `b` minus `a`.",
-            "title": "B",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The letter of the last version priced at the slot; differences are `b` minus `a`.",
+            "title": "B"
           },
           "pairs": {
             "items": {
@@ -2263,6 +3513,88 @@
         "title": "PresetResource",
         "type": "object"
       },
+      "PricingDayRequest": {
+        "additionalProperties": false,
+        "description": "The day of a pricing version as a request sets it. The server derives its slots; the\nrules of the values are the domain's (422 `time_not_allowed`, `every_not_allowed`,\n`to_not_after_from`, `date_not_offered`).",
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day's date, one of the dates offered by `GET /api/v1/instance-versions/{id}/dates`; null leaves it unset. Checked only when it differs from the stored date.",
+            "title": "Date"
+          },
+          "every": {
+            "description": "Minutes between two slots: 15, 30, 60 or 120.",
+            "title": "Every",
+            "type": "integer"
+          },
+          "from": {
+            "description": "The first slot's time, `HHMM` on the 15-min grid (0000 to 2345).",
+            "title": "From",
+            "type": "string"
+          },
+          "to": {
+            "description": "The last slot's time at the latest, `HHMM` on the 15-min grid, after `from`.",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "from",
+          "to",
+          "every"
+        ],
+        "title": "PricingDayRequest",
+        "type": "object"
+      },
+      "PricingDayResource": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day's date; null until it is set.",
+            "title": "Date"
+          },
+          "every": {
+            "description": "Minutes between two slots: 15, 30, 60 or 120.",
+            "title": "Every",
+            "type": "integer"
+          },
+          "from": {
+            "description": "The first slot's time, `HHMM`.",
+            "title": "From",
+            "type": "string"
+          },
+          "to": {
+            "description": "The last slot's time at the latest, `HHMM`.",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "from",
+          "to",
+          "every"
+        ],
+        "title": "PricingDayResource",
+        "type": "object"
+      },
       "PricingGoalsResource": {
         "properties": {
           "car_parking_fee_chf": {
@@ -2317,29 +3649,6 @@
         "title": "PricingGoalsResource",
         "type": "object"
       },
-      "PricingPeriodResource": {
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "key",
-          "label"
-        ],
-        "title": "PricingPeriodResource",
-        "type": "object"
-      },
       "PricingResultResponse": {
         "properties": {
           "advanced": {
@@ -2367,6 +3676,19 @@
             "description": "The choice-model coefficients read from the package source, each null when not found; null as a whole when the package fingerprint is not stored.",
             "title": "Coefficients"
           },
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pricing version's date; null when it has none.",
+            "title": "Date"
+          },
           "goals": {
             "items": {
               "$ref": "#/components/schemas/GoalResource"
@@ -2384,16 +3706,23 @@
           "hub_pairs_with_bike_option": {
             "$ref": "#/components/schemas/NumberResource"
           },
+          "hub_pairs_with_routes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NumberResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The hub pairs the open slot's routes step routed, counted from its routes artefact; null when the slot has none."
+          },
           "model_split": {
             "additionalProperties": {
               "$ref": "#/components/schemas/NumberResource"
             },
             "title": "Model Split",
             "type": "object"
-          },
-          "period_id": {
-            "title": "Period Id",
-            "type": "string"
           },
           "pricing_version_id": {
             "title": "Pricing Version Id",
@@ -2416,11 +3745,42 @@
             },
             "title": "Simulations",
             "type": "array"
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "slot_defaulted": {
+            "description": "True when no slot was asked and the first slot with a result was chosen.",
+            "title": "Slot Defaulted",
+            "type": "boolean"
+          },
+          "slot_not_priced": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `HHMM` asked when that slot has no result and the first slot with a result was chosen instead; null otherwise.",
+            "title": "Slot Not Priced"
+          },
+          "slot_resolved_from_legacy": {
+            "description": "True when the slot was asked by the period id or key of before days.",
+            "title": "Slot Resolved From Legacy",
+            "type": "boolean"
           }
         },
         "required": [
+          "slot",
+          "date",
+          "slot_defaulted",
+          "slot_not_priced",
+          "slot_resolved_from_legacy",
           "pricing_version_id",
-          "period_id",
           "headline",
           "goals",
           "simulations",
@@ -2429,6 +3789,7 @@
           "advanced",
           "coefficients",
           "hub_pairs_with_bike_option",
+          "hub_pairs_with_routes",
           "provenance"
         ],
         "title": "PricingResultResponse",
@@ -2469,6 +3830,35 @@
         "title": "PricingRuleResultResource",
         "type": "object"
       },
+      "PricingSlotResource": {
+        "properties": {
+          "is_last": {
+            "title": "Is Last",
+            "type": "boolean"
+          },
+          "level": {
+            "description": "The slot's demand level, in percent of the baseline.",
+            "title": "Level",
+            "type": "integer"
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "travellers": {
+            "$ref": "#/components/schemas/SlotTravellersResource"
+          }
+        },
+        "required": [
+          "slot",
+          "level",
+          "is_last",
+          "travellers"
+        ],
+        "title": "PricingSlotResource",
+        "type": "object"
+      },
       "PricingVersionList": {
         "properties": {
           "items": {
@@ -2487,7 +3877,7 @@
       },
       "PricingVersionPatch": {
         "additionalProperties": false,
-        "description": "Any subset of the eight goal values. A value is stored as sent: a rule it breaks is\nreported in the answer, never corrected.",
+        "description": "Any subset of the eight goal values, the name, the day and the slots' levels. A goal is\nstored as sent: a rule it breaks is reported in the answer, never corrected. A day or levels\nbreaking a rule of the day is refused (422) and nothing is stored.",
         "properties": {
           "car_parking_fee_chf": {
             "anyOf": [
@@ -2515,6 +3905,10 @@
             ],
             "title": "Cost Bike Chf"
           },
+          "day": {
+            "$ref": "#/components/schemas/PricingDayRequest",
+            "description": "The new day; its slots are derived again. Without `levels`, each time still on the grid keeps its stored level and a new time is at 100."
+          },
           "flat_price_per_ride_chf": {
             "anyOf": [
               {
@@ -2527,6 +3921,14 @@
               }
             ],
             "title": "Flat Price Per Ride Chf"
+          },
+          "levels": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "The demand level of each slot, by its `HHMM`, in percent of the baseline: 10 to 300 in steps of 10. Complete: a slot of the day's grid absent from it is at 100. A time not on the grid is 422 `slot_not_on_grid`.",
+            "title": "Levels",
+            "type": "object"
           },
           "lowest_price_chf": {
             "anyOf": [
@@ -2647,6 +4049,21 @@
             "title": "Created At",
             "type": "string"
           },
+          "day": {
+            "$ref": "#/components/schemas/PricingDayResource"
+          },
+          "day_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The id of the version's day run: its latest pricing run of scope `day` that a worker claimed or that is still queued. Null for a draft, and for a version whose only day run was cancelled while queued and never claimed. A slot run again never replaces it.",
+            "title": "Day Run Id"
+          },
           "goals": {
             "$ref": "#/components/schemas/PricingGoalsResource"
           },
@@ -2689,12 +4106,26 @@
             "title": "Name",
             "type": "string"
           },
-          "periods": {
-            "items": {
-              "$ref": "#/components/schemas/PricingPeriodResource"
-            },
-            "title": "Periods",
-            "type": "array"
+          "origin": {
+            "description": "`one_period`: priced as the one period before days, migrated to a one-slot day; `day`: set up as a day.",
+            "enum": [
+              "one_period",
+              "day"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "queue_position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day run's place in the queue, 1 first; set only when `queued`.",
+            "title": "Queue Position"
           },
           "rules": {
             "items": {
@@ -2727,8 +4158,38 @@
             ],
             "title": "Sealed At"
           },
+          "slots": {
+            "description": "In time order.",
+            "items": {
+              "$ref": "#/components/schemas/PricingSlotResource"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "slots_ended": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many slots of the running day run have ended; set only when `running`.",
+            "title": "Slots Ended"
+          },
+          "slots_priced": {
+            "description": "How many slots are priced.",
+            "title": "Slots Priced",
+            "type": "integer"
+          },
+          "slots_total": {
+            "description": "How many slots the version's day has.",
+            "title": "Slots Total",
+            "type": "integer"
+          },
           "state": {
-            "description": "Derived from the status and the version's last run.",
+            "description": "Derived from the day run, the slots and the active run (version_state).",
             "enum": [
               "draft",
               "queued",
@@ -2756,14 +4217,21 @@
           "name",
           "status",
           "state",
+          "queue_position",
+          "slots_ended",
+          "slots_priced",
+          "slots_total",
           "based_on_id",
           "run_id",
+          "day_run_id",
           "kept_from",
           "last_duration_s",
           "created_at",
           "sealed_at",
           "goals",
-          "periods",
+          "day",
+          "origin",
+          "slots",
           "rules"
         ],
         "title": "PricingVersionResource",
@@ -2786,15 +4254,11 @@
         "type": "object"
       },
       "PricingVersionSimulationResource": {
-        "description": "One stored simulation of a pricing version: a period under a price scheme and a rule.",
+        "description": "One stored simulation of a pricing version: a slot under a price scheme and a rule.",
         "properties": {
           "created_at": {
             "format": "date-time",
             "title": "Created At",
-            "type": "string"
-          },
-          "period_id": {
-            "title": "Period Id",
             "type": "string"
           },
           "price_scheme": {
@@ -2828,10 +4292,15 @@
           "simulation_key": {
             "title": "Simulation Key",
             "type": "string"
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
           }
         },
         "required": [
-          "period_id",
+          "slot",
           "price_scheme",
           "rule_id",
           "rule_version",
@@ -2841,6 +4310,164 @@
           "created_at"
         ],
         "title": "PricingVersionSimulationResource",
+        "type": "object"
+      },
+      "PricingVersionSlotList": {
+        "properties": {
+          "queue_position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue Position"
+          },
+          "slots": {
+            "description": "In slot order.",
+            "items": {
+              "$ref": "#/components/schemas/PricingVersionSlotResource"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "slots_ended": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slots Ended"
+          },
+          "slots_priced": {
+            "title": "Slots Priced",
+            "type": "integer"
+          },
+          "slots_total": {
+            "title": "Slots Total",
+            "type": "integer"
+          },
+          "state": {
+            "description": "The version's state, as on the version (version_state).",
+            "enum": [
+              "draft",
+              "queued",
+              "running",
+              "failed",
+              "cancelled",
+              "result"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slots",
+          "state",
+          "queue_position",
+          "slots_ended",
+          "slots_priced",
+          "slots_total"
+        ],
+        "title": "PricingVersionSlotList",
+        "type": "object"
+      },
+      "PricingVersionSlotResource": {
+        "description": "One slot of a pricing version, its state merged across the version's pricing runs.",
+        "properties": {
+          "current_step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepName"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The step the slot is in while it is running; null in every other state."
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunSlotFailureResource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_last": {
+            "title": "Is Last",
+            "type": "boolean"
+          },
+          "level": {
+            "description": "The slot's demand level, in percent of the baseline.",
+            "title": "Level",
+            "type": "integer"
+          },
+          "mean_bike_price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlotMeanBikePriceResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The slot's mean bike price, CHF per bike leg, from its result summary at the current derivation version; null when the slot is not priced or its solve has no summary at that version."
+          },
+          "priced": {
+            "description": "True when the slot has a solve with a solution and both simulations under one same rule.",
+            "title": "Priced",
+            "type": "boolean"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run the state comes from; null for a slot no run touched.",
+            "title": "Run Id"
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "state": {
+            "description": "Its state in the active pricing run that planned it; else `done` when priced; else `failed` or `not_run` from the latest ended run that touched it.",
+            "enum": [
+              "waiting",
+              "running",
+              "done",
+              "failed",
+              "not_run"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot",
+          "level",
+          "is_last",
+          "state",
+          "priced",
+          "current_step",
+          "run_id",
+          "failure",
+          "mean_bike_price"
+        ],
+        "title": "PricingVersionSlotResource",
         "type": "object"
       },
       "ProblemDetails": {
@@ -3532,7 +5159,15 @@
             "title": "Origin Hub",
             "type": "string"
           },
-          "period": {
+          "query": {
+            "enum": [
+              "pt_bike",
+              "car"
+            ],
+            "title": "Query",
+            "type": "string"
+          },
+          "slot": {
             "anyOf": [
               {
                 "type": "string"
@@ -3541,16 +5176,8 @@
                 "type": "null"
               }
             ],
-            "description": "The id of the period the query was made for.",
-            "title": "Period"
-          },
-          "query": {
-            "enum": [
-              "pt_bike",
-              "car"
-            ],
-            "title": "Query",
-            "type": "string"
+            "description": "The `HHMM` of the slot the query was made for; null for a build's query.",
+            "title": "Slot"
           }
         },
         "required": [
@@ -3560,7 +5187,7 @@
           "kind",
           "message",
           "attempts",
-          "period"
+          "slot"
         ],
         "title": "RouteFailureResource",
         "type": "object"
@@ -3762,6 +5389,19 @@
             "title": "Bus Shapes",
             "type": "boolean"
           },
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pricing version's date; null when it has none.",
+            "title": "Date"
+          },
           "items": {
             "description": "Ordered by arc id.",
             "items": {
@@ -3769,9 +5409,41 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "slot_defaulted": {
+            "description": "True when no slot was asked and the first slot with a result was chosen.",
+            "title": "Slot Defaulted",
+            "type": "boolean"
+          },
+          "slot_not_priced": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `HHMM` asked when that slot has no result and the first slot with a result was chosen instead; null otherwise.",
+            "title": "Slot Not Priced"
+          },
+          "slot_resolved_from_legacy": {
+            "description": "True when the slot was asked by the period id or key of before days.",
+            "title": "Slot Resolved From Legacy",
+            "type": "boolean"
           }
         },
         "required": [
+          "slot",
+          "date",
+          "slot_defaulted",
+          "slot_not_priced",
+          "slot_resolved_from_legacy",
           "items",
           "bus_shapes"
         ],
@@ -4081,10 +5753,52 @@
           "runner": {
             "$ref": "#/components/schemas/RunnerResource"
           },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunScope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`day` or `slot` for a pricing or simulation run, `slots` for a pricing run of the slots not priced of an ended day; null for a build."
+          },
           "server_time": {
             "format": "date-time",
             "title": "Server Time",
             "type": "string"
+          },
+          "slot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `HHMM` of the slot of a run whose scope is `slot`.",
+            "title": "Slot"
+          },
+          "slot_counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunSlotCountsResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many of the run's slots are done and failed, read from its steps; null for a build."
+          },
+          "slots": {
+            "description": "One entry per slot of the run, in slot order; empty for a build.",
+            "items": {
+              "$ref": "#/components/schemas/RunSlotResource"
+            },
+            "title": "Slots",
+            "type": "array"
           },
           "started_at": {
             "anyOf": [
@@ -4126,9 +5840,160 @@
           "runner",
           "steps",
           "failure",
-          "failure_pct"
+          "failure_pct",
+          "scope",
+          "slot",
+          "slots",
+          "slot_counts"
         ],
         "title": "RunResource",
+        "type": "object"
+      },
+      "RunScope": {
+        "description": "What a pricing or simulation run covers: the version's whole day, one slot of it, or\nthe slots of an ended day that are not priced, run again together one after the other\n(`slots`, a pricing run only). A build has none.",
+        "enum": [
+          "day",
+          "slot",
+          "slots"
+        ],
+        "title": "RunScope",
+        "type": "string"
+      },
+      "RunSlotCountsResource": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "failed",
+          "total"
+        ],
+        "title": "RunSlotCountsResource",
+        "type": "object"
+      },
+      "RunSlotFailureResource": {
+        "description": "Why a slot failed, read from its failed step; never stored on the slot.",
+        "properties": {
+          "code": {
+            "description": "The slot code: `trip_planner_failures`, `solver_no_solution`, `stopped`, `date_not_served`, `graph_changed` or `baseline_missing`.",
+            "title": "Code",
+            "type": "string"
+          },
+          "hub_pairs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The number of hub pairs the reason names (`trip_planner_failures`, `baseline_missing`); null otherwise.",
+            "title": "Hub Pairs"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "code",
+          "reason",
+          "hub_pairs"
+        ],
+        "title": "RunSlotFailureResource",
+        "type": "object"
+      },
+      "RunSlotResource": {
+        "description": "One slot of a pricing or simulation run, read from the steps the run planned for it.",
+        "properties": {
+          "current_step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepName"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The step the slot is in while it is running; null in every other state."
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunSlotFailureResource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "slot": {
+            "description": "The slot's `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "enum": [
+              "waiting",
+              "running",
+              "done",
+              "failed",
+              "not_run"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot",
+          "state",
+          "current_step",
+          "started_at",
+          "finished_at",
+          "failure"
+        ],
+        "title": "RunSlotResource",
         "type": "object"
       },
       "RunState": {
@@ -4148,6 +6013,18 @@
             "additionalProperties": true,
             "title": "Counts",
             "type": "object"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The failed step's own code; null on every other step.",
+            "title": "Failure Code"
           },
           "finished_at": {
             "anyOf": [
@@ -4185,6 +6062,7 @@
                 "type": "null"
               }
             ],
+            "description": "The id of the step's slot; null for a build step.",
             "title": "Period"
           },
           "progress": {
@@ -4207,6 +6085,18 @@
               }
             ],
             "title": "Reason"
+          },
+          "slot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `HHMM` of the step's slot; null for a build step.",
+            "title": "Slot"
           },
           "started_at": {
             "anyOf": [
@@ -4231,13 +6121,15 @@
           "step",
           "number",
           "period",
+          "slot",
           "state",
           "started_at",
           "finished_at",
           "counts",
           "progress",
           "last_duration_s",
-          "reason"
+          "reason",
+          "failure_code"
         ],
         "title": "RunStepResource",
         "type": "object"
@@ -4284,6 +6176,49 @@
           "last_heartbeat_at"
         ],
         "title": "RunnerResource",
+        "type": "object"
+      },
+      "ServiceDatesResponse": {
+        "description": "The dates a day may be priced on: the data set's service dates within the trip\nplanner's service window, sorted.",
+        "properties": {
+          "dates": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Dates",
+            "type": "array"
+          },
+          "window": {
+            "$ref": "#/components/schemas/ServiceWindowResponse"
+          }
+        },
+        "required": [
+          "dates",
+          "window"
+        ],
+        "title": "ServiceDatesResponse",
+        "type": "object"
+      },
+      "ServiceWindowResponse": {
+        "description": "The first and last day the trip planner keeps services for.",
+        "properties": {
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "ServiceWindowResponse",
         "type": "object"
       },
       "ShowcaseHubPairResource": {
@@ -4373,25 +6308,19 @@
       },
       "ShowcaseRequest": {
         "properties": {
-          "period_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The period to show; the version's first when absent.",
-            "title": "Period Id"
-          },
           "pricing_version_id": {
             "title": "Pricing Version Id",
+            "type": "string"
+          },
+          "slot": {
+            "description": "The slot's `HHMM`, read as `?period=` is; on a migrated version its legacy key resolves. A slot without a result is refused, never replaced.",
+            "title": "Slot",
             "type": "string"
           }
         },
         "required": [
-          "pricing_version_id"
+          "pricing_version_id",
+          "slot"
         ],
         "title": "ShowcaseRequest",
         "type": "object"
@@ -4409,6 +6338,19 @@
           "car_share_version": {
             "$ref": "#/components/schemas/NumberResource",
             "description": "Car trips per 100 simulated travellers with the version's prices, in points."
+          },
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version's date; null when it has none.",
+            "title": "Date"
           },
           "flat_price": {
             "$ref": "#/components/schemas/NumberResource",
@@ -4453,10 +6395,6 @@
             "title": "Marked At",
             "type": "string"
           },
-          "period_id": {
-            "title": "Period Id",
-            "type": "string"
-          },
           "pricing_version_id": {
             "title": "Pricing Version Id",
             "type": "string"
@@ -4467,13 +6405,19 @@
           "scope": {
             "$ref": "#/components/schemas/ShowcaseScope"
           },
+          "slot": {
+            "description": "The marked slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
           "study_circle": {
             "$ref": "#/components/schemas/ShowcaseStudyCircle"
           }
         },
         "required": [
           "pricing_version_id",
-          "period_id",
+          "slot",
+          "date",
           "marked_at",
           "letter",
           "instance_version_id",
@@ -4530,11 +6474,6 @@
             "title": "Dataset Id",
             "type": "string"
           },
-          "period_label": {
-            "description": "The label of the period priced.",
-            "title": "Period Label",
-            "type": "string"
-          },
           "radius_km": {
             "$ref": "#/components/schemas/NumberResource",
             "description": "The radius of the instance version, in km."
@@ -4543,8 +6482,7 @@
         "required": [
           "dataset_id",
           "city",
-          "radius_km",
-          "period_label"
+          "radius_km"
         ],
         "title": "ShowcaseScope",
         "type": "object"
@@ -4615,10 +6553,6 @@
           "displaced": {
             "$ref": "#/components/schemas/NumberResource"
           },
-          "period_id": {
-            "title": "Period Id",
-            "type": "string"
-          },
           "price_scheme": {
             "enum": [
               "model_prices",
@@ -4653,6 +6587,11 @@
             "title": "Simulation Key",
             "type": "string"
           },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
           "travellers": {
             "additionalProperties": {
               "$ref": "#/components/schemas/NumberResource"
@@ -4667,7 +6606,7 @@
         },
         "required": [
           "price_scheme",
-          "period_id",
+          "slot",
           "rule_id",
           "rule_version",
           "rule_parameters",
@@ -4709,6 +6648,236 @@
           "parameters"
         ],
         "title": "SimulationRuleResource",
+        "type": "object"
+      },
+      "SlotMeanBikePriceResource": {
+        "description": "A slot's mean bike price, derived from the model's flows.",
+        "properties": {
+          "source": {
+            "const": "derived",
+            "title": "Source",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the slot's result has no bike ride.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "source"
+        ],
+        "title": "SlotMeanBikePriceResource",
+        "type": "object"
+      },
+      "SlotOptionLegResource": {
+        "properties": {
+          "distance": {
+            "$ref": "#/components/schemas/OptionalNumberResource"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "line",
+          "distance"
+        ],
+        "title": "SlotOptionLegResource",
+        "type": "object"
+      },
+      "SlotOptionResource": {
+        "description": "An offered PT + bike option of a slot: its lowest- or its highest-priced one.",
+        "properties": {
+          "arc_id": {
+            "title": "Arc Id",
+            "type": "string"
+          },
+          "bike_leg_distance": {
+            "$ref": "#/components/schemas/OptionalNumberResource"
+          },
+          "bike_legs": {
+            "$ref": "#/components/schemas/OptionalNumberResource"
+          },
+          "bike_price": {
+            "$ref": "#/components/schemas/OptionalNumberResource"
+          },
+          "destination_hub": {
+            "title": "Destination Hub",
+            "type": "string"
+          },
+          "destination_name": {
+            "title": "Destination Name",
+            "type": "string"
+          },
+          "duration": {
+            "$ref": "#/components/schemas/OptionalNumberResource"
+          },
+          "legs": {
+            "items": {
+              "$ref": "#/components/schemas/SlotOptionLegResource"
+            },
+            "title": "Legs",
+            "type": "array"
+          },
+          "options_at_price": {
+            "$ref": "#/components/schemas/OptionalNumberResource"
+          },
+          "origin_hub": {
+            "title": "Origin Hub",
+            "type": "string"
+          },
+          "origin_name": {
+            "title": "Origin Name",
+            "type": "string"
+          },
+          "trip_distance": {
+            "$ref": "#/components/schemas/OptionalNumberResource"
+          }
+        },
+        "required": [
+          "arc_id",
+          "origin_hub",
+          "destination_hub",
+          "origin_name",
+          "destination_name",
+          "bike_price",
+          "legs",
+          "bike_leg_distance",
+          "trip_distance",
+          "duration",
+          "bike_legs",
+          "options_at_price"
+        ],
+        "title": "SlotOptionResource",
+        "type": "object"
+      },
+      "SlotSummaryResource": {
+        "description": "A slot's stored numbers for the current derivation and simulation rule.",
+        "properties": {
+          "derivation_version": {
+            "title": "Derivation Version",
+            "type": "integer"
+          },
+          "floor_options": {
+            "description": "The options offered at the slot's lowest price, with their distances.",
+            "items": {
+              "$ref": "#/components/schemas/FloorOptionResource"
+            },
+            "title": "Floor Options",
+            "type": "array"
+          },
+          "highest_option": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlotOptionResource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lowest_option": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlotOptionResource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "numbers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/OptionalNumberResource"
+            },
+            "title": "Numbers",
+            "type": "object"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "rule_version": {
+            "title": "Rule Version",
+            "type": "integer"
+          },
+          "solver_status_name": {
+            "title": "Solver Status Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule_id",
+          "rule_version",
+          "derivation_version",
+          "numbers",
+          "lowest_option",
+          "highest_option",
+          "floor_options",
+          "solver_status_name"
+        ],
+        "title": "SlotSummaryResource",
+        "type": "object"
+      },
+      "SlotTravellersResource": {
+        "description": "Rule `baseline-per-pair v1`: the slot's travellers, each figure `slot_travellers(baseline,\nlevel)` = the baseline times the level, rounded half up, at least 1.",
+        "properties": {
+          "per_pair_high": {
+            "description": "A hub pair's travellers at the slot's level from the highest baseline of the instance version (`baseline.highest`).",
+            "title": "Per Pair High",
+            "type": "integer"
+          },
+          "per_pair_low": {
+            "description": "A hub pair's travellers at the slot's level from the lowest baseline of the instance version (`baseline.lowest`).",
+            "title": "Per Pair Low",
+            "type": "integer"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sum of `slot_travellers` over the instance version's stored hub pair baselines; null until they are stored.",
+            "title": "Total"
+          }
+        },
+        "required": [
+          "per_pair_low",
+          "per_pair_high",
+          "total"
+        ],
+        "title": "SlotTravellersResource",
         "type": "object"
       },
       "StationList": {
@@ -4821,10 +6990,6 @@
             "title": "Created At",
             "type": "string"
           },
-          "period_id": {
-            "title": "Period Id",
-            "type": "string"
-          },
           "price_scheme": {
             "enum": [
               "model_prices",
@@ -4847,11 +7012,16 @@
           "simulation_key": {
             "title": "Simulation Key",
             "type": "string"
+          },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
           }
         },
         "required": [
           "price_scheme",
-          "period_id",
+          "slot",
           "rule_id",
           "rule_version",
           "simulation_key",
@@ -4911,8 +7081,124 @@
         "title": "SystemStatusResponse",
         "type": "object"
       },
+      "TripDayQuoteResponse": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pricing version's date; null when it has none.",
+            "title": "Date"
+          },
+          "destination_hub": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuotedHubResource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "from_point": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuotedPointResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Point A; null when not given."
+          },
+          "min_trip_distance_m": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NumberResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on `under_minimum_distance`."
+          },
+          "origin_hub": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuotedHubResource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slots": {
+            "description": "On `hub_pair`: every slot of the version in time order; empty otherwise.",
+            "items": {
+              "$ref": "#/components/schemas/DaySlotQuoteResponse"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "status": {
+            "description": "The first slot-independent status of `/trip-quotes` that applies, or `hub_pair` when both points match two hubs at or above the minimum trip distance.",
+            "enum": [
+              "one_point",
+              "outside_zone",
+              "no_hub_here",
+              "same_hub",
+              "under_minimum_distance",
+              "hub_pair"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "to_point": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuotedPointResource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Point B; null when not given."
+          }
+        },
+        "required": [
+          "date",
+          "status",
+          "from_point",
+          "to_point",
+          "origin_hub",
+          "destination_hub",
+          "min_trip_distance_m",
+          "slots"
+        ],
+        "title": "TripDayQuoteResponse",
+        "type": "object"
+      },
       "TripQuoteResponse": {
         "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pricing version's date; null when it has none.",
+            "title": "Date"
+          },
           "destination_hub": {
             "anyOf": [
               {
@@ -4975,6 +7261,33 @@
               }
             ]
           },
+          "slot": {
+            "description": "The slot's time, `HHMM`.",
+            "title": "Slot",
+            "type": "string"
+          },
+          "slot_defaulted": {
+            "description": "True when no slot was asked and the first slot with a result was chosen.",
+            "title": "Slot Defaulted",
+            "type": "boolean"
+          },
+          "slot_not_priced": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `HHMM` asked when that slot has no result and the first slot with a result was chosen instead; null otherwise.",
+            "title": "Slot Not Priced"
+          },
+          "slot_resolved_from_legacy": {
+            "description": "True when the slot was asked by the period id or key of before days.",
+            "title": "Slot Resolved From Legacy",
+            "type": "boolean"
+          },
           "status": {
             "description": "The first that applies, in this order.",
             "enum": [
@@ -5004,6 +7317,11 @@
           }
         },
         "required": [
+          "slot",
+          "date",
+          "slot_defaulted",
+          "slot_not_priced",
+          "slot_resolved_from_legacy",
           "status",
           "from_point",
           "to_point",
@@ -5355,7 +7673,7 @@
             }
           },
           {
-            "description": "The period's id; the versions' first period when absent.",
+            "description": "The time compared, as `HHMM`, read in every version: a version that has no slot at that time answers `slot_present: false`, one that does not price it `slot_state: not_priced`, and only the versions priced there enter the table and the differences. The legacy period id or `mon-08` reads `0830` in every version when one of them is priced as one period. Absent: the earliest priced slot time among the versions (`slot_defaulted`).",
             "in": "query",
             "name": "period",
             "required": false,
@@ -5368,7 +7686,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The period's id; the versions' first period when absent.",
+              "description": "The time compared, as `HHMM`, read in every version: a version that has no slot at that time answers `slot_present: false`, one that does not price it `slot_state: not_priced`, and only the versions priced there enter the table and the differences. The legacy period id or `mon-08` reads `0830` in every version when one of them is priced as one period. Absent: the earliest priced slot time among the versions (`slot_defaulted`).",
               "title": "Period"
             }
           }
@@ -5402,7 +7720,7 @@
                 }
               }
             },
-            "description": "`different_instances`: the versions belong to different instance versions, or `no_result`: a version has no result"
+            "description": "`different_instances`: the versions belong to different instance versions, or `no_result`: a version has no priced slot"
           },
           "422": {
             "content": {
@@ -5412,7 +7730,7 @@
                 }
               }
             },
-            "description": "`version_count_out_of_range`: fewer than two or more than four versions, or the request is not valid"
+            "description": "`version_count_out_of_range`: fewer than two or more than four versions, `slot_unknown`: `period` is neither an `HHMM` nor the legacy key of a version priced as one period, or the request is not valid"
           },
           "500": {
             "content": {
@@ -5560,7 +7878,7 @@
             "description": "Unexpected error"
           }
         },
-        "summary": "One version: parameters, periods, rule results and what changes",
+        "summary": "One version: parameters, period, rule results and what changes",
         "tags": [
           "city-instances"
         ]
@@ -5736,10 +8054,10 @@
         ]
       }
     },
-    "/api/v1/instance-versions/{version_id}/hub-pairs": {
+    "/api/v1/instance-versions/{version_id}/dates": {
       "get": {
-        "description": "Ordered by `origin_hub`, then `destination_hub`.",
-        "operationId": "listHubPairs",
+        "description": "The data set's service dates within the trip planner's service window, sorted; empty when none falls in it.",
+        "operationId": "listServiceDates",
         "parameters": [
           {
             "in": "path",
@@ -5749,24 +8067,6 @@
               "title": "Version Id",
               "type": "string"
             }
-          },
-          {
-            "description": "The id of a period of the version; the only period by default.",
-            "in": "query",
-            "name": "period",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The id of a period of the version; the only period by default.",
-              "title": "Period"
-            }
           }
         ],
         "responses": {
@@ -5774,7 +8074,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HubPairList"
+                  "$ref": "#/components/schemas/ServiceDatesResponse"
                 }
               }
             },
@@ -5788,7 +8088,17 @@
                 }
               }
             },
-            "description": "`instance_version_not_found`, or `period_not_found` (the period is not one of the version's)"
+            "description": "No instance version has this id"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "The first failing check: `trip_planner_unavailable` (the trip planner is not ready), `dates_unavailable` (no graph manifest, no service window in it, or the data set's service dates not computed yet), `timetable_mismatch` (the graph is of another timetable) or `bike_feed_live` (the graph reads a live bike feed)"
           },
           "422": {
             "content": {
@@ -5811,7 +8121,70 @@
             "description": "Unexpected error"
           }
         },
-        "summary": "The hub pairs of one period of a built version",
+        "summary": "The dates a day may be priced on, and the trip planner's service window",
+        "tags": [
+          "city-instances"
+        ]
+      }
+    },
+    "/api/v1/instance-versions/{version_id}/hub-pairs": {
+      "get": {
+        "description": "Ordered by `origin_hub`, then `destination_hub`; empty without the step.",
+        "operationId": "listHubPairs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HubPairList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "`instance_version_not_found`"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "The request is not valid"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "The hub pairs of a built version's travellers step",
         "tags": [
           "city-instances"
         ]
@@ -6001,7 +8374,7 @@
                 }
               }
             },
-            "description": "The instance version is not built: `instance_not_built`"
+            "description": "The instance version is not built: `instance_not_built`; or the request sets a date and the dates offered cannot be read: `trip_planner_unavailable`, `dates_unavailable`, `timetable_mismatch` or `bike_feed_live`; nothing is stored"
           },
           "422": {
             "content": {
@@ -6011,7 +8384,7 @@
                 }
               }
             },
-            "description": "The request is not valid, or `based_on` is not a version of this one"
+            "description": "The request is not valid (`validation_failed`), `based_on` is not a version of this one (`unknown_based_on`), or the day breaks a rule, the first in this order answering: `time_not_allowed` (`from`, then `to`, off the 15-min grid of 0000 to 2345), `every_not_allowed` (not 15, 30, 60 or 120), `to_not_after_from`, `slot_not_on_grid` (a level at a time off the grid), `level_not_allowed` (not 10 to 300 in steps of 10); then, when the request sets a date other than the stored one, the dates' 409 and `date_not_offered`"
           },
           "500": {
             "content": {
@@ -6351,7 +8724,7 @@
             "description": "Unexpected error"
           }
         },
-        "summary": "One pricing version: goals, periods, state and rule results",
+        "summary": "One pricing version: goals, day, slots, state and rule results",
         "tags": [
           "pricing-versions"
         ]
@@ -6408,7 +8781,7 @@
                 }
               }
             },
-            "description": "The version is saved: `version_sealed`"
+            "description": "The version is saved: `version_sealed`; or the request changes the date and the dates offered cannot be read: `trip_planner_unavailable`, `dates_unavailable`, `timetable_mismatch` or `bike_feed_live`; nothing is stored"
           },
           "422": {
             "content": {
@@ -6418,7 +8791,7 @@
                 }
               }
             },
-            "description": "A value is not a JSON number, a field is not a goal or the name, or the name is blank"
+            "description": "`validation_failed` (a value is not a JSON number, a field is not a goal, the name, the day or the levels, or the name is blank), or the day breaks a rule, the first in this order answering: `time_not_allowed` (`from`, then `to`, off the 15-min grid of 0000 to 2345), `every_not_allowed` (not 15, 30, 60 or 120), `to_not_after_from`, `slot_not_on_grid` (a level at a time off the grid), `level_not_allowed` (not 10 to 300 in steps of 10); then, when the request sets a date other than the stored one, the dates' 409 and `date_not_offered`"
           },
           "500": {
             "content": {
@@ -6431,7 +8804,79 @@
             "description": "Unexpected error"
           }
         },
-        "summary": "Change the goals or the name of a draft; the answer reports every rule",
+        "summary": "Change the goals, the name, the day or the slots' levels of a draft; the answer reports every rule",
+        "tags": [
+          "pricing-versions"
+        ]
+      }
+    },
+    "/api/v1/pricing-versions/{pricing_version_id}/day": {
+      "get": {
+        "operationId": "getPricingVersionDay",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pricing_version_id",
+            "required": true,
+            "schema": {
+              "title": "Pricing Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DayResource"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "No pricing version has this id"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "`no_result`: the version is a draft, its day run is queued and has not started a slot, or it has no day run (every day run it had was cancelled while queued)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "The request is not valid"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "The day of a version: every slot with its state and summary, the day's figures computed from the summarised slots, and the compute time of every run",
         "tags": [
           "pricing-versions"
         ]
@@ -6451,7 +8896,7 @@
             }
           },
           {
-            "description": "The period's id; the version's first period when absent.",
+            "description": "The slot, as `HHMM`; on a version priced as one period also its legacy period id or `mon-08`. Absent: the first slot with a result. A slot without a result: the first slot with one, named in `slot_not_priced`.",
             "in": "query",
             "name": "period",
             "required": false,
@@ -6464,7 +8909,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The period's id; the version's first period when absent.",
+              "description": "The slot, as `HHMM`; on a version priced as one period also its legacy period id or `mon-08`. Absent: the first slot with a result. A slot without a result: the first slot with one, named in `slot_not_priced`.",
               "title": "Period"
             }
           }
@@ -6488,7 +8933,79 @@
                 }
               }
             },
-            "description": "`pricing_version_not_found`, or `no_result`: the version's latest pricing run has not succeeded, or its solve, its summary or one of its two simulations is missing"
+            "description": "`pricing_version_not_found`, or `no_result`: no slot of the version has a result (its latest pricing run has not succeeded, or a slot's solve, summary or one of its two simulations is missing)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "`slot_unknown`: `period` names no slot of the version"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "Per hub pair: the bike price, the travellers per mode and the options",
+        "tags": [
+          "pricing-versions"
+        ]
+      }
+    },
+    "/api/v1/pricing-versions/{pricing_version_id}/hub-pair-slot-prices": {
+      "get": {
+        "operationId": "listHubPairSlotPrices",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pricing_version_id",
+            "required": true,
+            "schema": {
+              "title": "Pricing Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HubPairSlotPriceList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "No pricing version has this id"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "`no_result`: the version is a draft, its day run is queued and has not started a slot, or it has no day run (every day run it had was cancelled while queued)"
           },
           "422": {
             "content": {
@@ -6511,7 +9028,7 @@
             "description": "Unexpected error"
           }
         },
-        "summary": "Per hub pair: the bike price, the travellers per mode and the options",
+        "summary": "The mean bike price of every candidate hub pair at every slot",
         "tags": [
           "pricing-versions"
         ]
@@ -6531,7 +9048,7 @@
             }
           },
           {
-            "description": "The period's id; the version's first period when absent.",
+            "description": "The slot, as `HHMM`; on a version priced as one period also its legacy period id or `mon-08`. Absent: the first slot with a result. A slot without a result: the first slot with one, named in `slot_not_priced`.",
             "in": "query",
             "name": "period",
             "required": false,
@@ -6544,7 +9061,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The period's id; the version's first period when absent.",
+              "description": "The slot, as `HHMM`; on a version priced as one period also its legacy period id or `mon-08`. Absent: the first slot with a result. A slot without a result: the first slot with one, named in `slot_not_priced`.",
               "title": "Period"
             }
           }
@@ -6568,7 +9085,7 @@
                 }
               }
             },
-            "description": "`pricing_version_not_found`, or `no_result`: the version's latest pricing run has not succeeded, or its solve, its summary or one of its two simulations is missing"
+            "description": "`pricing_version_not_found`, or `no_result`: no slot of the version has a result (its latest pricing run has not succeeded, or a slot's solve, summary or one of its two simulations is missing)"
           },
           "422": {
             "content": {
@@ -6578,7 +9095,7 @@
                 }
               }
             },
-            "description": "The request is not valid"
+            "description": "`slot_unknown`: `period` names no slot of the version"
           },
           "500": {
             "content": {
@@ -6611,7 +9128,7 @@
             }
           },
           {
-            "description": "The period's id; the version's first period when absent.",
+            "description": "The slot, as `HHMM`; on a version priced as one period also its legacy period id or `mon-08`. Absent: the first slot with a result. A slot without a result: the first slot with one, named in `slot_not_priced`.",
             "in": "query",
             "name": "period",
             "required": false,
@@ -6624,7 +9141,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The period's id; the version's first period when absent.",
+              "description": "The slot, as `HHMM`; on a version priced as one period also its legacy period id or `mon-08`. Absent: the first slot with a result. A slot without a result: the first slot with one, named in `slot_not_priced`.",
               "title": "Period"
             }
           }
@@ -6648,7 +9165,7 @@
                 }
               }
             },
-            "description": "`pricing_version_not_found`, or `no_result`: the version's latest pricing run has not succeeded, or its solve, its summary or one of its two simulations is missing"
+            "description": "`pricing_version_not_found`, or `no_result`: no slot of the version has a result (its latest pricing run has not succeeded, or a slot's solve, summary or one of its two simulations is missing)"
           },
           "422": {
             "content": {
@@ -6658,7 +9175,7 @@
                 }
               }
             },
-            "description": "The request is not valid"
+            "description": "`slot_unknown`: `period` names no slot of the version"
           },
           "500": {
             "content": {
@@ -6728,7 +9245,7 @@
                 }
               }
             },
-            "description": "`rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its goal and value), `run_active` (`run_id` is the run) or `already_run`"
+            "description": "`rule_broken` (the draft breaks a rule: `pricing_failures` lists each with its goal and value), `date_not_set` (the version's day has no date), `run_active` (`run_id` is the run), `already_run` (the version has a day run, or was priced as one period) or `bike_feed_live` (the trip planner the worker reports reads a live bike feed)"
           },
           "422": {
             "content": {
@@ -6761,7 +9278,7 @@
             "description": "`component_unavailable`: `reasons` names each component the run needs and lacks"
           }
         },
-        "summary": "Seal a draft and queue its pricing run, or queue the run again after a failure",
+        "summary": "Seal a draft and queue its day run (a slot runs again alone, through its slot's runs)",
         "tags": [
           "pricing-versions"
         ]
@@ -6878,7 +9395,7 @@
                 }
               }
             },
-            "description": "`run_active` (`run_id` is the run), `no_result` (no succeeded pricing run) or `simulation_current` (both schemes already have a simulation with the current rule)"
+            "description": "`run_active` (`run_id` is the run), `no_result` (no slot of the version is priced) or `simulation_current` (every priced slot has both schemes simulated with the current rule)"
           },
           "422": {
             "content": {
@@ -6911,7 +9428,258 @@
             "description": "`component_unavailable`: no worker runs, or storage is down; `reasons` names each"
           }
         },
-        "summary": "Queue a simulation run: the stored solve, simulated again with the current rule",
+        "summary": "Queue a simulation run: the stored solve of each priced slot, simulated again with the current rule",
+        "tags": [
+          "pricing-versions"
+        ]
+      }
+    },
+    "/api/v1/pricing-versions/{pricing_version_id}/slots": {
+      "get": {
+        "operationId": "listPricingVersionSlots",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pricing_version_id",
+            "required": true,
+            "schema": {
+              "title": "Pricing Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PricingVersionSlotList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "No pricing version has this id"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "The request is not valid"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "Every slot of a version with its state merged across its pricing runs, and the version's state",
+        "tags": [
+          "pricing-versions"
+        ]
+      }
+    },
+    "/api/v1/pricing-versions/{pricing_version_id}/slots/{slot}/runs": {
+      "post": {
+        "operationId": "runPricingVersionSlot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pricing_version_id",
+            "required": true,
+            "schema": {
+              "title": "Pricing Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slot",
+            "required": true,
+            "schema": {
+              "title": "Slot",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunResource"
+                }
+              }
+            },
+            "description": "The slot's run is queued (scope `slot`); the body is the run",
+            "headers": {
+              "Location": {
+                "description": "The run",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "No pricing version has this id"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "The first in this order: `no_day_run` (a draft, or no ended day run), `date_not_served` (the day run failed: the trip planner does not serve its date), `run_active` (`run_id` is the run), `slot_priced`, `graph_changed` (the trip planner's graph is not the one the day run used, or none is known)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "`slot_unknown`: `slot` names no slot of the version"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "`component_unavailable`: the worker has not reported the trip planner (before `graph_changed`), or a component a pricing run needs is not available; `reasons` names each"
+          }
+        },
+        "summary": "Queue a run of one slot of a version whose day run has ended",
+        "tags": [
+          "pricing-versions"
+        ]
+      }
+    },
+    "/api/v1/pricing-versions/{pricing_version_id}/unpriced-slots/runs": {
+      "post": {
+        "operationId": "runUnpricedSlots",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pricing_version_id",
+            "required": true,
+            "schema": {
+              "title": "Pricing Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunResource"
+                }
+              }
+            },
+            "description": "The run is queued (scope `slots`: the four steps of each slot not priced, in time order); the body is the run",
+            "headers": {
+              "Location": {
+                "description": "The run",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "No pricing version has this id"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "The first in this order: `no_day_run` (a draft, or no ended day run), `date_not_served` (the day run failed: the trip planner does not serve its date), `run_active` (`run_id` is the run), `all_slots_priced`, `graph_changed` (the trip planner's graph is not the one the day run used, or none is known)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "The request is not valid"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "`component_unavailable`: the worker has not reported the trip planner (before `graph_changed`), or a component a pricing run needs is not available; `reasons` names each"
+          }
+        },
+        "summary": "Queue one run of every slot not priced of a version whose day run has ended, the slots one after the other",
         "tags": [
           "pricing-versions"
         ]
@@ -6919,17 +9687,17 @@
     },
     "/api/v1/route-options": {
       "get": {
-        "description": "Each leg says whether its line follows a street path, a timetable shape or a straight line.",
+        "description": "The slot's options, read through the routes it used. Each leg says whether its line follows a street path, a timetable shape or a straight line.",
         "operationId": "listRouteOptions",
         "parameters": [
           {
-            "description": "The instance version's id.",
+            "description": "The pricing version's id.",
             "in": "query",
-            "name": "instance_version",
+            "name": "pricing_version",
             "required": true,
             "schema": {
-              "description": "The instance version's id.",
-              "title": "Instance Version",
+              "description": "The pricing version's id.",
+              "title": "Pricing Version",
               "type": "string"
             }
           },
@@ -6956,7 +9724,7 @@
             }
           },
           {
-            "description": "The period's key; checked against the version.",
+            "description": "The slot, as `HHMM` (or a legacy period id or `mon-08` on a version priced as one period); the first slot with a result when absent.",
             "in": "query",
             "name": "period",
             "required": false,
@@ -6969,7 +9737,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The period's key; checked against the version.",
+              "description": "The slot, as `HHMM` (or a legacy period id or `mon-08` on a version priced as one period); the first slot with a result when absent.",
               "title": "Period"
             }
           }
@@ -6993,7 +9761,7 @@
                 }
               }
             },
-            "description": "`instance_version_not_found`, or `hub_pair_not_found`"
+            "description": "`pricing_version_not_found`, `no_result` (no slot of the version has a result), or `hub_pair_not_found`"
           },
           "422": {
             "content": {
@@ -7003,7 +9771,7 @@
                 }
               }
             },
-            "description": "`unknown_period`, or the request is not valid"
+            "description": "`slot_unknown`, or the request is not valid"
           },
           "500": {
             "content": {
@@ -7016,7 +9784,7 @@
             "description": "Unexpected error"
           }
         },
-        "summary": "The stored options of one hub pair, with legs and geometry",
+        "summary": "The stored options of one hub pair of a pricing version's slot, with legs and geometry",
         "tags": [
           "route-options"
         ]
@@ -7441,7 +10209,7 @@
                 }
               }
             },
-            "description": "`no_result`: the version has no result, or does not price the period"
+            "description": "`no_result`: the version has no result, or not at the slot asked"
           },
           "422": {
             "content": {
@@ -7451,7 +10219,7 @@
                 }
               }
             },
-            "description": "The request is not valid"
+            "description": "`slot_unknown`: `slot` names no slot of the version, or `slot` is missing"
           },
           "500": {
             "content": {
@@ -7464,7 +10232,7 @@
             "description": "Unexpected error"
           }
         },
-        "summary": "Make a finished pricing version and period the showcase",
+        "summary": "Make a finished pricing version and slot the showcase",
         "tags": [
           "showcase"
         ]
@@ -7518,7 +10286,7 @@
             }
           },
           {
-            "description": "The period's key; the version's only period when absent.",
+            "description": "The slot, as `HHMM` (or a legacy period id or `mon-08` on a version priced as one period); the first slot with a result when absent.",
             "in": "query",
             "name": "period",
             "required": false,
@@ -7531,7 +10299,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The period's key; the version's only period when absent.",
+              "description": "The slot, as `HHMM` (or a legacy period id or `mon-08` on a version priced as one period); the first slot with a result when absent.",
               "title": "Period"
             }
           },
@@ -7591,7 +10359,7 @@
                 }
               }
             },
-            "description": "`pricing_version_not_found`, or `no_result`: the version has no finished result"
+            "description": "`pricing_version_not_found`, or `no_result`: no slot of the version has a result"
           },
           "422": {
             "content": {
@@ -7601,7 +10369,7 @@
                 }
               }
             },
-            "description": "`no_point`, `malformed_point`, `period_not_priced`, or the request is not valid"
+            "description": "`no_point`, `malformed_point`, `slot_unknown`, or the request is not valid"
           },
           "500": {
             "content": {
@@ -7615,6 +10383,107 @@
           }
         },
         "summary": "A trip between two points, quoted hub to hub from stored data",
+        "tags": [
+          "trip-quotes"
+        ]
+      }
+    },
+    "/api/v1/trip-quotes/day": {
+      "get": {
+        "description": "Reads the stored day only: no trip planner is called. One row per slot of the version, in time order, with the cheapest PT + bike trip price of the hub pair at that slot. Without a hub pair the answer is 200 with the reason in `status` and no slot.",
+        "operationId": "quoteTripDay",
+        "parameters": [
+          {
+            "description": "The pricing version's id.",
+            "in": "query",
+            "name": "pricing_version",
+            "required": true,
+            "schema": {
+              "description": "The pricing version's id.",
+              "title": "Pricing Version",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Point A as `lat,lon`.",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Point A as `lat,lon`.",
+              "title": "From"
+            }
+          },
+          {
+            "description": "Point B as `lat,lon`.",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Point B as `lat,lon`.",
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripDayQuoteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "`pricing_version_not_found`, or `no_result`: no slot of the version has a result"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "`no_point`, `malformed_point`, or the request is not valid"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "A trip between two points, priced at every slot of a pricing version",
         "tags": [
           "trip-quotes"
         ]

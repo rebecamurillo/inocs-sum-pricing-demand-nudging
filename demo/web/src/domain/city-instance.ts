@@ -37,25 +37,14 @@ export interface InstanceParameters {
   readonly seed: number;
 }
 
-export interface InstancePeriod {
-  readonly id: string;
-  readonly label: string;
-  /** `HH:MM` or `HH:MM:SS`, local. */
-  readonly startTime: string;
-  /** `YYYY-MM-DD`. */
-  readonly routingDate: string;
-  /** `HH:MM` or `HH:MM:SS`, local. */
-  readonly routingTime: string;
-  readonly arriveBy: boolean;
-  readonly provisional: boolean;
-}
-
 export interface InstanceCounts {
   readonly stops: number;
   readonly bikeStations: number;
   readonly hubs: number;
-  readonly hubPairsWithRoutes: number;
-  readonly travellers: number;
+  /** Null for a version built with steps 1–2 only (every build since the day run): no routes. */
+  readonly hubPairsWithRoutes: number | null;
+  /** Null for a version built with steps 1–2 only: its travellers' baseline is `baseline`. */
+  readonly travellers: number | null;
 }
 
 export interface RoutesSummary {
@@ -148,6 +137,20 @@ export interface BuildPlan {
   };
 }
 
+/** Each hub pair's travellers at a demand level of 100 % (rule `baseline-per-pair v1`). */
+export interface InstanceBaseline {
+  readonly lowest: number;
+  readonly highest: number;
+  /** The sum over the version's hub pairs; null until they are stored. */
+  readonly total: number | null;
+}
+
+/** The dates a day may be priced on (`YYYY-MM-DD`, sorted) and the trip planner's service window. */
+export interface ServiceDates {
+  readonly dates: readonly string[];
+  readonly window: { readonly start: string; readonly end: string };
+}
+
 export interface InstanceVersion {
   readonly id: string;
   readonly instanceId: string;
@@ -167,11 +170,13 @@ export interface InstanceVersion {
   readonly changes: readonly ParameterChange[];
   readonly buildPlan: BuildPlan;
   readonly parameters: InstanceParameters;
-  readonly periods: readonly InstancePeriod[];
   /** Null until the version is built. */
   readonly counts: InstanceCounts | null;
   /** Null until the version is built. */
   readonly routes: RoutesSummary | null;
+  readonly baseline: InstanceBaseline;
+  /** Seconds the last slot of a day run took on this instance; null until one is measured. */
+  readonly lastSlotDurationS: number | null;
 }
 
 /** The city data set an instance version is built on, as L-1 names it. */
@@ -184,6 +189,8 @@ export interface DatasetInfo {
   readonly timetableValidTo: string;
   /** An ISO date-time. */
   readonly bikeStationsFetchedAt: string;
+  /** `YYYY-MM-DD`: the data set's routing date, the day the trip planner is asked about. */
+  readonly routingDate: string;
 }
 
 export interface RouteFailure {

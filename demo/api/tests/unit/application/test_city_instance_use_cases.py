@@ -31,6 +31,7 @@ from pricing_demo.domain.city_instances import (
     ParameterChange,
     VersionSealed,
 )
+from pricing_demo.domain.pair_constants import BASELINE_RULE_ID, PairConstant
 from pricing_demo.domain.runs import RunState
 from pricing_demo.infrastructure.fakes.artifacts import InMemoryArtifacts
 from pricing_demo.infrastructure.fakes.build_sources import InMemoryBuildSources
@@ -42,6 +43,7 @@ from pricing_demo.infrastructure.fakes.package_fingerprints import (
     FAKE_FINGERPRINT,
     InMemoryPackageFingerprints,
 )
+from pricing_demo.infrastructure.fakes.pair_constants import InMemoryPairConstants
 from pricing_demo.infrastructure.fakes.pricing_versions import FakePricingVersions
 from pricing_demo.infrastructure.fakes.read_model import InMemoryReadModel
 from pricing_demo.infrastructure.fakes.route_failures import InMemoryRouteFailures
@@ -77,14 +79,21 @@ class Rig:
         self.create = CreateCityInstance(
             self.instances, self.datasets, self.fingerprints, self.clock, planning, built
         )
+        self.pair_constants = InMemoryPairConstants()
         self.create_version = CreateInstanceVersion(
-            self.instances, self.datasets, self.clock, planning, built, self.fingerprints
+            self.instances,
+            self.datasets,
+            self.clock,
+            planning,
+            built,
+            self.fingerprints,
+            self.pair_constants,
         )
         self.update = UpdateInstanceVersion(
-            self.instances, self.datasets, planning, built, self.fingerprints
+            self.instances, self.datasets, planning, built, self.fingerprints, self.pair_constants
         )
         self.get = GetInstanceVersion(
-            self.instances, self.datasets, planning, built, self.fingerprints
+            self.instances, self.datasets, planning, built, self.fingerprints, self.pair_constants
         )
         self.showcase = InMemoryShowcase()
         self.delete = DeleteInstanceVersion(builds, self.showcase)
@@ -95,7 +104,7 @@ class Rig:
         return self.create.execute("Geneva 3 km", DATASET_ID, FromPackageDefaults())
 
 
-def test_an_instance_is_created_with_its_first_draft_and_period() -> None:
+def test_an_instance_is_created_with_its_first_draft() -> None:
     rig = Rig()
 
     view = rig.geneva()
@@ -104,7 +113,7 @@ def test_an_instance_is_created_with_its_first_draft_and_period() -> None:
     assert (view.version.status, view.version.based_on_id, view.state) == ("draft", None, "draft")
     assert view.version.parameters.seed == 42
     assert view.version.parameters.radius_m == 3000
-    assert [period.id for period in view.periods] == ["geneva-3km.v1.mon-08"]
+    assert not hasattr(view, "periods")
     assert view.changes == ()
     # The package's own defaults tie the trip distance and the grouping distance at 500 m.
     assert [rule.rule for rule in view.rules if not rule.passed] == [
@@ -185,7 +194,7 @@ def test_a_new_draft_takes_the_next_number_and_a_discarded_number_is_never_reuse
 
     assert (second.version.id, third.version.id) == ("geneva-3km.v2", "geneva-3km.v3")
     assert third.version.based_on_id == "geneva-3km.v1"
-    assert [period.id for period in third.periods] == ["geneva-3km.v3.mon-08"]
+    assert not hasattr(third, "periods")
 
 
 def test_a_draft_of_an_unknown_instance_or_base_is_refused() -> None:
@@ -374,3 +383,52 @@ def test_a_draft_has_no_package_defaults_while_no_package_is_recorded() -> None:
     rig.fingerprints.clear()
 
     assert rig.get.execute("geneva-3km.v1").package_defaults is None
+
+
+def test_a_version_without_pair_constants_answers_its_baseline_bounds_and_no_total() -> None:
+    rig = Rig()
+    rig.geneva()
+    rig.update.execute("geneva-3km.v1", {"min_demand": 12, "max_demand": 40})
+    rig.instances.seal("geneva-3km.v1", T0)
+
+    view = rig.get.execute("geneva-3km.v1")
+
+    assert (view.baseline.lowest, view.baseline.highest) == (12, 40)
+    assert view.baseline.total is None
+
+
+def test_the_baseline_bounds_are_clamped_to_whole_numbers_of_at_least_one() -> None:
+    rig = Rig()
+    rig.geneva()
+
+    view = rig.update.execute("geneva-3km.v1", {"min_demand": 0, "max_demand": 3.8})
+
+    assert (view.baseline.lowest, view.baseline.highest, view.baseline.total) == (1, 3, None)
+
+
+def test_a_version_with_pair_constants_answers_the_sum_of_its_baselines() -> None:
+    rig = Rig()
+    rig.geneva()
+    rig.instances.seal("geneva-3km.v1", T0)
+    rig.pair_constants.add(
+        "geneva-3km.v1",
+        [PairConstant("H1", "H2", 12, 2.0), PairConstant("H2", "H1", 30, 3.5)],
+        BASELINE_RULE_ID,
+    )
+
+    view = rig.get.execute("geneva-3km.v1")
+
+    assert view.baseline.total == 42
+    assert (view.baseline.lowest, view.baseline.highest) == (10, 70)
+
+
+def test_a_new_draft_and_a_new_instance_have_no_baseline_total() -> None:
+    rig = Rig()
+    created = rig.geneva()
+    rig.instances.seal("geneva-3km.v1", T0)
+
+    draft = rig.create_version.execute("geneva-3km", "geneva-3km.v1")
+
+    assert created.baseline.total is None
+    assert draft.baseline.total is None
+    assert (draft.baseline.lowest, draft.baseline.highest) == (10, 70)

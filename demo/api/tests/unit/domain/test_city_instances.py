@@ -56,7 +56,8 @@ def test_the_first_period_comes_from_the_data_set() -> None:
 
     assert period.id == "geneva-3km.v1.mon-08"
     assert period.instance_version_id == "geneva-3km.v1"
-    assert (period.key, period.label) == ("mon-08", "Monday 08:00–09:00")  # noqa: RUF001
+    assert period.key == "mon-08"
+    assert not hasattr(period, "label")
     assert (period.weekday, period.start_time, period.end_time) == (0, time(8), time(9))
     assert period.routing_date == dataset.routing_moment.date
     assert period.routing_time == dataset.routing_moment.time

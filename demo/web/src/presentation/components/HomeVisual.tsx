@@ -9,6 +9,7 @@ import {
   showcaseSourceLine,
 } from '../../domain/home-text';
 import type { Showcase } from '../../domain/showcase';
+import { slotLabel } from '../../domain/slot-text';
 import { useShowcase } from '../hooks/useShowcase';
 import styles from './Home.module.css';
 import { HomeMap } from './HomeMap';
@@ -30,7 +31,7 @@ function StatTile({ showcase }: { readonly showcase: Showcase }) {
         {showcaseScope(
           showcase.city,
           showcase.radiusKm.value,
-          showcase.periodLabel,
+          slotLabel(showcase.date, showcase.slot),
           showcase.letter,
           showcase.instanceVersionName,
         )}

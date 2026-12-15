@@ -4,7 +4,12 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyCityInstances } from '../../application/ports/fake-city-instance-gateway';
-import { fakePricingGateway } from '../../application/ports/fake-pricing-gateway';
+import {
+  fakePricing,
+  fakePricingGateway,
+  sampleDayPricing,
+} from '../../application/ports/fake-pricing-gateway';
+import type { PricingGateway } from '../../application/ports/pricing-gateway';
 import {
   fakeRunGateway,
   sampleBuildSteps,
@@ -13,6 +18,7 @@ import {
 import type { Gateways } from '../../application/ports/gateways';
 import type { Run } from '../../domain/run';
 import { GatewaysProvider } from './gateways';
+import { usePricingSlots } from './usePricingVersions';
 import {
   ACTIVE_POLL_MS,
   IDLE_POLL_MS,
@@ -26,7 +32,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function setup(runs = fakeRunGateway([sampleRunningBuild])) {
+function setup(
+  runs = fakeRunGateway([sampleRunningBuild]),
+  pricing: PricingGateway = fakePricingGateway(),
+) {
   const gateways: Gateways = {
     systemStatus: { load: () => Promise.reject(new Error('not called')) },
     layoutPreferences: { load: vi.fn(), save: vi.fn() },
@@ -34,7 +43,7 @@ function setup(runs = fakeRunGateway([sampleRunningBuild])) {
     basemap: { exists: () => Promise.resolve(false), url: () => '' },
     cityInstances: emptyCityInstances,
     runs,
-    pricing: fakePricingGateway(),
+    pricing,
     trips: emptyTrips,
   };
   const client = new QueryClient();
@@ -97,6 +106,50 @@ describe('useRun', () => {
 
     expect(result.current.run).toBeNull();
     expect(runs.calls).toEqual([]);
+    client.clear();
+  });
+});
+
+describe('usePricingSlots', () => {
+  it('reads the slots, polls them every 2 s while a run of the version is active and stops after', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { gateway } = fakePricing([sampleDayPricing({ state: 'running' })]);
+    const reads: string[] = [];
+    const counting: PricingGateway = {
+      ...gateway,
+      slots: (id) => {
+        reads.push(id);
+        return gateway.slots(id);
+      },
+    };
+    const { client, wrapper } = setup(fakeRunGateway([]), counting);
+
+    const { result, rerender } = renderHook(
+      ({ active }) => usePricingSlots('geneva-3km.v1.A', active),
+      { wrapper, initialProps: { active: true } },
+    );
+    await waitFor(() => {
+      expect(result.current.data?.slots).toHaveLength(3);
+    });
+    expect(reads).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(RUN_POLL_MS);
+    await waitFor(() => {
+      expect(reads).toHaveLength(2);
+    });
+
+    rerender({ active: false });
+    const before = reads.length;
+    await vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3);
+    expect(reads).toHaveLength(before);
+    client.clear();
+  });
+
+  it('reads nothing without a version id', () => {
+    const { client, wrapper } = setup();
+
+    const { result } = renderHook(() => usePricingSlots(null, true), { wrapper });
+
+    expect(result.current.data).toBeUndefined();
     client.clear();
   });
 });

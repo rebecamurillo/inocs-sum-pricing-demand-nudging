@@ -1,4 +1,10 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { compareVersions } from '../../application/use-cases/compare-versions';
 import {
@@ -13,18 +19,94 @@ import {
 import type { PricingChanges, PricingVersion } from '../../domain/pricing-version';
 import { useGateways } from './gateways';
 import { INSTANCE_MENU_KEY } from './useCityInstances';
+import type { Day } from '../../domain/day';
 import type { Run } from '../../domain/run';
-import { ACTIVE_RUNS_KEY, useActiveRuns } from './useRuns';
+import { ACTIVE_RUNS_KEY, RUN_POLL_MS, useActiveRuns } from './useRuns';
 
 export const pricingListKey = (instanceVersionId: string | null) =>
   ['pricing-list', instanceVersionId] as const;
-export const pricingResultKey = (id: string | null) => ['pricing-result', id] as const;
+/** Without `period`, every slot's result of the version (what an invalidation names). */
+export const pricingResultKey = (id: string | null, period?: string | null) =>
+  period === undefined
+    ? (['pricing-result', id] as const)
+    : (['pricing-result', id, period] as const);
 export const comparisonKey = (
   instanceVersionId: string | null,
   letters: readonly string[],
   period: string | null,
 ) => ['comparison', instanceVersionId, letters.join(','), period] as const;
 export const pricingVersionKey = (id: string | null) => ['pricing-version', id] as const;
+export const pricingSlotsKey = (id: string | null) => ['pricing-slots', id] as const;
+export const pricingDayKey = (id: string | null) => ['pricing-day', id] as const;
+
+/**
+ * The day of a version (`GET …/day`) for Results for full day; data is null when the API has none.
+ * Read again every `RUN_POLL_MS` while a slot runs again (`waiting_again`, `running_again`), so
+ * that the slot joins every figure on the next read once its run has ended.
+ */
+export function usePricingDay(id: string | null) {
+  const { pricing } = useGateways();
+  return useQuery({
+    queryKey: pricingDayKey(id),
+    queryFn: () => pricing.day(id ?? ''),
+    enabled: id !== null,
+    refetchInterval: (query) =>
+      query.state.data?.slots.some(
+        (item) => item.state === 'waiting_again' || item.state === 'running_again',
+      ) === true
+        ? RUN_POLL_MS
+        : false,
+    retry: false,
+  });
+}
+
+/**
+ * The slots of a version (`GET …/slots`), read again every `RUN_POLL_MS` while `active` (a run of
+ * the version is queued or running); data is null when the API has no version by this id.
+ */
+export function usePricingSlots(id: string | null, active: boolean) {
+  const { pricing } = useGateways();
+  return useQuery({
+    queryKey: pricingSlotsKey(id),
+    queryFn: () => pricing.slots(id ?? ''),
+    enabled: id !== null,
+    refetchInterval: active ? RUN_POLL_MS : false,
+    retry: false,
+  });
+}
+
+/**
+ * Reads a version's slots (`GET …/slots`) again when the states of its day's slots change (a slot
+ * run again queued, running or ended), so that what reads `priced` from them follows the day.
+ */
+export function useSlotsFollowDay(id: string, day: Day | null | undefined) {
+  const client = useQueryClient();
+  const states =
+    day == null ? null : day.slots.map((item) => `${item.slot}:${item.state}`).join(',');
+  const seen = useRef(states);
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = states;
+    if (before === null || states === null || before === states) return;
+    void client.invalidateQueries({ queryKey: pricingSlotsKey(id) });
+  }, [client, id, states]);
+}
+
+/**
+ * The slots of several versions (`GET …/slots`), each under the key `usePricingSlots` reads, in
+ * the order of `ids`; an entry is undefined until its version's slots are read.
+ */
+export function usePricingSlotsOf(ids: readonly string[]) {
+  const { pricing } = useGateways();
+  return useQueries({
+    queries: ids.map((id) => ({
+      queryKey: pricingSlotsKey(id),
+      queryFn: () => pricing.slots(id),
+      retry: false,
+    })),
+    combine: (results) => results.map((item) => item.data ?? undefined),
+  });
+}
 
 /**
  * The pricing versions of an instance version, for the menu. Read again when a queued or running
@@ -50,6 +132,9 @@ export function usePricingList(instanceVersionId: string | null) {
     seen.current = signature;
     void client.invalidateQueries({ queryKey: ['pricing-list'] });
     void client.invalidateQueries({ queryKey: ['pricing-version'] });
+    void client.invalidateQueries({ queryKey: ['pricing-slots'] });
+    void client.invalidateQueries({ queryKey: ['pricing-day'] });
+    void client.invalidateQueries({ queryKey: ['hub-pair-slot-prices'] });
     void client.invalidateQueries({ queryKey: ['pricing-result'] });
     void client.invalidateQueries({ queryKey: ['pricing-hub-pairs'] });
     void client.invalidateQueries({ queryKey: ['pricing-hubs'] });
@@ -92,30 +177,55 @@ export function usePricingVersion(id: string | null) {
 }
 
 /**
- * The stored result of a pricing version; data is null when it has none. A re-read keeps the
- * previous result as placeholder data (`isPlaceholderData`) so the card can stay under its skeleton.
+ * The stored result of a pricing version's slot (`period` from the link, null for the API's
+ * default); data is null when it has none. A re-read keeps the previous result as placeholder data
+ * (`isPlaceholderData`) so the card can stay under its skeleton.
  */
-export function usePricingResult(id: string | null) {
+export function usePricingResult(id: string | null, period: string | null = null) {
   const { pricing } = useGateways();
   return useQuery({
-    queryKey: pricingResultKey(id),
-    queryFn: () => pricing.result(id ?? ''),
+    queryKey: pricingResultKey(id, period),
+    queryFn: () => pricing.result(id ?? '', period),
     enabled: id !== null,
     placeholderData: keepPreviousData,
     retry: false,
   });
 }
 
-export const hubPairResultsKey = (id: string | null) => ['pricing-hub-pairs', id] as const;
-export const hubResultsKey = (id: string | null) => ['pricing-hubs', id] as const;
+export const hubPairResultsKey = (id: string | null, period: string | null = null) =>
+  ['pricing-hub-pairs', id, period] as const;
+export const hubResultsKey = (id: string | null, period: string | null = null) =>
+  ['pricing-hubs', id, period] as const;
 
-/** The model's price and flow per hub pair; `id` null reads nothing. */
-export function useHubPairResults(id: string | null) {
+/** The model's price and flow per hub pair of the slot `period` names; `id` null reads nothing. */
+export function useHubPairResults(id: string | null, period: string | null = null) {
   const { pricing } = useGateways();
   return useQuery({
-    queryKey: hubPairResultsKey(id),
-    queryFn: () => pricing.hubPairResults(id ?? ''),
+    queryKey: hubPairResultsKey(id, period),
+    queryFn: () => pricing.hubPairResults(id ?? '', period),
     enabled: id !== null,
+    retry: false,
+  });
+}
+
+export const pricingHubPairSlotPricesKey = (id: string | null) =>
+  ['hub-pair-slot-prices', id] as const;
+
+/**
+ * The hub pair × slot prices of Results for full day's Advanced view (`GET …/hub-pair-slot-prices`),
+ * read once per version: enabled when the link that names their count first renders, never read
+ * again (no refetch, no retry), so opening and closing the panel uses the same answer.
+ */
+export function useHubPairSlotPrices(id: string | null, enabled: boolean) {
+  const { pricing } = useGateways();
+  return useQuery({
+    queryKey: pricingHubPairSlotPricesKey(id),
+    queryFn: () => pricing.hubPairSlotPrices(id ?? ''),
+    enabled: enabled && id !== null,
+    staleTime: Infinity,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     retry: false,
   });
 }
@@ -133,12 +243,12 @@ export function usePricingSimulations(id: string | null) {
   });
 }
 
-/** The model's bike rides and mean price per hub; `id` null reads nothing. */
-export function useHubResults(id: string | null) {
+/** The model's bike rides and mean price per hub of the slot `period` names; `id` null reads nothing. */
+export function useHubResults(id: string | null, period: string | null = null) {
   const { pricing } = useGateways();
   return useQuery({
-    queryKey: hubResultsKey(id),
-    queryFn: () => pricing.hubResults(id ?? ''),
+    queryKey: hubResultsKey(id, period),
+    queryFn: () => pricing.hubResults(id ?? '', period),
     enabled: id !== null,
     retry: false,
   });
@@ -188,6 +298,9 @@ export function usePricingRunSync(run: Run | null) {
     if (before === null || before === signature) return;
     void client.invalidateQueries({ queryKey: ['pricing-list'] });
     void client.invalidateQueries({ queryKey: ['pricing-version'] });
+    void client.invalidateQueries({ queryKey: ['pricing-slots'] });
+    void client.invalidateQueries({ queryKey: ['pricing-day'] });
+    void client.invalidateQueries({ queryKey: ['hub-pair-slot-prices'] });
     void client.invalidateQueries({ queryKey: ['pricing-result'] });
     void client.invalidateQueries({ queryKey: ['pricing-hub-pairs'] });
     void client.invalidateQueries({ queryKey: ['pricing-hubs'] });
@@ -197,6 +310,11 @@ export function usePricingRunSync(run: Run | null) {
     void client.invalidateQueries({ queryKey: ACTIVE_RUNS_KEY });
   }, [signature, client]);
 }
+
+/** The slot run's refusals after which the version, its slots and the runs are read again. */
+const SLOT_REFUSALS_READ_AGAIN: readonly string[] = ['slot_priced', 'run_active'];
+/** The refusals of a run of the slots not priced after which the version is read again. */
+const UNPRICED_REFUSALS_READ_AGAIN: readonly string[] = ['all_slots_priced', 'run_active'];
 
 /** The writes of the pricing form and of "+ New pricing version"; each refreshes what it changed. */
 export function usePricingActions() {
@@ -258,6 +376,36 @@ export function usePricingActions() {
     },
   });
 
+  /** Queues one slot of a version again; a queued run or a refusal reads the version, its slots, its day and the runs again. */
+  const runSlot = useMutation({
+    mutationFn: (input: { id: string; slot: string }) => pricing.runSlot(input.id, input.slot),
+    onSuccess: async (result, input) => {
+      if (result.kind === 'refused' && !SLOT_REFUSALS_READ_AGAIN.includes(result.code)) return;
+      await Promise.all([
+        client.invalidateQueries({ queryKey: pricingVersionKey(input.id) }),
+        client.invalidateQueries({ queryKey: pricingSlotsKey(input.id) }),
+        client.invalidateQueries({ queryKey: pricingDayKey(input.id) }),
+        client.invalidateQueries({ queryKey: ['pricing-list'] }),
+        client.invalidateQueries({ queryKey: ACTIVE_RUNS_KEY }),
+      ]);
+    },
+  });
+
+  /** Queues every slot not priced of a version in one run; read again as `runSlot` is. */
+  const runUnpriced = useMutation({
+    mutationFn: (id: string) => pricing.runUnpricedSlots(id),
+    onSuccess: async (result, id) => {
+      if (result.kind === 'refused' && !UNPRICED_REFUSALS_READ_AGAIN.includes(result.code)) return;
+      await Promise.all([
+        client.invalidateQueries({ queryKey: pricingVersionKey(id) }),
+        client.invalidateQueries({ queryKey: pricingSlotsKey(id) }),
+        client.invalidateQueries({ queryKey: pricingDayKey(id) }),
+        client.invalidateQueries({ queryKey: ['pricing-list'] }),
+        client.invalidateQueries({ queryKey: ACTIVE_RUNS_KEY }),
+      ]);
+    },
+  });
+
   const simulate = useMutation({
     mutationFn: (id: string) => simulatePricingVersion(gateways, id),
     onSuccess: async (result) => {
@@ -271,6 +419,8 @@ export function usePricingActions() {
       if (answer.kind !== 'deleted') return;
       for (const prefix of [
         'pricing-version',
+        'pricing-slots',
+        'pricing-day',
         'pricing-result',
         'pricing-hub-pairs',
         'pricing-hubs',
@@ -291,8 +441,26 @@ export function usePricingActions() {
     duplicate,
     discard,
     run,
+    runSlot,
+    runUnpriced,
     simulate,
     remove,
+    /**
+     * Reads the version, its version list and the active runs again (a refused run's answer may
+     * be older than what they hold); resolves with the version as read.
+     */
+    readAgain: async (version: PricingVersion): Promise<PricingVersion | null> => {
+      const [fresh] = await Promise.all([
+        client.query({
+          queryKey: pricingVersionKey(version.id),
+          queryFn: () => pricing.get(version.id),
+          staleTime: 0,
+        }),
+        refetchList(version.instanceVersionId),
+        client.invalidateQueries({ queryKey: ACTIVE_RUNS_KEY }),
+      ]);
+      return fresh;
+    },
     /** One `PATCH`; the answer replaces the cached version. */
     patch: async (id: string, changes: PricingChanges) => {
       const answer = await savePricingDraft(gateways, id, changes);

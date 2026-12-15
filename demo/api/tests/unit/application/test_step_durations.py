@@ -2,7 +2,7 @@ from pricing_demo.application.step_durations import StepDurations
 from pricing_demo.domain.pricing_versions import new_draft_goals
 from pricing_demo.domain.runs import RunKind, RunState, StepName, StepState
 from tests.support.builds import MemoryBuilds
-from tests.support.pricing_versions import built_in_memory
+from tests.support.pricing_versions import ONE_SLOT_DAY, built_in_memory
 from tests.support.runs import T0, later, make_run, step
 
 
@@ -11,7 +11,7 @@ def _rig_with_a_finished_model_step(seconds: float) -> tuple[MemoryBuilds, str]:
     instance_version = built_in_memory(rig)
     rig.pricing.read_durations_from(rig.instances)
     version = rig.pricing.create_draft(
-        instance_version.id, None, new_draft_goals(None), f"{instance_version.id}.mon-08", None, T0
+        instance_version.id, None, new_draft_goals(None), ONE_SLOT_DAY, None, T0
     )
     rig.runs.add(
         make_run(
@@ -48,7 +48,7 @@ def test_a_pricing_run_with_no_earlier_step_on_the_instance_has_no_duration() ->
     instance_version = built_in_memory(rig)
     rig.pricing.read_durations_from(rig.instances)
     version = rig.pricing.create_draft(
-        instance_version.id, None, new_draft_goals(None), f"{instance_version.id}.mon-08", None, T0
+        instance_version.id, None, new_draft_goals(None), ONE_SLOT_DAY, None, T0
     )
     queued = make_run("next", kind=RunKind.PRICING, subject_id=version.id)
 

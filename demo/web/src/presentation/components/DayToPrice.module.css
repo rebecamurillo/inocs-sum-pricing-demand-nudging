@@ -1,0 +1,216 @@
+.fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin: 0.5rem 0 0.375rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.9em;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.select {
+  min-width: 6rem;
+  padding: 0.2rem 0.4rem;
+  font: inherit;
+  font-weight: 400;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.select:disabled,
+.select[aria-disabled='true'] {
+  color: var(--ink-2);
+  background: var(--tint-2);
+}
+
+.select[aria-invalid='true'] {
+  border-color: var(--red);
+}
+
+.hint {
+  max-width: 34rem;
+  font-weight: 400;
+}
+
+.toMessage {
+  font-weight: 400;
+  color: var(--red-ink);
+}
+
+.segments {
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.segments button {
+  padding: 0.2rem 0.6rem;
+  font: inherit;
+  font-weight: 400;
+  color: var(--ink);
+  background: var(--surface);
+  border: 0;
+  border-left: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.segments button:first-child {
+  border-left: 0;
+}
+
+.segments button[aria-pressed='true'] {
+  font-weight: 700;
+  color: var(--surface);
+  background: var(--blue);
+}
+
+.segments button:disabled {
+  cursor: default;
+}
+
+.count {
+  margin: 0.5rem 0 0.125rem;
+  font-weight: 600;
+}
+
+.note {
+  margin: 0.25rem 0 0;
+  color: var(--ink-2);
+}
+
+.link {
+  font-weight: 600;
+}
+
+/* One row of cells; above the width of the card they scroll sideways. */
+.cells {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(3.4em, 1fr));
+  gap: 0.25rem;
+  margin: 0.75rem 0 0.375rem;
+  padding-bottom: 0.125rem;
+  overflow-x: auto;
+  font-size: 0.82em;
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.25rem 0.125rem 0.3rem;
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.cell[aria-pressed='true'] {
+  background: var(--blue-tint);
+  border: 2px solid var(--blue);
+}
+
+.cell:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.level {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: 1.7em;
+  margin: 0.125rem 0;
+}
+
+.level i {
+  width: 60%;
+  background: var(--green);
+  border-radius: 2px 2px 0 0;
+  transition: height 0.15s;
+}
+
+.percent {
+  color: var(--ink-2);
+}
+
+.cell[data-changed='true'] .percent {
+  font-weight: 700;
+  color: var(--green-ink);
+}
+
+.selected {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 1rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--tint-2);
+  border-radius: 8px;
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.stepper button {
+  padding: 0.1rem 0.6rem;
+  font: inherit;
+  font-weight: 700;
+  color: var(--blue);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.stepper button:disabled {
+  color: var(--ink-2);
+  cursor: default;
+}
+
+.stepper b {
+  min-width: 3.5em;
+  text-align: center;
+}
+
+.setAll {
+  margin-left: auto;
+  padding: 0.1rem 0.6rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--blue);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.setAll:disabled {
+  color: var(--ink-2);
+  cursor: default;
+}
+
+/* Neutral, not an error: the levels are allowed. */
+.warning {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  background: #fff3cf;
+  border-radius: 8px;
+}

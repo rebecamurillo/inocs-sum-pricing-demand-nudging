@@ -1,5 +1,10 @@
 import type { PricingChanges, PricingVersion } from '../../domain/pricing-version';
-import type { PricingDeleted, PricingGateway, PricingRunQueued } from '../ports/pricing-gateway';
+import type {
+  PricingDeleted,
+  PricingGateway,
+  PricingRunQueued,
+  PricingSimulationQueued,
+} from '../ports/pricing-gateway';
 
 interface Gateways {
   pricing: PricingGateway;
@@ -47,7 +52,7 @@ export async function runPricingVersion(
 export function simulatePricingVersion(
   { pricing }: Gateways,
   id: string,
-): Promise<PricingRunQueued> {
+): Promise<PricingSimulationQueued> {
   return pricing.simulate(id);
 }
 

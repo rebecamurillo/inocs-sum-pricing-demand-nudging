@@ -9,7 +9,7 @@ from pricing_demo.domain.read_model import RouteFailure
 class _Stored:
     run_id: str
     position: int
-    period_id: str | None
+    slot_id: str | None
     failure: RouteFailure
     occurred_at: datetime
 
@@ -25,12 +25,12 @@ class InMemoryRouteFailures:
         self,
         run_id: str,
         position: int,
-        period_id: str | None,
+        slot_id: str | None,
         failure: RouteFailure,
         occurred_at: datetime,
     ) -> None:
         with self._lock:
-            self._rows.append(_Stored(run_id, position, period_id, failure, occurred_at))
+            self._rows.append(_Stored(run_id, position, slot_id, failure, occurred_at))
 
     def clear(self, run_id: str, position: int) -> None:
         with self._lock:
@@ -41,7 +41,7 @@ class InMemoryRouteFailures:
     def of_run(self, run_id: str) -> list[tuple[RouteFailure, str | None]]:
         with self._lock:
             rows = [row for row in self._rows if row.run_id == run_id]
-        return [(row.failure, row.period_id) for row in sorted(rows, key=_order)]
+        return [(row.failure, row.slot_id) for row in sorted(rows, key=_order)]
 
     def of_step(self, run_id: str, position: int) -> list[RouteFailure]:
         with self._lock:

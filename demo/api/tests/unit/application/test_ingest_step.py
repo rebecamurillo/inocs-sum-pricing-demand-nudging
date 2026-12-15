@@ -7,13 +7,17 @@ import pytest
 from pricing_demo.application.ingest_step import StepIngestion
 from pricing_demo.application.ports.artifacts import Artifact, StoredFile
 from pricing_demo.domain.build_plan import STEP_OUTPUTS
-from pricing_demo.domain.runs import StepName
+from pricing_demo.domain.day_runs import plan_day_run
+from pricing_demo.domain.pricing_versions import Slot
+from pricing_demo.domain.read_model import RouteFailure
+from pricing_demo.domain.runs import RunKind, StepName
 from pricing_demo.infrastructure.fakes.feed_shapes import FakeFeedShapes
 from pricing_demo.infrastructure.fakes.read_model import InMemoryReadModel
 from pricing_demo.infrastructure.fakes.route_failures import InMemoryRouteFailures
+from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
 from tests.support.builds import RecordingFiles
 from tests.support.city_files import DATASET, FakeCity
-from tests.support.runs import T0
+from tests.support.runs import T0, make_run
 
 ROUTES_FAILURES = [
     {
@@ -32,8 +36,15 @@ class Rig:
         self.files = RecordingFiles()
         self.read_model = InMemoryReadModel()
         self.route_failures = InMemoryRouteFailures()
+        self.runs = InMemoryRunRepository()
+        # The build whose routes step, number 3, recorded the failures below.
+        self.runs.add(make_run("run-1"))
         self.ingestion = StepIngestion(
-            self.files, self.read_model, self.route_failures, FakeFeedShapes(frozenset({"1"}))
+            self.files,
+            self.read_model,
+            self.route_failures,
+            FakeFeedShapes(frozenset({"1"})),
+            self.runs,
         )
         self.artifacts: dict[StepName, Artifact] = {}
         for step, names in STEP_OUTPUTS.items():
@@ -117,6 +128,62 @@ def test_the_routes_of_an_artefact_with_no_producing_run_have_no_failures(
     counts = rig.ingest(StepName.ROUTES)
 
     assert isinstance(counts, dict)
+    assert counts["queries_failed"] == 0
+
+
+TWO_SLOTS = [
+    Slot("geneva-3km.v1.A.0800", "0800", 100, False),
+    Slot("geneva-3km.v1.A.0900", "0900", 100, True),
+]
+
+
+def slot_routes(rig: Rig, run_id: str | None, time: str) -> Artifact:
+    return replace(
+        rig.artifact(StepName.ROUTES, run_id=run_id),
+        inputs={"routing_moment": {"date": "2025-03-10", "time": time}},
+    )
+
+
+def test_each_slot_of_a_day_run_counts_the_failures_of_its_own_routes_step(
+    tmp_path: Path,
+) -> None:
+    rig = Rig(tmp_path)
+    rig.runs.add(
+        make_run(
+            "day-run",
+            kind=RunKind.PRICING,
+            subject_id="geneva-3km.v1.A",
+            steps=plan_day_run(TWO_SLOTS),
+        )
+    )
+    failures = [
+        RouteFailure("H1", "H2", "pt_bike", "technical", "timeout", 3),
+        RouteFailure("H2", "H1", "car", "no_route", "no car route", 1),
+    ]
+    for failure in failures:
+        # The second slot's routes step, at position 5; none at position 1.
+        rig.route_failures.add("day-run", 5, "geneva-3km.v1.A.0900", failure, T0)
+
+    second = rig.ingestion.ingest(slot_routes(rig, "day-run", "09:00"), DATASET, rig.artifacts)
+    first = rig.ingestion.ingest(slot_routes(rig, "day-run", "08:00"), DATASET, rig.artifacts)
+
+    assert second["queries_failed"] == 2
+    assert first["queries_failed"] == 0
+
+
+def test_a_builds_routes_artefact_still_reads_its_step_three(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, ROUTES_FAILURES)
+
+    counts = rig.ingestion.ingest(slot_routes(rig, "run-1", "08:30"), DATASET, rig.artifacts)
+
+    assert counts["queries_failed"] == 1
+
+
+def test_a_routes_artefact_whose_run_is_gone_has_no_failures(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, ROUTES_FAILURES)
+
+    counts = rig.ingestion.ingest(slot_routes(rig, "no-such-run", "08:30"), DATASET, rig.artifacts)
+
     assert counts["queries_failed"] == 0
 
 

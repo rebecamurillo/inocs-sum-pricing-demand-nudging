@@ -1,16 +1,16 @@
 from dataclasses import dataclass
+from datetime import date
 
-from pricing_demo.application.ports.city_instances import CityInstances
 from pricing_demo.application.ports.trip_reads import TripReads
-from pricing_demo.domain.city_instances import InstanceVersionNotFound
+from pricing_demo.application.result_lookup import ResultLookup
 from pricing_demo.domain.numbers import Number
 from pricing_demo.domain.option_prices import option_travel_time_s
 from pricing_demo.domain.read_model import RouteMode
+from pricing_demo.domain.slots import ResolvedSlot
 from pricing_demo.domain.trip_quotes import (
     LINE_KINDS,
     HubPairNotFound,
     LineKindName,
-    UnknownPeriodKey,
     leg_geometry,
     leg_line_string,
     transfers,
@@ -40,35 +40,41 @@ class RouteOptionView:
 
 @dataclass(frozen=True)
 class RouteOptions:
+    # The slot whose options these are (`HHMM`) and how the request selected it, and the
+    # version's date.
+    slot: ResolvedSlot
+    date: date | None
     items: tuple[RouteOptionView, ...]
     bus_shapes: bool
 
 
 class ListRouteOptions:
-    """The stored options of one hub pair with their legs and geometry, for drawing a route."""
+    """The stored options of one hub pair of a pricing version's slot with their legs and
+    geometry, for drawing a route. The slot is read by the one slot parser and its options
+    through its `slot_steps` row."""
 
-    def __init__(self, instances: CityInstances, trips: TripReads) -> None:
-        self._instances = instances
+    def __init__(self, lookup: ResultLookup, trips: TripReads) -> None:
+        self._lookup = lookup
         self._trips = trips
 
     def execute(
         self,
-        instance_version_id: str,
-        period_key: str | None,
+        pricing_version_id: str,
+        slot: str | None,
         origin_hub: str,
         destination_hub: str,
     ) -> RouteOptions:
-        if self._instances.get_version(instance_version_id) is None:
-            raise InstanceVersionNotFound(instance_version_id)
-        if period_key is not None and period_key not in {
-            period.key for period in self._instances.periods_of(instance_version_id)
-        }:
-            raise UnknownPeriodKey(instance_version_id, period_key)
-        area = self._trips.area(instance_version_id)
-        if area is None or (origin_hub, destination_hub) not in area.hub_pairs:
+        found = self._lookup.find(pricing_version_id, slot)
+        area = self._trips.area(found.version.instance_version_id)
+        if area is None or (origin_hub, destination_hub) not in self._trips.slot_hub_pairs(
+            found.slot_id
+        ):
             raise HubPairNotFound(origin_hub, destination_hub)
-        options = self._trips.pair_options(instance_version_id, origin_hub, destination_hub)
+        options = self._trips.pair_options(found.slot_id, origin_hub, destination_hub)
+        day = found.version.day
         return RouteOptions(
+            found.slot,
+            None if day is None else day.date,
             tuple(
                 RouteOptionView(
                     option.arc_id,

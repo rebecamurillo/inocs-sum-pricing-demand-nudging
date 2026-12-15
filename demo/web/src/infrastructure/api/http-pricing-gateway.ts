@@ -3,6 +3,8 @@ import type {
   PricingDeleted,
   PricingGateway,
   PricingRunQueued,
+  PricingSimulationQueued,
+  PricingSlotRunQueued,
 } from '../../application/ports/pricing-gateway';
 import type {
   ComparedVersion,
@@ -34,10 +36,25 @@ import {
   type PricingChanges,
   type PricingGoals,
   type PricingVersion,
+  type PricingVersionSlots,
 } from '../../domain/pricing-version';
+import type {
+  Day,
+  DayComparison,
+  DayComputeCell,
+  DayComputeTime,
+  DayFigures,
+  DayModalSplit,
+  DayNumber,
+  DayOption,
+  DaySlot,
+  OptionalNumber,
+} from '../../domain/day';
+import type { HubPairSlotPrices } from '../../domain/hub-pair-slot-table';
 import type { GeoPoint, MapHub } from '../../domain/map';
 import type { Showcase } from '../../domain/showcase';
 import type { components } from './generated/schema';
+import { toSlotFailure } from './http-run-gateway';
 
 type Schemas = components['schemas'];
 
@@ -57,10 +74,23 @@ function toVersion(wire: Schemas['PricingVersionResource']): PricingVersion {
     state: wire.state,
     basedOnId: wire.based_on_id,
     runId: wire.run_id,
-    periods: wire.periods.map((period) => ({
-      id: period.id,
-      key: period.key,
-      label: period.label,
+    dayRunId: wire.day_run_id,
+    day: {
+      date: wire.day.date,
+      from: wire.day.from,
+      to: wire.day.to,
+      every: wire.day.every,
+    },
+    origin: wire.origin,
+    slots: wire.slots.map((item) => ({
+      slot: item.slot,
+      level: item.level,
+      isLast: item.is_last,
+      travellers: {
+        perPairLow: item.travellers.per_pair_low,
+        perPairHigh: item.travellers.per_pair_high,
+        total: item.travellers.total,
+      },
     })),
     keptFrom:
       wire.kept_from === null ? null : { id: wire.kept_from.id, letter: wire.kept_from.letter },
@@ -72,6 +102,37 @@ function toVersion(wire: Schemas['PricingVersionResource']): PricingVersion {
       message: rule.message,
     })),
     lastDurationS: wire.last_duration_s,
+    slotsEnded: wire.slots_ended,
+    slotsPriced: wire.slots_priced,
+    slotsTotal: wire.slots_total,
+  };
+}
+
+function toSlots(wire: Schemas['PricingVersionSlotList']): PricingVersionSlots {
+  return {
+    state: wire.state,
+    queuePosition: wire.queue_position,
+    slotsEnded: wire.slots_ended,
+    slotsPriced: wire.slots_priced,
+    slotsTotal: wire.slots_total,
+    slots: wire.slots.map((item) => ({
+      slot: item.slot,
+      level: item.level,
+      isLast: item.is_last,
+      state: item.state,
+      priced: item.priced,
+      currentStep: item.current_step,
+      runId: item.run_id,
+      failure: toSlotFailure(item.failure),
+      meanBikePrice:
+        item.mean_bike_price === null
+          ? null
+          : {
+              value: item.mean_bike_price.value,
+              unit: item.mean_bike_price.unit,
+              source: item.mean_bike_price.source,
+            },
+    })),
   };
 }
 
@@ -95,7 +156,8 @@ function toOutline(outline: Schemas['ShowcaseHubResource']['outline']): MapHub['
 function toShowcase(wire: Schemas['ShowcaseResponse']): Showcase {
   return {
     pricingVersionId: wire.pricing_version_id,
-    periodId: wire.period_id,
+    slot: wire.slot,
+    date: wire.date,
     instanceVersionId: wire.instance_version_id,
     instanceVersionName: wire.instance_version_name,
     letter: wire.letter,
@@ -103,7 +165,6 @@ function toShowcase(wire: Schemas['ShowcaseResponse']): Showcase {
     datasetId: wire.scope.dataset_id,
     city: wire.scope.city,
     radiusKm: toNumber(wire.scope.radius_km),
-    periodLabel: wire.scope.period_label,
     carShareFlat: toNumber(wire.car_share_flat),
     carShareVersion: toNumber(wire.car_share_version),
     carShareDifference: toNumber(wire.car_share_difference),
@@ -176,12 +237,25 @@ function toComparedVersion(wire: Schemas['ComparedVersionResource']): ComparedVe
     id: wire.id,
     letter: wire.letter,
     name: wire.name,
+    origin: wire.origin,
+    date: wire.date,
+    every: wire.day.every,
     goals: Object.fromEntries(
       Object.entries(wire.goals).map(([key, item]) => [key, toNumber(item)]),
     ),
+    slotPresent: wire.slot_present,
+    slotState: wire.slot_state,
+    levelPercent: wire.slot_level,
+    nearestSlots: { before: wire.nearest_slots.before, after: wire.nearest_slots.after },
+    dayLine: wire.day_line.map((point) => ({
+      slot: point.slot,
+      isLast: point.is_last,
+      state: point.state,
+      meanBikePrice: point.mean_bike_price === null ? null : toOptional(point.mean_bike_price),
+    })),
     flatReference: wire.flat_reference,
-    packageCommit: wire.package.commit,
-    packageFingerprint: wire.package.fingerprint,
+    packageCommit: wire.package?.commit ?? null,
+    packageFingerprint: wire.package?.fingerprint ?? null,
     simulations: wire.simulations.map((item) => ({
       priceScheme: item.price_scheme,
       ruleCurrent: item.rule_current,
@@ -244,7 +318,9 @@ function toHubDifference(wire: Schemas['HubDifferenceResource']): HubDifference 
 function toComparison(wire: Schemas['ComparisonResponse']): Comparison {
   return {
     instanceVersion: { id: wire.instance_version.id, name: wire.instance_version.name },
-    period: { id: wire.period.id, name: wire.period.name },
+    slot: wire.slot,
+    date: wire.date,
+    slotDefaulted: wire.slot_defaulted,
     versions: wire.versions.map(toComparedVersion),
     flatReferences: wire.flat_references.map(toFlatReference),
     groups: wire.groups.map((group): ComparisonGroup => ({
@@ -263,7 +339,7 @@ function toComparison(wire: Schemas['ComparisonResponse']): Comparison {
 
 function toStoredSimulation(wire: Schemas['PricingVersionSimulationResource']): StoredSimulation {
   return {
-    periodId: wire.period_id,
+    slot: wire.slot,
     priceScheme: wire.price_scheme,
     ruleId: wire.rule_id,
     ruleVersion: wire.rule_version,
@@ -328,11 +404,15 @@ function toResult(wire: Schemas['PricingResultResponse']): PricingResult {
   ) as Partial<Record<HeadlineName, ResultNumber>>;
   return {
     pricingVersionId: wire.pricing_version_id,
-    periodId: wire.period_id,
+    slot: wire.slot,
+    date: wire.date,
+    slotDefaulted: wire.slot_defaulted,
+    slotNotPriced: wire.slot_not_priced,
     simulations: { modelPrices: simulation('model_prices'), flat: simulation('flat') },
     modelSplit: modes(wire.model_split, (mode) => `travellers_${mode}`),
     goals,
     headline,
+    hubPairsWithRoutes: wire.hub_pairs_with_routes?.value ?? null,
     advanced: {
       solverStatusName: wire.advanced.solver_status_name,
       numbers: Object.fromEntries(
@@ -395,6 +475,184 @@ function toHub(wire: Schemas['HubResultResource']): HubResult {
   };
 }
 
+/** `?period=…` for a named slot; nothing leaves the choice to the API. */
+function periodQuery(period: string | null): string {
+  return period === null ? '' : `?${new URLSearchParams({ period }).toString()}`;
+}
+
+function toOptional(wire: Schemas['OptionalNumberResource']): OptionalNumber {
+  return { value: wire.value, unit: wire.unit, source: wire.source, group: wire.group };
+}
+
+function toDayNumber(wire: Schemas['DayNumberResource']): DayNumber {
+  return { ...toOptional(wire), runs: wire.runs };
+}
+
+function toDayOption(wire: Schemas['SlotOptionResource'] | null): DayOption | null {
+  if (wire === null) return null;
+  return {
+    arcId: wire.arc_id,
+    originHub: wire.origin_hub,
+    destinationHub: wire.destination_hub,
+    originName: wire.origin_name,
+    destinationName: wire.destination_name,
+    bikePrice: toOptional(wire.bike_price),
+    legs: wire.legs.map((leg) => ({
+      mode: leg.mode,
+      line: leg.line,
+      distance: toOptional(leg.distance),
+    })),
+    bikeLegDistance: toOptional(wire.bike_leg_distance),
+    tripDistance: toOptional(wire.trip_distance),
+    duration: toOptional(wire.duration),
+    bikeLegs: toOptional(wire.bike_legs),
+    optionsAtPrice: toOptional(wire.options_at_price),
+  };
+}
+
+function toDaySlot(wire: Schemas['DaySlotResource']): DaySlot {
+  return {
+    slot: wire.slot,
+    level: wire.level,
+    isLast: wire.is_last,
+    state: wire.state,
+    failure: toSlotFailure(wire.failure),
+    summary:
+      wire.summary === null
+        ? null
+        : {
+            numbers: Object.fromEntries(
+              Object.entries(wire.summary.numbers).map(([name, item]) => [name, toOptional(item)]),
+            ),
+            lowestOption: toDayOption(wire.summary.lowest_option),
+            highestOption: toDayOption(wire.summary.highest_option),
+            solverStatusName: wire.summary.solver_status_name,
+          },
+  };
+}
+
+function toDayComparison(wire: Schemas['DayComparisonResource']): DayComparison {
+  return {
+    model: toDayNumber(wire.model),
+    flat: toDayNumber(wire.flat),
+    change: toDayNumber(wire.change),
+  };
+}
+
+function toModalSplit(wire: Schemas['DayModalSplitResource']): DayModalSplit {
+  return {
+    carShare: toDayNumber(wire.car_share),
+    travellers: Object.fromEntries(
+      Object.entries(wire.travellers).map(([mode, item]) => [mode, toDayNumber(item)]),
+    ),
+  };
+}
+
+function toComputeCell(wire: Schemas['ComputeCellResource']): DayComputeCell {
+  return { state: wire.state, seconds: wire.seconds };
+}
+
+function toComputeTime(wire: Schemas['ComputeTimeResource']): DayComputeTime {
+  const build = wire.instance_build;
+  return {
+    rows: wire.rows.map((row) => ({
+      slot: row.slot,
+      runId: row.run_id,
+      routes: toComputeCell(row.cells.routes),
+      travellersAndBikes: toComputeCell(row.cells.travellers_and_bikes),
+      instanceBuilding: row.instance_building,
+      pricingModel: toComputeCell(row.cells.pricing_model),
+      simulation: toComputeCell(row.cells.traveller_simulation),
+      total: row.total,
+    })),
+    totals: {
+      runs: wire.totals.runs,
+      routes: wire.totals.cells.routes,
+      travellersAndBikes: wire.totals.cells.travellers_and_bikes,
+      instanceBuilding: wire.totals.instance_building,
+      pricingModel: wire.totals.cells.pricing_model,
+      simulation: wire.totals.cells.traveller_simulation,
+      total: wire.totals.total,
+    },
+    instanceBuild:
+      build === null ? null : { finishedOn: build.finished_on, seconds: build.seconds },
+  };
+}
+
+function toHubPairSlotPrices(wire: Schemas['HubPairSlotPriceList']): HubPairSlotPrices {
+  return {
+    slots: wire.slots,
+    pairs: wire.pairs.map((pair) => ({
+      origin: { id: pair.origin_hub.id, name: pair.origin_hub.name },
+      destination: { id: pair.destination_hub.id, name: pair.destination_hub.name },
+      cells: pair.cells.map((cell) => ({
+        slot: cell.slot,
+        state: cell.state,
+        meanBikePrice: cell.mean_bike_price === null ? null : toOptional(cell.mean_bike_price),
+      })),
+    })),
+  };
+}
+
+function toDayFigures(wire: Schemas['DayFiguresResource']): DayFigures {
+  const floor = wire.lowest.floor;
+  const others = wire.highest.other_options_at_price;
+  return {
+    runs: wire.runs,
+    ruleName: wire.rule_name,
+    meanBikePrice: toDayNumber(wire.mean_bike_price),
+    meanBikeLegDistance: toDayNumber(wire.mean_bike_leg_distance),
+    meanTripDistance: toDayNumber(wire.mean_trip_distance),
+    lowest: {
+      price: toDayNumber(wire.lowest.price),
+      slot: wire.lowest.slot,
+      atLowestAllowed: wire.lowest.at_lowest_allowed,
+      option: toDayOption(wire.lowest.option),
+      floor:
+        floor === null
+          ? null
+          : {
+              options: toDayNumber(floor.options),
+              bikeLegDistanceMin: toDayNumber(floor.bike_leg_distance_min),
+              bikeLegDistanceMax: toDayNumber(floor.bike_leg_distance_max),
+              bikeLegDistanceMedian: toDayNumber(floor.bike_leg_distance_median),
+              tripDistanceMedian: toDayNumber(floor.trip_distance_median),
+            },
+    },
+    highest: {
+      price: toDayNumber(wire.highest.price),
+      slot: wire.highest.slot,
+      option: toDayOption(wire.highest.option),
+      otherOptionsAtPrice: others === null ? null : toDayNumber(others),
+    },
+    carShareChange: toDayNumber(wire.car_share_change),
+    modalSplitModel: toModalSplit(wire.modal_split_model),
+    modalSplitFlat: toModalSplit(wire.modal_split_flat),
+    profit: toDayComparison(wire.profit),
+    ridership: toDayComparison(wire.ridership),
+    meanPricePaid: toDayComparison(wire.mean_price_paid),
+    slots: wire.slots.map((item) => ({
+      slot: item.slot,
+      carShareChange: toOptional(item.car_share_change),
+    })),
+  };
+}
+
+function toDay(wire: Schemas['DayResource']): Day {
+  return {
+    pricingVersionId: wire.pricing_version_id,
+    letter: wire.letter,
+    name: wire.name,
+    origin: wire.origin,
+    day: { date: wire.day.date, from: wire.day.from, to: wire.day.to, every: wire.day.every },
+    flatPrice: wire.flat_price,
+    lowestPriceAllowed: wire.lowest_price_allowed,
+    slots: wire.slots.map(toDaySlot),
+    dayFigures: wire.day_figures === null ? null : toDayFigures(wire.day_figures),
+    computeTime: toComputeTime(wire.compute_time),
+  };
+}
+
 function problemOf(body: unknown): Schemas['ProblemDetails'] | null {
   if (typeof body !== 'object' || body === null) return null;
   const candidate = body as Partial<Schemas['ProblemDetails']>;
@@ -443,35 +701,50 @@ export class HttpPricingGateway implements PricingGateway {
     return toShowcase(answer.body as Schemas['ShowcaseResponse']);
   }
 
-  async setShowcase(pricingVersionId: string, periodId: string): Promise<void> {
+  async setShowcase(pricingVersionId: string, slot: string): Promise<void> {
     const path = `${apiRoot}/showcase`;
-    const answer = await this.call('PUT', path, {
-      pricing_version_id: pricingVersionId,
-      period_id: periodId,
-    });
+    const answer = await this.call('PUT', path, { pricing_version_id: pricingVersionId, slot });
     if (answer.status < 200 || answer.status > 299) {
       throw unexpected(answer.status, answer.body, path);
     }
   }
 
-  async result(id: string): Promise<PricingResult | null> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/result`;
+  async result(id: string, period: string | null = null): Promise<PricingResult | null> {
+    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/result${periodQuery(period)}`;
     const answer = await this.call('GET', path, undefined);
     if (answer.status === 404) return null;
     if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
     return toResult(answer.body as Schemas['PricingResultResponse']);
   }
 
-  async hubPairResults(id: string): Promise<HubPairResult[] | null> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/hub-pair-results`;
+  async day(id: string): Promise<Day | null> {
+    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/day`;
+    const answer = await this.call('GET', path, undefined);
+    if (answer.status === 404) return null;
+    if (answer.status === 409 && problemOf(answer.body)?.code === 'no_result') return null;
+    if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
+    return toDay(answer.body as Schemas['DayResource']);
+  }
+
+  async hubPairSlotPrices(id: string): Promise<HubPairSlotPrices | null> {
+    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/hub-pair-slot-prices`;
+    const answer = await this.call('GET', path, undefined);
+    if (answer.status === 404) return null;
+    if (answer.status === 409 && problemOf(answer.body)?.code === 'no_result') return null;
+    if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
+    return toHubPairSlotPrices(answer.body as Schemas['HubPairSlotPriceList']);
+  }
+
+  async hubPairResults(id: string, period: string | null = null): Promise<HubPairResult[] | null> {
+    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/hub-pair-results${periodQuery(period)}`;
     const answer = await this.call('GET', path, undefined);
     if (answer.status === 404) return null;
     if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
     return (answer.body as Schemas['HubPairResultList']).items.map(toHubPair);
   }
 
-  async hubResults(id: string): Promise<HubResult[] | null> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/hub-results`;
+  async hubResults(id: string, period: string | null = null): Promise<HubResult[] | null> {
+    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/hub-results${periodQuery(period)}`;
     const answer = await this.call('GET', path, undefined);
     if (answer.status === 404) return null;
     if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
@@ -524,9 +797,34 @@ export class HttpPricingGateway implements PricingGateway {
     return this.queued(await this.call('POST', path, undefined), path);
   }
 
-  async simulate(id: string): Promise<PricingRunQueued> {
+  async slots(id: string): Promise<PricingVersionSlots | null> {
+    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/slots`;
+    const answer = await this.call('GET', path, undefined);
+    if (answer.status === 404) return null;
+    if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
+    return toSlots(answer.body as Schemas['PricingVersionSlotList']);
+  }
+
+  async runSlot(id: string, slot: string): Promise<PricingSlotRunQueued> {
+    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/slots/${encodeURIComponent(slot)}/runs`;
+    const answer = await this.call('POST', path, undefined);
+    const queued = this.queued(answer, path);
+    if (queued.kind === 'queued') return queued;
+    return { ...queued, runId: problemOf(answer.body)?.run_id ?? null };
+  }
+
+  async runUnpricedSlots(id: string): Promise<PricingSlotRunQueued> {
+    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/unpriced-slots/runs`;
+    const answer = await this.call('POST', path, undefined);
+    const queued = this.queued(answer, path);
+    if (queued.kind === 'queued') return queued;
+    return { ...queued, runId: problemOf(answer.body)?.run_id ?? null };
+  }
+
+  async simulate(id: string): Promise<PricingSimulationQueued> {
     const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/simulations`;
-    return this.queued(await this.call('POST', path, undefined), path);
+    const answer = this.queued(await this.call('POST', path, undefined), path);
+    return answer.kind === 'queued' ? answer : { kind: 'refused', detail: answer.detail };
   }
 
   async remove(id: string): Promise<PricingDeleted> {
@@ -544,7 +842,7 @@ export class HttpPricingGateway implements PricingGateway {
     }
     const problem = problemOf(answer.body);
     if ((answer.status === 409 || answer.status === 503) && problem !== null) {
-      return { kind: 'refused', detail: problem.detail };
+      return { kind: 'refused', code: problem.code, detail: problem.detail };
     }
     throw unexpected(answer.status, answer.body, path);
   }

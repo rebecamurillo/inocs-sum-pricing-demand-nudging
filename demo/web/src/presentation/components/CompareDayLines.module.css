@@ -1,0 +1,150 @@
+.panel {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1em;
+}
+
+.aside {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.source {
+  font-size: 0.84em;
+  color: var(--ink-2);
+}
+
+.tableButton {
+  padding: 0.125rem 0.625rem;
+  font: inherit;
+  font-size: 0.875em;
+  color: var(--blue);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tableButton[aria-pressed='true'] {
+  background: var(--blue-tint);
+}
+
+/* Up to 25 slots the chart fits its box; above, it scrolls sideways with the slot kept in view. */
+.scroll {
+  margin: 0.25rem 0 0;
+  overflow-x: auto;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  max-height: 11rem;
+}
+
+.svg text {
+  font-family: var(--font-body);
+  font-size: 11px;
+  fill: var(--ink-2);
+}
+
+.grid {
+  stroke: var(--line-2);
+}
+
+.svg .tick {
+  text-anchor: end;
+}
+
+.svg .time {
+  text-anchor: middle;
+}
+
+.flat {
+  stroke: var(--ink-2);
+  stroke-dasharray: 5 4;
+}
+
+.svg .flatLabel {
+  fill: var(--ink);
+}
+
+.slotLine {
+  stroke: var(--green);
+  stroke-width: 3;
+}
+
+.line {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2.5;
+}
+
+.dot {
+  fill: currentcolor;
+}
+
+.svg .label {
+  fill: currentcolor;
+  font-weight: 600;
+}
+
+.caption {
+  margin: 0.25rem 0 0;
+  font-size: 0.84em;
+  color: var(--ink-2);
+}
+
+.tableBox {
+  margin: 0.5rem 0 0;
+  max-height: 11rem;
+  overflow: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86em;
+}
+
+.table th,
+.table td {
+  padding: 0.125rem 0.5rem;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.table th {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.table tr[data-selected] th,
+.table tr[data-selected] td {
+  background: var(--green-tint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel * {
+    animation: none;
+    transition: none;
+  }
+}

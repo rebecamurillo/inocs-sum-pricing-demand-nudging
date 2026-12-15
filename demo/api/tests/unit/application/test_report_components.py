@@ -4,7 +4,7 @@ from pricing_demo.application.errors import InvalidProbeSet
 from pricing_demo.application.ports.component_probe import ComponentProbe
 from pricing_demo.application.use_cases.report_components import ReportComponents
 from pricing_demo.domain.system_status import ComponentName, ComponentStatus
-from pricing_demo.domain.trip_planner_graph import GraphFingerprint
+from pricing_demo.domain.trip_planner_graph import GraphFingerprint, router_config
 from pricing_demo.infrastructure.fakes.clock import FixedClock
 from pricing_demo.infrastructure.fakes.component_probe import fixed_probe
 from pricing_demo.infrastructure.fakes.component_reports import InMemoryComponentReports
@@ -90,6 +90,46 @@ def test_the_graph_fingerprint_is_reported_with_the_trip_planner_only_and_read_e
     assert written[ComponentName.TRIP_PLANNER].details == {
         "graph_manifest": {"dataset_id": "d"},
         "graph_sha256": "h2",
+        "bike_feed": "live",
     }
     assert written[ComponentName.SOLVER].details == {}
     assert written[ComponentName.PACKAGE].details == {}
+
+
+class FixedFingerprints:
+    def __init__(self, fingerprint: GraphFingerprint) -> None:
+        self._fingerprint = fingerprint
+
+    def read(self) -> GraphFingerprint:
+        return self._fingerprint
+
+
+def trip_planner_details(fingerprint: GraphFingerprint) -> object:
+    reports = InMemoryComponentReports()
+    ReportComponents(
+        ready_probes(),
+        reports,
+        "w-1",
+        FixedClock(T0),
+        trip_planner_graph=FixedFingerprints(fingerprint),
+    ).execute()
+    written = {item.status.name: item for item in reports.read().reports}
+    return written[ComponentName.TRIP_PLANNER].details
+
+
+def test_the_trip_planner_report_names_a_frozen_bike_feed() -> None:
+    manifest = {"router_config": router_config()}
+
+    assert trip_planner_details(GraphFingerprint(manifest, "h")) == {
+        "graph_manifest": manifest,
+        "graph_sha256": "h",
+        "bike_feed": "frozen",
+    }
+
+
+def test_the_trip_planner_report_without_a_manifest_has_a_null_bike_feed() -> None:
+    assert trip_planner_details(GraphFingerprint(None, None)) == {
+        "graph_manifest": None,
+        "graph_sha256": None,
+        "bike_feed": None,
+    }

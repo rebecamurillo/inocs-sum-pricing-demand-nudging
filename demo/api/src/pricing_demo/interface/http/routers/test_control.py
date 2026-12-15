@@ -3,11 +3,14 @@ from typing import Protocol
 
 from fastapi import APIRouter, Response
 
+from pricing_demo.domain.pricing_versions import Origin
 from pricing_demo.domain.system_status import ComponentName, ComponentState
 from pricing_demo.interface.http.schemas import (
     ComponentAnswerRequest,
     CreatedCityDataset,
     PricingModelSettings,
+    PricingVersionOriginRequest,
+    TripPlannerGraphSettings,
 )
 
 
@@ -31,12 +34,28 @@ class E2ETestSeam(Protocol):
         ...
 
     def set_pricing_model(self, settings: Mapping[str, object]) -> None:
-        """Set what the fake pricing model does: `fail_at`, `hold_at`, `routes_pace_ms`,
-        `route_failures` and `licence_kind`."""
+        """Set what the fake pricing model does: `fail_at` (with its `slot`), `hold_at`,
+        `hold_slot`, `routes_pace_ms`, `route_failures` and `licence_kind`."""
+        ...
+
+    def trip_planner_queries(self) -> list[Mapping[str, object]]:
+        """The queries the fake routes steps would have sent the trip planner, in the order
+        they were recorded since the last reset: `slot`, `date`, `time`, `arrive_by`."""
         ...
 
     def release_run(self, run_id: str) -> None:
         """Let the held step of the run finish."""
+        ...
+
+    def set_trip_planner_graph(self, settings: Mapping[str, str]) -> None:
+        """Set what the fake graph fingerprints report: `bike_feed` (`frozen`, `live`) and
+        `timetable` (`matching`, `other`)."""
+        ...
+
+    def set_pricing_version_origin(self, version_id: str, origin: Origin) -> None:
+        """Set the origin of a sealed pricing version whose day is one slot at its data set's
+        routing moment, and nothing else. Raises `PricingVersionNotFound`, and
+        `NotOnePeriodShape` for any other version."""
         ...
 
     def reset(self) -> None:
@@ -70,12 +89,33 @@ def build_test_control_router(seam: E2ETestSeam) -> APIRouter:
         # stages another rule.
         if values["simulation_rule"] is None:
             del values["simulation_rule"]
+        # And for the slot of a failure or a hold: null acts on every slot, as before slots.
+        if values["fail_at"] is not None and values["fail_at"]["slot"] is None:
+            del values["fail_at"]["slot"]
+        if values["hold_slot"] is None:
+            del values["hold_slot"]
         seam.set_pricing_model(values)
+        return Response(status_code=204)
+
+    @router.get("/trip-planner-queries")
+    def read_trip_planner_queries() -> list[Mapping[str, object]]:
+        return seam.trip_planner_queries()
+
+    @router.put("/trip-planner-graph", status_code=204)
+    def set_trip_planner_graph(settings: TripPlannerGraphSettings) -> Response:
+        seam.set_trip_planner_graph(settings.model_dump(mode="json"))
         return Response(status_code=204)
 
     @router.post("/runs/{run_id}/release", status_code=204)
     def release_run(run_id: str) -> Response:
         seam.release_run(run_id)
+        return Response(status_code=204)
+
+    @router.put("/pricing-versions/{version_id}/origin", status_code=204)
+    def set_pricing_version_origin(
+        version_id: str, request: PricingVersionOriginRequest
+    ) -> Response:
+        seam.set_pricing_version_origin(version_id, request.origin)
         return Response(status_code=204)
 
     @router.post("/reset", status_code=204)

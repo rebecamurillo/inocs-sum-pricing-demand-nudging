@@ -1,9 +1,9 @@
 /** The sentences of the instance view L-1, built from values. Wording belongs here, not in JSX. */
 import type {
   DatasetInfo,
+  InstanceCounts,
   InstanceMenuEntry,
   InstanceParameters,
-  InstancePeriod,
   RouteFailure,
   RoutesSummary,
 } from './city-instance';
@@ -107,10 +107,6 @@ export function packageUnitsCaption(value: number, centreLat: number): string {
   return `package units, about 0.69 m on the ground at Geneva: ${String(value)} is about ${String(ground)} m`;
 }
 
-function hhmm(time: string): string {
-  return time.slice(0, 5);
-}
-
 /** "Monday 10 March 2025" from an ISO calendar date. */
 export function longDate(date: string): string {
   const { year, month, day } = datePart(date);
@@ -122,13 +118,6 @@ export function longDate(date: string): string {
 export function clockTime(time: Date): string {
   const two = (n: number) => String(n).padStart(2, '0');
   return `${two(time.getHours())}:${two(time.getMinutes())}`;
-}
-
-export function routingMomentSentence(period: InstancePeriod): string {
-  const when = longDate(period.routingDate);
-  const direction = period.arriveBy ? 'arrive by' : 'leave at';
-  const provisional = period.provisional ? ' · provisional' : '';
-  return `Routes planned for ${when}, ${direction} ${hhmm(period.routingTime)}${provisional}.`;
 }
 
 function pairsWithoutPublicTransport(n: number): string {
@@ -184,10 +173,6 @@ export function failureRowTexts(
 
 export function breadcrumb(name: string, number: number): string {
   return `${name} v${String(number)} › Instance set-up`;
-}
-
-export function periodChip(label: string): string {
-  return `Period ${label}`;
 }
 
 /**
@@ -250,18 +235,10 @@ const metres = (value: number) => `${String(value)} m`;
 
 /** The four read-only groups of the saved instance, as data. */
 export function l1Groups(
-  version: { readonly parameters: InstanceParameters; readonly periods: readonly InstancePeriod[] },
+  version: { readonly parameters: InstanceParameters },
   dataset: DatasetInfo,
 ): readonly L1Group[] {
   const p = version.parameters;
-  const [first] = version.periods;
-  const periods = version.periods.length;
-  const periodsSentence = [
-    'The periods this instance has routes and travellers for; a pricing version chooses among them.',
-    periods === 1 ? 'One in this version.' : `${String(periods)} in this version.`,
-    ...(first === undefined ? [] : [routingMomentSentence(first)]),
-  ].join(' ');
-  const startHour = first === undefined ? '08:00' : hhmm(first.startTime);
 
   return [
     {
@@ -313,12 +290,6 @@ export function l1Groups(
           metres(p.minOdDistanceM),
           'Hub pairs closer than this are not priced. Must be greater than the grouping distance.',
         ),
-        field(
-          'Periods prepared',
-          'otp_timestamp',
-          version.periods.map((period) => period.label).join(', '),
-          periodsSentence,
-        ),
       ],
     },
     {
@@ -328,8 +299,8 @@ export function l1Groups(
         field(
           'Travellers per hub pair',
           'min_demand · max_demand',
-          `${String(p.minDemand)} to ${String(p.maxDemand)}`,
-          'Drawn at random for the period.',
+          baselineRangeText(p),
+          'Drawn once for this city instance version; each time slot scales it by its demand level.',
         ),
         field(
           'Docks per station',
@@ -338,7 +309,7 @@ export function l1Groups(
           'Places for bikes at each station.',
         ),
         field(
-          `Bikes at ${startHour}`,
+          'Bikes at the stations (one random draw, the same at every slot)',
           'min_inventory_pct · max_inventory_pct',
           `${String(p.minInventoryPct)} to ${String(p.maxInventoryPct)} % of docks`,
           'Drawn at random for each station.',
@@ -360,19 +331,44 @@ export function l1Groups(
   ];
 }
 
+/** The counts a build produces, read from the version's built counts; the fourth only for a build with a routes step. */
 export const COUNT_LABELS = [
   ['stops', 'Stops and platforms'],
   ['bikeStations', 'Bike stations'],
   ['hubs', 'Hubs'],
   ['hubPairsWithRoutes', 'Hub pairs with routes'],
-  ['travellers', 'Travellers in the period'],
 ] as const;
 
 export type CountKey = (typeof COUNT_LABELS)[number][0];
 
+export interface CountRow {
+  readonly key: CountKey;
+  readonly label: string;
+  readonly value: string;
+}
+
+/**
+ * The built counts the version holds, in the order of `COUNT_LABELS`: "Hub pairs with routes"
+ * only for a version built with a routes step (before the day run).
+ */
+export function countRows(counts: InstanceCounts): CountRow[] {
+  return COUNT_LABELS.flatMap(([key, label]) => {
+    const value = counts[key];
+    return value === null ? [] : [{ key, label, value: groupThousands(value) }];
+  });
+}
+
+/** The fifth count: not a built number but the version's demand bounds (`baselineRangeText`). */
+export const BASELINE_COUNT_LABEL = 'Travellers per hub pair (baseline)';
+
+/** "10 to 70": the travellers per hub pair the version's `min_demand` and `max_demand` allow. */
+export function baselineRangeText(p: InstanceParameters): string {
+  return `${String(p.minDemand)} to ${String(p.maxDemand)}`;
+}
+
 export const L1_BRIEF = 'City instance · pipeline steps 1 to 4';
 export const L1_SENTENCE =
-  'The study area prepared for the pricing model: stops and bike stations, hubs, routes between hubs, and the travellers and bikes of the period.';
+  "The study area prepared for the pricing model: stops and bike stations, hubs, and the travellers' baseline. Routes, travellers and bikes are prepared for each time slot when a pricing version runs.";
 export const NEVER_REUSED = 'Version numbers are never reused.';
 export const NEVER_CHANGED =
   'A saved instance is never changed: editing it saves a new version, so every pricing version keeps the instance it was run on.';

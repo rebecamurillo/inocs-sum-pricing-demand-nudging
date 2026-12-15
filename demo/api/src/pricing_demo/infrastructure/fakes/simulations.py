@@ -8,14 +8,16 @@ from pricing_demo.application.ports.simulations import (
     StoredSimulation,
     StoredSimulationRows,
 )
+from pricing_demo.domain.slot_summary import SlotSummary
 from pricing_demo.domain.solve_verification import simulation_rows
 from pricing_demo.domain.traveller_simulation import SimulationRule
+from pricing_demo.infrastructure.fakes.slot_summaries import InMemorySlotSummaries
 
 
 def _slot(link: SimulationLink) -> tuple[str, str, str, str, int]:
     return (
         link.pricing_version_id,
-        link.period_id,
+        link.slot_id,
         link.price_scheme,
         link.rule_id,
         link.rule_version,
@@ -25,18 +27,26 @@ def _slot(link: SimulationLink) -> tuple[str, str, str, str, int]:
 class InMemorySimulations:
     """The simulations and the links in dicts; passes the same contract suite as the
     PostgreSQL adapter. One lock guards both: the worker's executor runs in a thread of its
-    own."""
+    own. Given `summaries`, a store writes its slot summary there, under the same lock; built
+    without, it keeps none."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, summaries: InMemorySlotSummaries | None = None) -> None:
         self._simulations: dict[str, StoredSimulation] = {}
         self._links: dict[tuple[str, str, str, str, int], SimulationLink] = {}
         self._lock = threading.Lock()
+        self._summaries = summaries
 
     def is_stored(self, key: str) -> bool:
         with self._lock:
             return key in self._simulations
 
-    def store(self, new: Sequence[StoredSimulation], links: Sequence[SimulationLink]) -> None:
+    def store(
+        self,
+        new: Sequence[StoredSimulation],
+        links: Sequence[SimulationLink],
+        *,
+        summary: SlotSummary | None = None,
+    ) -> None:
         with self._lock:
             known = {*self._simulations, *(item.key for item in new)}
             missing = [link.simulation_key for link in links if link.simulation_key not in known]
@@ -46,6 +56,8 @@ class InMemorySimulations:
                 self._simulations.setdefault(simulation.key, simulation)
             for link in links:
                 self._links[_slot(link)] = link
+            if summary is not None and self._summaries is not None:
+                self._summaries.put(summary)
 
     def links_of(self, pricing_version_id: str) -> list[SimulationLink]:
         with self._lock:
@@ -56,7 +68,7 @@ class InMemorySimulations:
             ]
         return sorted(
             found,
-            key=lambda item: (item.period_id, item.price_scheme, item.rule_id, item.rule_version),
+            key=lambda item: (item.slot_id, item.price_scheme, item.rule_id, item.rule_version),
         )
 
     def linked_of(self, pricing_version_id: str) -> list[LinkedSimulation]:
@@ -65,7 +77,7 @@ class InMemorySimulations:
             return [
                 LinkedSimulation(
                     item.pricing_version_id,
-                    item.period_id,
+                    item.slot_id,
                     item.price_scheme,
                     item.rule_id,
                     item.rule_version,

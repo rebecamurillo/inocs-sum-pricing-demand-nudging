@@ -49,6 +49,7 @@ def test_the_unique_index_covers_pricing_subjects_too(migrated_database: Engine)
         "kind": "pricing",
         "instance_version_id": None,
         "pricing_version_id": pricing_version,
+        "scope": "day",
     }
     insert_run(migrated_database, "r1", **pricing)
 
@@ -75,10 +76,20 @@ def test_a_finished_run_leaves_the_subject_free(migrated_database: Engine, finis
     [
         {"pricing_version_id": "g.v1.A"},
         {"instance_version_id": None},
-        {"kind": "pricing"},
-        {"kind": "simulation"},
-        {"kind": "pricing", "instance_version_id": "g.v1", "pricing_version_id": "g.v1.A"},
-        {"kind": "pricing", "instance_version_id": None, "pricing_version_id": None},
+        {"kind": "pricing", "scope": "day"},
+        {"kind": "simulation", "scope": "day"},
+        {
+            "kind": "pricing",
+            "instance_version_id": "g.v1",
+            "pricing_version_id": "g.v1.A",
+            "scope": "day",
+        },
+        {
+            "kind": "pricing",
+            "instance_version_id": None,
+            "pricing_version_id": None,
+            "scope": "day",
+        },
     ],
 )
 def test_the_subject_must_match_the_kind(
@@ -86,6 +97,29 @@ def test_the_subject_must_match_the_kind(
 ) -> None:
     with pytest.raises(IntegrityError):
         insert_run(migrated_database, "r1", **fields)
+
+
+def test_a_pricing_run_needs_a_scope_and_a_build_has_none(migrated_database: Engine) -> None:
+    pricing_version = insert_pricing_version(migrated_database, "g.v1", "A")
+    pricing = {
+        "kind": "pricing",
+        "instance_version_id": None,
+        "pricing_version_id": pricing_version,
+    }
+    for fields in (
+        pricing,
+        {**pricing, "kind": "simulation"},
+        {**pricing, "scope": "week"},
+        # A slot run names its slot, a day run none.
+        {**pricing, "scope": "slot"},
+        {"scope": "day"},
+        {"scope": "slot"},
+    ):
+        with pytest.raises(IntegrityError) as raised:
+            insert_run(migrated_database, "r1", **fields)
+        assert "ck_runs_scope" in str(raised.value)
+
+    insert_run(migrated_database, "r1", **pricing, scope="day")
 
 
 @pytest.mark.parametrize("fields", [{"kind": "other"}, {"state": "paused"}])
@@ -127,7 +161,7 @@ def test_the_migration_creates_the_tables_of_the_metadata(migrated_database: Eng
         for table in ("runs", "run_steps")
     }
     assert checks == {
-        "runs": {"ck_runs_kind", "ck_runs_state", "ck_runs_kind_subject"},
+        "runs": {"ck_runs_kind", "ck_runs_state", "ck_runs_kind_subject", "ck_runs_scope"},
         "run_steps": {"ck_run_steps_step", "ck_run_steps_state"},
     }
     (index,) = inspect(migrated_database).get_indexes("runs")

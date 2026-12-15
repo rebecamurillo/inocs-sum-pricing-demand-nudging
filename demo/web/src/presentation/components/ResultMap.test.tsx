@@ -48,7 +48,7 @@ function Harness({ pair, show }: { pair: MapHubPair | null; show: boolean }) {
       measure={measure}
       onMeasure={setMeasure}
       shownPair={pair}
-      periodLabel="Monday 08:00–09:00"
+      slot="0830"
     />
   ) : null;
 }
@@ -104,16 +104,16 @@ describe('ResultMap', () => {
       'Mean bike price from each hub',
     ]);
     expect(screen.getByRole('group', { name: 'Map legend' })).toHaveTextContent(
-      "Bike rides starting at each hub, 08:00–09:00 · One disc per hub; a bike ride is one bike leg. Computed from the model's flows.",
+      "Bike rides starting at each hub, 08:30 slot · One disc per hub; a bike ride is one bike leg. Computed from the model's flows.",
     );
 
     await user.selectOptions(select, 'ridesEnding');
     expect(screen.getByRole('group', { name: 'Map legend' })).toHaveTextContent(
-      /^Bike rides ending at each hub, 08:00–09:00 · /,
+      /^Bike rides ending at each hub, 08:30 slot · /,
     );
     await user.selectOptions(select, 'meanPrice');
     expect(screen.getByRole('group', { name: 'Map legend' })).toHaveTextContent(
-      /^Mean bike price from each hub, 08:00–09:00 · /,
+      /^Mean bike price from each hub, 08:30 slot · /,
     );
     const source = map.sources.get('l3-hub-discs');
     expect(source?.type === 'geojson' && source.data.features).toHaveLength(1);

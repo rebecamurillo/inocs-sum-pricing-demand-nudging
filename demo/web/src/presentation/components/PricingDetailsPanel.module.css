@@ -65,17 +65,6 @@ section p {
   margin: 0 0 0.375rem;
 }
 
-.tag {
-  display: inline-block;
-  padding: 0 0.375rem;
-  font-size: 0.7em;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--ink);
-  background: #f5e27a;
-  border-radius: 4px;
-}
-
 .source,
 .caption {
   margin: 0.75rem 0 0;

@@ -6,11 +6,12 @@ only ever in the stored log.
 
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from pricing_demo.application.ports.step_executor import StepOutcome
 from pricing_demo.domain.failure_codes import (
+    BASELINE_MISSING,
     FAILURE_CODES,
     INSTANCE_UNBALANCED,
     KILLED,
@@ -92,11 +93,16 @@ def _reported_failure(outcome: Mapping[str, Any], log: str, peak_rss: int) -> St
     code = str(outcome.get("failure_code", ""))
     if code in FAILURE_CODES:
         try:
-            reason = failure_reason(code, **dict(outcome.get("values") or {}))
+            values = dict(outcome.get("values") or {})
+            reason = failure_reason(code, **values)
         except (KeyError, IndexError):
             reason = None
         if reason is not None:
-            return _failed(code, reason, log, peak_rss)
+            failed = _failed(code, reason, log, peak_rss)
+            if code == BASELINE_MISSING:
+                # The number of hub pairs the slot's failure names (`hub_pairs`).
+                return replace(failed, counts={"hub_pairs": values["n"]})
+            return failed
     return _failed(
         STAGE_ERROR, f"the stage child reported an unknown failure {code}", log, peak_rss
     )

@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 import { awaitPackageDefaults, builtCounts, buildFakeInstance } from '../support/build';
 import { expect, test } from '../support/fixtures';
 
@@ -8,12 +8,30 @@ const COUNT_LABELS = [
   ['stops', 'Stops and platforms'],
   ['bike_stations', 'Bike stations'],
   ['hubs', 'Hubs'],
-  ['hub_pairs_with_routes', 'Hub pairs with routes'],
-  ['travellers', 'Travellers in the period'],
 ] as const;
 
-/** The five counts of the saved card, as the API gave them. */
-async function expectCounts(page: Page, counts: Record<string, number>) {
+/** The version's `min_demand` to `max_demand`, as the API gives them: the fifth count. */
+async function baselineRange(request: APIRequestContext, version: string): Promise<string> {
+  const answer = (await (await request.get(`/api/v1/instance-versions/${version}`)).json()) as {
+    parameters: { min_demand: number; max_demand: number };
+  };
+  return `${String(answer.parameters.min_demand)} to ${String(answer.parameters.max_demand)}`;
+}
+
+/**
+ * The four counts of the saved card: three as the API counted them, then the baseline range. A
+ * build links area and hubs only, so the card has no "Hub pairs with routes" row.
+ */
+async function expectCounts(page: Page, counts: Record<string, number>, baseline: string) {
+  await expect(
+    page.getByRole('term').filter({ hasText: /^Travellers per hub pair \(baseline\)$/ }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole('definition')
+      .filter({ hasText: new RegExp(`^${baseline}$`) })
+      .first(),
+  ).toBeVisible();
   for (const [key, label] of COUNT_LABELS) {
     const count = counts[key];
     expect(count).toBeDefined();
@@ -27,12 +45,15 @@ async function expectCounts(page: Page, counts: Record<string, number>) {
         .first(),
     ).toBeVisible();
   }
+  await expect(page.getByRole('term').filter({ hasText: /^Hub pairs with routes$/ })).toHaveCount(
+    0,
+  );
 }
 
 const input = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true });
 
 test.describe('Lab', () => {
-  test('L-1 · creating an instance from the defaults builds it and shows the four steps with their counts', async ({
+  test('L-1 · creating an instance from the defaults builds it and shows the two steps with their counts', async ({
     page,
     request,
     control,
@@ -66,8 +87,8 @@ test.describe('Lab', () => {
     await expect(page.getByText(/^Draft saved · \d{2}:\d{2}$/)).toBeVisible();
     await expect(page.getByText('One rule is not met.')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Save as v1 and build' })).toBeEnabled();
-    // The fake holds the build before its last step: the steps show with what they counted.
-    await control.setPricingModel({ hold_at: 'travellers_and_bikes' });
+    // The fake holds the build at its hubs step: the area step shows with what it counted.
+    await control.setPricingModel({ hold_at: 'hubs' });
     await page.getByRole('button', { name: 'Save as v1 and build' }).click();
 
     const kept = '(kept: already computed with the same inputs · )?';
@@ -77,20 +98,22 @@ test.describe('Lab', () => {
     await expect(
       page.getByText(new RegExp(`^✓ ${kept}30 stops and platforms · 12 bike stations$`)),
     ).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText(new RegExp(`^✓ ${kept}6 hubs$`))).toBeVisible();
-    await expect(page.getByText(new RegExp(`^✓ ${kept}24 hub pairs with routes$`))).toBeVisible();
-    await expect(
-      page.getByRole('listitem').filter({ hasText: '4 Travellers and bikes' }),
-    ).toContainText(/\d+ s$/);
+    await expect(page.getByRole('listitem').filter({ hasText: '2 Hubs' })).toContainText(/\d+ s$/);
+    // A build lists area and hubs only: routes, travellers and bikes belong to a pricing run's slots.
+    await expect(page.getByRole('list', { name: 'Build steps' }).getByRole('listitem')).toHaveText([
+      /^1 Area/,
+      /^2 Hubs/,
+    ]);
     const [heldRun] = await control.activeRunIds();
     await control.releaseRun(heldRun ?? '');
 
-    // The build runs in the worker; the saved card reads its five counts.
+    // The build runs in the worker; the saved card reads its four counts.
     const counts = await builtCounts(request, 'geneva-3km.v1');
+    const baseline = await baselineRange(request, 'geneva-3km.v1');
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Geneva 3 km' })).toBeVisible();
     await expect(page.getByText(/^Ready · saved/)).toBeVisible();
-    await expectCounts(page, counts);
+    await expectCounts(page, counts, baseline);
     await expect(page.getByLabel('Breadcrumb')).toHaveText('Geneva 3 km v1 › Instance set-up');
   });
 
@@ -139,6 +162,7 @@ test.describe('Lab', () => {
   }) => {
     const { version } = await buildFakeInstance(request, control);
     const v1Counts = await builtCounts(request, version);
+    const v1Baseline = await baselineRange(request, version);
     await page.goto(`/#/lab/${version}`);
     await page.getByRole('button', { name: 'Edit as a new version' }).click();
     await expect(
@@ -150,7 +174,7 @@ test.describe('Lab', () => {
     await expect(page.getByText(/^Draft saved · \d{2}:\d{2}$/)).toBeVisible();
     await expect(
       page.getByText(
-        /^Saving creates Geneva 3 km v2\. v1 and its 0 pricing versions stay as they are\. Will rebuild: 2 Hubs, 3 Routes, 4 Travellers and bikes; step 1 is kept\./,
+        /^Saving creates Geneva 3 km v2\. v1 and its 0 pricing versions stay as they are\. Will rebuild: 2 Hubs; step 1 is kept\./,
       ),
     ).toBeVisible();
     const changes = page.getByRole('table');
@@ -187,6 +211,6 @@ test.describe('Lab', () => {
         .filter({ hasText: /^500 m$/ })
         .first(),
     ).toBeVisible();
-    await expectCounts(page, v1Counts);
+    await expectCounts(page, v1Counts, v1Baseline);
   });
 });

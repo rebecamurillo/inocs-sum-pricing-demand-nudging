@@ -292,6 +292,25 @@ class PostgresReadModel:
         )
         return [_route_option(row) for row in self._rows(query)]
 
+    def route_options_of_pair_in(
+        self, keys: Collection[str], origin_hub: str, destination_hub: str
+    ) -> Mapping[str, list[RouteOptionRow]]:
+        if not keys:
+            return {}
+        query = (
+            select(route_options)
+            .where(
+                route_options.c.instance_key.in_(list(keys)),
+                route_options.c.origin_hub == origin_hub,
+                route_options.c.destination_hub == destination_hub,
+            )
+            .order_by(route_options.c.instance_key, route_options.c.arc_id)
+        )
+        found: dict[str, list[RouteOptionRow]] = {}
+        for row in self._rows(query):
+            found.setdefault(row.instance_key, []).append(_route_option(row))
+        return found
+
     def station_bikes(self, key: str) -> list[StationBikesRow]:
         query = (
             select(station_bikes)

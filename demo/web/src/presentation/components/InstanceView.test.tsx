@@ -111,13 +111,13 @@ describe('InstanceView · the saved card', () => {
     expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
   });
 
-  it('writes the brief, the name and tag, the ready line and the five counts', async () => {
+  it('writes the brief, the name and tag, the ready line, the four counts and the baseline', async () => {
     mount(fakeCityInstances());
 
     expect(await found('City instance · pipeline steps 1 to 4')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'The study area prepared for the pricing model: stops and bike stations, hubs, routes between hubs, and the travellers and bikes of the period.',
+        "The study area prepared for the pricing model: stops and bike stations, hubs, and the travellers' baseline. Routes, travellers and bikes are prepared for each time slot when a pricing version runs.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Geneva 3 km' })).toBeInTheDocument();
@@ -131,11 +131,41 @@ describe('InstanceView · the saved card', () => {
       'Bike stations',
       'Hubs',
       'Hub pairs with routes',
-      'Travellers in the period',
+      'Travellers per hub pair (baseline)',
     ]);
-    const values = ['1 412', '118', '64', '1 806', '72 240'];
+    // The fifth is the version's min_demand to max_demand, not a built count.
+    const values = ['1 412', '118', '64', '1 806', '10 to 70'];
     values.forEach((value, at) => {
       expect(counts[at]?.nextElementSibling).toHaveTextContent(value);
+    });
+  });
+
+  it('writes three counts and the baseline for a version built with steps 1–2 only', async () => {
+    const version = () =>
+      Promise.resolve({
+        ...sampleVersion,
+        counts: {
+          stops: 1412,
+          bikeStations: 118,
+          hubs: 64,
+          hubPairsWithRoutes: null,
+          travellers: null,
+        },
+        routes: null,
+      });
+    mount(fakeCityInstances({ version }));
+
+    await found('Stops and platforms');
+    const terms = screen.getAllByRole('term').slice(0, 4);
+    expect(terms.map((term) => term.textContent)).toEqual([
+      'Stops and platforms',
+      'Bike stations',
+      'Hubs',
+      'Travellers per hub pair (baseline)',
+    ]);
+    expect(screen.queryByText('Hub pairs with routes')).not.toBeInTheDocument();
+    ['1 412', '118', '64', '10 to 70'].forEach((value, at) => {
+      expect(terms[at]?.nextElementSibling).toHaveTextContent(value);
     });
   });
 
@@ -163,12 +193,22 @@ describe('InstanceView · the saved card', () => {
       hubs.getByText('package units, about 0.69 m on the ground at Geneva: 100 is about 69 m'),
     ).toBeInTheDocument();
     const routes = within(screen.getByRole('region', { name: 'Routes' }));
-    expect(routes.getByText('Monday 08:00–09:00')).toBeInTheDocument();
-    expect(
-      routes.getByText(/Routes planned for Monday 10 March 2025, arrive by 08:30 · provisional\.$/),
-    ).toBeInTheDocument();
+    expect(routes.getByText('900 m')).toBeInTheDocument();
+    expect(routes.queryByText(/Periods\sprepared/)).not.toBeInTheDocument();
+    expect(routes.queryByText('Monday 08:00–09:00')).not.toBeInTheDocument();
+    expect(routes.queryByText(/Routes planned for/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/arrive by/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Travellers in the\speriod/)).not.toBeInTheDocument();
     const people = within(screen.getByRole('region', { name: 'Travellers and bikes' }));
     expect(people.getByText('10 to 70')).toBeInTheDocument();
+    expect(
+      people.getByText(
+        'Drawn once for this city instance version; each time slot scales it by its demand level.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      people.getByText('Bikes at the stations (one random draw, the same at every slot)'),
+    ).toBeInTheDocument();
     expect(people.getByText('0 to 100 % of docks')).toBeInTheDocument();
     expect(people.getByText('1 to 5 min')).toBeInTheDocument();
     expect(people.getByText('42')).toBeInTheDocument();
@@ -415,7 +455,7 @@ describe('InstanceView · the saved card', () => {
       'gtfs_path · gbfs_path',
       'center_lat · center_lon',
       'radius_m',
-      'otp_timestamp',
+      'min_od_distance_m',
       'seed',
     ]) {
       expect(screen.getByText(names).tagName).toBe('CODE');
@@ -486,6 +526,15 @@ describe('InstanceView · the map', () => {
 });
 
 describe('InstanceView · the Routes line', () => {
+  it('shows neither the line nor the link on a built version without a routes step', async () => {
+    const version = () => Promise.resolve({ ...failedVersion, routes: null });
+    mount(fakeCityInstances({ version }));
+
+    expect(await found('Stops and platforms')).toBeInTheDocument();
+    expect(screen.queryByText(/^Routes:/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Show the/ })).not.toBeInTheDocument();
+  });
+
   it('reads the form with no failure and offers no link', async () => {
     mount(fakeCityInstances());
 
@@ -574,6 +623,118 @@ describe('InstanceView · the Routes line', () => {
     await user.click(link);
 
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it("an instance version built with a routes step shows the Routes line, the failures table and 'Show on map'", async () => {
+    // A build made before the day run, with the four failures of the replaced e2e scenario.
+    const fourFailures: RouteFailure[] = [
+      {
+        originHub: 'H1',
+        destinationHub: 'H2',
+        query: 'car',
+        kind: 'no_route',
+        message: 'no car route',
+        attempts: 1,
+      },
+      {
+        originHub: 'H1',
+        destinationHub: 'H6',
+        query: 'pt_bike',
+        kind: 'technical',
+        message: 'trip planner timeout',
+        attempts: 4,
+      },
+      {
+        originHub: 'H2',
+        destinationHub: 'H6',
+        query: 'pt_bike',
+        kind: 'no_route',
+        message: 'no public transport route',
+        attempts: 1,
+      },
+      {
+        originHub: 'H6',
+        destinationHub: 'H1',
+        query: 'car',
+        kind: 'technical',
+        message: 'trip planner timeout',
+        attempts: 4,
+      },
+    ];
+    const version = () =>
+      Promise.resolve({
+        ...sampleVersion,
+        routes: {
+          ...sampleFailedRoutes,
+          queriesFailed: 4,
+          failurePct: (100 * 4) / 48,
+          pairsWithoutPublicTransport: 2,
+          pairsWithoutCar: 2,
+        },
+      });
+    const hubs = () =>
+      Promise.resolve(
+        (['H1', 'H2', 'H6'] as const).map((id, at) => ({
+          id,
+          label: `Hub ${id}`,
+          lat: 46.2 + at / 100,
+          lon: 6.14 + at / 100,
+          outline: null,
+        })),
+      );
+    const { map } = mount(
+      fakeCityInstances({ version, hubs, routeFailures: () => Promise.resolve(fourFailures) }),
+    );
+    const user = userEvent.setup();
+    act(() => {
+      map().emitStyleReady();
+    });
+
+    expect(
+      await found(
+        /^Routes: 4 of 48 trip-planner queries gave no route \(8\.3 %\)\. 2 hub pairs have no public transport route and are not priced; 2 have no car option\./,
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show the 4 hub pairs without a route' }));
+
+    const table = await screen.findByRole('table');
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((cell) => cell.textContent),
+    ).toEqual(['From → to', 'Query', 'What happened', 'Effect', 'Show on map']);
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(
+      rows.map((row) =>
+        within(row)
+          .getAllByRole('cell')
+          .slice(0, 4)
+          .map((cell) => cell.textContent),
+      ),
+    ).toEqual([
+      ['Hub H1 → Hub H2', 'Car', 'No route found', 'No car option'],
+      [
+        'Hub H1 → Hub H6',
+        'Public transport',
+        'Trip planner error after 3 tries: trip planner timeout',
+        'Not in the instance: not priced',
+      ],
+      ['Hub H2 → Hub H6', 'Public transport', 'No route found', 'Not in the instance: not priced'],
+      [
+        'Hub H6 → Hub H1',
+        'Car',
+        'Trip planner error after 3 tries: trip planner timeout',
+        'No car option',
+      ],
+    ]);
+
+    const [first] = within(table).getAllByRole('button', { name: 'Show on map' });
+    if (first === undefined) throw new Error('no button');
+    await user.click(first);
+
+    expect(screen.getByRole('list', { name: 'Map legend' })).toHaveTextContent(
+      'Hub pair without a route',
+    );
   });
 
   it('writes the singular for one failed query and says when the failures cannot be read', async () => {

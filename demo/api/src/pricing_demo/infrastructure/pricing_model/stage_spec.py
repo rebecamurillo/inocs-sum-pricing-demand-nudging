@@ -19,14 +19,21 @@ SOLVE_FACTS_FILE = "solve_facts.json"
 # The first record of the package's own summary of the solution (`optimizer.summarize`).
 PACKAGE_SUMMARY_FILE = "package_summary.json"
 
-StageStep = Literal["area", "hubs", "routes", "travellers_and_bikes", "pricing_model"]
+# `candidate_pairs` is no build step: it reads the hub pairs of a hubs file with the package
+# (`hubs_geojson` and `min_distance_m` in `instance`) for the per-pair constants.
+StageStep = Literal[
+    "area", "hubs", "routes", "travellers_and_bikes", "pricing_model", "candidate_pairs"
+]
 STAGE_STEPS: tuple[StageStep, ...] = (
     "area",
     "hubs",
     "routes",
     "travellers_and_bikes",
     "pricing_model",
+    "candidate_pairs",
 )
+# What the `candidate_pairs` child writes: `[[origin hub id, destination hub id], ...]`.
+CANDIDATE_PAIRS_FILE = "candidate_pairs.json"
 
 
 @dataclass(frozen=True)
@@ -43,6 +50,10 @@ class StageSpec:
     routes: Mapping[str, Any] = field(default_factory=dict)
     # The pricing-model step's `OptimizerParams` fields.
     optimizer: Mapping[str, Any] = field(default_factory=dict)
+    # The travellers step's slot: each pair's travellers and car parking time in minutes, keyed
+    # `{origin}_{destination}` (the package's pair key), written into `Instance_1.json`.
+    slot_demand: Mapping[str, int] = field(default_factory=dict)
+    parking: Mapping[str, float] = field(default_factory=dict)
 
     def to_json(self) -> str:
         return json.dumps(
@@ -54,6 +65,8 @@ class StageSpec:
                 "instance": dict(self.instance),
                 "routes": dict(self.routes),
                 "optimizer": dict(self.optimizer),
+                "slot_demand": dict(self.slot_demand),
+                "parking": dict(self.parking),
             },
             sort_keys=True,
             indent=2,
@@ -73,4 +86,6 @@ class StageSpec:
             dict(data.get("instance", {})),
             dict(data.get("routes", {})),
             dict(data.get("optimizer", {})),
+            {str(key): int(value) for key, value in data.get("slot_demand", {}).items()},
+            {str(key): float(value) for key, value in data.get("parking", {}).items()},
         )

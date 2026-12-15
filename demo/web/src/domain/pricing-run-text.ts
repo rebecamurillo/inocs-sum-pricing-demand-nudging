@@ -2,11 +2,10 @@
 import { groupThousands } from './l1-text';
 import { ALL_FIELDS, goalText } from './pricing-goals-text';
 import type { PricingVersion } from './pricing-version';
-import type { RunStep } from './run';
+import type { StepName } from './city-instance';
+import type { Run, RunStep } from './run';
 import { failureReason, formatDuration, STEP_NAMES } from './run-text';
 
-export const PRICING_RUN_BRIEF =
-  'The pricing model is setting the bike prices for Monday 08:00–09:00; then the travellers are simulated.';
 export const RESULT_OPENS = 'The result opens when both steps are done.';
 export const CONTINUES =
   'It continues if you open another page, and you can queue another version meanwhile.';
@@ -38,6 +37,18 @@ export interface PricingStepContext {
   readonly elapsedS: number;
 }
 
+/** The step code of the one step a honoured cancel stops. */
+const RUN_CANCELLED = 'run_cancelled';
+
+/** The step the L-2 cancelled card names: the one the cancel stopped, else the first cancelled step (a run cancelled before any claim), else the pricing model. */
+export function stoppedStep(steps: readonly RunStep[]): StepName {
+  return (
+    steps.find((step) => step.failureCode === RUN_CANCELLED)?.step ??
+    steps.find((step) => step.state === 'cancelled')?.step ??
+    'pricing_model'
+  );
+}
+
 function stateOf(
   step: RunStep,
   elapsedS: number,
@@ -59,7 +70,10 @@ function stateOf(
       };
     }
     case 'failed':
-      return { state: '✕ failed', tone: 'failed' };
+      // The step a cancel stopped reads as the cancelled step it was before slots could fail.
+      return step.failureCode === RUN_CANCELLED
+        ? { state: 'cancelled', tone: 'waiting' }
+        : { state: '✕ failed', tone: 'failed' };
     case 'cancelled':
       return { state: 'cancelled', tone: 'waiting' };
     default:
@@ -168,8 +182,18 @@ export function pricingFailureReason(code: string, stored: string): string {
   }
 }
 
-export function runAgainLabel(failedStep: 'pricing_model' | 'traveller_simulation'): string {
-  return `Run again from ${STEP_NAMES[failedStep]}`;
+/**
+ * Whether a pricing version's cancelled card offers "Run again": only for a day run cancelled
+ * while queued and never claimed (no start, first attempt), of a version whose origin is a day.
+ * Every other day run is completed slot by slot; a migrated version never runs again.
+ */
+export function offersRunAgain(run: Run, version: PricingVersion): boolean {
+  return (
+    run.state === 'cancelled' &&
+    run.startedAt === null &&
+    run.attempt === 1 &&
+    version.origin === 'day'
+  );
 }
 
 /** "✓ Version C: result ready", the run line when a pricing run ended while another view was open. */

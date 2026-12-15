@@ -63,8 +63,9 @@ export async function queueFakeInstance(
 export async function buildFakeInstance(
   request: APIRequestContext,
   control: TestControl,
-  // The routes step is kept by the parameters it reads, not by what the fake was told to fail:
-  // a scenario that makes queries fail takes its own distance, so no other build reuses its routes.
+  // A slot's routes step is kept by the parameters it reads, not by what the fake was told to
+  // fail: a scenario that makes queries fail takes its own distance, so no other run reuses its
+  // routes.
   minOdDistanceM = 900,
 ): Promise<BuiltInstance> {
   const { version, runId } = await queueFakeInstance(request, control, { minOdDistanceM });
@@ -102,13 +103,19 @@ export async function awaitPackageDefaults(
 }
 
 interface CountsAnswer {
-  counts: Record<
-    'stops' | 'bike_stations' | 'hubs' | 'hub_pairs_with_routes' | 'travellers',
-    { value: number }
+  // `hub_pairs_with_routes` and `travellers` only on a version built before the day runs.
+  counts: Partial<
+    Record<
+      'stops' | 'bike_stations' | 'hubs' | 'hub_pairs_with_routes' | 'travellers',
+      { value: number }
+    >
   > | null;
 }
 
-/** Wait until a version is built and return its five headline counts as the API gives them. */
+/**
+ * Wait until a version is built and return its headline counts as the API gives them: `stops`,
+ * `bike_stations` and `hubs` for a build of area and hubs.
+ */
 export async function builtCounts(
   request: APIRequestContext,
   version: string,

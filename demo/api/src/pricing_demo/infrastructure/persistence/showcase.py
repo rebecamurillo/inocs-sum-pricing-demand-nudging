@@ -13,9 +13,9 @@ class PostgresShowcase:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
 
-    def mark(self, pricing_version_id: str, period_id: str, at: datetime) -> None:
+    def mark(self, pricing_version_id: str, slot_id: str, at: datetime) -> None:
         statement = insert(showcase).values(
-            id=ROW_ID, pricing_version_id=pricing_version_id, period_id=period_id, marked_at=at
+            id=ROW_ID, pricing_version_id=pricing_version_id, slot_id=slot_id, marked_at=at
         )
         with self._engine.begin() as connection:
             connection.execute(
@@ -23,7 +23,7 @@ class PostgresShowcase:
                     index_elements=["id"],
                     set_={
                         "pricing_version_id": statement.excluded.pricing_version_id,
-                        "period_id": statement.excluded.period_id,
+                        "slot_id": statement.excluded.slot_id,
                         "marked_at": statement.excluded.marked_at,
                     },
                 )
@@ -34,4 +34,4 @@ class PostgresShowcase:
             row = connection.execute(select(showcase).where(showcase.c.id == ROW_ID)).first()
         if row is None:
             return None
-        return ShowcaseMark(row.pricing_version_id, row.period_id, row.marked_at)
+        return ShowcaseMark(row.pricing_version_id, row.slot_id, row.marked_at)

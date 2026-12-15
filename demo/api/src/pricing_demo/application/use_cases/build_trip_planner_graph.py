@@ -10,11 +10,19 @@ from pricing_demo.application.ports.city_datasets import CityDatasets
 from pricing_demo.application.ports.city_source_files import DatasetFiles
 from pricing_demo.application.ports.trip_planner_graph import GraphBuilder, GraphFolder
 from pricing_demo.domain.city_datasets import CityDataset
-from pricing_demo.domain.trip_planner_graph import GraphManifest, ServiceWindow, router_config
+from pricing_demo.domain.trip_planner_graph import (
+    GraphManifest,
+    ServiceWindow,
+    frozen_gbfs_feed,
+    gbfs_feed_sha256,
+    gbfs_stations,
+    router_config,
+)
 
 
 class BuildTripPlannerGraph:
-    """Build OpenTripPlanner's graph from a data set's timetable, with its service window."""
+    """Build OpenTripPlanner's graph from a data set's timetable, with its service window, and
+    write the frozen bike feed it serves: the data set's station snapshot, read from disk."""
 
     def __init__(
         self,
@@ -40,13 +48,17 @@ class BuildTripPlannerGraph:
                 f"The timetable copy of {dataset.id} ({source}) is missing or no longer "
                 "matches its hash."
             )
+        # An unreadable snapshot is refused here, before the folder changes, like the timetable.
+        stations = gbfs_stations(self._files.read_json(self._files.resolve(dataset.gbfs.file)))
+        feed = frozen_gbfs_feed(stations, dataset.gbfs.fetched_at)
         # Everything is checked: from here on the folder changes. A manifest never describes a
         # graph that was not built from it, so the old one goes before the build.
         self._folder.remove_manifest()
         gtfs = self._folder.put_gtfs(source)
         config = ServiceWindow.of(dataset.gtfs).build_config()
         self._folder.write_build_config(config)
-        router = router_config(dataset.gbfs)
+        self._folder.write_gbfs_feed(feed)
+        router = router_config()
         self._folder.write_router_config(router)
         self._builder.build()
         return self._folder.write_manifest(
@@ -58,6 +70,7 @@ class BuildTripPlannerGraph:
                 osm_sha256=self._folder.sha256(osm),
                 build_config=config,
                 router_config=router,
+                gbfs_feed_sha256=gbfs_feed_sha256(feed),
             )
         )
 

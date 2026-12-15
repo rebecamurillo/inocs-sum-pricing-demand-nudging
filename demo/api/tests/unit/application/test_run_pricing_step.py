@@ -1,22 +1,36 @@
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from pricing_demo.application.ports.artifacts import Artifact
+from pricing_demo.application.ports.pricing_solver import PricingSolver, SolveOutcome, SolveRequest
+from pricing_demo.application.ports.step_executor import StopSignal
+from pricing_demo.domain.build_plan import graph_manifest_sha256
+from pricing_demo.domain.day_runs import slot_failure_code
 from pricing_demo.domain.derived_result import DERIVATION_VERSION
 from pricing_demo.domain.failure_codes import (
     SOLVER_NO_SOLUTION,
     SOLVER_SIZE_LIMITED,
 )
 from pricing_demo.domain.pricing_keys import KEPT_SOLVE_REASON
-from pricing_demo.domain.pricing_versions import new_draft_goals
+from pricing_demo.domain.pricing_versions import AlreadyRun, new_draft_goals
 from pricing_demo.domain.run_recovery import STAGE_ERROR
-from pricing_demo.domain.runs import RunState, StepName, StepState
+from pricing_demo.domain.runs import RunKind, RunState, StepName, StepState
 from pricing_demo.domain.solves import Solve
-from pricing_demo.domain.system_status import ComponentName, ComponentState
+from pricing_demo.domain.system_status import ComponentName, ComponentState, ComponentStatus
 from pricing_demo.infrastructure.fakes.solves import InMemorySolves
-from tests.support.pricing_runs import PERIOD, PricingRig
+from tests.support.builds import MANIFEST
+from tests.support.pricing_runs import (
+    SLOT,
+    PricingRig,
+    model_step,
+    simulation_step,
+    slot_id_of,
+)
+from tests.support.pricing_versions import ONE_SLOT_DAY
+from tests.support.runs import T0, make_run, step
 
 
 @pytest.fixture
@@ -25,7 +39,7 @@ def rig(tmp_path: Path) -> PricingRig:
 
 
 def solve_key(rig: PricingRig, version: str) -> str:
-    found = rig.rig.solves.solve_key_of(version, PERIOD)
+    found = rig.rig.solves.solve_key_of(version, slot_id_of(version))
     assert found is not None
     return found
 
@@ -37,7 +51,7 @@ def test_a_first_run_solves_stores_the_solve_and_writes_its_key_on_the_step(
 
     run = rig.run(version)
 
-    first = run.steps[0]
+    first = model_step(run)
     assert first.state is StepState.DONE
     assert first.input_key == solve_key(rig, version)
     assert first.counts["solver_status_name"] == "OPTIMAL"
@@ -56,7 +70,7 @@ def test_the_solve_provenance_says_it_is_fake(rig: PricingRig) -> None:
     version = rig.version()
     rig.run(version)
 
-    record = rig.rig.solves.solve_of(version, PERIOD)
+    record = rig.rig.solves.solve_of(version, slot_id_of(version))
 
     assert record is not None
     assert record.provenance.gurobi_version == "fake"
@@ -78,7 +92,7 @@ def test_a_version_that_differs_only_in_its_flat_price_keeps_the_step_and_shares
 
     run = rig.run(second)
 
-    step = run.steps[0]
+    step = model_step(run)
     assert step.state is StepState.KEPT
     assert step.reason == KEPT_SOLVE_REASON
     assert step.input_key == solve_key(rig, first)
@@ -88,9 +102,9 @@ def test_a_version_that_differs_only_in_its_flat_price_keeps_the_step_and_shares
         item for item in rig.rig.artifacts.unreferenced() if item.step is StepName.PRICING_MODEL
     ]
     assert pricing_artifacts == []
-    own = rig.rig.solves.solve_of(second, PERIOD)
+    own = rig.rig.solves.solve_of(second, slot_id_of(second))
     assert own is not None
-    assert own.created_at >= rig.rig.solves.solve_of(first, PERIOD).created_at  # type: ignore[union-attr]
+    assert own.created_at >= rig.rig.solves.solve_of(first, slot_id_of(first)).created_at  # type: ignore[union-attr]
 
 
 def test_goals_that_differ_in_a_solver_input_solve_again(rig: PricingRig) -> None:
@@ -100,7 +114,7 @@ def test_goals_that_differ_in_a_solver_input_solve_again(rig: PricingRig) -> Non
 
     run = rig.run(second)
 
-    assert run.steps[0].state is StepState.DONE
+    assert model_step(run).state is StepState.DONE
     assert solve_key(rig, second) != solve_key(rig, first)
 
 
@@ -121,11 +135,14 @@ def test_the_solver_is_probed_again_before_the_step_and_a_solver_that_cannot_sol
 
     assert run.state is RunState.FAILED
     assert run.failure is not None
-    assert (run.failure.step, run.failure.code) == ("pricing_model", code)
+    # The day run records its failed slot's step and slot code; the step keeps its own code.
+    assert (run.failure.step, run.failure.code) == ("pricing_model", slot_failure_code(code))
+    assert model_step(run).failure_code == code
     if state is ComponentState.UNAVAILABLE:
         assert reason in run.failure.reason
-    assert run.steps[1].state is StepState.PENDING
-    assert rig.rig.solves.solve_key_of(version, PERIOD) is None
+    # The slot's other pending step is cancelled with its failed slot.
+    assert simulation_step(run).state is StepState.CANCELLED
+    assert rig.rig.solves.solve_key_of(version, slot_id_of(version)) is None
     report = rig.reports.read().reports
     assert [(item.status.name, item.status.state) for item in report] == [
         (ComponentName.SOLVER, state)
@@ -141,12 +158,13 @@ def test_a_failure_of_the_solver_fails_the_step_with_its_code_and_stores_nothing
 
     run = rig.run(version)
 
-    assert (run.state, run.steps[0].state) == (RunState.FAILED, StepState.FAILED)
+    assert (run.state, model_step(run).state) == (RunState.FAILED, StepState.FAILED)
     assert run.failure is not None
-    assert (run.failure.step, run.failure.code) == ("pricing_model", code)
-    assert run.steps[0].reason == run.failure.reason
-    assert rig.rig.solves.solve_key_of(version, PERIOD) is None
-    assert rig.rig.artifacts.stored_keys([run.steps[0].input_key or ""]) == set()
+    assert (run.failure.step, run.failure.code) == ("pricing_model", slot_failure_code(code))
+    assert model_step(run).failure_code == code
+    assert model_step(run).reason == run.failure.reason
+    assert rig.rig.solves.solve_key_of(version, slot_id_of(version)) is None
+    assert rig.rig.artifacts.stored_keys([model_step(run).input_key or ""]) == set()
     # The working directory stays until the step succeeds or the run is deleted.
     assert (tmp_path / "runs" / run.id / "pricing_model" / "Instance_1.json").exists()
 
@@ -158,11 +176,27 @@ def test_run_again_after_a_failure_solves_and_the_run_succeeds(rig: PricingRig) 
     version = rig.version()
     failed = rig.run(version)
     rig.settings.set_pricing_model(None)
+    # A slot re-run needs the trip planner reported and the day run's manifest hash (story
+    # h2-4 criterion 1); the rig's worker records no hash at the claim.
+    rig.rig.reports.write(ComponentStatus.ready(ComponentName.TRIP_PLANNER), "w-1", T0)
+    rig.rig.runs.update(
+        failed.id, lambda run: replace(run, graph_manifest_sha256=graph_manifest_sha256(MANIFEST))
+    )
 
-    again = rig.run(version)
+    queued = rig.rig.run_pricing_slot.execute(version, SLOT)
+    assert rig.process.execute() is True
+    again = rig.stored(queued.id)
 
     assert (failed.state, again.state) == (RunState.FAILED, RunState.SUCCEEDED)
-    assert [item.state for item in again.steps] == [StepState.DONE, StepState.DONE]
+    assert [item.state for item in again.steps] == [
+        StepState.KEPT,
+        StepState.KEPT,
+        StepState.DONE,
+        StepState.DONE,
+    ]
+    # The day ran once: running it again is refused (story h2-4 criterion 2).
+    with pytest.raises(AlreadyRun):
+        rig.rig.run_pricing.execute(version)
 
 
 def test_a_stopped_step_writes_nothing_and_leaves_no_working_directory(
@@ -170,13 +204,15 @@ def test_a_stopped_step_writes_nothing_and_leaves_no_working_directory(
 ) -> None:
     version = rig.version()
     queued = rig.rig.run_pricing.execute(version)
+    # The slot's routes and travellers come first: the step reads the slot's instance.
+    rig.prepare_slot(queued.id)
     stop = threading.Event()
     stop.set()
 
-    outcome = rig.model.execute(queued, queued.steps[0], stop)
+    outcome = rig.model.execute(queued, model_step(queued), stop)
 
     assert outcome.stopped is True
-    assert rig.rig.solves.solve_key_of(version, PERIOD) is None
+    assert rig.rig.solves.solve_key_of(version, slot_id_of(version)) is None
     assert not (tmp_path / "runs" / queued.id / "pricing_model").exists()
     assert not (tmp_path / "artifacts" / "pricing_model").exists()
 
@@ -194,10 +230,11 @@ def test_a_failed_store_fails_the_step_as_a_stage_error(rig: PricingRig) -> None
 
     assert run.failure is not None
     assert (run.failure.code, run.failure.reason) == (
-        STAGE_ERROR,
+        "stopped",
         "RuntimeError: the database went away",
     )
-    assert rig.rig.solves.solve_key_of(version, PERIOD) is None
+    assert model_step(run).failure_code == STAGE_ERROR
+    assert rig.rig.solves.solve_key_of(version, slot_id_of(version)) is None
 
 
 def test_a_solve_no_version_points_to_any_more_is_solved_again_not_kept(rig: PricingRig) -> None:
@@ -207,7 +244,7 @@ def test_a_solve_no_version_points_to_any_more_is_solved_again_not_kept(rig: Pri
 
     run = rig.run(second)
 
-    assert run.steps[0].state is StepState.DONE
+    assert model_step(run).state is StepState.DONE
     assert run.state is RunState.SUCCEEDED
 
 
@@ -216,9 +253,16 @@ def test_a_version_of_an_instance_that_was_never_built_fails_the_step_with_its_r
 ) -> None:
     goals = new_draft_goals(None)
     other = rig.rig.pricing.create_draft(
-        "other.v1", None, goals, "other.v1.mon-08", None, rig.rig.clock.now()
+        "other.v1", None, goals, ONE_SLOT_DAY, None, rig.rig.clock.now()
     ).id
-    queued = rig.rig.run_pricing.execute(other)
+    # Queued as it is stored: the use case refuses an instance version it cannot find.
+    queued = make_run(
+        "run-other",
+        kind=RunKind.PRICING,
+        subject_id=other,
+        steps=(step(1, StepName.PRICING_MODEL, slot=f"{other}.0830"),),
+    )
+    rig.rig.runs.add(queued)
 
     outcome = rig.model.execute(queued, queued.steps[0], threading.Event())
 
@@ -260,7 +304,8 @@ def test_the_summary_lists_every_hub_pair_and_every_hub_of_the_instance(rig: Pri
     summary = rig.rig.solves.summary_of(solve_key(rig, version), DERIVATION_VERSION)
 
     assert summary is not None
-    instance_key = rig.rig.artifacts.links_of("geneva-3km.v1")[StepName.TRAVELLERS_AND_BIKES]
+    slot = slot_id_of(version)
+    instance_key = rig.rig.artifacts.links_of_slot(slot)[StepName.TRAVELLERS_AND_BIKES]
     hubs_key = rig.rig.artifacts.links_of("geneva-3km.v1")[StepName.HUBS]
     assert len(summary.numbers.pairs) == len(rig.rig.read_model.hub_pairs(instance_key))
     assert [hub.hub_id for hub in summary.numbers.hubs] == [
@@ -277,7 +322,7 @@ def test_a_version_that_keeps_the_solve_adds_no_summary_and_leaves_the_stored_on
 
     run = rig.run(second)
 
-    assert run.steps[0].state is StepState.KEPT
+    assert model_step(run).state is StepState.KEPT
     assert rig.rig.solves.summary_of(solve_key(rig, second), DERIVATION_VERSION) is stored
 
 
@@ -295,7 +340,7 @@ def test_keeping_a_solve_whose_summary_is_missing_computes_it_once(rig: PricingR
 
     run = rig.run(second)
 
-    assert run.steps[0].state is StepState.KEPT
+    assert model_step(run).state is StepState.KEPT
     found = rig.rig.solves.summary_of(key, DERIVATION_VERSION)
     assert found is not None
     assert found.numbers == before.numbers
@@ -316,9 +361,53 @@ def test_a_summary_that_cannot_be_computed_fails_the_step_and_leaves_the_working
     run = rig.run(version)
 
     assert run.failure is not None
-    assert run.failure.code == STAGE_ERROR
+    assert run.failure.code == "stopped"
+    assert model_step(run).failure_code == STAGE_ERROR
     assert "no stored bike legs" in run.failure.reason
-    assert rig.rig.solves.solve_key_of(version, PERIOD) is None
+    assert rig.rig.solves.solve_key_of(version, slot_id_of(version)) is None
     # Nothing was moved under the key: the solver's output stays where the run wrote it.
     assert (tmp_path / "runs" / run.id / "pricing_model" / "solution.json").exists()
     assert not (tmp_path / "artifacts" / "pricing_model").exists()
+
+
+def test_the_day_run_prices_the_one_slot_through_its_slot_steps(rig: PricingRig) -> None:
+    version = rig.version()
+
+    run = rig.run(version)
+
+    slot = slot_id_of(version)
+    assert [item.slot for item in run.steps] == [slot] * 4
+    routes = rig.step(run, StepName.ROUTES).input_key
+    travellers = rig.step(run, StepName.TRAVELLERS_AND_BIKES).input_key
+    assert rig.rig.artifacts.links_of_slot(slot) == {
+        StepName.ROUTES: routes,
+        StepName.TRAVELLERS_AND_BIKES: travellers,
+    }
+    # The pricing model read the slot's instance, which the instance version does not link.
+    assert StepName.TRAVELLERS_AND_BIKES not in rig.rig.artifacts.links_of("geneva-3km.v1")
+    record = rig.rig.solves.solve_of(version, slot)
+    assert record is not None
+    solve = rig.rig.artifacts.get(solve_key(rig, version))
+    assert solve is not None
+    assert travellers is not None
+    assert travellers in str(solve.inputs)
+    assert rig.rig.solves.find(slot) is not None
+
+
+class RecordingSolver:
+    def __init__(self, inner: PricingSolver) -> None:
+        self.inner = inner
+        self.requests: list[SolveRequest] = []
+
+    def solve(self, request: SolveRequest, stop: StopSignal) -> SolveOutcome:
+        self.requests.append(request)
+        return self.inner.solve(request, stop)
+
+
+def test_the_pricing_model_step_of_a_slot_sends_that_slots_time(rig: PricingRig) -> None:
+    solver = RecordingSolver(rig.model._solver)
+    rig.model._solver = solver
+
+    rig.run(rig.version())
+
+    assert [request.slot for request in solver.requests] == ["0830"]

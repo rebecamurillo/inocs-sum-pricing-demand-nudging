@@ -18,7 +18,7 @@ function mount(topic: ExplainTopic, goals: PricingGoals = samplePricingGoals) {
 
 describe('PricingDetailsPanel', () => {
   it('has the three tabs, the open one selected, and the source line under every tab', () => {
-    for (const topic of ['period', 'price', 'weights'] as const) {
+    for (const topic of ['day', 'price', 'weights'] as const) {
       const { unmount } = render(
         <PricingDetailsPanel
           topic={topic}
@@ -29,7 +29,7 @@ describe('PricingDetailsPanel', () => {
       );
       const tabs = screen.getAllByRole('tab');
       expect(tabs.map((tab) => tab.textContent)).toEqual([
-        '1 Period',
+        '1 Day to price',
         '2 Cost and price',
         '3 Weights',
       ]);
@@ -41,7 +41,7 @@ describe('PricingDetailsPanel', () => {
   });
 
   it('changes tab and closes through its callbacks', async () => {
-    const { onTopic, onClose } = mount('period');
+    const { onTopic, onClose } = mount('day');
 
     await userEvent.click(screen.getByRole('tab', { name: '2 Cost and price' }));
     await userEvent.click(screen.getByRole('button', { name: 'Close the details' }));
@@ -50,18 +50,21 @@ describe('PricingDetailsPanel', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('writes the period tab: the prices hold, what the instance holds, the next version', () => {
-    mount('period');
+  it('writes the day tab: each slot priced alone, its travellers and bikes, and what the date changes', () => {
+    mount('day');
 
     expect(
       screen.getByText(
-        'The model sets a price for each bike option it offers, and those prices hold for the whole period: Monday 08:00–09:00.',
+        "A day is priced slot by slot. Each slot is one run of the pricing model: its routes are asked of the trip planner at that time on the chosen date, its travellers are each hub pair's baseline, drawn once for this city instance version, times the slot's demand level, and its bikes are one random draw, the same at every slot. Nothing carries from one slot to the next. The date changes only the timetable the trip options are queried on; demand comes from the levels you set, not from the weekday.",
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/one run per period, each starting with the bikes the period before left/),
+      screen.getByText(
+        'Each time slot is priced alone: its bikes are drawn at random, not carried from the slot before.',
+      ),
     ).toBeInTheDocument();
-    expect(screen.getByText('NEXT VERSION')).toBeInTheDocument();
+    expect(screen.queryByText('NEXT VERSION')).not.toBeInTheDocument();
+    expect(screen.queryByText(/period/)).not.toBeInTheDocument();
   });
 
   it('draws the number line with its three sections, and hatches the loss only under the cost', () => {

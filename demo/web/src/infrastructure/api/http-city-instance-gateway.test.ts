@@ -31,20 +31,6 @@ const versionWire = {
     max_park_time_min: 5,
     seed: 42,
   },
-  periods: [
-    {
-      id: 'geneva-3km.v1.mon-08',
-      key: 'mon-08',
-      label: 'Monday 08:00–09:00',
-      weekday: 1,
-      start_time: '08:00:00',
-      end_time: '09:00:00',
-      routing_date: '2025-03-10',
-      routing_time: '08:30:00',
-      arrive_by: true,
-      routing_date_provisional: true,
-    },
-  ],
   rules: [],
   changes: [],
   counts: {
@@ -64,6 +50,8 @@ const versionWire = {
     run_id: 'run-1',
   },
   build_plan: { steps: [], build_verdict: { allowed: true, reasons: [] } },
+  baseline: { lowest: 10, highest: 70, total: 72240 },
+  last_slot_duration_s: 4020,
 };
 
 const draftWire = {
@@ -79,6 +67,8 @@ const draftWire = {
   routes: null,
   created_at: '2026-11-24T10:00:00Z',
   package_defaults: { ...versionWire.parameters, max_inventory_pct: 1 },
+  baseline: { lowest: 10, highest: 70, total: null },
+  last_slot_duration_s: null,
   rules: [
     {
       rule: 'min_trip_distance_above_grouping',
@@ -180,7 +170,25 @@ describe('HttpCityInstanceGateway', () => {
     });
   });
 
-  it('maps a built version: parameters, periods, counts, routes and the save instant', async () => {
+  it('maps the counts of a version built with steps 1–2 only: no hub pairs with routes, no travellers, no routes', async () => {
+    const { stops, bike_stations, hubs } = versionWire.counts;
+    const { gateway } = gatewayAnswering(
+      Response.json({ ...versionWire, counts: { stops, bike_stations, hubs }, routes: null }),
+    );
+
+    const version = await gateway.version('geneva-3km.v1');
+
+    expect(version?.counts).toEqual({
+      stops: 30,
+      bikeStations: 12,
+      hubs: 6,
+      hubPairsWithRoutes: null,
+      travellers: null,
+    });
+    expect(version?.routes).toBeNull();
+  });
+
+  it('maps a built version: parameters, counts, routes and the save instant, and no periods', async () => {
     const { gateway, fetchFake } = gatewayAnswering(Response.json(versionWire));
 
     const version = await gateway.version('geneva-3km.v1');
@@ -194,16 +202,6 @@ describe('HttpCityInstanceGateway', () => {
       state: 'ready',
       buildRunId: 'run-1',
       parameters: { centerLat: 46.2057, clusteringThresholdM: 500, minParkTimeMin: 1, seed: 42 },
-      periods: [
-        {
-          label: 'Monday 08:00–09:00',
-          startTime: '08:00:00',
-          routingDate: '2025-03-10',
-          routingTime: '08:30:00',
-          arriveBy: true,
-          provisional: true,
-        },
-      ],
       counts: { stops: 30, bikeStations: 12, hubs: 6, hubPairsWithRoutes: 24, travellers: 1000 },
       routes: {
         queries: 48,
@@ -214,8 +212,53 @@ describe('HttpCityInstanceGateway', () => {
         retries: 3,
         runId: 'run-1',
       },
+      baseline: { lowest: 10, highest: 70, total: 72240 },
+      lastSlotDurationS: 4020,
     });
     expect(version?.sealedAt?.toISOString()).toBe('2026-11-12T10:00:00.000Z');
+    expect(version).not.toHaveProperty('periods');
+  });
+
+  it('maps a version whose baselines are not stored yet and that has no measured slot', async () => {
+    const { gateway } = gatewayAnswering(Response.json(draftWire));
+
+    expect(await gateway.version('geneva-3km.v2')).toMatchObject({
+      baseline: { lowest: 10, highest: 70, total: null },
+      lastSlotDurationS: null,
+    });
+  });
+
+  it('reads the dates offered and the trip planner window', async () => {
+    const { gateway, fetchFake } = gatewayAnswering(
+      Response.json({
+        dates: ['2025-03-10', '2025-03-11'],
+        window: { start: '2024-12-15', end: '2025-12-13' },
+      }),
+    );
+
+    expect(await gateway.dates('geneva-3km.v1')).toEqual({
+      dates: ['2025-03-10', '2025-03-11'],
+      window: { start: '2024-12-15', end: '2025-12-13' },
+    });
+    expect(fetchFake.mock.calls[0]?.[0]).toBe('/api/v1/instance-versions/geneva-3km.v1/dates');
+  });
+
+  it('rejects the dates read with the code of a 409', async () => {
+    const failure = await failureOf(
+      gatewayAnswering(
+        Response.json(
+          {
+            type: 'about:blank',
+            title: 'Conflict',
+            status: 409,
+            code: 'timetable_mismatch',
+            detail: 'The trip planner runs another timetable.',
+          },
+          { status: 409 },
+        ),
+      ).gateway.dates('geneva-3km.v1'),
+    );
+    expect(failure.code).toBe('timetable_mismatch');
   });
 
   it('maps a draft: no save instant, no counts, no routes', async () => {
@@ -255,6 +298,12 @@ describe('HttpCityInstanceGateway', () => {
           gtfs_valid_from: '2024-12-15',
           gtfs_valid_to: '2025-12-13',
           gbfs_fetched_at: '2026-11-10T09:30:00Z',
+          routing_moment: {
+            date: '2025-03-10',
+            time: '08:30:00',
+            arrive_by: true,
+            provisional: true,
+          },
         },
       ],
     };
@@ -265,6 +314,7 @@ describe('HttpCityInstanceGateway', () => {
       timetableValidFrom: '2024-12-15',
       timetableValidTo: '2025-12-13',
       bikeStationsFetchedAt: '2026-11-10T09:30:00Z',
+      routingDate: '2025-03-10',
     });
     expect(await gatewayAnswering(Response.json(wire)).gateway.dataset('b')).toBeNull();
   });

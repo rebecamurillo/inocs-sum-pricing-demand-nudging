@@ -36,7 +36,8 @@ export interface SimulationOutcome {
 
 /** One stored simulation of a version (`GET …/simulations`), the current rule's or an earlier one's. */
 export interface StoredSimulation {
-  readonly periodId: string;
+  /** The slot's time, `HHMM`. */
+  readonly slot: string;
   readonly priceScheme: 'model_prices' | 'flat';
   readonly ruleId: string;
   readonly ruleVersion: number;
@@ -107,7 +108,13 @@ export type HeadlineName = (typeof HEADLINE_NAMES)[number];
 
 export interface PricingResult {
   readonly pricingVersionId: string;
-  readonly periodId: string;
+  /** The slot shown, `HHMM`, and the version's date (null when it has none). */
+  readonly slot: string;
+  readonly date: string | null;
+  /** True when the link named no slot and the API answered the first priced slot. */
+  readonly slotDefaulted: boolean;
+  /** The `HHMM` the link named when that slot is not priced and the first priced slot is shown; else null. */
+  readonly slotNotPriced: string | null;
   readonly simulations: {
     /** The traveller simulation with the pricing model's prices. */
     readonly modelPrices: SimulationOutcome;
@@ -118,6 +125,12 @@ export interface PricingResult {
   readonly modelSplit: ModeCounts | null;
   readonly goals: Readonly<Record<GoalName, GoalComparison>>;
   readonly headline: Readonly<Partial<Record<HeadlineName, ResultNumber>>>;
+  /**
+   * The hub pairs the open slot's routes step routed (counted from its routes artefact); null when
+   * the slot has none. The hub-pair link and the Advanced view read it, never the instance's count.
+   * Optional so that a result built without it (a test's literal) reads as none.
+   */
+  readonly hubPairsWithRoutes?: number | null;
   /** The solver's name for its status and its numbers (the Advanced view). */
   readonly advanced: {
     readonly solverStatusName: string;

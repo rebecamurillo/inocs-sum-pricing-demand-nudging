@@ -3,6 +3,7 @@ import {
   finishedVersionChoices,
   type PlaceLine,
   type RouteOptionList,
+  type TripDayQuote,
   type TripQuote,
   type VersionChoice,
 } from '../../domain/traveller';
@@ -23,15 +24,26 @@ export function quoteTrip(
   return trips.quote(pricingVersionId, period, from, to);
 }
 
+/** The trip's price at every slot of a version; none is asked for until a point is set. */
+export function quoteTripDay(
+  { trips }: { trips: TripGateway },
+  pricingVersionId: string,
+  from: GeoPoint | null,
+  to: GeoPoint | null,
+): Promise<TripDayQuote | null> {
+  if (from === null && to === null) return Promise.resolve(null);
+  return trips.quoteDay(pricingVersionId, from, to);
+}
+
 /** The stored options of a hub pair, for the route of the selected card. */
 export function loadRouteOptions(
   { trips }: { trips: TripGateway },
-  instanceVersionId: string,
+  pricingVersionId: string,
   period: string | null,
   originHubId: string,
   destinationHubId: string,
 ): Promise<RouteOptionList> {
-  return trips.routeOptions(instanceVersionId, period, originHubId, destinationHubId);
+  return trips.routeOptions(pricingVersionId, period, originHubId, destinationHubId);
 }
 
 /** The place names that match what is typed; nothing before two characters. */

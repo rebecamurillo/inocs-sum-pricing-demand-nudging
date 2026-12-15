@@ -27,13 +27,21 @@ goes and what may import what. Decisions and their reasons are in
   `unavailable`. `GET /api/v1/system-status` turns the six components (`storage`, `runner`,
   `solver`, `package`, `trip_planner`, `city_data`, each `available`, `limited` or `unavailable`) into
   three verdicts (instance builds, pricing runs, simulations) that carry their blocking
-  reasons. `city_data` is the API's own: `unavailable` ("No city data is imported yet") while
+  reasons. The API reads a trip planner the worker found answering as `limited` when the
+  report's `bike_feed` detail is `live` (its graph reads the live bike feed) or null (its graph
+  has no manifest), with a reason that names the fix (`make otp-graph`, then
+  `docker compose --profile otp restart otp`; `reported_status` in `domain/system_status.py`).
+  A verdict counts an unavailable component as missing, and a limited one only when it is the
+  solver: a limited trip planner answers, and what its graph cannot do is refused by the
+  request that needs it (the dates and the pricing run answer `bike_feed_live` or
+  `dates_unavailable`). `city_data` is the API's own: `unavailable` ("No city data is imported yet") while
   `city_datasets` is empty, and it blocks instance builds only; what each action needs is tabulated in the initiative's `ARCHITECTURE.md` § 10.1.
   The API process never imports the package (an architecture test checks it).
 - The worker runs on the host for live runs (`make worker`, also started by `make dev`),
   because a named-user Gurobi licence does not work inside a container
-  ([D-10](decisions.md)); in `make up` it is a container, and in the e2e stack a container
-  with fake adapters. Its working files are under `var/data` (`PRICING_DEMO_DATA_DIR`).
+  ([D-10](decisions.md)); in `make up` it is a container, which runs live only with a Gurobi
+  WLS licence file (`compose.gurobi.yaml`, added when `GUROBI_WLS_LICENSE` exists), and in the
+  e2e stack a container with fake adapters. Its working files are under `var/data` (`PRICING_DEMO_DATA_DIR`).
 - **Worker restart.** A worker that stops (Ctrl-C, a container restart, a crash, a kill)
   leaves its run `running`. Every worker looks for interrupted runs when it starts and again
   every 10 s of its loop (`RECOVERY_EVERY`, on the injected clock), idle or while it executes
@@ -44,6 +52,19 @@ goes and what may import what. Decisions and their reasons are in
   within 60 s picks up its predecessor's run on a later pass, and a run abandoned after a
   failed end-of-step write (the worker logs the step and the error and polls again) is
   recovered the same way.
+- **A failed slot does not fail the day.** In a run with a scope (`day` or `slot`; every
+  pricing and simulation run has one, a build none: `is_scoped_run`) a failed step fails its
+  slot only (`domain/day_runs.py`: `fail_slot`): the step keeps its own
+  code (`run_steps.failure_code`), the slot's other pending steps are cancelled and the worker
+  goes on with the next slot, reading each next step from the run as stored. The run ends
+  `succeeded` when a slot is done, else `failed` with its first failed slot's step, slot code
+  (`slot_failure_code`) and reason (`finish_day_run`); `GET /runs/{id}` answers each slot's
+  failure and `slot_counts`. A honoured cancel stops exactly one step with `run_cancelled`
+  (`cancel_scoped_run`), and the recovery's give-up fails one step `interrupted`. At its first
+  claim such a run records the trip planner's graph hash (`StartDayRun`,
+  `runs.graph_manifest_sha256`), and a day run whose date is not served fails
+  `date_not_served` before any slot; a slot step whose graph changed since fails
+  `graph_changed`. A simulation run makes no date check; builds keep the first-failure rule.
 - `contracts/openapi.json` is generated from the API and the web's API types are generated
   from it, so a mismatch between the two is a build failure, not a runtime surprise.
 
@@ -166,8 +187,8 @@ directory is deleted. The run step stores `log_excerpt` (the whole log up to 256
 first and last 128 KiB) and `peak_rss_bytes`. Step 4 also writes `option_bike_legs.json`, the
 bike-leg count of each option from the package's own parser.
 
-Step 3 (routes) runs in the same child. The worker writes `otp_timestamp` (the period's routing
-date and time, local wall clock with a `Z` suffix), `otp_url`, `otp_workers` and the version's
+Step 3 (routes) runs in the same child. The worker writes `otp_timestamp` (the slot's date
+and time from the request's `SlotMoment`, local wall clock with a `Z` suffix), `otp_url`, `otp_workers` and the version's
 minimum trip distance into the spec; the child sets the route builder's logger to DEBUG and the
 client's to INFO, deletes any `od_cache.json` before and after (a resumed build repeats option ids), and mounts the
 demonstrator's retry policy (`PRICING_DEMO_OTP_RETRIES` retries, a fixed wait of
@@ -205,25 +226,33 @@ A third worker command, `pricing-demo-worker otp-graph` (`make otp-graph`, optio
 `BuildTripPlannerGraph` refuses before it writes anything (no data set, unknown id, another
 `*gtfs*.zip` in the graph folder, not exactly one `.osm.pbf`), removes a stale
 `graph-manifest.json`, copies the data set's GTFS copy to `gtfs.zip`, writes
-`build-config.json` with the feed's first and last valid dates as the service window and
-`router-config.json` with the shared-bike feed the data set's stations came from, runs the
+`build-config.json` with the feed's first and last valid dates as the service window, the
+frozen GBFS 2.3 feed under `gbfs/` from the data set's station snapshot (read and checked before
+anything is written; every station open with bikes and docks at capacity, `last_updated` = the
+snapshot's fetch time, the same bytes for the same snapshot) and `router-config.json` naming that
+feed (`file:///var/opentripplanner/gbfs/gbfs.json`), runs the
 build and only then writes the manifest (OTP image, data set id, hashes of `gtfs.zip` and of the
-`.osm.pbf`, the build config, the router config). The ports are `GraphFolder` (`LocalGraphFolder`, the files in
+`.osm.pbf`, the build config, the router config, `gbfs_feed_sha256`). The ports are `GraphFolder` (`LocalGraphFolder`, the files in
 `PRICING_DEMO_OTP_GRAPH_DIR`, default `otp/data/`), `GraphBuilder` (`ComposeGraphBuilder` runs
 `docker compose --profile otp run --rm otp-build`; `FakeGraphBuilder` in the unit tests) and
 `GraphFingerprints` (`FileGraphFingerprints`). At start and at each report the worker adds
 `graph_manifest` and `graph_sha256` (the hash of `graph.obj`, recomputed only when its size or
-modification time changed; both null without a manifest) to the `trip_planner` component's
-`details`; the solver and package reports keep `details = {}`. No route exposes `details`.
+modification time changed; both null without a manifest) and `bike_feed` (`frozen` when the
+manifest names the frozen feed, `live` when it does not, null without a manifest) to the
+`trip_planner` component's `details`; the solver and package reports keep `details = {}`. No route exposes `details`; `GET /system-status` shows `bike_feed` `live` or null as a `limited` trip planner.
 
 A fourth worker command, `pricing-demo-worker verify-build {instance version}`, is the
 maintainer's proof that a build is reproducible. `VerifyBuild` reads the stored build (the
-artefacts the version links to, the failures of the routes step's run), rebuilds steps 1 to 4
+area and hubs artefacts the version links to), rebuilds the build's steps 1 and 2
 with reuse off through the same `CityPreparation` as a build, in a scratch folder
 `{data_dir}/verify/{uuid}/` behind the `ScratchBuilds` port (`LocalScratchBuilds`; removed on
-every path), and hands both descriptions to `domain/build_verification.py`, which compares file
-hashes, or the hub pairs both builds have when a query failed in either (options without their
-ids). It writes no artefact, link, read-model row, route failure or run. Exit status: 0 match,
+every path), and hands both descriptions to `domain/build_verification.py`, which compares the
+file hashes of the steps it is given (`compare_builds(stored, rebuilt, BUILD_STEPS)`; for routes
+and travellers steps, the hub pairs both builds have when a query failed in either, options
+without their ids). It also draws the per-pair constants again from the rebuilt hubs' candidate pairs
+(`CandidatePairs.pairs_in`, `draw_pair_constants`) and compares them with the stored
+`pair_constants` rows; each pair that differs or exists on one side only is listed. It writes no
+artefact, link, read-model row, route failure, pair constant or run. Exit status: 0 match,
 1 differ, 2 the version is unknown or not built, or a step failed.
 
 A fifth worker command, `pricing-demo-worker verify {solve id}`, is the maintainer's proof that a
@@ -252,17 +281,34 @@ record the outcome and the tool; the refresh carries them over with the reused c
 ### City instances
 
 A city instance is a named set of parameters on one data set, saved as numbered versions that
-never change once saved. Four tables hold it (`city_instances`, `instance_versions`,
-`instance_periods`, `package_fingerprints`). The instance's id is the slug of its name, fixed
-at creation (`Geneva 3 km` becomes `geneva-3km`); a version is `{instance}.v{n}` and its
-first period `{version}.mon-08`. `city_instances.next_number` is taken and incremented in the
+never change once saved. Three tables hold it (`city_instances`, `instance_versions`,
+`package_fingerprints`), and `pair_constants` holds the constants of its hub pairs: each
+candidate pair's baseline travellers at 100 % and parking time, rule `baseline-per-pair v1`
+(model-notes entry 32). `RecordPairConstants` writes them once per built version: the worker
+calls it when a build run ends `succeeded` (`ProcessNextRun`'s `record_pair_constants`) and, at
+its start after the recovery, for every built version that has none (`RunWorker`'s
+`pair_constants`); a failure is logged and changes no run. Right after that backfill, before
+its first collection, the worker fills the service dates of every city data set imported
+before they were stored (`RunWorker`'s `service_dates`, `BackfillServiceDates`: the dates of
+the stored GTFS copy's `calendar.txt` and `calendar_dates.txt`, which the import stores for a
+new data set in `city_datasets.service_dates`); a data set whose copy cannot be read is logged
+and stays null. The candidate pairs come from the
+`CandidatePairs` port (`PackageCandidatePairs`, the package's `generate_od_pairs` in a stage
+child; `FakeCandidatePairs`, the fake city's 24 pairs). The instance version resource answers
+`baseline {lowest, highest, total}`: the bounds of a pair's baseline and the sum of the stored
+ones, null while there is none. The
+instance's id is the slug of its name, fixed at creation (`Geneva 3 km` becomes `geneva-3km`);
+a version is `{instance}.v{n}`. Its routing moment is its data set's: `first_period` derives the
+one period (`{version}.mon-08`) the rule check and the build plan read, no table stores it and
+the instance resource does not list it.
+`city_instances.next_number` is taken and incremented in the
 transaction that creates a draft, under a row lock, so a discarded number is never used
 again. A partial unique index allows one draft per instance. The 14 parameters are typed
 `double precision` columns of `instance_versions`: a value is stored as sent, so a seed of
 1.5 is kept and reported as a broken rule. A `BEFORE UPDATE` trigger (declared in the
 migration only) raises when a row with `status = 'sealed'` has any parameter column changed.
-`runs.instance_version_id` and `run_steps.period_id` are foreign keys to the version and the
-period.
+`runs.instance_version_id` is a foreign key to the version; `run_steps.slot_id` names the slot
+of a pricing or simulation run's step (null for a build step).
 
 The ten rules a draft is checked against live in `domain/instance_rules.py`; every `PATCH` of
 a draft answers with their results, each naming two values, and with "what changes" against
@@ -282,53 +328,177 @@ package.
 
 ### Pricing versions
 
-A pricing version holds the goals of one built instance version under a letter. Two tables hold
-it (`pricing_versions`, `pricing_version_periods`); `pricing_versions.id` is
+A pricing version holds the goals of one built instance version under a letter, and a day: its
+date (`date`, null until set), its first and last slot times (`from`, `to`, `HHMM`) and the
+minutes between two slots (`every`), with `origin` (`one_period` for a version priced as the one
+period before days, migrated to a one-slot day; `day` otherwise). Two tables hold it
+(`pricing_versions`, `pricing_version_slots`: one row per slot, id `{version}.{HHMM}`, its
+`time`, demand `level` and `is_last`); `pricing_versions.id` is
 `{instance version}.{letter}`, and `instance_versions.next_pricing_letter` is taken and
 incremented under a row lock in the transaction that creates a draft (`PricingVersions` port,
 `PostgresPricingVersions` and `FakePricingVersions`, one contract suite), so a letter is never
 reused; letters past Z go on as AA, AB. `POST /api/v1/instance-versions/{id}/pricing-versions`
 (`CreatePricingVersion`) needs a built version (`instance_not_built` otherwise) and starts from
 the provisional goals, keeping the fare, parking fee, options shown and flat price of the last
-sealed pricing version, or copies `based_on`. The eight goals are `double precision` columns
-stored as sent; a `BEFORE UPDATE` trigger (in the migration only) raises when a sealed row has
-one of them changed. `PATCH` answers the rule results of `domain/pricing_rules.py` (every
-amount 0 or more, options shown at least 1), each failure naming its value. The state of a
-version (`draft`, `queued`, `running`, `failed`, `cancelled`, `result`) is derived from its
-status and its last run. `runs.pricing_version_id` is a foreign key to `pricing_versions.id`.
-Deleting a pricing version removes its periods, finished runs and their steps in one
-transaction (`run_active` while a run of it is queued or running). `DELETE` of an instance
+sealed pricing version, or copies `based_on`: its goals, and its day with its date and slot
+levels when it was set up as a day (`origin = day`), the default day when it was priced as one
+period (`copied_day`). A new draft starts with the default day (`default_day`: no date, `0600`
+to `1800` every 60, 13 slots at level 100). The grid is the server's: `POST` and `PATCH` take
+`day {date, from, to, every}` and `levels {HHMM: level}`, and `next_day` (`domain/
+pricing_versions.py`) derives the slots with `day_grid(from, to, every)` (`domain/day_grid.py`,
+anchored at `from`, the last grid time ≤ `to` `is_last`); `levels` is complete (a grid time
+absent from it is 100), and a `day` without `levels` keeps the stored level of each time still
+on the grid. The refusals come in this order, the first answering and nothing stored: 422
+`time_not_allowed` (`from`, then `to`, off the 15-min grid of 0000 … 2345), `every_not_allowed`
+(not 15, 30, 60 or 120), `to_not_after_from`, `slot_not_on_grid`, `level_not_allowed` (not 10 to
+300 in steps of 10); then, only when the request sets a non-null date other than the stored
+one (`date_changed`), `ListServiceDates` is read (its 409s) and a date not among them is 422
+`date_not_offered`. A save that leaves the date as stored never reads the dates, so the autosave
+works while the trip planner is down. `update_draft` writes the day columns and replaces the slot
+rows in one transaction under the version's row lock. Every answer lists each slot with its
+`travellers {per_pair_low, per_pair_high, total}` (`travellers_at` of `domain/
+pair_constants.py`: `slot_travellers` of the instance version's `baseline_bounds`, and the sum
+over its `pair_constants`, null while it has none). A draft whose day has no date (the default
+day) cannot run: its `POST …/runs` answers `date_not_set`. The eight goals are `double precision` columns stored as sent;
+a `BEFORE UPDATE` trigger (in the migrations only) raises when a sealed row has one of them or
+one of its day columns (`date`, `from`, `to`, `every`) changed (`origin` and the name stay
+free), and a trigger on `pricing_version_slots` refuses an insert, an update of `time`, `level`
+or `is_last`, or a delete of a sealed version's slot while the version row exists (deleting the
+version still removes its slots by the cascade). `PATCH` answers the rule results of
+`domain/pricing_rules.py` (every amount 0 or more, options shown at least 1), each failure
+naming its value. The state of a
+version (`draft`, `queued`, `running`, `failed`, `cancelled`, `result`) is `version_state`
+(`domain/pricing_versions.py`), the first rule that holds: `draft` when not sealed; `queued`
+(with `queue_position`) or `running` (with `slots_ended`) while its day run is; `result` once a
+slot is priced (`slots_priced` of `slots_total`); `cancelled` when it has no day run or its day
+run was cancelled before a slot ended; `failed` otherwise. Its day run is its latest `pricing`
+run of scope `day` that a worker claimed (`was_claimed`) or that is still queued; a slot re-run
+never moves a `failed` or `cancelled` version except to `result` when it prices its slot. A
+slot is priced (`is_priced`, `domain/slot_states.py`) when it has a solve with a solution and
+both simulations under one same rule, of any rule version. `GET
+/pricing-versions/{id}/slots` (`ListPricingVersionSlots`) answers each slot merged across the
+pricing runs by `merged_slot_state` (its state in the active run, else `done` when priced,
+else from the latest ended run that touched it) and the same state fields. `runs.pricing_version_id` is a foreign key to `pricing_versions.id`.
+Deleting a pricing version removes its slots (with the `slot_steps` and `slot_summaries` rows of
+its slots, which do not cascade), finished runs and their steps in one transaction (`run_active` while a run of it is queued or running). `DELETE` of an instance
 version or of a city instance answers 409 `has_pricing_versions` (with `pricing_version_ids`)
 while pricing versions exist, unless `?including_pricing_versions=true` is sent.
 
-### Pricing runs: the pricing model, then the simulation
+### Slot summaries
+
+Each priced slot's numbers (ARCHITECTURE.md § 6.1 of the initiative) are stored once in
+`slot_summaries`, keyed by slot, derivation version (`SLOT_SUMMARY_DERIVATION_VERSION`), rule id
+and rule version, the numbers as jsonb, each an `OptionalNumber` `{value, unit, source, group}`
+whose value is null where it would divide by zero or nothing is offered. `domain/slot_summary.py`
+is the only module that computes a row (`summarise_slot`, reusing `summarise_result`,
+`simulated_goals` and `offered_rides`); `slot_reading` reads a slot `summarised`,
+`not_summarised` (priced, no row for the current derivation and rule) or `not_priced`. The
+inputs are read by `application/slot_summary_inputs.py`, through the slot's `slot_steps` rows,
+its solve and the failed queries of the run step that produced its routes. Step 5b
+(`TravellerSimulationStepExecutor`, in `execute` and in `keep`) hands the row to
+`Simulations.store(new, links, summary=row)`, which writes it in the transaction of the links,
+insert on conflict do nothing; a `simulation` run under a new rule adds a row beside the old
+one. The `SlotSummaries` port (`put`, `current`; `PostgresSlotSummaries`,
+`InMemorySlotSummaries`) serves the backfill: `BackfillSlotSummaries` writes the row of every
+priced slot with both simulations under the worker's current rule and no current row, at the
+worker's start before its first claim (`RunWorker`'s `backfill_slot_summaries`; an unreadable
+slot is logged and skipped) and in `pricing-demo-worker backfill-slot-summaries` (exit 1 when a
+slot was skipped, each on stderr with its id). The Alembic revision writes no row.
+
+### The day of a version
+
+`GET /api/v1/pricing-versions/{id}/day` (`GetDay`) answers a version whose day run has started:
+every slot with its level, its state (`waiting_again` or `running_again` while a run of scope
+`slot` on it is queued or running, or a run of scope `slots` has the slot waiting or running,
+`again_state` of `domain/slot_states.py`; else `slot_reading` over `is_priced`), the failure of the
+latest run that touched it (`merged_slot_state`) and its current summary; the day's figures;
+and the compute time. `GET /api/v1/pricing-versions/{id}/hub-pair-slot-prices`
+(`ListHubPairSlotPrices`) answers the mean bike price of every candidate hub pair
+(`pair_constants`) at every slot (`priced`, from the slot's solve rows and route options by
+`offered_rides` and `derived_pair_bike_rides`; `no_bike_option`; `not_priced`). Both share the
+guard of `application/day_guard.py`: 404 `pricing_version_not_found`, 409 `no_result` for a
+draft, a day run queued and never claimed, or no day run. `domain/day_figures.py` computes the
+day's figures from the `summarised` slots only, each a `DayNumber` (`OptionalNumber` with
+`runs`, the slots in the figure): the means weighted by each slot's model bike rides (never a
+mean of slot means; null over no ride), the lowest and highest price with their slot, option
+and floor group (prices equal within 1e-9, the earliest slot on a tie), the modal split and the
+car-share change in points, profit, ridership and mean price paid with the model's prices and
+the flat price and their difference (model minus flat); stations empty or full per slot only.
+`domain/compute_time.py` gives one row per (slot, ended run) in which a step of the slot
+started (`kept` reads `reused`; no duration from a null time), the totals, and the instance
+build, outside every total. The day reads at most 15 statements whatever the slot count:
+`PricingVersions.get` and `slots_of`, the system status, `SlotSummaries.current` once for every
+slot, `RunRepository.runs_of_pricing_version` (the runs, then their steps),
+`Solves.priced_inputs_of` (the solves, then the simulation links: what `is_priced` reads) and
+`Builds.latest_succeeded_build_run`; never a solve row or a simulation row
+(`tests/integration/test_day_load.py`).
+
+### Pricing runs: a day run, four steps per slot
 
 `POST /api/v1/pricing-versions/{id}/runs` (`RunPricingVersion`) checks, in this order, that the
 version exists (`pricing_version_not_found`), that a draft breaks no rule (`rule_broken`, whose
-problem document carries `pricing_failures`), that no run of it is queued or running
-(`run_active`), that its last run has not succeeded (`already_run`) and that `can_run_pricing`
-holds (`component_unavailable`: storage, the runner, the package and the solver; the trip planner
-is not needed). It then, in one transaction (`PricingVersions.queue_run`, under the version's row
-lock), seals the draft when its goals are still the ones checked and inserts a `pricing` run with
-two `pending` steps on the version's period, `pricing_model` (number 5) and
-`traveller_simulation` (5b); the answer is 202 with the run and `Location: /api/v1/runs/{id}`.
-"Run again" is the same request on a sealed version whose last run failed or was cancelled.
+problem document carries `pricing_failures`), that its day has a date (`date_not_set`), that no
+run of it is queued or running (`run_active`), that a sealed version has no day run and was
+not priced as one period (`already_run`), that the trip planner the worker reports reads the
+frozen bike feed (`bike_feed_live`) and that `can_run_pricing` holds (`component_unavailable`: storage, the runner,
+the package and the solver; the trip planner is not needed: each slot's routes step fails on its
+own while it is down). It then, in one transaction (`PricingVersions.queue_run`, under the
+version's row lock), seals the draft when its goals are still the ones checked and inserts a
+`pricing` run of scope `day` (`runs.scope`; `runs.slot_id` names the slot of a run of scope
+`slot`, check `ck_runs_scope`) whose steps are `plan_day_run(slots)` (`domain/day_runs.py`): for
+the slot at index i, in time order, positions 4i+1 … 4i+4 `routes` (3), `travellers_and_bikes`
+(4), `pricing_model` (5) and `traveller_simulation` (5b), each naming its slot and queued with
+no input key. The answer is 202 with the run and `Location: /api/v1/runs/{id}`.
+`GET /api/v1/runs/{id}` answers the run's `scope`, `slot`, each step's `slot` (`HHMM`) and
+`slots[]`, the state of each slot read from its steps by `slot_state` (`domain/day_runs.py`).
+
+The worker runs a slot's `routes` and `travellers_and_bikes` with the build's executor
+(`BuildStepExecutor`). Their keys (`slot_step_inputs` of `domain/build_plan.py`) read the
+instance version's stored `area` and `hubs` links (never keys recomputed now), the slot's own
+routes step's key, and the slot's moment: the routes key holds `routing_moment {date, time,
+direction: depart_at, override: "depart-at v1"}`, so a migrated arrive-by artefact is never
+kept for a slot; the travellers key holds `demand {level, rule: "baseline-per-pair v1"}`. A step
+whose key has an ingested artefact is `kept` (from another version of the same instance on the
+same date and slot time, or an earlier run). Either way the slot's `slot_steps` row is written
+(`Artifacts.link_slot`, an upsert) before the step's end is recorded; a day run never links an
+artefact to the instance version, and the slot's pricing model and simulation read its instance
+through that row.
+A day never runs again once it has a day run, whatever its end: a failed slot runs again alone
+through `POST /api/v1/pricing-versions/{id}/slots/{HHMM}/runs` (`RunPricingSlot`), a `pricing`
+run of scope `slot` with that slot's four steps (`plan_day_run` of the one slot; steps whose
+artefact is stored come back `kept`) that carries the day run's `graph_manifest_sha256`, so its
+routes step fails `graph_changed` on another graph. Its refusals, in order:
+`pricing_version_not_found`, `slot_unknown`, `no_day_run`, `date_not_served`, `run_active`,
+`slot_priced`, `component_unavailable` when the worker has not reported the trip planner,
+`graph_changed` (no manifest, none recorded by the day run, or another hash) and
+`component_unavailable` by `can_run_pricing`. Every slot not priced (failed, or not run because
+the run stopped) runs again in one run through
+`POST /api/v1/pricing-versions/{id}/unpriced-slots/runs` (`RunUnpricedSlots`): a `pricing` run of
+scope `slots` (no `slot_id`; check `ck_runs_scope`, migration `d4a8b6e1f372`) whose steps are
+`plan_day_run` of those slots (`not_priced` of `domain/day_runs.py`), carrying the day run's hash
+as a slot run does; it is never the day run (`day_run_of` reads scope `day` only). The worker
+runs one run at a time and a version has one queued or running run at most
+(`uq_runs_active_subject`), so slots never run side by side: the slots of this run are priced
+one after the other, a failed step failing its slot only, as in a day run. Its refusals are
+those of a slot run without `slot_unknown`, `all_slots_priced` in place of `slot_priced`.
+"Run again" (the same request as the first run) stays only for a day run cancelled while queued
+and never claimed, which is no day run.
 
 The worker registers two executors (`worker/main.py`, `register_pricing_steps`); each is also the
 step's keeper.
 
 - `PricingModelStepExecutor` computes the solve's key (`domain/pricing_keys.py`: the seven solver
-  goals, the fixed solver inputs, the period's step-4 artefact key and the package fingerprint;
+  goals, the fixed solver inputs, the step-4 artefact key and the package fingerprint;
   the flat price is not an input) and writes it to the run step. A stored solve with that key
   (`Solves.is_stored`) makes the step `kept` ("kept: these goals were already solved on this
   instance") and gives the version its own `solves` row (`Solves.link_stored`). Otherwise it
   probes the solver again and reports the answer (a `limited` solver fails the step with
-  `solver_size_limited`, an `unavailable` one with `stage_error`), copies the period's
+  `solver_size_limited`, an `unavailable` one with `stage_error`), copies the step-4 artefact's
   `Instance_1.json` into a working directory, solves through the `PricingSolver` port, stores the
   named output files as an artefact of step `pricing_model` and, in one transaction
   (`Solves.store`), the artefact row, the rows of `solve_rows` (a `PT+Bike` row only for an offered
   option, `PT-Only` and `Car` rows for every option), the `gamma` of each hub pair in `solve_ods`
-  and the version's `solves` row (quality and provenance). The same transaction stores the
+  and the version's `solves` row for the slot, whose id is the slot's (quality and provenance). The same transaction stores the
   solve's `result_summaries` row for the current `DERIVATION_VERSION`: `domain/derived_result.py`
   computes every number the demonstrator derives from the rows (the read model's options, bike
   movements, stations, hubs and hub pairs), each under a `derived_*` name, and the package's own
@@ -340,10 +510,16 @@ step's keeper.
   (`BalancedScore`, `balanced-score` v1, provisional until Q-39) with the model's prices and with
   the flat price, and stores in one transaction (`Simulations.store`) each new simulation with its
   four child tables and both links of `pricing_version_simulations`. A simulation is content-keyed
-  (`simulation_key`: the period, the rule with its version and parameters, the scheme, the solve
-  key or the flat price, the fare and the parking fee), so versions of one period with the same
-  flat price, fare and parking fee share one `flat` row; a stored key is reused and, when both
-  are stored, the step is `kept` ("kept: already simulated with the same prices and rule"). A
+  (`simulation_key`, `simulation_inputs` version 2, `"inputs_version": 2`: the slot's instance
+  key, which carries its date, time and level, and no period; the rule with its version and
+  parameters, the scheme, the solve key or the flat price, the fare and the parking fee), so
+  versions of one instance with the same instance key, flat price, fare and parking fee share
+  one `flat` row; a stored key is reused and, when both are stored, the step is `kept` ("kept:
+  already simulated with the same prices and rule"). Rows stored under version 1 (which named
+  the period the slot was) keep their keys and their links, never re-keyed: a slot whose two
+  schemes are already linked under the current rule (id, version and parameters) is `kept` with
+  those links as they are, so a migrated version re-simulated under its own rule finds its
+  stored simulations again. A
   stopped step writes nothing; a broken check fails it with `simulation_check_failed` and the
   solve stays. A car option needs its cost and parking time, which step 4's ingestion now stores
   in `route_options`; an artefact ingested earlier has nulls, and its simulation fails with
@@ -376,12 +552,20 @@ heartbeat is not live (`ReportedComponents.simulation_rule`, `SystemStatus.simul
 
 `POST /api/v1/pricing-versions/{id}/simulations` (`SimulatePricingVersion`) checks, in this order,
 that the version exists (`pricing_version_not_found`), that no run of it of any kind is queued or
-running (`run_active`, `PricingVersions.active_run_id`), that its last pricing run succeeded
-(`no_result`), that `can_simulate` holds (`component_unavailable`: storage and the runner only, so
-a missing solver, package or trip planner does not refuse it) and that both schemes lack a
-simulation of the version's period under the live worker's rule (`simulation_current`). It queues
-a run of kind `simulation` with the one step `traveller_simulation` (5b) through `queue_run(run,
-None, None)`; the step reads the stored solve, so no solve and no solver probe happen. The new
+running (`run_active`, `PricingVersions.active_run_id`), that it has a priced slot
+(`PricingVersions.priced_slots`, else `no_result`), that `can_simulate` holds
+(`component_unavailable`: storage and the runner only, so a missing solver, package or trip
+planner does not refuse it) and that at least one slot is a target (`simulation_current`). The
+targets are the priced slots whose two schemes are not both linked under the live worker's rule
+(id, version and parameters); with no rule reported, every priced slot. A slot that is not
+priced is never a target, even with a solve (a slot whose day run failed at
+`traveller_simulation`): only a slot re-run prices it. It queues a run of kind `simulation`,
+scope `day`, with one `traveller_simulation` step (5b) per target slot in slot order, through
+`queue_run(run, None, None)`; each step reads its slot's stored solve, so no solve and no solver
+probe happen. The run follows the slot rules of a day run (a failed slot does not fail it; a
+cancel stops one step; the give-up fails one step) but makes no date check at its claim, and it
+is never the version's day run: `day_run_of`, `version_state`, `already_run` and `no_day_run`
+read pricing runs only. The new
 simulations and links sit beside the old ones: a link is keyed by the rule id and version too, and
 the test-control rule is always version 2 or later so that a staged rule never replaces a link of
 version 1. `GET /api/v1/pricing-versions/{id}/simulations` (`ListPricingVersionSimulations`) lists
@@ -397,44 +581,68 @@ port first and refuse with `IsShowcase` when the showcased version is below the 
 `PUT /showcase` committed between the two would still be cascaded away.
 
 The result routes (`GET /pricing-versions/{id}/result`, `/hub-pair-results`, `/hub-results`) read
-the stored summary, never recompute it: `ResultLookup` says a version has a result when its latest
-pricing run succeeded, the solve of the period has a summary of the current derivation version and
-both schemes have a simulation (`ResultNotFound`, `404 no_result`, otherwise). The result shows
+the stored summary, never recompute it: `ResultLookup` says a slot has a result when it is priced
+(`is_priced`, the predicate the version's state reads), a pricing run priced it (`priced_by`, the
+run its provenance names), the slot's solve has a summary of the current derivation version and
+both schemes have a simulation of the slot. The version's latest pricing run never decides it: a
+slot run again (queued, running, failed or cancelled) or a day run cancelled after a slot ended
+leaves every priced slot its result. `?period=` names the slot through the one slot parser,
+`resolve_slot` (`domain/slots.py`): an `HHMM` of the version's slots; on a version of origin
+`one_period` also its legacy period id `{instance version}.mon-08` or the key `mon-08`
+(`slot_resolved_from_legacy`); anything else is `SlotUnknown` (`422 slot_unknown`). Absent selects
+the first slot with a result (`slot_defaulted`), a slot without one selects the first slot with
+one (`slot_not_priced`), no slot with a result is `ResultNotFound` (`404 no_result`). Every answer
+carries `slot` (`HHMM`), the version's `date` and the three flags. The hub-pair results read the
+slot's options through its `slot_steps` row. The result shows
 the latest simulation of each scheme and every number as `{value, unit, source, group}`; the
 solve's quality, the objective's terms and the package summary (`advanced.package_metrics`, every
 metric of `domain/package_metrics.py` in the notebook's order) are in the advanced group only.
 
 `GET /api/v1/comparisons?pricing_versions=a,b[,c,d]&period=` (`ComparePricingVersions`) puts two to
-four finished versions of one instance version side by side. It checks, in this order, the count
-(`VersionCountOutOfRange`, `422 version_count_out_of_range`), that each id exists (`404`), that
-the versions share an instance version (`DifferentInstances`, `409 different_instances`), and that
-each has a result (`409 no_result`: `ResultNotFound` from `GetPricingResult`, which reuses
-`ResultLookup`, becomes `NoResult`; the result routes keep their `404`). Nothing is stored: the
-rows, the best values, the flat references (one per flat simulation key and cost of one ride:
-two references may read the same stored flat simulation, each with its profit computed from its
-own cost), the identical-solve
-groups and the per-pair and per-hub differences are computed in `domain/comparison.py` from the
-stored results on each request.
+four finished versions of one instance version side by side at one time of day, across dates and
+slot grids. It checks, in this order, the count (`VersionCountOutOfRange`, `422
+version_count_out_of_range`), that each id exists (`404`), that the versions share an instance
+version (`DifferentInstances`, `409 different_instances`), that each has a priced slot
+(`lookup.priced_times`; `409 no_result`) and the time asked: a well-formed `HHMM` is read in every
+version, whether or not it is a slot of it; a legacy key (`mon-08` or the period id) reads `0830`
+in every version (`slot_resolved_from_legacy`) when one of them has the origin `one_period`
+(the slot parser `parse_slot` of that version); anything else is `422 slot_unknown`. Without
+`period` it compares the earliest priced slot time among the versions (`slot_defaulted`). Each
+version is read once through `GetDay` (the reading of a version's day, never a second one): its
+`slot_present`, its `slot_state` (`priced` for a `summarised` or `not_summarised` slot, else
+`not_priced`), its `nearest_slots` (`nearest_slots` of `domain/comparison.py`: the latest priced
+slot before the time and the earliest after it) and its `day_line` (every slot, `priced` with the
+slot summary's mean bike price, `not_summarised` or `not_priced`). Only the versions priced at the
+time enter the table: their results (`ResultLookup.find_exact`), rows, best values, flat references
+(one per flat simulation key and cost of one ride: two references may read the same stored flat
+simulation, each with its profit computed from its own cost) and identical-solve groups; the
+per-pair and per-hub differences are those of the last two of them, none (and
+`pair_differences.a`, `.b` null) with fewer than two. A version without the time, or not pricing
+it, is never refused for it; a time no version prices answers every version with an empty table.
+Nothing is stored: all of it is computed in `domain/comparison.py` from the stored results on each
+request.
 
 ### The traveller view's reads
 
-Three routes answer the traveller view from PostgreSQL alone, so it works when the trip planner
+Four routes answer the traveller view from PostgreSQL alone, so it works when the trip planner
 is down (NFR-2): none of their use cases has a trip-planner, solver or worker port. They read
-through one port, `TripReads` (`area`, `pair_options`, `pair_failures`), implemented by
-`StoredTripReads` over the stored ports (instances, artefacts, read model, route failures);
+through one port, `TripReads` (`area` of an instance version; `slot_hub_pairs`, `pair_options`,
+`pair_failures` of a slot, and `pair_options_by_slot` of several slots at once, read only through
+their `slot_steps` rows), implemented by
+`StoredTripReads` over the stored ports (instances, artefacts, read model, route failures, runs);
 `PostgresTripReads` and the in-memory fake `InMemoryTripReads` only wire it, and
 `tests/contract/test_trip_reads.py` runs one suite against both. `ReadModel.route_options_of_pair`
 reads the options of one pair without loading the instance's options. The failures of a pair are
-those the routes step of the run that produced the version's `routes` artefact (`artifacts.run_id`)
-recorded, as `BuiltCounts` reads them. They are not filtered by period: a version links one
-`routes` artefact, the artefact of its period's routing moment, and a version that kept another
-version's artefact finds its failures recorded under that other version's period.
+those the step that produced the slot's `routes` artefact (`artifacts.run_id`) recorded: its
+position is `routes_step_position` (`domain/runs.py`), step 3 of a build, else the run's routes
+step whose slot time is the artefact's routing time. A slot that kept another version's artefact
+finds the failures that version's run recorded.
 
 `GET /api/v1/trip-quotes?pricing_version=&period=&from=lat,lon&to=lat,lon` (`QuoteTrip`) quotes a
-trip hub to hub. `period` is a period key (the version's only period when absent); `from` and `to`
-are each optional, one at least. It checks, in this order, the points (`NoPoint`, `MalformedPoint`:
-`422 no_point`, `422 malformed_point`), the version (`404 pricing_version_not_found`), the period
-(`PeriodNotPriced`, `422 period_not_priced`) and the result (`404 no_result`). Per point,
+trip hub to hub at one slot, `period` read by the one slot parser; `from` and `to` are each
+optional, one at least. It checks, in this order, the points (`NoPoint`, `MalformedPoint`:
+`422 no_point`, `422 malformed_point`), the version (`404 pricing_version_not_found`), the slot
+(`SlotUnknown`, `422 slot_unknown`) and the result (`404 no_result`). Per point,
 `domain/trip_quotes.py` decides in this order: farther than the instance version's radius from its
 centre, `outside_zone`; farther than `NO_HUB_MARGIN_M` (300 m) from every hub outline (0 inside,
 metres in a local equirectangular projection centred on the point), `no_hub_here` with the hub of
@@ -452,11 +660,29 @@ price come from the solve rows, and `most_taken` marks the largest flow of each 
 to the lower arc id). `no_car_option` is true on a `car` route failure or without a stored car
 option. Every number is `{value, unit, source, group}` with group `headline`.
 
+`GET /api/v1/trip-quotes/day?pricing_version=&from=lat,lon&to=lat,lon` (`QuoteTripDay`, S-6 row 3)
+prices the trip at every slot of the version in one answer. It refuses as `/trip-quotes` does
+(`422 no_point`, `422 malformed_point`, `404 pricing_version_not_found`, `404 no_result` when no
+slot is priced) and answers `status`, the slot-independent part of the quote's status
+(`pair_status` of `domain/trip_quotes.py`: `one_point` … `under_minimum_distance`, else `hub_pair`),
+the points, the hubs and `min_trip_distance_m` as `/trip-quotes`, and, for a hub pair, `slots`:
+every slot in time order with `state` (`not_priced` when the slot is not priced, the § 3.3
+predicate; `no_bike_option` when it is and the pair has no offered PT + bike option at it, which
+covers no route at that slot and a pair removed by the check; else `priced`), `price` (the
+cheapest offered PT + bike option's `option_price`, the function of `/trip-quotes`) and
+`cheapest` (every priced slot whose price rounded to 0.01 CHF is the row's lowest; `day_row`). It
+reads the version's solve rows of the pair once (`Solves.pair_rows_by_slot`, one statement) and
+the slots' options of the pair once (`TripReads.pair_options_by_slot`:
+`Artifacts.links_of_slots` and `ReadModel.route_options_of_pair_in`, two statements), whatever the
+slot count; `tests/integration/test_trip_quote_day_load.py` pins the statement count.
+
 `GET /api/v1/place-names?instance_version=&q=` lists the stop and bike-station names of the
 instance version that belong to a hub and match `q` (case and accents ignored; at least two
 characters; a parent station and its platforms are one line; names that start with `q` first; at
-most 10). `GET /api/v1/route-options?instance_version=&period=&origin_hub=&destination_hub=` lists
-the stored options of a pair of the instance with their legs (`line_kind` `street_path` |
+most 10). `GET /api/v1/route-options?pricing_version=&period=&origin_hub=&destination_hub=` lists
+the stored options of a pair of the version's slot (`period` read by the one slot parser, the
+options through the slot's `slot_steps` `travellers_and_bikes` row; `404 no_result` when no slot
+has a result) with their legs (`line_kind` `street_path` |
 `timetable_shape` | `straight_line`, and a GeoJSON `LineString` of `[lon, lat]` positions) and the
 data set's `bus_shapes` flag; the stored leg geometry is `[lat, lon]` pairs.
 
@@ -474,9 +700,9 @@ A step's **input key** is the sha256 of the canonical JSON (sorted keys, compact
 number written without a decimal) of: the step name, the parameters it reads
 (`domain/build_plan.py`: `STEP_PARAMETERS`), the keys of the steps it reads, the snapshot
 hashes it reads (the timetable and bike-station hashes for `area`, the timetable's for `hubs`,
-the trip planner's graph manifest for `routes`), the routing moment (steps 3 and 4) and the
-package fingerprint. `otp_workers` is not in any key. A key is null while the fingerprint (or,
-for steps 3 and 4, the graph manifest) is unknown; the step is then planned as rebuilt and the
+the trip planner's graph manifest for `routes`), a slot's moment and level (the slot steps 3
+and 4) and the package fingerprint. `otp_workers` is not in any key. A key is null while the
+fingerprint (or, for a slot's steps 3 and 4, the graph manifest) is unknown; the step is then planned as rebuilt and the
 plan's `build_verdict` says which component lacks it. The API computes the plan from what is
 stored (`application/build_planning.py`); the worker computes it again for each step and writes
 the key it finds to the run step, so the stored artefacts, not the plan the API made earlier,
@@ -492,10 +718,9 @@ holds the key, the step, the canonical inputs, each file's name, sha256 and size
 key whose folder exists is reused: same key, same content. The working directory is deleted on
 success and on a stop, and kept on a failure. Once the outputs are stored the worker ingests them
 into the read model (§ Read model) and only then writes the step's `instance_version_steps` row
-(version, step, period, key), so the steps already done are readable while the run goes on and
-a link always names an ingested artefact. That table's key is a unique constraint with
-`NULLS NOT DISTINCT`, because steps 1 and 2 have no period and a primary key cannot hold a
-null.
+(version, step, key; unique on version and step), so the steps already done are readable while
+the run goes on and a link always names an ingested artefact. A slot's routes and travellers
+artefacts are linked in `slot_steps` (slot, step, key).
 
 `ProcessNextRun` asks a step's keeper (`StepKeeper`, implemented by `BuildStepExecutor` with
 the executor) before it starts the step; a step whose key has an ingested artefact moves
@@ -510,14 +735,14 @@ row and the version rows (the order `create_draft` and `queue_build` lock in), r
 `run_active` (409, naming the run) while a build run of any of those versions, or a run of one
 of their pricing versions, is queued or running, then with `has_pricing_versions` (409, naming
 the pricing versions) unless `?including_pricing_versions=true` is sent, then deletes the pricing
-versions with their runs, then the runs with their steps (route failures cascade), the versions (periods
-and `instance_version_steps` cascade; `based_on_id` of a surviving version is set to null) and,
+versions with their runs, then the runs with their steps (route failures cascade), the versions
+(`instance_version_steps` and `pair_constants` cascade; `based_on_id` of a surviving version is set to null) and,
 when no version is left, the instance. A saved, failed or cancelled version goes the same way as
 a draft. `next_number` is never decreased, so a number is never reused.
 
 What the deletion leaves, the worker's collection removes (`CollectUnreferenced`): at its start
 and every 10 minutes (`COLLECT_EVERY`, on the injected clock) it deletes, one transaction per
-artefact, each `artifacts` row no `instance_version_steps` row references (its read-model rows
+artefact, each `artifacts` row no `instance_version_steps` or `slot_steps` row references (its read-model rows
 go with it by `ON DELETE CASCADE`; the link is checked again under a row lock, so an artefact
 linked meanwhile stays), then its read-only folder under `var/data/artifacts/`, and the
 `var/data/runs/{run}/` working directories of runs that no longer exist (never a
@@ -560,16 +785,25 @@ preparation) and counts and rows are those a fresh build would write.
 `travellers_and_bikes` `hub_pairs`, `travellers`, `bike_stations` and `options` per mode. The
 artefact also keeps the run that produced it (`run_id`) and the counts that run's step reported
 (`reported_counts`): an ingest-only rerun, which has no preparation to ask, reads them back.
-`GET /instance-versions/{id}` derives its five headline numbers and its routes summary from
-these, and both are null until every step of the version is linked to an ingested artefact.
+`GET /instance-versions/{id}` derives its headline numbers from these: `stops`, `bike_stations`
+and `hubs` for a build of its two steps, and also `hub_pairs_with_routes`, `travellers` and the
+routes summary for a version built with steps 1–4 before the day runs; they are null until every
+build step of the version is linked to an ingested artefact. A slot's routes and travellers are
+read through its `slot_steps` rows; the result answers the open slot's `hub_pairs_with_routes`.
 `GET /instance-versions/{id}/route-pairs` lists the pairs of the version's linked `routes` artefact
-(`[]` until step 3 is linked), written by the routes step's ingestion in its transaction. The
+(`[]` for a build of two steps), written by the routes step's ingestion in its transaction.
+`GET /instance-versions/{id}/dates` (`ListServiceDates`) answers the dates a day may be priced
+on: the data set's stored service dates within the service window of the graph manifest the
+worker reports (`build_config`), with the window; the first failing check answers 409, in the
+order trip planner ready (`trip_planner_unavailable`), manifest present (`dates_unavailable`),
+manifest of the data set's timetable (`timetable_mismatch`), frozen bike feed
+(`bike_feed_live`), window readable and service dates stored (`dates_unavailable`). The
 resource carries `build_run_id`, the id of the version's latest build run (null for a draft or a
 version never built), so a reload or a direct link finds the run to follow. The resource also carries `created_at` (when the version was created, for the one-draft message), `sealed_at` (the instant the version was saved, null for a draft) and `package_defaults` (for a draft, the latest package fingerprint's defaults with the data set's preset centre and radius, derived by `build_view` through `parameters_from_defaults`; null for a saved version or while no fingerprint is recorded), so "Restore the package defaults" needs no other read.
 
 **Route failures.** `CityPreparation.prepare` calls `route_failed` once per failed
 trip-planner query as it happens; the executor writes one `route_failures` row for each (run,
-run step, period, pair, query `pt_bike` | `car`, kind `technical` | `no_route`, message,
+run step, slot (null for a build's step), pair, query `pt_bike` | `car`, kind `technical` | `no_route`, message,
 attempts) and clears the step's rows before a routes step starts. The run's `failure_pct` is set
 when the routes step is done or kept. A kept routes step has no failures of its own: its
 summary and `GET /runs/{run_id}/route-failures` name the run that produced the routes
@@ -643,7 +877,7 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   provider and a TanStack Query client. Server state (the system status, refetched every 10 s)
   goes through TanStack Query hooks in `presentation/hooks/` that call the use cases.
 - The router is the URL hash: `domain/route.ts` parses and serialises `#/lab…` routes
-  (`#/lab/{instance version}/pricing|result/{letter}`, `compare/{letters}`,
+  (`#/lab/{instance version}/pricing|day|result/{letter}`, `compare/{letters}`,
   `traveller/{instance version}/{letter}`, each with an optional `?period=`), and
   `presentation/hooks/useHashRoute.ts` follows `hashchange`. A hash that is not a Lab link (none,
   `#/`, `#/play`, `#/labx`) parses to Home and is kept; only a malformed `#/lab…` link is replaced
@@ -675,7 +909,9 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   menu whether an instance link names an existing version (while the menu is pending the card
   shows the skeleton, when its read fails "The city instance could not be read: {message}", and
   "Nothing at this link" only once it has answered without the version), shows `InstanceMenu`
-  once the menu has answered ("No instance yet" only for an empty list) and the period chip, and gives
+  once the menu has answered ("No instance yet" only for an empty list), puts no date chip in
+  the top bar (each view names its own date and slot; Results for full day, Results per time slot
+  and Compare carry the slot selector instead, below), and gives
   `InstanceView` the card: it shows the skeleton while its reads are pending, declares
   `l1Layers(...)` and the study circle's fit, and, for "Show on map" on a route failure, the dotted
   red `unroutedPairLayer(...)` and a legend entry (`useMapLegend`) that `MapPane` lists over the
@@ -717,33 +953,126 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   without changing the stored choice; the `result` route (L-3, below) is recognised for every
   version state. Every sentence and figure (cost message, weight bars, ranking line, example ride,
   number line, rules lines, banners, menu states) is a pure function of
-  `domain/pricing-goals-text.ts`. The form saves through the generic `useAutosave` (one `PATCH` 500 ms
-  after the last change; the Name rides in the same map) and "Run the pricing model" awaits the
-  flushed save before the `POST`. `PricingDetailsPanel` is the 400 px "How the model reads these
+  `domain/pricing-goals-text.ts`. The goals and the Name save through the generic `useAutosave` (one
+  `PATCH` 500 ms after the last change; the Name rides in the same map). Step 1, "Day to price"
+  (S-1, `DayToPrice`), sets the day: the date field lists `GET /instance-versions/{id}/dates`
+  (`CityInstanceGateway.dates`, `useServiceDates`; a 409 disables it with its cause, and
+  `DatesFix` shows "How to fix" under it: the numbered steps of `datesRefusal(code, data set id)`,
+  each command as code with a Copy button, to run from `demo/`; for `bike_feed_live`,
+  `timetable_mismatch` and `dates_unavailable` they rebuild the graph from the instance's data
+  set (`make otp-graph DATASET={id}`) and restart the trip planner, which serves the graph it
+  loaded until then), From, To and Every, and the slot cells with their demand levels; every sentence and
+  figure of it is a pure function of `domain/day-text.ts`, and the slot line, the travellers and
+  the grid are read from the version's answer, never computed again in the web. The day and the
+  levels are saved by their own writer, `presentation/hooks/useDayWrites.ts`: a `PATCH` `{day}`
+  or `{levels}` alone (500 ms after a From, To, Every or level change, at once for a date),
+  never mixed with each other or with a goal, chained through the autosave's `after` so that no
+  two `PATCH`es of the form overlap; a failed write shows the stored day again. "Run the pricing
+  model · {n} slots" is enabled when the draft's date is one the dates route answered and its
+  rules pass; it is disabled, with the reason at its field or in its note slot ("Choose a date to
+  run the day."), while a date is missing, the dates route is refused or empty, To is not after
+  From, a day write is unsettled or the run's request is pending. Its flush awaits the autosave,
+  then the day writes, before the `POST`; a refused `POST` acts on its `code`. `PricingDetailsPanel` is the 400 px "How the model reads these
   values" panel. A pricing version also carries `kept_from` (the sealed version its kept values came
   from; column `pricing_versions.kept_from_id`) and `last_duration_s` (the last done `pricing_model`
   step on the same data set and radius).
-- Following a pricing run (L-2 running, queued, failed and cancelled). `LabShell` shows
-  `PricingRunView` for a sealed version whose `state` is `queued`, `running`, `failed` or
-  `cancelled` (a `draft` keeps `PricingGoalsForm`; a `result` version shows `PricingResultView`
-  on the result route and keeps its read-only form on the pricing route). The version carries `run_id` (its latest pricing run; null for a draft) and
-  the view follows that run with `useRun`, so the clocks, the queue sentence, the runner notices
-  and the cancel confirmation work as on L-1; the pricing model step's `last_duration_s` is read
-  by `StepDurations` (API, `application/step_durations.py`) from the same data set and radius as
-  the version's own. Every sentence is built in `domain/pricing-run-text.ts` (the failure
-  reasons map the API's codes: the status of `solver_no_solution` is read from the stored
-  reason). "Duplicate" posts `based_on`; "Run again" posts the run again. When the followed run
-  succeeds the view navigates once to `#/lab/{instance version}/result/{letter}`; elsewhere
-  `useEndedRun` (the generalised `useEndedBuild`) makes `RunLine` write "✓ Version {letter}:
-  result ready · Open". The fake pricing model holds `pricing_model` through `hold_at` like a
-  build step (`infrastructure/fakes/hold.py`).
+- Following a day run (S-2: L-2 queued, running, one slot running again, ended, failed and
+  cancelled). `LabShell` shows `PricingRunView` for a sealed version whose `state` is `queued`,
+  `running`, `failed`, `cancelled` or `result` (a `draft` keeps `PricingGoalsForm`; a `result`
+  version shows `DayView` on the day route and `PricingResultView` on the result route); `PricingRunView` reads the version and
+  the instance view and renders `DayRunView` in every state. The version carries `run_id` (its
+  latest pricing run; null for a draft), `day_run_id` (its day run, `day_run_of`: a slot run again
+  never replaces it; the failed or cancelled card reads it, so a slot re-run that failed or was
+  cancelled leaves the day's strip, failed lines and re-run buttons) and the state counts `slots_ended`, `slots_priced` and
+  `slots_total`; the view follows that run with `useRun` and the version's slots
+  (`GET /pricing-versions/{id}/slots`, `usePricingSlots`, each slot with its state, its failure
+  and its `mean_bike_price` at the current derivation version) every 2 s while the run is queued
+  or running, so a reload keeps every state. The heading, the progress line, the slot strip
+  (`SlotStrip`: one cell per slot, 13 on one line at 1024 px, sideways scroll above 25 with the
+  running slot kept in view, its pulse off under `prefers-reduced-motion`), the panel of the
+  running slot's four steps, the failed slots' messages, the ended day's "Run {time} again" and
+  "Run this slot again" (`POST /pricing-versions/{id}/slots/{HHMM}/runs`, offered on a version
+  whose `origin` is `day`) and the cards of a failed or cancelled day are written by
+  `domain/day-run-text.ts`. With two or more slots not priced, the ended day and the failed or
+  cancelled card (with its strip) add "Run the {n} failed slots again" ("Run the {n} slots not
+  priced again" when one did not run; `runSlotsAgainLabel`), which posts
+  `PricingGateway.runUnpricedSlots` (`POST /pricing-versions/{id}/unpriced-slots/runs`, one run of
+  scope `slots`; `usePricingActions().runUnpriced`); while that run is queued or running the view
+  heads it "Running {times} again · now {time} · about … left" with the strip's cells waiting and
+  running (the worker prices one slot at a time). Above the run, in every state, `RunParameters`
+  shows the version's day, goals and each slot's level as entered, as text in an open
+  `<details>` "Run parameters" (`domain/run-parameters-text.ts`), nothing editable. The time left
+  reads the instance version's `last_slot_duration_s`
+  (the sum of the four step durations of the most recent slot on the same city instance and hubs
+  artefact with no step kept, `last_slot_duration` of `domain/day_runs.py`). "Duplicate" posts
+  `based_on`; the cancelled card's "Run again" posts the run again only when
+  `offersRunAgain(run, version)` holds (cancelled while queued and never claimed, `origin` `day`).
+  The end of a run never navigates: S-2 stays on its ended state, and "Open the results for full
+  day" opens Results for full day, `#/lab/{instance version}/day/{letter}`; elsewhere
+  `useEndedRun` makes `RunLine` write "✓ Version {letter}: day ready · {n} of {N} slots · Open",
+  whose "Open" opens the same day route (a simulation run keeps "result ready"). While a day runs the run line reads
+  "● Version {letter} · slot {k} of {N} · {time} · {elapsed}". The menu's pricing rows carry the
+  day line as their accessible description and the states with their counts. The fake pricing
+  model holds `pricing_model` through `hold_at` like a build step (`infrastructure/fakes/hold.py`).
+- Results for full day (S-3). `GET /pricing-versions/{id}/day` is read through
+  `PricingGateway.day` (`null` on the API's 404 and on its 409 `no_result`; `HttpPricingGateway`
+  maps the generated `DayResource` to the domain type `domain/day.ts`) by `usePricingDay`, which
+  reads it again every 2 s while a slot is `waiting_again` or `running_again`. On
+  `#/lab/{instance version}/day/{letter}` (`?period=` kept), `LabShell` shows `DayView` for a
+  `result` version (no map pane; the crumb is `dayBreadcrumb`), `PricingGoalsForm` for a draft and
+  `PricingRunView` for any other state, as the L-2 route does. The menu row of a version with a
+  result opens the day route; under the open version with a result `InstanceMenu` adds three
+  children, "Pricing goals and run" (its L-2 route, which the row does not open), "Results for
+  full day" (the day route) and "Results per time slot" (the result route at the first priced
+  slot), and `aria-current="page"` marks the child whose view is open (the row of a version
+  without a result at any of its links). On the day and result routes the crumb's version name
+  is a link to the L-2 route (`linkedBreadcrumb` of `domain/day-view-text.ts`), and `DayView`'s
+  foot ends with "Pricing goals and run": a version with a result always leads back to its L-2. Every sentence and tile line of S-3 (scope, note box, insight
+  sentence, "What is priced", the five tiles with their signs and inks, "not computed yet") is a
+  pure function of `domain/day-view-text.ts`; the geometry and words of the lead chart and of the
+  modal split per slot (column kinds and gaps, step line, last-slot dot, band, the selected slot,
+  the slot detail line, the caption, the per-slot mode shares the demonstrator derives from a
+  slot's stored travellers, the Tables) are pure functions of `domain/day-chart.ts`. The tiles read
+  the day figures (`day_figures`), never a plain mean of slot means. Selecting a column replaces
+  the history entry with `?period={HHMM}`; a double-click opens that slot's result route. Both
+  charts keep 13 slots on one line at 1024 px (with Aa too) and scroll 25 sideways there with the
+  selected column kept in view; transitions stop under `prefers-reduced-motion`.
+  Below the modal split per slot, `DayView` shows level 2 — "Modal split over the day" (L-3's
+  `StackedBar`s on one scale, from `day_figures.modal_split_*.travellers`) and "The day against the
+  flat price" (profit, ridership, mean bike price paid, each model, flat and the signed change of
+  `day_figures`) side by side, then "Stations empty or full, per slot" (paired bars per slot and
+  its Table, never a day total) — then "Compute time, every run" from the day's `compute_time`
+  (`DayComputeTime` of `domain/day.ts`: one row per (slot, run), "reused", "failed", the totals and
+  the note on the city instance build). With the Advanced view on it adds the slot-by-slot table,
+  the reliability table (solver status in `solverStatusText` words) and the link "Mean bike price
+  per hub pair and slot ({p} hub pairs × {s} slots) →", which opens and closes
+  `HubPairSlotTable` under it: a table, no chart, styled by `HubPairTable.module.css` and sorted by
+  the generic `sortRows`/`nextSort` of `domain/hub-pair-table.ts`, its rows and cells pure
+  functions of `domain/hub-pair-slot-table.ts`. `PricingGateway.hubPairSlotPrices` reads `GET
+  …/hub-pair-slot-prices` (`null` on 404 and 409 `no_result`) through `useHubPairSlotPrices`,
+  enabled when the link first renders and never read again (no refetch, no retry; invalidated
+  only when a followed run changes state): {p} is its pair count, "—" while it is read or when the
+  read fails, and the panel shows that same answer, or its loading or error line, on every open.
+  These tables keep 13 slots at 1024 px, their cells wrapping between words, and scroll sideways
+  inside their box above that (25 slots, or 13 with Aa). The card's foot has two actions, "Open
+  {slot} · results per time slot", which opens the selected slot's result route, and "Compare
+  versions →", which opens Compare with this version picked at the selected slot (L-4's off state
+  with fewer than two finished versions). Every string of
+  these parts is a pure function of `domain/day-view-text.ts`.
 - Reading the result (L-3). `GET /pricing-versions/{id}/result` is read through
   `PricingGateway.result` (`null` on the API's 404 `no_result`; `HttpPricingGateway` maps the
   generated `PricingResultResponse` to the domain type `domain/pricing-result.ts`, which holds only
   what L-3 shows) by `usePricingResult` (keeps the previous result as placeholder data;
   invalidated with the pricing version). On `#/lab/{instance version}/result/{letter}`, `LabShell`
-  shows `PricingResultView` for a `result` version, `PricingGoalsForm` for a draft and
-  `PricingRunView` for a queued, running, failed or cancelled one. Every wording, the insight
+  shows `PricingResultView` for a `result` version (the crumb is `resultBreadcrumb`, "… › Results
+  per time slot"), `PricingGoalsForm` for a draft and `PricingRunView` for a queued, running,
+  failed or cancelled one. The view reads the link's `?period=` and names only the slot the API
+  answered (S-4): the title "Results per time slot · Version {letter} at {HH:MM}", the scope with
+  the slot's next slot, level and travellers per hub pair (`scopeSlotOf`, `scopeLine`; the last
+  slot reads "departures at {HH:MM} only", a migrated version the § 10.1 label), the station line,
+  the map legend; one info line each for the last slot, for `slotDefaulted` (the link names no
+  slot) and for `slotNotPriced` (the slot named is not priced); the link is never rewritten. Every
+  wording, the insight
   rounding (`carShareChangePoints`, also for Home's tile), the caption, the tile arithmetic (the
   change is the difference of the shown figures, so figure − change = flat holds on screen) and the
   tile lines are pure functions of `domain/result-text.ts`; the three modes, their order, colours
@@ -789,12 +1118,39 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   `PricingGateway.simulate` (a simulation run, no solve); while that run is queued or running the
   box shows its line from `useActiveRuns`, the menu row `● simulating` (`pricingMenuState`), and
   the end is seen by `usePricingList`, which reads the result again. L-3's action bar holds
-  "Compare versions →" (primary), "Duplicate", "Use on the home page" (`PricingGateway.setShowcase`
+  "← Results for full day" (the day route at the slot shown), "Compare versions →" (primary; it
+  and "Open in the traveller view" carry `?period=` of the slot shown), "Duplicate", "Use on the home page" (`PricingGateway.setShowcase`
   through `useSetShowcase`, shown while the version is not the showcase) and `PricingVersionDelete`, which wraps `DeleteConfirm` (its
   `blockedNote` shows the showcase note without a confirmation; its `refusalNote` maps `run_active` and
   `is_showcase`) over `PricingGateway.remove`; `VersionDelete` and the menu row do the same with
   `useShowcaseHold` for the instance version and the instance; the failed and cancelled cards of
   `PricingRunView` carry the same "Delete…".
+- The slot selector (S-4, UX-SPEC § Route, Top bar). On the day, result and compare routes of a
+  built instance version `LabShell` puts `SlotSelector` in the top bar after the crumb: "{date} · ‹
+  {HH:MM} ▾ ›", a group named "Time slot" whose ‹ and › ("Previous slot", "Next slot") step over
+  the priced slots and are off at the ends, and whose ▾ opens a listbox of every slot in time
+  order (a slot not priced struck through, written "not priced" and disabled; the last slot "·
+  departures at {HH:MM} only" unless the version is migrated; the selected slot scrolled into
+  view). Its options, steps and date part are pure functions of `domain/slot-selector.ts`, read
+  from each version's `GET …/slots` (`priced`) and `GET …/{id}` (grid, `is_last`, date, origin);
+  on Compare it lists the union of the compared versions' times (`usePricingSlotsOf`), a time
+  choosable when one of them prices it, and its date part joins the letters ("C and D"). The slot
+  it shows is the view's: the result's `slot` (the same `usePricingResult` query), the S-3 chart's
+  `selectedSlot`, or the comparison's `slot`. Choosing writes the route's `period` through
+  `navigate`, so reload and back keep it; L-1, L-2, the traveller view and Home have none.
+- Comparing versions at a slot (S-5). The pills name each version's date ("✓ C · Tue 11 Mar
+  2025"), a note names the dates when they differ, and the scope line keeps the date only when the
+  versions share one. `CompareDayLines` draws, above the insight title, one step line per version
+  on clock time from its `dayLine` (a slot not priced, not summarised or over no ride is a break,
+  never a zero; last slots as dots; each line labelled "{letter} · {date}"), the flat prices
+  dashed and the selector's slot as a green line, with its Table view; above 25 slot times it
+  scrolls sideways with that line in view. The table, the bars and the insight title ("At
+  {slot}, …") read only the versions priced at the slot (`pricedVersions`); with fewer than two
+  there is no title, no differences and no `CompareMap`. A version without a column gets a panel
+  under the table, in letter order: "No slot at {time} in Version {x}: …" with "Compare at" its
+  nearest slots (`?period=` through the route), or "{time} is not priced in Version {x}.". A link
+  without `?period=` says which slot it shows (`slotDefaulted`). Results for full day (S-3) ends
+  with "Compare versions →" after its open-slot action, at the selected slot.
 - Comparing versions (L-4). The route `#/lab/{instance version}/compare/{letters}` is a view,
   `CompareView`, built from one `GET /comparisons` answer: `PricingGateway.compare` (the HTTP
   adapter maps the generated `ComparisonResponse` to `domain/comparison.ts`; the fake builds the
@@ -826,24 +1182,37 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   `domain/traveller.ts`, in the menu's order). The menu item opens the current link's version when
   it is finished, else the first finished one; a link to a version that exists but is not finished
   is replaced by the first finished version's route, an unknown one reads "Nothing at this link".
-  `TripGateway` (port; `HttpTripGateway` reads `/place-names` and `/trip-quotes` on the generated
-  types; `fake-trip-gateway.ts` for tests) feeds `usePlaceNames` (250 ms debounce, from two
-  characters) and `useTripQuote` (the quote of the points set, the previous answer kept while the
-  next is read). The view keeps its two points; a version switch pushes the route and quotes the
-  same points again, and `nextPrevious` keeps the old quote for a struck-through `<del>` price
-  only for another version of the same instance version. The map's click comes through the map
+  `TripGateway` (port; `HttpTripGateway` reads `/place-names`, `/trip-quotes` and
+  `/trip-quotes/day` on the generated types; `fake-trip-gateway.ts` for tests) feeds
+  `usePlaceNames` (250 ms debounce, from two characters), `useTripDayQuote` (the trip's day row,
+  keyed by the version and the points only) and `useTripQuote` (the quote of the points at the
+  chosen slot, the previous answer kept while the next is read; nothing is asked before a slot is
+  chosen). The view keeps its two points; a version switch pushes the route, keeping the chosen
+  slot when the new version has it, and quotes the same points again, and `nextPrevious` keeps the
+  old quote for a struck-through `<del>` price for another version of the same instance version
+  ("3.00 CHF") or another slot of the same version ("06:00: 2.70", `struckPrice`). The map's click comes through the map
   context (`MapHandle.onClick`, `useMapClick`) and `l5-layers.ts` declares the study circle, the
   hubs' outlines and the bike stations; L-5 has its own map share (`TRAVELLER_VIEW`, 44 %).
-  `PricingVersion.periods` (the keys the version priced) gives the time slots. L-3's action bar
-  holds "Open in the traveller view" after "Compare versions →". A priced quote shows, under the
+  Row 3, "Leave at" (S-6), lists one button per slot of the version (`leaveAtRows` of
+  `domain/traveller.ts`): a slot `GET …/slots` reads as not priced is written "not priced in this
+  version" and disabled; with the day row of a hub pair each row carries its price, a bar on one
+  scale for the day and "Cheapest", or "no bike option at this time". `?period=HHMM` selects the
+  row of a priced slot, and choosing a row writes it; without it no row is selected. The top bar
+  reads "Traveller view › Version {letter} · {date}" (`travellerCrumb`), the version list offers
+  day and migrated versions with their date, and a migrated version (`one_period`) reads its slot
+  as "arriving by" in row 3, the heading and the notes (`travellerNotes(slot, origin)`). L-3's
+  action bar holds "Open in the traveller view" after "Compare versions →", and S-3's foot after
+  its own "Compare versions →", both at the slot shown. A priced quote shows, under the
   scope line, a heading naming both hubs and one card per mode (car, PT + shared bike, PT; an
   `OptionCard` each) of the `most_taken` option: price, duration line, an `aria-hidden` leg
   strip, the make-up and, on the bike card, the tag "SET BY THE PRICING MODEL" and the button
   that lists the other offered bike options. The three notes follow the cards. All of it is
   formatted by `domain/trip-options.ts` from the quote's own fields (no number is computed in the
-  view), which also words the no-price messages (same hub, outside the zone, under the minimum
-  distance, removed by the check, no route; the missing bike or car option shows its message in
-  its card's place). The view reads stored data only and shows no component banner. The head of
+  view), which also words the no-price messages of the points (same hub, outside the zone, under
+  the minimum distance, read from the day row); a chosen slot whose quote is `no_bike_option`,
+  `no_route` or `removed_by_quality_check` shows its heading, scope and notes with
+  `noBikeOption(letter, slot)` in the bike card's place, and the route options are asked for
+  `priced` and `no_bike_option` only. The view reads stored data only and shows no component banner. The head of
   each card is a toggle button (`aria-pressed`): the PT + bike card is pressed when a quote shows
   (`defaultCard` of `domain/trip-route.ts`; the PT card without a bike option), and the pressed
   card lists its legs, one line each (`legLine`). The pressed option's route comes from

@@ -14,6 +14,7 @@ from pricing_demo.application.use_cases.create_pricing_version import CreatePric
 from pricing_demo.application.use_cases.delete_city_instance import DeleteCityInstance
 from pricing_demo.application.use_cases.delete_instance_version import DeleteInstanceVersion
 from pricing_demo.application.use_cases.delete_pricing_version import DeletePricingVersion
+from pricing_demo.application.use_cases.get_day import GetDay
 from pricing_demo.application.use_cases.get_instance_version import GetInstanceVersion
 from pricing_demo.application.use_cases.get_pricing_result import GetPricingResult
 from pricing_demo.application.use_cases.get_pricing_version import GetPricingVersion
@@ -24,19 +25,24 @@ from pricing_demo.application.use_cases.get_system_status import GetSystemStatus
 from pricing_demo.application.use_cases.list_city_datasets import ListCityDatasets
 from pricing_demo.application.use_cases.list_city_instances import ListCityInstances
 from pricing_demo.application.use_cases.list_hub_pair_results import ListHubPairResults
+from pricing_demo.application.use_cases.list_hub_pair_slot_prices import ListHubPairSlotPrices
 from pricing_demo.application.use_cases.list_hub_pairs import ListHubPairs
 from pricing_demo.application.use_cases.list_hub_results import ListHubResults
 from pricing_demo.application.use_cases.list_hubs import ListHubs
+from pricing_demo.application.use_cases.list_pricing_version_slots import ListPricingVersionSlots
 from pricing_demo.application.use_cases.list_pricing_versions import ListPricingVersions
 from pricing_demo.application.use_cases.list_route_failures import ListRouteFailures
 from pricing_demo.application.use_cases.list_route_pairs import ListRoutePairs
 from pricing_demo.application.use_cases.list_runs import ListRuns
+from pricing_demo.application.use_cases.list_service_dates import ListServiceDates
 from pricing_demo.application.use_cases.list_stations import ListStations
 from pricing_demo.application.use_cases.mark_showcase import MarkShowcase
 from pricing_demo.application.use_cases.report_components import ReportComponents
 from pricing_demo.application.use_cases.update_instance_version import UpdateInstanceVersion
 from pricing_demo.application.use_cases.update_pricing_version import UpdatePricingVersion
 from pricing_demo.domain.city_datasets import GENEVA_SLUG, dataset_id_for
+from pricing_demo.domain.pricing_versions import Origin, PricingVersionNotFound
+from pricing_demo.domain.slots import ensure_one_period_shape
 from pricing_demo.domain.system_status import (
     PROBED_COMPONENTS,
     ComponentName,
@@ -44,6 +50,7 @@ from pricing_demo.domain.system_status import (
     ComponentStatus,
 )
 from pricing_demo.infrastructure.fakes.city_datasets import InMemoryCityDatasets, fake_city_dataset
+from pricing_demo.infrastructure.fakes.city_instances import InMemoryCityInstances
 from pricing_demo.infrastructure.fakes.clock import FixedClock
 from pricing_demo.infrastructure.fakes.component_probe import FakeProbe, fixed_probe
 from pricing_demo.infrastructure.fakes.component_reports import InMemoryComponentReports
@@ -52,7 +59,10 @@ from pricing_demo.infrastructure.fakes.package_fingerprints import (
     FAKE_FINGERPRINT,
     InMemoryPackageFingerprints,
 )
+from pricing_demo.infrastructure.fakes.pair_constants import InMemoryPairConstants
+from pricing_demo.infrastructure.fakes.pricing_versions import FakePricingVersions
 from pricing_demo.infrastructure.fakes.route_failures import InMemoryRouteFailures
+from pricing_demo.infrastructure.fakes.run_repository import InMemoryRunRepository
 from pricing_demo.interface.http.app import create_app
 from pricing_demo.interface.http.routers.city_datasets import build_city_datasets_router
 from pricing_demo.interface.http.routers.city_instances import build_city_instances_router
@@ -77,14 +87,38 @@ AppFactory = Callable[[GetSystemStatus], TestClient]
 
 
 class MemorySeam:
-    """The test-control seam on in-memory settings, with the rules of the real one."""
+    """The test-control seam on in-memory settings and stores, with the rules of the real one."""
 
     def __init__(
-        self, settings: InMemoryFakeSettings, datasets: InMemoryCityDatasets, clock: FixedClock
+        self,
+        settings: InMemoryFakeSettings,
+        datasets: InMemoryCityDatasets,
+        clock: FixedClock,
+        pricing: FakePricingVersions | None = None,
+        instances: InMemoryCityInstances | None = None,
     ) -> None:
         self.settings = settings
         self.datasets = datasets
         self.clock = clock
+        self.pricing = pricing or FakePricingVersions(InMemoryRunRepository())
+        self.instances = instances or InMemoryCityInstances()
+
+    def set_pricing_version_origin(self, version_id: str, origin: Origin) -> None:
+        version = self.pricing.get(version_id)
+        instance_version = (
+            None if version is None else self.instances.get_version(version.instance_version_id)
+        )
+        instance = (
+            None
+            if instance_version is None
+            else self.instances.get_instance(instance_version.instance_id)
+        )
+        dataset = None if instance is None else self.datasets.get(instance.dataset_id)
+        if version is None or dataset is None:
+            raise PricingVersionNotFound(version_id)
+        times = [item.time for item in self.pricing.slots_of(version_id)]
+        ensure_one_period_shape(version, times, dataset.routing_moment)
+        self.pricing.set_origin(version_id, origin)
 
     def set_component(self, name: ComponentName, state: ComponentState, reason: str | None) -> None:
         if name not in PROBED_COMPONENTS:
@@ -106,6 +140,12 @@ class MemorySeam:
 
     def release_run(self, run_id: str) -> None:
         self.settings.release_run(run_id)
+
+    def trip_planner_queries(self) -> list[Mapping[str, object]]:
+        return self.settings.trip_planner_queries()
+
+    def set_trip_planner_graph(self, settings: Mapping[str, str]) -> None:
+        self.settings.set_trip_planner_graph(settings)
 
     def reset(self) -> None:
         self.settings.write_defaults()
@@ -233,6 +273,10 @@ class CityInstancesApp:
             self.fingerprints.record(FAKE_FINGERPRINT, SERVER_TIME)
         planning = self.rig.planning
         built = self.rig.built
+        self.pair_constants = InMemoryPairConstants()
+        self.dates = ListServiceDates(
+            self.instances, self.datasets, self.rig.sources, self.rig.status
+        )
         lookup = ResultLookup(self.rig.pricing, self.rig.solves, self.rig.simulations)
         self.client = TestClient(
             create_app(
@@ -255,12 +299,23 @@ class CityInstancesApp:
                             planning,
                             built,
                             self.fingerprints,
+                            self.pair_constants,
                         ),
                         GetInstanceVersion(
-                            self.instances, self.datasets, planning, built, self.fingerprints
+                            self.instances,
+                            self.datasets,
+                            planning,
+                            built,
+                            self.fingerprints,
+                            self.pair_constants,
                         ),
                         UpdateInstanceVersion(
-                            self.instances, self.datasets, planning, built, self.fingerprints
+                            self.instances,
+                            self.datasets,
+                            planning,
+                            built,
+                            self.fingerprints,
+                            self.pair_constants,
                         ),
                         DeleteInstanceVersion(self.rig.builds, self.rig.showcase),
                         DeleteCityInstance(self.rig.builds, self.rig.showcase),
@@ -270,14 +325,23 @@ class CityInstancesApp:
                         ListHubs(self.instances, self.rig.artifacts, self.rig.read_model),
                         ListHubPairs(self.instances, self.rig.artifacts, self.rig.read_model),
                         ListRoutePairs(self.instances, self.rig.artifacts, self.rig.read_model),
+                        self.dates,
                     ),
                     build_pricing_versions_router(
                         CreatePricingVersion(
-                            self.instances, self.rig.builds, self.rig.pricing, self.clock
+                            self.instances,
+                            self.rig.builds,
+                            self.rig.pricing,
+                            self.clock,
+                            self.datasets,
+                            self.pair_constants,
+                            self.dates,
                         ),
-                        ListPricingVersions(self.instances, self.rig.pricing),
-                        GetPricingVersion(self.instances, self.rig.pricing),
-                        UpdatePricingVersion(self.instances, self.rig.pricing),
+                        ListPricingVersions(self.instances, self.rig.pricing, self.pair_constants),
+                        GetPricingVersion(self.instances, self.rig.pricing, self.pair_constants),
+                        UpdatePricingVersion(
+                            self.instances, self.rig.pricing, self.pair_constants, self.dates
+                        ),
                         DeletePricingVersion(self.rig.pricing),
                         self.rig.run_pricing,
                         GetRun(self.runs, self.clock),
@@ -291,11 +355,31 @@ class CityInstancesApp:
                             self.rig.artifacts,
                             self.fingerprints,
                             self.rig.status,
+                            self.rig.read_model,
                         ),
                         ListHubPairResults(
                             lookup, self.rig.solves, self.rig.artifacts, self.rig.read_model
                         ),
                         ListHubResults(lookup, self.rig.artifacts, self.rig.read_model),
+                        ListPricingVersionSlots(self.rig.pricing, self.rig.solves),
+                        self.rig.run_pricing_slot,
+                        self.rig.run_unpriced_slots,
+                        GetDay(
+                            self.rig.pricing,
+                            self.rig.status,
+                            self.rig.slot_summaries,
+                            self.runs,
+                            self.rig.solves,
+                            self.rig.builds,
+                        ),
+                        ListHubPairSlotPrices(
+                            self.rig.pricing,
+                            self.runs,
+                            self.rig.solves,
+                            self.rig.artifacts,
+                            self.rig.read_model,
+                            self.rig.pair_constants,
+                        ),
                     ),
                     build_showcase_router(
                         MarkShowcase(lookup, self.rig.showcase, self.clock),
@@ -332,15 +416,25 @@ class ResultsApp:
         )
         rig = self.results.rig
         clock = rig.clock
+        pair_constants = InMemoryPairConstants()
+        dates = ListServiceDates(rig.instances, rig.datasets, rig.sources, rig.status)
         self.client = TestClient(
             create_app(
                 api_version=API_VERSION,
                 routers=[
                     build_pricing_versions_router(
-                        CreatePricingVersion(rig.instances, rig.builds, rig.pricing, clock),
-                        ListPricingVersions(rig.instances, rig.pricing),
-                        GetPricingVersion(rig.instances, rig.pricing),
-                        UpdatePricingVersion(rig.instances, rig.pricing),
+                        CreatePricingVersion(
+                            rig.instances,
+                            rig.builds,
+                            rig.pricing,
+                            clock,
+                            rig.datasets,
+                            pair_constants,
+                            dates,
+                        ),
+                        ListPricingVersions(rig.instances, rig.pricing, pair_constants),
+                        GetPricingVersion(rig.instances, rig.pricing, pair_constants),
+                        UpdatePricingVersion(rig.instances, rig.pricing, pair_constants, dates),
                         DeletePricingVersion(rig.pricing),
                         rig.run_pricing,
                         GetRun(rig.runs, clock),
@@ -349,13 +443,23 @@ class ResultsApp:
                         self.results.result,
                         self.results.hub_pairs,
                         self.results.hubs,
+                        ListPricingVersionSlots(rig.pricing, rig.solves),
+                        rig.run_pricing_slot,
+                        rig.run_unpriced_slots,
+                        self.results.day,
+                        self.results.hub_pair_slot_prices,
                     ),
                     build_comparisons_router(self.results.compare),
                     build_showcase_router(self.results.mark, self.results.get_showcase),
-                    build_trip_quotes_router(self.results.quote),
+                    build_trip_quotes_router(self.results.quote, self.results.quote_day),
                     build_place_names_router(self.results.place_names),
                     build_route_options_router(self.results.route_options),
                 ],
+                test_control=build_test_control_router(
+                    MemorySeam(
+                        InMemoryFakeSettings(), rig.datasets, clock, rig.pricing, rig.instances
+                    )
+                ),
             ),
             raise_server_exceptions=False,
         )
