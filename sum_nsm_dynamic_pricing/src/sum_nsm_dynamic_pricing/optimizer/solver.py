@@ -20,21 +20,26 @@ def solve_bilevel_model__margarita_choice_params_pertrip_surge_curation_poff(
     dep_cost=0, cost_bike=0.6, parking_fee=2.8,
     P_bar=0.5, pt_price=2, theta=0.5,ridership_weight=2*4, sol_method=-1,
     verbose=True, verbose2=True,
-    p_off_map=None, disable_set=None, global_p_off=None
+    p_off_map=None, disable_set=None, global_p_off=None,
+    cut_dominated=False, pt_price_intermodal=None
 ):
-    
+
 
 
     """
     Builds and solves the model in your LaTeX using the JSON-like data from `parsed_data`.
     Adapt the code as needed to match exactly how you interpret each parameter.
     """
+    t_build_start = time.time()   # model build time: coefficient dicts, variables, constraints, objective
 
        # 1. Parse Data
     W                = parsed_data["OD_pairs"]           # list of (o,d)
     demands          = parsed_data["demands"]            # dict[(o,d)] -> Demand Q_{(o,d)}
     
     dep_cost = dep_cost
+    # PT fare on PT+Bike arcs (integrated-ticket scenario, instance_scenarios/); PT-only arcs keep pt_price.
+    # None = pt_price, the base case.
+    pt_price_a1 = pt_price if pt_price_intermodal is None else pt_price_intermodal
 
     # Arc collections
     arcs_pt_bike     = parsed_data["arcs_pt_bike"]       # dict["o_d"] -> [arc dicts]
@@ -83,12 +88,12 @@ def solve_bilevel_model__margarita_choice_params_pertrip_surge_curation_poff(
    # --- Heuristic-style competitiveness scan to precompute OD caps ---
 
 
-    # Coefficients retained from Rojas et al. (2022) – magnitudes only
+    # Coefficients retained from kowald et al. (2022) – magnitudes only
     ASC_PT   = -0.756          # PT alternative-specific constant (relative to BSS)
     ASC_BIKE = 0.0            # BSS ASC is the reference
     ASC_CAR  = -0.669
     
-    BETA_Cost_BIKE  = 0.689      # disutility per € bike price
+    BETA_Cost_BIKE  = 0.689      # disutility per chf bike price
     BETA_Time_BIKE  = 0.108      # disutility per min of bike riding
     BETA_TR_BIKE    = 0.199      # disutility per min of bike access/egress walk
     
@@ -257,16 +262,19 @@ def solve_bilevel_model__margarita_choice_params_pertrip_surge_curation_poff(
             else:
                 M[(o,d,arc_id)] = float(global_p_off if global_p_off is not None else 4.0)
             
-            w[(o, d, arc_id)] = model.addVar(lb=0.0, vtype=GRB.CONTINUOUS, name=f"w_{o}_{d}_{arc_id}")
-        # For arcs in A1 or A2 => we have nu, p, q, z
+            # [nu-linked version, commented out] w = nu*q for the switched McCormick planes
+            # w[(o, d, arc_id)] = model.addVar(lb=0.0, vtype=GRB.CONTINUOUS, name=f"w_{o}_{d}_{arc_id}")
+            # nu only for A1: PT-only arcs are free of the menu (always available)
+            nu[(o,d,arc_id)] = model.addVar(vtype=GRB.BINARY, name=f"nu_{o}_{d}_{arc_id}")
+        # For arcs in A1 or A2 => we have q
         for arc in A1_arcs + A2_arcs:
             arc_id = arc["arc_id"]
-            nu[(o,d,arc_id)] = model.addVar(vtype=GRB.BINARY, name=f"nu_{o}_{d}_{arc_id}")
-
             q_[(o,d,arc_id)] = model.addVar(lb=0.0, vtype=GRB.CONTINUOUS, name=f"q_{o}_{d}_{arc_id}")
             d_val[(o,d,arc_id)] = pt_price
             #pi[(o,d,arc_id)] = model.addVar(lb=0.0, vtype=GRB.CONTINUOUS, name=f"pi_{o}_{d}_{arc_id}")
             #ksi[(o,d,arc_id)]  = model.addVar(lb=0.0, vtype=GRB.CONTINUOUS, name=f"t_{o}_{d}_{arc_id}")  # = pi*nu
+        for arc in A1_arcs:
+            d_val[(o,d,arc["arc_id"])] = pt_price_a1      # PT fare of the PT+Bike arcs (cut, gamma and SD rows)
 
         # For arcs in B => only q_ (assuming no bike usage => no nu, p, z)
         for arc in B_arcs:
@@ -277,24 +285,65 @@ def solve_bilevel_model__margarita_choice_params_pertrip_surge_curation_poff(
     OFF_PRICE = 10.0  # or a per-arc value if you computed P_off[(o,d,a)]
 
     model.update()
+
+    # 0) Dominated-arc cut (cut_dominated=True), as a valid inequality for every PT+Bike arc a of every OD:
+    #        (V_a(P_bar) - c*) * nu_a <= 0,     c* = best car / PT-only disutility of the OD (data)
+    #    A positive coefficient means the arc is worse than c* even at the price lower bound, so it is never a
+    #    traveller's best option at any admissible price and no bilevel-feasible solution has flow on it; the
+    #    inequality then forces nu = 0 (hence q = w = z = 0) and Gurobi's presolve removes the arc. Otherwise
+    #    the inequality is redundant. It removes only McCormick points: with z = p*q these arcs carry no flow.
+    n_dominated = 0     # arcs whose cut coefficient is positive (reported only; the exclusion is the constraint)
+    if cut_dominated:
+        for (o, d) in W:
+            od_key = f"{o}_{d}"
+            opt_out = [asc_car[(o,d,b["arc_id"])]
+                       + beta_cost_car[(o,d,b["arc_id"])] * (total_cost_car[(o,d,b["arc_id"])] - dep_cost)
+                       + beta_cost_park[(o,d,b["arc_id"])] * parking_fee
+                       + beta_car_time[(o,d,b["arc_id"])] * travel_time[(o,d,b["arc_id"])]
+                       for b in car_paths.get(od_key, [])]
+            opt_out += [asc_pt[(o,d,b["arc_id"])]
+                        + beta_cost_pt[(o,d,b["arc_id"])] * d_val[(o,d,b["arc_id"])]
+                        + beta_pttime[(o,d,b["arc_id"])] * pt_time[(o,d,b["arc_id"])]
+                        + beta_transfer_time_pt[(o,d,b["arc_id"])] * transfers[(o,d,b["arc_id"])]
+                        for b in arcs_pt_only.get(od_key, [])]
+            if not opt_out:
+                continue
+            best_opt_out = min(opt_out)
+            for arc in arcs_pt_bike.get(od_key, []):
+                a = arc["arc_id"]
+                V_at_Pbar = (asc_bike[(o,d,a)] + asc_pt[(o,d,a)]
+                             + beta_cost_pt[(o,d,a)] * d_val[(o,d,a)]
+                             + beta_cost_bike[(o,d,a)] * k_bike_legs[(o,d,a)] * Pbar[(o,d,a)]
+                             + beta_pttime[(o,d,a)] * pt_time[(o,d,a)]
+                             + beta_biketime[(o,d,a)] * bike_time.get((o,d,a), 0.0)
+                             + beta_transfer_time_bike[(o,d,a)] * transfers[(o,d,a)])
+                cut_coeff = V_at_Pbar - best_opt_out
+                #model.addConstr(cut_coeff * nu[(o,d,a)] <= 0, name=f"DominatedCut_{o}_{d}_{a}")
+                model.addConstr(cut_coeff * q_[(o,d,a)] <= 0, name=f"DominatedCut_{o}_{d}_{a}")
+
+                n_dominated += cut_coeff > 0
+                # previous version: the exclusion done in the code by fixing the bound
+                # if V_at_Pbar > best_opt_out + 1e-9:
+                #     nu[(o,d,a)].UB = 0.0
+                #     n_dominated += 1
+        print(f"Dominated-arc cut: {n_dominated} of {len(nu)} PT+Bike arcs have a positive coefficient "
+              f"(the cut forces their nu to 0)")
+
     # Constraints
-    
-    # 1) sum_{a in A^(o,d)} nu_a^(o,d) <= L + surge_slack(o,d)
-    #  sum_{a in A2^(o,d)} nu_a^(o,d) <= L
-    # or sum_{a in A^(o,d)} nu_a^(o,d) <= L
-    # --- OD caps mirroring the heuristic logic ---
-    
+
+    # 1) sum_{a in A1^(o,d)} nu_a^(o,d) <= L
+    # The menu only comprises PT+Bike arcs; PT-only arcs do not take a slot.
+    # (No lower bound sum nu >= 1: a displayed arc can always be priced at its off-price and carry nothing,
+    #  so forcing one into the menu never changes the solution.)
+
     for (o, d) in W:
         od_key  = f"{o}_{d}"
         A1_arcs = arcs_pt_bike.get(od_key, [])
-        A2_arcs = arcs_pt_only.get(od_key, [])
-        
-        lhs = gp.quicksum(nu[(o, d, arc["arc_id"])] for arc in A1_arcs + A2_arcs)
-        model.addConstr(lhs <= max_displayed_alternatives, name=f"MaxDisp_{o}_{d}")
-        
-        if A1_arcs + A2_arcs:
-            model.addConstr(lhs >= 1, name=f"MaxDisp_{o}_{d}_base")
-        
+
+        if A1_arcs:
+            lhs = gp.quicksum(nu[(o, d, arc["arc_id"])] for arc in A1_arcs)
+            model.addConstr(lhs <= max_displayed_alternatives, name=f"MaxDisp_{o}_{d}")
+
         '''
         # (i) PT-only cannot use the surge share: A2 ≤ L_base
         if A2_arcs:
@@ -313,33 +362,44 @@ def solve_bilevel_model__margarita_choice_params_pertrip_surge_curation_poff(
         '''
         
     
-    # 2) p_a^(o,d) >= Pbar * nu_a^(o,d) for a in A1
-    # p_a^(o,d) <= M * nu_a^(o,d)    for a in A1
-    # -----------------------------------
-    # 1) On/off price bounds (linear in ν)
-    # -----------------------------------
+    # 2) Price bounds without nu: Pbar <= p_a <= M_a for every PT+Bike arc, displayed or not.
+    #    nu acts only through q <= Q*nu (3) and the cut. A hidden arc's price appears only in its own gamma row
+    #    (q = 0 gives z = 0 in the McCormick planes), and a lower price only tightens gamma, so dropping the
+    #    off-price switch leaves the optimal value unchanged for any tol >= 0.
     for (o,d) in W:
         od_key = f"{o}_{d}"
         for arc in arcs_pt_bike.get(od_key, []):
             a = arc["arc_id"]
-            # p >= Pbar*nu + OFF_PRICE*(1-nu)
-            model.addConstr(
-                p[(o,d,a)] >= Pbar[(o,d,a)]*nu[(o,d,a)] + M[(o,d,a)]*(1 - nu[(o,d,a)]),
-                name=f"p_onoff_lb_{o}_{d}_{a}"
-            )
-            # p <= M*nu + OFF_PRICE*(1-nu)
-            model.addConstr(
-                p[(o,d,a)] <= M[(o,d,a)],
-                name=f"p_onoff_ub_{o}_{d}_{a}"
-            )
+            model.addConstr(p[(o,d,a)] >= Pbar[(o,d,a)], name=f"p_lb_{o}_{d}_{a}")
+            model.addConstr(p[(o,d,a)] <= M[(o,d,a)], name=f"p_ub_{o}_{d}_{a}")
 
-    # 3) q_a^(o,d) <= Q_{(o,d)} * nu_a^(o,d), for a in A^(o,d)
+    # [nu-linked version, commented out] on/off price bounds: a hidden arc is parked at its off-price M
+    # # 2) p_a^(o,d) >= Pbar * nu_a^(o,d) for a in A1
+    # # p_a^(o,d) <= M * nu_a^(o,d)    for a in A1
+    # # -----------------------------------
+    # # 1) On/off price bounds (linear in ν)
+    # # -----------------------------------
+    # for (o,d) in W:
+    #     od_key = f"{o}_{d}"
+    #     for arc in arcs_pt_bike.get(od_key, []):
+    #         a = arc["arc_id"]
+    #         # p >= Pbar*nu + OFF_PRICE*(1-nu)
+    #         model.addConstr(
+    #             p[(o,d,a)] >= Pbar[(o,d,a)]*nu[(o,d,a)] + M[(o,d,a)]*(1 - nu[(o,d,a)]),
+    #             name=f"p_onoff_lb_{o}_{d}_{a}"
+    #         )
+    #         # p <= M*nu + OFF_PRICE*(1-nu)
+    #         model.addConstr(
+    #             p[(o,d,a)] <= M[(o,d,a)],
+    #             name=f"p_onoff_ub_{o}_{d}_{a}"
+    #         )
+
+    # 3) q_a^(o,d) <= Q_{(o,d)} * nu_a^(o,d), for a in A1^(o,d) (PT-only flows are not tied to the menu)
     for (o,d) in W:
         od_key = f"{o}_{d}"
         A1_arcs = arcs_pt_bike.get(od_key, [])
-        A2_arcs = arcs_pt_only.get(od_key, [])
-        
-        for arc in A1_arcs + A2_arcs:
+
+        for arc in A1_arcs:
             arc_id = arc["arc_id"]
             model.addConstr(
                 q_[(o,d,arc_id)] <= demands[(o,d)] * nu[(o,d,arc_id)],
@@ -396,7 +456,7 @@ def solve_bilevel_model__margarita_choice_params_pertrip_surge_curation_poff(
                 + beta_transfer_time_bike[(o,d,a)] * transfers[(o,d,a)])
             
             model.addConstr(gamma_[(o,d)] <= rhs ,
-                            name=f"gammaA_{o}_{d}_{a}")
+                            name=f"gammaA_ptbike_{o}_{d}_{a}")
 
         # ---------- PT‑only arcs -------------------------------------------------
         for arc in arcs_pt_only.get(od_key, []):
@@ -411,7 +471,7 @@ def solve_bilevel_model__margarita_choice_params_pertrip_surge_curation_poff(
                 + beta_transfer_time_pt[(o,d,a)] * transfers[(o,d,a)]
             )
             model.addConstr(gamma_[(o,d)] <= rhs, 
-                            name=f"gammaA_{o}_{d}_{a}")
+                            name=f"gammaA__ptonly_{o}_{d}_{a}")
         
         for arc in car_paths.get(od_key, []):
             a = arc["arc_id"]
@@ -428,13 +488,15 @@ def solve_bilevel_model__margarita_choice_params_pertrip_surge_curation_poff(
             model.addConstr(gamma_[(o,d)] <= rhs_expr,
                             name=f"gammaB_{o}_{d}_{a}_car")
 
-    # 8) Strong Duality constraint 
-    lhs_expr = gp.LinExpr()
-
-    # The RIGHT-hand side: sum_{(o,d)} Q_{(o,d)} * gamma_(o,d)
-    rhs_expr = gp.quicksum(demands[(o,d)] * gamma_[(o,d)] for (o,d) in W)
-
+    # 8) Strong Duality constraint, one per OD pair
+    #    (the lower level separates by OD, so the aggregated equality implies each of these;
+    #     writing them separately stops the relaxed z = p*q from trading slack across ODs)
     for (o,d) in W:
+
+        lhs_expr = gp.LinExpr()
+
+        # The RIGHT-hand side: Q_{(o,d)} * gamma_(o,d)
+        rhs_expr = demands[(o,d)] * gamma_[(o,d)]
 
         # beta values for OD pair
         # Arc sets
@@ -491,67 +553,83 @@ def solve_bilevel_model__margarita_choice_params_pertrip_surge_curation_poff(
             lhs_expr.add(q_var, beta_car_time[(o,d,a)] * Ttb_val)
             lhs_expr.add(q_var,asc_val)
 
+        # Add the equality constraint for this OD
+        model.addConstr(lhs_expr == rhs_expr, name=f"StrongDuality_{o}_{d}")
     
-    # Add the equality constraint
-    model.addConstr(lhs_expr == rhs_expr, name=f"StrongDuality")
-    
-    # -----------------------------------------------------
-    # 2) Linearization of w = nu * q  (Big-M with M = Q_od)
-    # -----------------------------------------------------
+    # 9) McCormick planes for z = p * q on [Pbar, M_a] x [0, Q_od], without nu
+    #    (a hidden arc has q = 0 by (3), and these planes then give z = 0)
     for (o,d) in W:
         Qod = demands[(o,d)]
         od_key = f"{o}_{d}"
         for arc in arcs_pt_bike.get(od_key, []):
             a = arc["arc_id"]
-            # 0 <= w <= q
-            model.addConstr(w[(o,d,a)] <= q_[(o,d,a)], name=f"w_le_q_{o}_{d}_{a}")
-            # w <= Q * nu
-            model.addConstr(w[(o,d,a)] <= Qod * nu[(o,d,a)], name=f"w_le_Qnu_{o}_{d}_{a}")
-            # w >= q - Q * (1 - nu)   <-- NOTE the MINUS here
-            model.addConstr(w[(o,d,a)] >= q_[(o,d,a)] - Qod * (1 - nu[(o,d,a)]),
-                            name=f"w_ge_q_minus_Q1mnu_{o}_{d}_{a}")
-            # (w >= 0 by variable LB)
-    
-    # 9) z_{a}^{(o,d)} constraints for a in A1^(o,d)
-    #    z_a >= Pbar*q_a
-    #    z_a >= M*q_a + p_a*Q_od - M*Q_od*nu_a
-    #    z_a <= M*q_a
-    #    z_a <= p_a*Q_od + Pbar*q_a - Pbar*Q_od*nu_a
-    # -------------------------------------------------------
-    # 3) Switched McCormick planes for z = p * q (via w, ν)
-    # -------------------------------------------------------
-    for (o,d) in W:
-        Qod = demands[(o,d)]
-        od_key = f"{o}_{d}"
-        for arc in arcs_pt_bike.get(od_key, []):
-            a = arc["arc_id"]
+            model.addConstr(z_[(o,d,a)] >= Pbar[(o,d,a)] * q_[(o,d,a)],
+                            name=f"z_min_1_{o}_{d}_{a}")
+            model.addConstr(z_[(o,d,a)] >= M[(o,d,a)] * q_[(o,d,a)] + Qod * p[(o,d,a)] - M[(o,d,a)] * Qod,
+                            name=f"z_min_2_{o}_{d}_{a}")
+            model.addConstr(z_[(o,d,a)] <= M[(o,d,a)] * q_[(o,d,a)],
+                            name=f"z_max_1_{o}_{d}_{a}")
+            model.addConstr(z_[(o,d,a)] <= Qod * p[(o,d,a)] + Pbar[(o,d,a)] * q_[(o,d,a)] - Pbar[(o,d,a)] * Qod,
+                            name=f"z_max_2_{o}_{d}_{a}")
 
-            # pL(ν) q  = Pbar*w + M*(q - w)
-            model.addConstr(
-                z_[(o,d,a)] >= Pbar[(o,d,a)]*w[(o,d,a)] + M[(o,d,a)]*(q_[(o,d,a)] - w[(o,d,a)]),
-                name=f"z_ge_pLq_{o}_{d}_{a}"
-            )
-            
-            # pU(ν) q  = M*q
-            model.addConstr(
-                z_[(o,d,a)] <= M[(o,d,a)]*q_[(o,d,a)],
-                name=f"z_le_pUq_{o}_{d}_{a}"
-            )
-            # z >= pU(ν) q + Q p - pU(ν) Q
-            model.addConstr(
-                z_[(o,d,a)] >= M[(o,d,a)]*q_[(o,d,a)]
-                + Qod * p[(o,d,a)]
-                - (M[(o,d,a)]*Qod),
-                name=f"z_ge_pUq_plus_Qp_minus_pUQ_{o}_{d}_{a}"
-            )
-            # z <= pL(ν) q + Q p - pL(ν) Q
-            model.addConstr(
-                z_[(o,d,a)] <=
-                (Pbar[(o,d,a)]*w[(o,d,a)] + M[(o,d,a)]*(q_[(o,d,a)] - w[(o,d,a)]))
-                + Qod * p[(o,d,a)]
-                - (Pbar[(o,d,a)]*Qod*nu[(o,d,a)] + M[(o,d,a)]*Qod*(1 - nu[(o,d,a)])),
-                name=f"z_le_pLq_plus_Qp_minus_pLQ_{o}_{d}_{a}"
-            )
+    # [nu-linked version, commented out] w = nu*q and the switched McCormick planes
+    # # -----------------------------------------------------
+    # # 2) Linearization of w = nu * q  (Big-M with M = Q_od)
+    # # -----------------------------------------------------
+    # for (o,d) in W:
+    #     Qod = demands[(o,d)]
+    #     od_key = f"{o}_{d}"
+    #     for arc in arcs_pt_bike.get(od_key, []):
+    #         a = arc["arc_id"]
+    #         # 0 <= w <= q
+    #         model.addConstr(w[(o,d,a)] <= q_[(o,d,a)], name=f"w_le_q_{o}_{d}_{a}")
+    #         # w <= Q * nu
+    #         model.addConstr(w[(o,d,a)] <= Qod * nu[(o,d,a)], name=f"w_le_Qnu_{o}_{d}_{a}")
+    #         # w >= q - Q * (1 - nu)   <-- NOTE the MINUS here
+    #         model.addConstr(w[(o,d,a)] >= q_[(o,d,a)] - Qod * (1 - nu[(o,d,a)]),
+    #                         name=f"w_ge_q_minus_Q1mnu_{o}_{d}_{a}")
+    #         # (w >= 0 by variable LB)
+    #
+    # # 9) z_{a}^{(o,d)} constraints for a in A1^(o,d)
+    # #    z_a >= Pbar*q_a
+    # #    z_a >= M*q_a + p_a*Q_od - M*Q_od*nu_a
+    # #    z_a <= M*q_a
+    # #    z_a <= p_a*Q_od + Pbar*q_a - Pbar*Q_od*nu_a
+    # # -------------------------------------------------------
+    # # 3) Switched McCormick planes for z = p * q (via w, ν)
+    # # -------------------------------------------------------
+    # for (o,d) in W:
+    #     Qod = demands[(o,d)]
+    #     od_key = f"{o}_{d}"
+    #     for arc in arcs_pt_bike.get(od_key, []):
+    #         a = arc["arc_id"]
+    #
+    #         # pL(ν) q  = Pbar*w + M*(q - w)
+    #         model.addConstr(
+    #             z_[(o,d,a)] >= Pbar[(o,d,a)]*w[(o,d,a)] + M[(o,d,a)]*(q_[(o,d,a)] - w[(o,d,a)]),
+    #             name=f"z_ge_pLq_{o}_{d}_{a}"
+    #         )
+    #
+    #         # pU(ν) q  = M*q
+    #         model.addConstr(
+    #             z_[(o,d,a)] <= M[(o,d,a)]*q_[(o,d,a)],
+    #             name=f"z_le_pUq_{o}_{d}_{a}"
+    #         )
+    #         # z >= pU(ν) q + Q p - pU(ν) Q
+    #         model.addConstr(
+    #             z_[(o,d,a)] >= M[(o,d,a)]*q_[(o,d,a)]
+    #             + Qod * p[(o,d,a)]
+    #             - (M[(o,d,a)]*Qod),
+    #             name=f"z_ge_pUq_plus_Qp_minus_pUQ_{o}_{d}_{a}"
+    #         )
+    #         # z <= pL(ν) q + Q p - pL(ν) Q
+    #         model.addConstr(
+    #             z_[(o,d,a)] <=
+    #             (Pbar[(o,d,a)]*w[(o,d,a)] + M[(o,d,a)]*(q_[(o,d,a)] - w[(o,d,a)]))
+    #             + Qod * p[(o,d,a)]
+    #             - (Pbar[(o,d,a)]*Qod*nu[(o,d,a)] + M[(o,d,a)]*Qod*(1 - nu[(o,d,a)])),
+    #             name=f"z_le_pLq_plus_Qp_minus_pLQ_{o}_{d}_{a}"
+    #         )
     '''
     # 10) ksi_{a}^{(o,d)} constraints for a in A^(o,d)
     # McCormick for t = pi * nu  (nu ∈ {0,1}, 0 ≤ pi ≤ Pi_bar)
@@ -593,7 +671,13 @@ def solve_bilevel_model__margarita_choice_params_pertrip_surge_curation_poff(
     # Set solution pool parameters to capture multiple feasible solutions
     #model.setParam("PoolSearchMode", 2)
     #model.setParam("PoolSolutions", 10)
-    
+
+    # Gurobi applies pending additions in update(); without this they would be applied inside optimize()
+    # and counted as solution time instead of build time
+    model.update()
+    build_time = time.time() - t_build_start
+    print(f"Model build time: {build_time:.2f} seconds | {model.NumVars} variables, {model.NumConstrs} constraints")
+
     start_time = time.time()
     # Solve with
     #model.setParam("NonConvex", 2) 
@@ -688,12 +772,11 @@ def solve_bilevel_model__margarita_choice_params_pertrip_surge_curation_poff(
                 A1_all = arcs_pt_bike.get(od_key, [])
                 A2_all = arcs_pt_only.get(od_key, [])
                 B_arcs = car_paths.get(od_key, [])
-                A_all  = A1_all + A2_all
 
-                # (1) find selected PT+Bike arcs
+                # (1) find selected PT+Bike arcs (nu only exists on A1)
                 sol_nu_arcs = [
-                    arc["arc_id"] 
-                    for arc in A_all 
+                    arc["arc_id"]
+                    for arc in A1_all
                     if nu[(o, d, arc["arc_id"])].X > 0.5
                 ]
 
@@ -714,7 +797,7 @@ def solve_bilevel_model__margarita_choice_params_pertrip_surge_curation_poff(
                     p_val = p[(o, d, aid)].X
                     q_val = q_[(o, d, aid)].X
                     #total_price = p_val * bike_time[(o, d, aid)] + pt_price
-                    total_price = p_val + pt_price
+                    total_price = p_val + pt_price_a1
                     bt          = bike_time[(o, d, aid)]
                     ptm         = pt_time[(o, d, aid)]
                     tr_min      = transfers[(o, d, aid)]
@@ -743,7 +826,7 @@ def solve_bilevel_model__margarita_choice_params_pertrip_surge_curation_poff(
                         "OD":           f"{o}->{d}",
                         "Arc ID": aid,
                         "Type":         "PT-Only",
-                        "nu":           nu[(o, d, aid)].X,
+                        "nu":           1.0,   # no nu variable: PT-only is always available, outside the menu
                         "Flow (q)":     q_val,
                         "Bike Price":   0.0,
                         "Total Price":  pt_price,
@@ -779,9 +862,13 @@ def solve_bilevel_model__margarita_choice_params_pertrip_surge_curation_poff(
 
             solution_dict = {
                 "Solution Time (s)": solution_time,
+                "Model Build Time (s)": build_time,
                 "Objective Value":  model.ObjVal,
                 "Gap (%)":          model.MIPGap * 100,
                 "Solution Method":  sol_method,
+                "Cut Dominated":    cut_dominated,
+                "Dominated Arcs (nu fixed to 0)": n_dominated,
+                "PT Fare PT+Bike":  pt_price_a1,
                 "instances":        solution_df,
             }
             os.makedirs(save_folder, exist_ok=True)
@@ -842,7 +929,8 @@ def solve_bilevel_model__margarita_choice_params_pertrip_surge_curation_poff(
                 
                 minimal_solution = {
                     "Solution Time (s)": solution_time,
-                    "Status": "PARTIAL_RECOVERY_WITH_METRICS", 
+                    "Model Build Time (s)": build_time,
+                    "Status": "PARTIAL_RECOVERY_WITH_METRICS",
                     "Objective Value": model.ObjVal if hasattr(model, 'ObjVal') else None,
                     "Gap (%)": gap_percent,
                     "SolCount": model.SolCount if hasattr(model, 'SolCount') else 0,
