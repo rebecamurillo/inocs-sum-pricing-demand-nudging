@@ -1,4 +1,5 @@
 /** Every wording of the Advanced view of L-3 (UX-SPEC § L-3 item 7) and the formatting behind it. */
+import { SOURCE_HASH_LENGTH } from './comparison';
 import { formatDate, groupThousands, longDate } from './l1-text';
 import {
   BALANCE_FIELD,
@@ -239,6 +240,14 @@ function hostOf(url: string): string {
   }
 }
 
+/** " · source hash 1a2b3c4d", with ", uncommitted changes" when the API says so; empty without a fingerprint. */
+function sourceHashText(provenance: ResultProvenance): string {
+  if (provenance.packageFingerprint === null || provenance.packageFingerprint === '') return '';
+  return ` · source hash ${provenance.packageFingerprint.slice(0, SOURCE_HASH_LENGTH)}${
+    provenance.packageDirty === true ? ', uncommitted changes' : ''
+  }`;
+}
+
 export function aboutRows(
   provenance: ResultProvenance,
   solverStatusName: string,
@@ -262,7 +271,7 @@ export function aboutRows(
       label: 'Pricing model',
       value: `package ${or(provenance.packageVersion)} · commit ${
         provenance.packageCommit === null ? NOT_RECORDED : provenance.packageCommit.slice(0, 7)
-      }`,
+      }${sourceHashText(provenance)}`,
     },
     {
       label: 'Solver',

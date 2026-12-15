@@ -140,16 +140,16 @@ test.describe('Pricing · run', () => {
 
     // A broken rule names its value and disables the primary; restoring the value removes the
     // rule's red line and enables the primary again (the draft's date is served).
-    const options = page.getByRole('textbox', { name: 'Options shown per hub pair' });
+    const options = page.getByRole('textbox', { name: 'Bike options shown per hub pair' });
     const run = page.getByRole('button', { name: 'Run the pricing model · 1 slot' });
     await options.fill('0');
     await expect(
-      page.getByText('Options shown per hub pair must be at least 1: now 0'),
+      page.getByText('Bike options shown per hub pair must be at least 1: now 0'),
     ).toBeVisible();
     await expect(run).toBeDisabled();
     await expect(page.getByText('One rule is not met.')).toBeVisible();
     await options.fill('10');
-    await expect(page.getByText('Options shown per hub pair: at least 1')).toBeVisible();
+    await expect(page.getByText('Bike options shown per hub pair: at least 1')).toBeVisible();
     await expect(page.getByText('One rule is not met.')).toHaveCount(0);
     await expect(run).toBeEnabled();
 

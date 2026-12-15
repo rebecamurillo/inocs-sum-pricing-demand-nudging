@@ -247,7 +247,7 @@ test.describe('Pricing versions · API', () => {
       expect.objectContaining({
         field: 'max_displayed_options',
         value: 0,
-        message: 'Options shown per hub pair must be at least 1: now 0',
+        message: 'Bike options shown per hub pair must be at least 1: now 0',
       }),
     ]);
 

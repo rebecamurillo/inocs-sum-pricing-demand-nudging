@@ -497,7 +497,8 @@ step's keeper.
   `Instance_1.json` into a working directory, solves through the `PricingSolver` port, stores the
   named output files as an artefact of step `pricing_model` and, in one transaction
   (`Solves.store`), the artefact row, the rows of `solve_rows` (a `PT+Bike` row only for an offered
-  option, `PT-Only` and `Car` rows for every option), the `gamma` of each hub pair in `solve_ods`
+  option, of which a pair has at most "options shown"; `PT-Only` and `Car` rows for every option,
+  outside that count: model-notes entries 14, 33 and 34), the `gamma` of each hub pair in `solve_ods`
   and the version's `solves` row for the slot, whose id is the slot's (quality and provenance). The same transaction stores the
   solve's `result_summaries` row for the current `DERIVATION_VERSION`: `domain/derived_result.py`
   computes every number the demonstrator derives from the rows (the read model's options, bike
@@ -541,7 +542,8 @@ rule it uses (`{id, version, parameters}`, `SimulationRule.record()`) on its
 `workers.simulation_rule` at its start and with every heartbeat, so a staged rule shows within one
 heartbeat. The fake `PricingSolver` (`infrastructure/fakes/pricing_solver.py`)
 computes its rows from a fixed formula of the version's goals, offers fewer options than the flat
-scheme does (none from hub `H6`) and labels its provenance `fake`.
+scheme does (none from hub `H6`, and at most "options shown" PT + bike options per pair beside
+every PT-only option, as the package counts them) and labels its provenance `fake`.
 
 #### Simulating a stored version again
 

@@ -44,7 +44,9 @@ def test_zero_passes(field: str, name: str) -> None:
 def test_options_shown_must_be_at_least_one() -> None:
     failed = [i for i in check_pricing_rules(_with(max_displayed_options=0)) if not i.passed]
 
-    assert [i.message for i in failed] == ["Options shown per hub pair must be at least 1: now 0"]
+    assert [i.message for i in failed] == [
+        "Bike options shown per hub pair must be at least 1: now 0"
+    ]
     assert all(i.passed for i in check_pricing_rules(_with(max_displayed_options=1)))
 
 

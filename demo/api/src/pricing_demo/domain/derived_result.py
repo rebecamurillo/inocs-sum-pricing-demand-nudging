@@ -212,7 +212,7 @@ def derived_objective_terms(
     stations: Sequence[StationBikesRow],
     goals: PricingGoals,
 ) -> dict[str, float]:
-    """The four terms of the solver's objective (`solver.py:577-589`): the objective is
+    """The four terms of the solver's objective (`solver.py:655-667`): the objective is
     ridership + revenue - cost + station balance."""
     by_arc = _deltas_by_arc(deltas)
     known = {item.station_id: item for item in stations}

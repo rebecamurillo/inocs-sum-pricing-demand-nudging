@@ -49,7 +49,7 @@ FAKE_FINGERPRINT = PackageFingerprint(
             "verbose2": False,
         },
     },
-    # The solver's constants (`optimizer/solver.py:87-101`), copied like the defaults.
+    # The solver's constants (`optimizer/solver.py:92-106`), copied like the defaults.
     choice_coefficients={
         "ASC_PT": -0.756,
         "ASC_BIKE": 0.0,

@@ -418,8 +418,10 @@ test.describe('Result', () => {
     const about = 'About this result';
     const provenance = result.provenance;
     expect(provenance.timetable_operator).toBe('tpg');
+    // The package version does not tell two deliveries of the model apart: the source hash does.
+    expect(provenance.package_fingerprint).toMatch(/^[0-9a-f]{64}$/);
     await expect(cell(about, 'Pricing model')).toHaveText(
-      `package ${provenance.package_version ?? 'not recorded'} · commit ${provenance.package_commit?.slice(0, 7) ?? 'not recorded'}`,
+      `package ${provenance.package_version ?? 'not recorded'} · commit ${provenance.package_commit?.slice(0, 7) ?? 'not recorded'} · source hash ${provenance.package_fingerprint.slice(0, 8)}${provenance.package_dirty === true ? ', uncommitted changes' : ''}`,
     );
     await expect(cell(about, 'Solver')).toHaveText(
       new RegExp(

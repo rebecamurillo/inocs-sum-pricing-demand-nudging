@@ -48,6 +48,8 @@ const outcome = (
 const sampleProvenance: ResultProvenance = {
   packageVersion: '0.4.2',
   packageCommit: '0123456789abcdef0123456789abcdef01234567',
+  packageFingerprint: '1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809',
+  packageDirty: false,
   gurobiVersion: '12.0.1',
   licenceKind: 'full',
   demonstratorVersion: '0.1.0',
@@ -307,7 +309,7 @@ describe('aboutRows', () => {
     const rows = aboutRows(provenance, 'OPTIMAL', 'day');
 
     expect(rows.map((row) => [row.label, row.value])).toEqual([
-      ['Pricing model', 'package 0.4.2 · commit 0123456'],
+      ['Pricing model', 'package 0.4.2 · commit 0123456 · source hash 1a2b3c4d'],
       ['Solver', 'Gurobi 12.0.1 · full licence · status optimal'],
       [
         'Timetable',
@@ -335,12 +337,40 @@ describe('aboutRows', () => {
     );
   });
 
+  it('says in the pricing model row that the sources held uncommitted changes', () => {
+    const rows = aboutRows({ ...provenance, packageDirty: true }, 'OPTIMAL', 'day');
+
+    expect(rows[0]?.value).toBe(
+      'package 0.4.2 · commit 0123456 · source hash 1a2b3c4d, uncommitted changes',
+    );
+  });
+
+  it('names the source hash alone when the state of the sources was not recorded', () => {
+    const rows = aboutRows({ ...provenance, packageDirty: null }, 'OPTIMAL', 'day');
+
+    expect(rows[0]?.value).toBe('package 0.4.2 · commit 0123456 · source hash 1a2b3c4d');
+  });
+
+  it('leaves the source hash out of the row when the fingerprint is absent', () => {
+    for (const packageFingerprint of [null, '']) {
+      const rows = aboutRows(
+        { ...provenance, packageFingerprint, packageDirty: true },
+        'OPTIMAL',
+        'day',
+      );
+
+      expect(rows[0]?.value).toBe('package 0.4.2 · commit 0123456');
+    }
+  });
+
   it('reads "not recorded" for every missing value', () => {
     const rows = aboutRows(
       {
         ...provenance,
         packageVersion: null,
         packageCommit: null,
+        packageFingerprint: null,
+        packageDirty: null,
         licenceKind: 'limited',
         timetableOperator: null,
         timetableValidFrom: null,

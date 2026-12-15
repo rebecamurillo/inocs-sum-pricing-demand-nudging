@@ -153,7 +153,9 @@ must list stations: with an empty list, no trip has a bike and there is nothing 
    on the home page, click **Use on the home page** on it.
 
 Start with 1 km. What to expect, with seed 42 and Version A (measured on 2026-11-30; the 3 km version
-had a lowest price of 0.65 instead of the default 0.6, and other work ran on the machine meanwhile):
+had a lowest price of 0.65 instead of the default 0.6, and other work ran on the machine meanwhile;
+the pricing figures, from "Hub pairs with a bike option offered" down, are those of the model before
+its update of 2026-12-15, `docs/model-notes.md`, and were not measured again):
 
 | | 1 km | 3 km |
 | --- | --- | --- |

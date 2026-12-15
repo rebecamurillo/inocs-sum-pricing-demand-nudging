@@ -3,7 +3,9 @@ output shapes, with no licence behind it (ARCHITECTURE.md § 11.1).
 
 The solve covers the PT + bike options the model offers, at a price; the model offers fewer
 options than the flat scheme does (no option from hub H6, and at most `max_displayed_options`
-per pair), so the two simulations can differ. What it does besides is read from the
+per pair), so the two simulations can differ. As in the package (model-notes entries 33 and
+34), the menu size counts the PT + bike options only: every PT-only option has its row, with
+`nu` 1.0, whatever the menu size. What it does besides is read from the
 `pricing_model` entry of the fake settings: hold the `pricing_model` step until its run is
 released, fail it with a code, and record the licence kind on the solve.
 """

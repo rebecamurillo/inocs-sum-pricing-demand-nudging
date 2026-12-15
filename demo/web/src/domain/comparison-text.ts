@@ -241,8 +241,10 @@ function joinAnd(items: readonly string[]): string {
   return items.length <= 1 ? last : `${items.slice(0, -1).join(', ')} and ${last}`;
 }
 
-export function buildsNotice(commits: readonly string[]): string {
-  return `These versions were run with different builds of the pricing model (package commits ${joinAnd(commits)}): a difference can come from the model's code, not only from the goals.`;
+export const SOURCES_NOTICE_LABEL = "Different versions of the pricing model's sources";
+
+export function sourcesNotice(hashes: readonly string[]): string {
+  return `These versions were priced by different versions of the pricing model's sources (source hashes ${joinAnd(hashes)}): a difference can come from the model's code, not only from the goals. The hash covers the model's source files and the repository commit.`;
 }
 
 export function olderRuleNotice(letter: string, ruleVersion: number): string {
@@ -442,7 +444,7 @@ const ROW_LABELS: Readonly<Record<string, string>> = {
   station_balance_weight: 'Station balance weight',
   pt_fare_chf: 'Public transport fare',
   car_parking_fee_chf: 'Car parking fee',
-  max_displayed_options: 'Options shown per hub pair',
+  max_displayed_options: 'Bike options shown per hub pair',
   flat_price_per_ride_chf: 'Flat price per ride',
   objective_term_ridership: 'Ridership term',
   objective_term_revenue: '+ Revenue',

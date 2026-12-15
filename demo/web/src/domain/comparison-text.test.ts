@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   DIFFERENCES_CAPTION,
-  buildsNotice,
+  SOURCES_NOTICE_LABEL,
+  sourcesNotice,
   changePoints,
   compareScopeLine,
   compareLegendAnchors,
@@ -175,10 +176,11 @@ describe('the small wordings', () => {
     expect(pillLabel('C', '2025-03-11', false)).toBe('C · Tue 11 Mar 2025');
     expect(versionHeader('C', '2025-03-11')).toBe('C · Tue 11 Mar');
     expect(versionRecord('C', 'Day, incentive')).toBe('Version C · Day, incentive');
-    expect(buildsNotice(['aaaaaaa', 'bbbbbbb'])).toBe(
-      "These versions were run with different builds of the pricing model (package commits aaaaaaa and bbbbbbb): a difference can come from the model's code, not only from the goals.",
+    expect(sourcesNotice(['1a2b3c4d', '5e6f7081'])).toBe(
+      "These versions were priced by different versions of the pricing model's sources (source hashes 1a2b3c4d and 5e6f7081): a difference can come from the model's code, not only from the goals. The hash covers the model's source files and the repository commit.",
     );
-    expect(buildsNotice(['a', 'b', 'c'])).toContain('(package commits a, b and c)');
+    expect(sourcesNotice(['a', 'b', 'c'])).toContain('(source hashes a, b and c)');
+    expect(SOURCES_NOTICE_LABEL).toBe("Different versions of the pricing model's sources");
     expect(olderRuleNotice('B', 1)).toBe(
       'Version B was simulated with an older rule (v1): its simulated numbers are greyed. Simulate it again to compare like with like.',
     );
@@ -321,7 +323,7 @@ describe('the table', () => {
     ).toEqual([
       ['Public transport fare', 'CHF', '—', '2.00 CHF', '3.50 CHF'],
       ['Car parking fee', 'CHF', '—', '2.80 CHF', '6.00 CHF'],
-      ['Options shown per hub pair', null, '—', '10', '5'],
+      ['Bike options shown per hub pair', null, '—', '10', '5'],
     ]);
     expect(goals?.rows.map((row) => row.cells.map((cell) => cell.csv))).toEqual([
       ['—', '2.00', '3.50'],

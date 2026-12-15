@@ -6,7 +6,7 @@ import {
   comparisonColumns,
   initialLetters,
   olderRuleOf,
-  packageCommits,
+  packageSourceHashes,
   pricedVersions,
   versionsWithoutSlot,
   type Comparison,
@@ -118,16 +118,66 @@ describe('the letters ticked when L-4 opens', () => {
 });
 
 describe('what the notices read', () => {
-  it('lists distinct seven-character commits in letter order', () => {
+  it('lists the distinct package fingerprints in letter order, eight characters each', () => {
     const found = comparison({
       versions: [
-        version('A', { packageCommit: '1111111aaaa' }),
-        version('B', { packageCommit: '2222222bbbb' }),
-        version('C', { packageCommit: '1111111cccc' }),
-        version('D', { packageCommit: null }),
+        version('A', { packageFingerprint: '11111111aaaa' }),
+        version('B', { packageFingerprint: '22222222bbbb' }),
+        version('C', { packageFingerprint: '11111111aaaa' }),
       ],
     });
-    expect(packageCommits(found)).toEqual(['1111111', '2222222']);
+    expect(packageSourceHashes(found)).toEqual(['11111111', '22222222']);
+  });
+
+  it('finds two source hashes when one commit ran different sources', () => {
+    const found = comparison({
+      versions: [
+        version('A', { packageCommit: 'abcdef0123', packageFingerprint: '11111111aaaa' }),
+        version('B', { packageCommit: 'abcdef0123', packageFingerprint: '22222222bbbb' }),
+      ],
+    });
+    expect(packageSourceHashes(found)).toEqual(['11111111', '22222222']);
+  });
+
+  it('finds two source hashes when no commit was recorded', () => {
+    const found = comparison({
+      versions: [
+        version('A', { packageCommit: null, packageFingerprint: '11111111aaaa' }),
+        version('B', { packageCommit: null, packageFingerprint: '22222222bbbb' }),
+      ],
+    });
+    expect(packageSourceHashes(found)).toEqual(['11111111', '22222222']);
+  });
+
+  it('finds one source hash when the commits differ and the fingerprint is the same', () => {
+    const found = comparison({
+      versions: [
+        version('A', { packageCommit: '1111111aaaa', packageFingerprint: '11111111aaaa' }),
+        version('B', { packageCommit: '2222222bbbb', packageFingerprint: '11111111aaaa' }),
+      ],
+    });
+    expect(packageSourceHashes(found)).toEqual(['11111111']);
+  });
+
+  it('leaves out a version without a fingerprint', () => {
+    const found = comparison({
+      versions: [
+        version('A', { packageFingerprint: '11111111aaaa' }),
+        version('B', { slotState: 'not_priced', packageFingerprint: null }),
+        version('C', { packageFingerprint: '' }),
+      ],
+    });
+    expect(packageSourceHashes(found)).toEqual(['11111111']);
+  });
+
+  it('keeps two fingerprints that start with the same eight characters apart', () => {
+    const found = comparison({
+      versions: [
+        version('A', { packageFingerprint: '11111111aaaa' }),
+        version('B', { packageFingerprint: '11111111bbbb' }),
+      ],
+    });
+    expect(packageSourceHashes(found)).toEqual(['11111111', '11111111']);
   });
 
   it('finds the rule version of an older simulation', () => {

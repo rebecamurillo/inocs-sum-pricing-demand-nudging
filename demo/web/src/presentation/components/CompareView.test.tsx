@@ -319,31 +319,48 @@ describe('CompareView', () => {
   });
 
   describe('notices', () => {
-    it('says nothing when every version has one build', async () => {
+    const sourcesRegion = () =>
+      screen.queryByRole('region', { name: "Different versions of the pricing model's sources" });
+
+    it('says nothing when every version was priced by the same sources', async () => {
       mount();
       await screen.findByTestId('compare-table');
-      expect(screen.queryByText(/different builds/)).toBeNull();
+      expect(sourcesRegion()).toBeNull();
+      expect(screen.queryByText(/source hashes/)).toBeNull();
     });
 
-    it('names two package commits', async () => {
+    it('says nothing when the commits differ and the package fingerprint is the same', async () => {
       mount({ details: { comparison: { commits: { 'geneva-3km.v1.B': 'bbbbbbb1111' } } } });
+      await screen.findByTestId('compare-table');
+      expect(sourcesRegion()).toBeNull();
+      expect(screen.queryByText(/source hashes/)).toBeNull();
+    });
+
+    it('names two source hashes when one commit ran different sources', async () => {
+      mount({
+        details: { comparison: { fingerprints: { 'geneva-3km.v1.B': 'bbbbbbbb1111' } } },
+      });
       expect(
         await screen.findByText(
-          "These versions were run with different builds of the pricing model (package commits aaaaaaa and bbbbbbb): a difference can come from the model's code, not only from the goals.",
+          "These versions were priced by different versions of the pricing model's sources (source hashes fingerpr and bbbbbbbb): a difference can come from the model's code, not only from the goals. The hash covers the model's source files and the repository commit.",
         ),
       ).toBeVisible();
+      expect(sourcesRegion()).not.toBeNull();
     });
 
-    it('names three package commits', async () => {
+    it('names three source hashes', async () => {
       mount({
         details: {
           comparison: {
-            commits: { 'geneva-3km.v1.B': 'bbbbbbb1111', 'geneva-3km.v1.C': 'ccccccc2222' },
+            fingerprints: {
+              'geneva-3km.v1.B': 'bbbbbbbb1111',
+              'geneva-3km.v1.C': 'cccccccc2222',
+            },
           },
         },
       });
       expect(
-        await screen.findByText(/package commits aaaaaaa, bbbbbbb and ccccccc\)/),
+        await screen.findByText(/source hashes fingerpr, bbbbbbbb and cccccccc\)/),
       ).toBeVisible();
     });
 

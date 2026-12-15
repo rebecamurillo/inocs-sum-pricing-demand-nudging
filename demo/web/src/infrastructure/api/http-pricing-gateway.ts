@@ -353,6 +353,8 @@ function toProvenance(wire: Schemas['ProvenanceResource']): ResultProvenance {
   return {
     packageVersion: wire.package_version,
     packageCommit: wire.package_commit,
+    packageFingerprint: wire.package_fingerprint === '' ? null : wire.package_fingerprint,
+    packageDirty: wire.package_dirty,
     gurobiVersion: wire.gurobi_version,
     licenceKind: wire.licence_kind,
     demonstratorVersion: wire.demonstrator_version,

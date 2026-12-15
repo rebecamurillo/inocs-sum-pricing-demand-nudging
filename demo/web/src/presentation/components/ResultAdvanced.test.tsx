@@ -163,7 +163,7 @@ describe('ResultAdvanced', () => {
     mount();
 
     const about = group('About this result');
-    expect(about.getByText('package 0.4.2 · commit 0123456')).toBeTruthy();
+    expect(about.getByText('package 0.4.2 · commit 0123456 · source hash 1a2b3c4d')).toBeTruthy();
     expect(about.getByText('Gurobi 12.0.1 · full licence · status optimal')).toBeTruthy();
     expect(about.getByText('stables.donkey.bike · fetched 10 Nov 2026')).toBeTruthy();
     expect(about.getByText('0.1.0')).toBeTruthy();

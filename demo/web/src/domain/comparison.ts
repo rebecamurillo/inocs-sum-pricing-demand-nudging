@@ -186,14 +186,23 @@ export function olderRuleOf(version: ComparedVersion): number | null {
   return older === undefined ? null : older.ruleVersion;
 }
 
-/** The distinct package commits of the compared versions, in letter order, seven characters each. */
-export function packageCommits(comparison: Comparison): readonly string[] {
+/** The characters of a package fingerprint the screens show. */
+export const SOURCE_HASH_LENGTH = 8;
+
+/**
+ * The distinct package fingerprints of the compared versions, in letter order, eight characters
+ * each. A version without one (not priced at the slot) is left out. The commit is not read: the
+ * fingerprint covers it, and two solves of one commit can have run different sources.
+ */
+export function packageSourceHashes(comparison: Comparison): readonly string[] {
   const found: string[] = [];
   for (const version of comparison.versions) {
-    const commit = version.packageCommit?.slice(0, 7);
-    if (commit !== undefined && commit !== '' && !found.includes(commit)) found.push(commit);
+    const fingerprint = version.packageFingerprint;
+    if (fingerprint !== null && fingerprint !== '' && !found.includes(fingerprint)) {
+      found.push(fingerprint);
+    }
   }
-  return found;
+  return found.map((fingerprint) => fingerprint.slice(0, SOURCE_HASH_LENGTH));
 }
 
 export const TOP_PAIRS = 10;

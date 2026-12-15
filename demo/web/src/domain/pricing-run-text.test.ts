@@ -187,7 +187,7 @@ describe('what a version changes', () => {
 
     expect(changedGoals(version, source)).toEqual([
       { name: 'Public transport fare, CHF', before: '2.00', after: '2.40' },
-      { name: 'Options shown per hub pair', before: '10', after: '8' },
+      { name: 'Bike options shown per hub pair', before: '10', after: '8' },
     ]);
   });
 

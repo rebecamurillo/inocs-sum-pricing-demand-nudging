@@ -35,7 +35,7 @@ describe('run parameters', () => {
       { label: 'Profit', value: '1 · fixed' },
       { label: 'Public transport fare, CHF', value: '2.00' },
       { label: 'Car parking fee, CHF', value: '2.80' },
-      { label: 'Options shown per hub pair', value: '10' },
+      { label: 'Bike options shown per hub pair', value: '10' },
       { label: 'Flat price for the comparison, CHF per ride', value: '1.00' },
     ]);
   });
