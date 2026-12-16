@@ -90,3 +90,20 @@ showed entry 39; entry 35 (the price of an option that is not offered) and entry
 the code, and the recorded output of entry 26 was not recorded again. Each is to be reported to
 the model's author; entries 33 to 38 are the author's own changes, listed for what they change
 here.
+
+## Open questions for the model's author
+
+Pending since 2026-12-16; none is answered. Each row says what the demonstrator does until the
+answer arrives. When one is answered, write the answer and its date in the row and correct the
+entries it changes.
+
+| # | Question | About | Until answered |
+| --- | --- | --- | --- |
+| A-1 | Is a multi-period version of the model (stations followed from one hour to the next, as in the abstract hal-05882920) planned for the demonstrator, when, and can it run on Geneva? | The delivery of 2026-12-15 is the one-period model, revised | Each hour of a day is priced on its own, from its own instance; no result is added up over a day as if bikes were carried between hours |
+| A-2 | The run script `appeal_runs.py` imports files that were not delivered: the scenario generator (`instance_scenarios/scenario_instances.py`) and the other variants (`CPTRP_appeal_optimizer_noreloc.py`, `_station.py`, `_aggSD.py`, `CPTRP_station_optimizer.py`: one price per pick-up station; pick-up and drop-off prices). Can they be delivered? | The delivery of 2026-12-15 | The demonstrator has one variant, per-trip prices with a menu, and no scenario generator: its inputs scale every hub pair alike |
+| A-3 | Should the demonstrator solve with the settings of the author's own runs (`--cut-dominated --tol 0`) or with the package's defaults (`tol=0.2`, the cut off)? | Entry 36 | The package's defaults |
+| A-4 | Is it intended that a PT+Bike option carrying no traveller can be written as offered, at a price nothing in the model decides? | Entry 39 | "Offered" means "has a row"; such rows and their prices may differ between hosts and Gurobi versions |
+| A-5 | With `cut_dominated=True` the cut is written on the flow, while the result key and the log say `nu` is fixed to 0. Which is intended? | Entry 40 | The cut is off, so nothing is affected |
+| A-6 | Which value of `pt_price_intermodal` represents Geneva's integrated ticket? | Entry 36 | The fare is not an input; every solve uses one public-transport fare |
+| A-7 | Which station-balance indicator (the thresholds for a station counted empty or full) and which traveller simulation rule would the author validate? | `domain/traveller_simulation.py`; the indicators derived in `domain/` | The demonstrator's own rules, shown on screen as simulation and not as the model's output |
+| A-8 | Can a reference "no pricing, trucks rebalance the bikes" be produced, and which starting number of bikes per station should replace the random placement? | The reference a pricing result is compared with | Results are compared with a flat price only; the starting bikes are the package's random placement |
