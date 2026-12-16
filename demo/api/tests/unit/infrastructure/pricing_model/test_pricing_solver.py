@@ -26,9 +26,13 @@ OPTIMAL_LOG = (
 )
 RESULTS = {
     "Solution Time (s)": 0.5,
+    "Model Build Time (s)": 0.25,
     "Objective Value": 3.5,
     "Gap (%)": 0.0,
     "Solution Method": -1,
+    "Cut Dominated": False,
+    "Dominated Arcs (nu fixed to 0)": 0,
+    "PT Fare PT+Bike": 2.0,
     "instances": [
         {"Instance OD": "1->0", "OD": "1->0", "gamma": 1.2},
         {

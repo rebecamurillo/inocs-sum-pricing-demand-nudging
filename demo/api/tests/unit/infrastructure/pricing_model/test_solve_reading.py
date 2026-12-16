@@ -32,13 +32,38 @@ OPTIMAL_LOG = (
 
 
 def result(*items: dict[str, Any]) -> dict[str, Any]:
+    """The keys of the package's result file since the model update of 2026-12-15."""
     return {
         "Solution Time (s)": 0.5,
+        "Model Build Time (s)": 0.25,
         "Objective Value": 3.5,
         "Gap (%)": 0.0,
         "Solution Method": -1,
+        "Cut Dominated": False,
+        "Dominated Arcs (nu fixed to 0)": 0,
+        "PT Fare PT+Bike": 2.0,
         "instances": list(items),
     }
+
+
+# The keys of the result file before the update: stored working directories still hold them.
+OLDER_RESULT = {
+    "Solution Time (s)": 0.5,
+    "Objective Value": 3.5,
+    "Gap (%)": 0.0,
+    "Solution Method": -1,
+    "instances": [],
+}
+# The package's log since the update: the build line comes before the parameters.
+UPDATED_LOG = (
+    "Restricted license - for non-production use only - expires 2028-11-29\n"
+    "Model build time: 0.01 seconds | 18 variables, 42 constraints\n"
+    "Set parameter NodefileStart to value 2\n"
+    "Set parameter Threads to value 4\n"
+    "Set parameter TimeLimit to value 7200\n"
+    "Solver ended Instance_1 with status 2. Best objective found: 3.5\n"
+    "Total feasible solutions found: 2\n"
+)
 
 
 def log(status: int, count: int) -> str:
@@ -176,6 +201,32 @@ def test_an_optimal_solve_carries_its_quality_and_provenance() -> None:
     assert read.provenance.dependency_lock_sha256 == "a" * 64
 
 
+def test_the_solve_time_is_the_solution_time_and_the_build_time_is_not_added() -> None:
+    read = read_solve(result(), UPDATED_LOG, FACTS, BASE)
+
+    assert isinstance(read, Solve)
+    assert read.quality.solution_time_s == 0.5
+    assert (read.quality.solver_status_name, read.quality.sol_count) == ("OPTIMAL", 2)
+    assert read.provenance.licence_kind == "limited"
+    # The build line is not a parameter of the solver.
+    assert read.provenance.solver_parameters == {
+        "NodefileStart": 2,
+        "Threads": 4,
+        "TimeLimit": 7200,
+    }
+
+
+def test_a_result_file_of_the_model_before_the_update_reads_to_the_same_quality() -> None:
+    older, updated = (
+        read_solve(results, OPTIMAL_LOG, FACTS, BASE) for results in (OLDER_RESULT, result())
+    )
+
+    assert isinstance(older, Solve)
+    assert isinstance(updated, Solve)
+    assert older.quality == updated.quality
+    assert older.provenance == updated.provenance
+
+
 def test_a_result_without_a_status_line_is_unknown_but_kept() -> None:
     read = read_solve(result(), "", FACTS, BASE)
 
@@ -223,6 +274,32 @@ def test_the_rows_are_split_into_options_and_gammas_and_sorted() -> None:
     assert car.type == "Car"
     assert (car.z_value, car.relaxation_difference) == (None, None)
     assert car.total_price == 3.4
+
+
+def test_a_public_transport_row_reads_with_the_constant_nu_the_package_writes() -> None:
+    # The package has no `nu` variable for a PT-only option: it writes 1.0 (model-notes 34).
+    rows, _ = rows_from(
+        [
+            {
+                "OD": "1->2",
+                "Arc ID": "p",
+                "Type": "PT-Only",
+                "nu": 1.0,
+                "Flow (q)": 15.0,
+                "Bike Price": 0.0,
+                "Total Price": 2.0,
+                "PT Time": 12.0,
+                "Bike Time": 0.0,
+                "Transfers": 3.0,
+                "z value": 0.0,
+                "Relaxation Difference": 0.0,
+            }
+        ]
+    )
+
+    (public,) = rows
+    assert (public.type, public.nu, public.flow) == ("PT-Only", 1.0, 15.0)
+    assert (public.bike_price, public.total_price) == (0.0, 2.0)
 
 
 def test_an_unknown_option_type_is_refused() -> None:

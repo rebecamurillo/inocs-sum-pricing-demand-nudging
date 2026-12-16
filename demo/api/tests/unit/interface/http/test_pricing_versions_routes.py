@@ -140,7 +140,7 @@ def test_a_change_answers_the_rule_results_and_keeps_the_value(
     assert body["goals"]["lowest_price_chf"] == -0.5
     assert [rule["message"] for rule in body["rules"] if not rule["passed"]] == [
         "Lowest price of a ride must be 0 or more: now -0.5",
-        "Options shown per hub pair must be at least 1: now 0",
+        "Bike options shown per hub pair must be at least 1: now 0",
     ]
     assert instances_app.client.get(path).json()["goals"]["lowest_price_chf"] == -0.5
 

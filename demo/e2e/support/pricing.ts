@@ -218,6 +218,8 @@ export interface PricingResultAnswer {
   provenance: {
     package_version: string | null;
     package_commit: string | null;
+    package_fingerprint: string;
+    package_dirty: boolean | null;
     gurobi_version: string;
     licence_kind: string;
     demonstrator_version: string;

@@ -194,12 +194,12 @@ describe('HttpPricingGateway', () => {
     const broken = answering(409, {
       code: 'rule_broken',
       title: 'A rule is broken',
-      detail: 'Options shown per hub pair must be at least 1: now 0',
+      detail: 'Bike options shown per hub pair must be at least 1: now 0',
     });
     expect(await new HttpPricingGateway(broken).run('x.v1.B')).toEqual({
       kind: 'refused',
       code: 'rule_broken',
-      detail: 'Options shown per hub pair must be at least 1: now 0',
+      detail: 'Bike options shown per hub pair must be at least 1: now 0',
     });
   });
 
@@ -522,6 +522,8 @@ describe('HttpPricingGateway', () => {
       provenance: {
         package_version: '0.4.2',
         package_commit: null,
+        package_fingerprint: '1a2b3c4d5e6f7081',
+        package_dirty: true,
         gurobi_version: '12.0.1',
         licence_kind: 'limited',
         demonstrator_version: '0.1.0',
@@ -617,6 +619,8 @@ describe('HttpPricingGateway', () => {
       expect(result?.provenance).toEqual({
         packageVersion: '0.4.2',
         packageCommit: null,
+        packageFingerprint: '1a2b3c4d5e6f7081',
+        packageDirty: true,
         gurobiVersion: '12.0.1',
         licenceKind: 'limited',
         demonstratorVersion: '0.1.0',
@@ -637,6 +641,20 @@ describe('HttpPricingGateway', () => {
           },
         ],
       });
+    });
+
+    it('maps an empty package fingerprint and an unrecorded state of the sources to null', async () => {
+      const found = await new HttpPricingGateway(
+        answering(200, {
+          ...body,
+          provenance: { ...body.provenance, package_fingerprint: '', package_dirty: null },
+        }),
+      ).result('x.v1.B');
+
+      expect([found?.provenance.packageFingerprint, found?.provenance.packageDirty]).toEqual([
+        null,
+        null,
+      ]);
     });
 
     it('has no coefficients when the API sends none', async () => {

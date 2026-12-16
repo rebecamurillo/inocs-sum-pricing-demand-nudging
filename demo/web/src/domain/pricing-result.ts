@@ -50,6 +50,10 @@ export interface StoredSimulation {
 export interface ResultProvenance {
   readonly packageVersion: string | null;
   readonly packageCommit: string | null;
+  /** The hash of the package's source files and the repository commit the solve ran with; null when absent. */
+  readonly packageFingerprint: string | null;
+  /** Whether the package's folder held uncommitted changes then; null when not recorded. */
+  readonly packageDirty: boolean | null;
   readonly gurobiVersion: string;
   readonly licenceKind: string;
   readonly demonstratorVersion: string;

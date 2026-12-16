@@ -133,7 +133,7 @@ const AMOUNT_NAMES: Readonly<Record<string, string>> = {
   flat_price_per_ride_chf: 'Flat price per ride',
 };
 
-/** The rules the API reports: every amount 0 or more, options shown at least 1. */
+/** The rules the API reports: every amount 0 or more, bike options shown at least 1. */
 export function pricingRulesOf(goals: PricingGoals): PricingRule[] {
   const amounts = Object.entries(AMOUNT_NAMES).map(([field, name]) => {
     const value = goals[field as keyof PricingGoals];
@@ -151,7 +151,7 @@ export function pricingRulesOf(goals: PricingGoals): PricingRule[] {
       rule: 'options_shown_at_least_1',
       field: 'max_displayed_options',
       passed: options >= 1,
-      message: `Options shown per hub pair must be at least 1: now ${String(options)}`,
+      message: `Bike options shown per hub pair must be at least 1: now ${String(options)}`,
     },
   ];
 }
@@ -454,6 +454,8 @@ export function samplePricingResult(overrides: Partial<PricingResult> = {}): Pri
     provenance: {
       packageVersion: '0.4.2',
       packageCommit: '0123456789abcdef0123456789abcdef01234567',
+      packageFingerprint: '1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809',
+      packageDirty: false,
       gurobiVersion: '12.0.1',
       licenceKind: 'full',
       demonstratorVersion: '0.1.0',
@@ -632,6 +634,8 @@ export function sampleHubResults(): HubResult[] {
 export interface FakeComparisonDetails {
   /** The package commit of a version's solve; `aaaaaaa0000` for the others, null for none. */
   readonly commits?: Readonly<Record<string, string | null>>;
+  /** The package fingerprint of a version's solve; `fingerprint` for the others. */
+  readonly fingerprints?: Readonly<Record<string, string>>;
   /** Versions whose simulations used an older rule, with its version number. */
   readonly olderRule?: Readonly<Record<string, number>>;
   /** The hub pairs of the difference table, largest first; a few over the sample hubs by default. */
@@ -878,7 +882,7 @@ export function fakeComparison(
           : version.id in (details.commits ?? {})
             ? (details.commits?.[version.id] ?? null)
             : 'aaaaaaa0000',
-        packageFingerprint: priced ? 'fingerprint' : null,
+        packageFingerprint: priced ? (details.fingerprints?.[version.id] ?? 'fingerprint') : null,
         simulations: priced
           ? (['model_prices', 'flat'] as const).map((priceScheme) => ({
               priceScheme,

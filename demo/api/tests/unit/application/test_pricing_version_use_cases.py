@@ -171,7 +171,7 @@ def test_a_change_is_stored_as_sent_and_every_broken_rule_named() -> None:
     assert view.version.goals.cost_bike_chf == -1
     assert [rule.message for rule in view.rules if not rule.passed] == [
         "Cost of one ride must be 0 or more: now -1",
-        "Options shown per hub pair must be at least 1: now 0",
+        "Bike options shown per hub pair must be at least 1: now 0",
     ]
 
 

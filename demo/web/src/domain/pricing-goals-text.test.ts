@@ -196,6 +196,16 @@ describe('numberLine', () => {
 });
 
 describe('inputs', () => {
+  it('says that the menu size counts the public transport + bike options only', () => {
+    const field = KEPT_FIELDS.find((item) => item.name === 'max_displayed_options');
+
+    expect(field?.label).toBe('Bike options shown per hub pair');
+    expect(field?.packageName).toBe('max_displayed_alternatives');
+    expect(field?.sentence(defaults)).toBe(
+      'The most public transport + bike options the pricing model may offer on one hub pair; the model chooses which ones and may offer none. Public transport alone and car are always available and do not count.',
+    );
+  });
+
   it('shows at least the field digits and keeps the digits a value has', () => {
     expect(goalText(COST_FIELD, 0.6)).toBe('0.60');
     expect(goalText(COST_FIELD, 0.125)).toBe('0.125');
@@ -280,7 +290,7 @@ describe('rules box', () => {
       {
         key: 'options_shown_at_least_1',
         passed: true,
-        text: 'Options shown per hub pair: at least 1',
+        text: 'Bike options shown per hub pair: at least 1',
       },
     ]);
   });
@@ -297,12 +307,12 @@ describe('rules box', () => {
         'options_shown_at_least_1',
         'max_displayed_options',
         false,
-        'Options shown per hub pair must be at least 1: now 0',
+        'Bike options shown per hub pair must be at least 1: now 0',
       ),
     ];
     expect(ruleLines(broken).map((line) => [line.passed, line.text])).toEqual([
       [false, 'Lowest price of a ride must be 0 or more: now -0.5'],
-      [false, 'Options shown per hub pair must be at least 1: now 0'],
+      [false, 'Bike options shown per hub pair must be at least 1: now 0'],
     ]);
     expect([...failedFields(broken)]).toEqual(['lowest_price_chf', 'max_displayed_options']);
   });

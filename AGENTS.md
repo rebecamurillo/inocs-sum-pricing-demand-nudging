@@ -22,7 +22,9 @@ living lab) and the demonstrator that runs it.
    must stay attributable to the research team's code. A defect that blocks a run is worked
    around inside the demonstrator's adapter
    (`demo/api/src/pricing_demo/infrastructure/pricing_model/`) and reported in
-   `demo/docs/model-notes.md`; it is never patched in place.
+   `demo/docs/model-notes.md`; it is never patched in place. The model changes in one way only:
+   on the maintainer's word, files are replaced by the author's delivered code, and the update is
+   recorded in the header of `demo/docs/model-notes.md`.
    Check: `git status --short sum_nsm_dynamic_pricing` prints nothing.
 2. **Never change the legacy folders, the notebooks or `data/`.** They are not a reference for
    how the model works either: the package under `sum_nsm_dynamic_pricing/src/` is. One file

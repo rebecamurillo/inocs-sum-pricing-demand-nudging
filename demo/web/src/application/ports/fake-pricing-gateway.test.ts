@@ -32,7 +32,7 @@ describe('the in-memory pricing gateway', () => {
     });
     expect(rules.filter((rule) => !rule.passed).map((rule) => [rule.field, rule.message])).toEqual([
       ['lowest_price_chf', 'Lowest price of a ride must be 0 or more: now -0.5'],
-      ['max_displayed_options', 'Options shown per hub pair must be at least 1: now 0'],
+      ['max_displayed_options', 'Bike options shown per hub pair must be at least 1: now 0'],
     ]);
   });
 
@@ -488,13 +488,14 @@ describe('the in-memory comparison', () => {
     expect(found.groups[3]?.rows.map((row) => row.key)).toEqual(['flat_price_per_ride_chf']);
   });
 
-  it('carries a settable package commit and older rule per version', async () => {
+  it('carries a settable package commit, package fingerprint and older rule per version', async () => {
     const { gateway } = fakePricing(
       finished,
       {},
       {
         comparison: {
           commits: { 'geneva-3km.v1.B': 'bbbbbbb1111' },
+          fingerprints: { 'geneva-3km.v1.C': 'cccccccc2222' },
           olderRule: { 'geneva-3km.v1.C': 1 },
         },
       },
@@ -507,6 +508,11 @@ describe('the in-memory comparison', () => {
       'aaaaaaa0000',
       'bbbbbbb1111',
       'aaaaaaa0000',
+    ]);
+    expect(found.versions.map((version) => version.packageFingerprint)).toEqual([
+      'fingerprint',
+      'fingerprint',
+      'cccccccc2222',
     ]);
     expect(found.versions[2]?.simulations.every((item) => !item.ruleCurrent)).toBe(true);
     expect(found.flatReferences.map((reference) => reference.ruleCurrent)).toEqual([true, false]);

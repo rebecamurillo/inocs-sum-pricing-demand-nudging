@@ -3,7 +3,7 @@ import {
   comparisonColumns,
   initialLetters,
   olderRuleOf,
-  packageCommits,
+  packageSourceHashes,
   pricedVersions,
   topPairDifferences,
   versionsWithoutSlot,
@@ -19,8 +19,8 @@ import {
   EXPORT_CSV,
   SAME_BASIS_NOTE,
   SIMULATION_SOURCE,
+  SOURCES_NOTICE_LABEL,
   TABLE_CAPTION,
-  buildsNotice,
   columnLabel,
   columnShares,
   compareAtLabel,
@@ -37,6 +37,7 @@ import {
   pillLabel,
   sharesSummary,
   simulateLetterAgain,
+  sourcesNotice,
   tableGroups,
   versionHeader,
   type CompareMeasure,
@@ -281,7 +282,7 @@ function CompareCard({
       : { originHub: found.originHub, destinationHub: found.destinationHub };
   }, [comparison, shownPair]);
   const columns = comparisonColumns(comparison);
-  const commits = packageCommits(comparison);
+  const sourceHashes = packageSourceHashes(comparison);
   const stale = columns.flatMap((column) => {
     const rule = staleRule(column);
     return rule === null ? [] : [rule];
@@ -356,9 +357,9 @@ function CompareCard({
         </button>
       </div>
 
-      {commits.length > 1 && (
-        <section className={styles.notice} aria-label="Different builds of the pricing model">
-          <p>{buildsNotice(commits)}</p>
+      {sourceHashes.length > 1 && (
+        <section className={styles.notice} aria-label={SOURCES_NOTICE_LABEL}>
+          <p>{sourcesNotice(sourceHashes)}</p>
         </section>
       )}
       {comparison.versions.map((version) => {

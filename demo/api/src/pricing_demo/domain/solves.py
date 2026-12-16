@@ -1,5 +1,5 @@
 """What a solve of the pricing model stores: its rows, its quality and its provenance
-(ARCHITECTURE.md § 5.2). The fields are those the package writes (`solver.py:703-778`)."""
+(ARCHITECTURE.md § 5.2). The fields are those the package writes (`solver.py:786-861`)."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -12,7 +12,10 @@ PT_BIKE: SolveRowType = "PT+Bike"
 @dataclass(frozen=True)
 class SolveRow:
     """One option of the solve. `PT+Bike` rows exist for the options the model offers only;
-    `bike_price` is its price per bike leg."""
+    `bike_price` is its price per bike leg. `nu` is the model's decision for a `PT+Bike` row
+    only: on a `PT-Only` row the package writes the constant 1.0 (a solve priced before the
+    model update of 2026-12-15 may hold 0 there, a decision of the model then) and on a `Car`
+    row 0. No rule of the domain reads it."""
 
     arc_id: str
     origin_hub: str

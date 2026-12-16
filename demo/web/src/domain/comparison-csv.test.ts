@@ -159,7 +159,7 @@ describe('buildComparisonCsv', () => {
       'flat price per ride (CHF)',
       'public transport fare (CHF)',
       'car parking fee (CHF)',
-      'options shown per hub pair',
+      'bike options shown per hub pair',
     ]);
     expect(find(lines, 'lowest price of a ride (CHF)')[3]).toBe('0.90');
     expect(find(lines, 'ridership weight')[2]).toBe('20');

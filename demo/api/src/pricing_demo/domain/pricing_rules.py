@@ -58,7 +58,7 @@ def check_pricing_rules(goals: PricingGoals) -> list[PricingRuleResult]:
             options >= 1,
             OPTIONS_FIELD,
             options,
-            f"Options shown per hub pair must be at least 1: now {_shown(options)}",
+            f"Bike options shown per hub pair must be at least 1: now {_shown(options)}",
         )
     )
     return results

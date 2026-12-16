@@ -87,6 +87,8 @@ function result(overrides: Partial<PricingResult> = {}): PricingResult {
     provenance: {
       packageVersion: null,
       packageCommit: null,
+      packageFingerprint: null,
+      packageDirty: null,
       gurobiVersion: '12.0.1',
       licenceKind: 'full',
       demonstratorVersion: '0.1.0',

@@ -159,6 +159,38 @@ def test_the_other_modes_have_a_row_for_every_option(rig: Rig) -> None:
         assert found == {str(arc["arc_id"]) for arc in arcs(rig, name)}
 
 
+def test_a_menu_of_one_holds_one_bike_option_per_pair_beside_public_transport_alone(
+    rig: Rig,
+) -> None:
+    # The menu size counts the PT + bike options only; a PT-only option is always available and
+    # its `nu` is the constant 1.0 (model-notes entries 33 and 34). Goals under which the
+    # package's model sends travellers by bike, so that it must offer an option of each pair.
+    solve = solved(
+        rig,
+        {
+            **GOALS,
+            "max_displayed_options": 1,
+            "ridership_weight": 100.0,
+            "cost_bike_chf": 0.0,
+            "lowest_price_chf": 0.0,
+            "station_balance_weight": 5.0,
+        },
+    )
+
+    bike_pairs = [
+        (row.origin_hub, row.destination_hub) for row in solve.rows if row.type == "PT+Bike"
+    ]
+    public = [row for row in solve.rows if row.type == "PT-Only"]
+    assert bike_pairs
+    assert len(bike_pairs) == len(set(bike_pairs))
+    assert len(bike_pairs) < len(arcs(rig, "arcs_pt_bike"))
+    assert {row.arc_id for row in public} == {
+        str(arc["arc_id"]) for arc in arcs(rig, "arcs_pt_only")
+    }
+    assert {row.nu for row in public} == {1.0}
+    assert set(bike_pairs) & {(row.origin_hub, row.destination_hub) for row in public}
+
+
 def test_every_hub_pair_has_a_gamma(rig: Rig) -> None:
     solve = solved(rig)
 
@@ -201,7 +233,12 @@ def test_the_solve_reports_an_optimal_solution_and_the_fingerprint_it_was_given(
     solve = solved(rig)
 
     assert (solve.quality.solver_status, solve.quality.solver_status_name) == (2, "OPTIMAL")
-    assert (solve.quality.gap_pct, solve.quality.sol_count) == (0.0, 1)
+    assert solve.quality.gap_pct == 0.0
+    # Gurobi's SolCount is how many feasible solutions its heuristics happened to find: with the
+    # model as updated on 2026-12-15 the package's solve of the tiny instance under the default
+    # goals reports 2 on macOS (it reported 1 before). The port's promise is a solution; the
+    # fake's count of exactly 1 is pinned in `test_the_fake_solve_is_labelled_fake`.
+    assert solve.quality.sol_count >= 1
     assert solve.quality.time_limit_reached is False
     assert solve.provenance.package_fingerprint == FINGERPRINT
 
@@ -209,6 +246,7 @@ def test_the_solve_reports_an_optimal_solution_and_the_fingerprint_it_was_given(
 def test_the_fake_solve_is_labelled_fake(fake_rig: FakeRig) -> None:
     solve = solved(fake_rig)
 
+    assert solve.quality.sol_count == 1
     assert solve.provenance.gurobi_version == "fake"
     assert solve.provenance.platform == "fake"
     assert solve.provenance.licence_kind == "full"

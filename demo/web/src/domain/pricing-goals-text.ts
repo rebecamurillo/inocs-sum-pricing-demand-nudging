@@ -124,12 +124,12 @@ export const KEPT_FIELDS: readonly GoalField[] = [
   },
   {
     name: 'max_displayed_options',
-    label: 'Options shown per hub pair',
+    label: 'Bike options shown per hub pair',
     unit: null,
     packageName: 'max_displayed_alternatives',
     digits: 0,
     sentence: () =>
-      'The most options the pricing model may offer a traveller on one hub pair; the model chooses which ones.',
+      'The most public transport + bike options the pricing model may offer on one hub pair; the model chooses which ones and may offer none. Public transport alone and car are always available and do not count.',
   },
   {
     name: 'flat_price_per_ride_chf',
@@ -389,7 +389,7 @@ export interface RuleLine {
 const AMOUNTS_SUFFIX = '_zero_or_more';
 const OPTIONS_RULE = 'options_shown_at_least_1';
 
-/** "Every amount is 0 or more" and "Options shown per hub pair: at least 1"; a failure is the API's sentence naming its value. */
+/** "Every amount is 0 or more" and "Bike options shown per hub pair: at least 1"; a failure is the API's sentence naming its value. */
 export function ruleLines(rules: readonly PricingRule[]): readonly RuleLine[] {
   const amounts = rules.filter((rule) => rule.rule.endsWith(AMOUNTS_SUFFIX));
   const options = rules.filter((rule) => rule.rule === OPTIONS_RULE);
@@ -404,7 +404,11 @@ export function ruleLines(rules: readonly PricingRule[]): readonly RuleLine[] {
   }
   const failedOptions = options.filter((rule) => !rule.passed);
   if (failedOptions.length === 0) {
-    lines.push({ key: OPTIONS_RULE, passed: true, text: 'Options shown per hub pair: at least 1' });
+    lines.push({
+      key: OPTIONS_RULE,
+      passed: true,
+      text: 'Bike options shown per hub pair: at least 1',
+    });
   } else {
     lines.push(
       ...failedOptions.map((rule) => ({ key: rule.rule, passed: false, text: rule.message })),

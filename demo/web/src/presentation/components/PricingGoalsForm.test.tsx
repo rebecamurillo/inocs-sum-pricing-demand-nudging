@@ -273,7 +273,7 @@ describe('PricingGoalsForm · reading the goals', () => {
     ).toBeInTheDocument();
     expect(field('Cost of one ride for the operator')).toHaveValue('0.60');
     expect(field('Ridership weight')).toHaveValue('8.0');
-    expect(field('Options shown per hub pair')).toHaveValue('10');
+    expect(field('Bike options shown per hub pair')).toHaveValue('10');
     expect(field('Flat price for the comparison, CHF per ride')).toHaveValue('1.00');
     // The sample draft's day has one slot, on a date the dates read offers.
     await runEnabled('Run the pricing model · 1 slot');
@@ -477,24 +477,24 @@ describe('PricingGoalsForm · autosave', () => {
     mount();
     await ready();
 
-    await type('Options shown per hub pair', '0');
+    await type('Bike options shown per hub pair', '0');
 
     expect(
       await screen.findByText(
-        'Options shown per hub pair must be at least 1: now 0',
+        'Bike options shown per hub pair must be at least 1: now 0',
         undefined,
         SAVED,
       ),
     ).toBeInTheDocument();
-    expect(field('Options shown per hub pair')).toHaveAttribute('aria-invalid', 'true');
+    expect(field('Bike options shown per hub pair')).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByRole('button', { name: 'Run the pricing model · 1 slot' })).toBeDisabled();
     expect(screen.getByText('One rule is not met.')).toBeInTheDocument();
 
-    await type('Options shown per hub pair', '10');
+    await type('Bike options shown per hub pair', '10');
     expect(
-      await screen.findByText('Options shown per hub pair: at least 1', undefined, SAVED),
+      await screen.findByText('Bike options shown per hub pair: at least 1', undefined, SAVED),
     ).toBeInTheDocument();
-    expect(field('Options shown per hub pair')).toHaveAttribute('aria-invalid', 'false');
+    expect(field('Bike options shown per hub pair')).toHaveAttribute('aria-invalid', 'false');
     expect(screen.queryByText('One rule is not met.')).not.toBeInTheDocument();
     // The rule no longer disables it.
     await runEnabled('Run the pricing model · 1 slot');
@@ -506,7 +506,9 @@ describe('PricingGoalsForm · autosave', () => {
 
     const box = screen.getByRole('region', { name: 'Rules checked before running' });
     expect(within(box).getByText('Every amount is 0 or more')).toBeInTheDocument();
-    expect(within(box).getByText('Options shown per hub pair: at least 1')).toBeInTheDocument();
+    expect(
+      within(box).getByText('Bike options shown per hub pair: at least 1'),
+    ).toBeInTheDocument();
   });
 });
 
@@ -1788,7 +1790,7 @@ describe('PricingGoalsForm · S-1 a refused run', () => {
 
     expect(await screen.findByText('One rule is not met.')).toBeInTheDocument();
     expect(
-      screen.getByText('Options shown per hub pair must be at least 1: now 0'),
+      screen.getByText('Bike options shown per hub pair must be at least 1: now 0'),
     ).toBeInTheDocument();
     expect(runButton()).toBeDisabled();
     expect(screen.queryByText('A rule is broken.')).not.toBeInTheDocument();

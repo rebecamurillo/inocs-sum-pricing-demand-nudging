@@ -15,7 +15,7 @@ const GOAL_RECORDS: readonly { key: string; label: string; chf: boolean }[] = [
   { key: 'flat_price_per_ride_chf', label: 'flat price per ride (CHF)', chf: true },
   { key: 'pt_fare_chf', label: 'public transport fare (CHF)', chf: true },
   { key: 'car_parking_fee_chf', label: 'car parking fee (CHF)', chf: true },
-  { key: 'max_displayed_options', label: 'options shown per hub pair', chf: false },
+  { key: 'max_displayed_options', label: 'bike options shown per hub pair', chf: false },
 ];
 
 /** A field as RFC 4180 writes it: quoted, quotes doubled, when it holds a comma, a quote or a line break. */
