@@ -82,7 +82,8 @@ result; if one could not run (no Docker), say so instead of claiming it passed.
    Makefile and the Compose files derive the API's `PRICING_DEMO_*` settings from them. No
    secret, licence file or machine path is committed.
 9. **Screen text states facts and mechanisms.** It never congratulates, apologises or
-   promises. English only.
+   promises. English only, except Play and Home, which are in English and French from one set
+   of keys.
 10. **Stay in scope.** No dependency, folder, service or `make` target is added without a use
     in the same change. No file is created outside `demo/`.
 
