@@ -2,12 +2,17 @@
 
 import os
 import stat
+import subprocess
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from pricing_demo.application.errors import BusShapeMatchingFailed
 from pricing_demo.domain.city_datasets import NO_BUS_SHAPE_REASON
+from pricing_demo.infrastructure.shape_matching import pfaedle
 from pricing_demo.infrastructure.shape_matching.pfaedle import DockerPfaedleMatcher
 from tests.support.city_data import TINY_PBF, zip_gtfs
 
@@ -69,6 +74,33 @@ def run(tmp_path: Path, **options: float) -> object:
     return DockerPfaedleMatcher(IMAGE, **options).match(zip_gtfs(tmp_path / "f.zip"), TINY_PBF)
 
 
+def hang_on(monkeypatch: pytest.MonkeyPatch, hangs: Callable[[Sequence[str]], bool]) -> list[float]:
+    """Make the matcher's `docker` call that `hangs` picks time out at once, and record the
+    timeout it was given.
+
+    The matcher's own bound would otherwise apply to every call: on a loaded machine the
+    stand-in for `create` can miss 0.2 s before it logs, so the log is never written. Every
+    other call runs the stand-in with no wall-clock bound; the matcher still handles the
+    `TimeoutExpired` and removes the container itself.
+    """
+    timeouts: list[float] = []
+    real_run = subprocess.run
+
+    def run_or_time_out(command: Sequence[str], **options: Any) -> Any:
+        timeout = options.pop("timeout")
+        if hangs(command):
+            timeouts.append(timeout)
+            raise subprocess.TimeoutExpired(list(command), timeout)
+        return real_run(command, **options)
+
+    monkeypatch.setattr(
+        pfaedle,
+        "subprocess",
+        SimpleNamespace(run=run_or_time_out, TimeoutExpired=subprocess.TimeoutExpired),
+    )
+    return timeouts
+
+
 def test_the_matcher_names_its_image() -> None:
     assert DockerPfaedleMatcher(IMAGE).image == IMAGE
 
@@ -121,10 +153,12 @@ def test_a_timeout_names_the_timeout(
     tmp_path: Path, docker: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("MODE", "hang")
+    timeouts = hang_on(monkeypatch, lambda command: command[1] == "start")
 
     with pytest.raises(BusShapeMatchingFailed, match=r"timed out after 0\.2 s"):
         run(tmp_path, timeout_s=0.2)
 
+    assert timeouts == [0.2]
     assert docker.read_text().splitlines()[-1] == "rm -f cid123"
 
 
@@ -144,8 +178,12 @@ def test_a_timeout_copying_the_output_out_names_the_timeout(
     tmp_path: Path, docker: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("MODE", "copy_hang")
+    timeouts = hang_on(
+        monkeypatch, lambda command: command[1] == "cp" and command[2].startswith("cid123:")
+    )
 
     with pytest.raises(BusShapeMatchingFailed, match=r"timed out after 0\.2 s"):
         run(tmp_path, timeout_s=0.2)
 
+    assert timeouts == [0.2]
     assert docker.read_text().splitlines()[-1] == "rm -f cid123"
