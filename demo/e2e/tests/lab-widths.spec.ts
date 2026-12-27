@@ -542,10 +542,16 @@ async function s4FiveSecondHolds(page: Page, size: S4Size) {
 }
 
 /**
- * S-5's data: A, 13 slots every hour on a Tuesday, 09:00 failed; B, every 30 min on a Saturday;
- * C, every 15 min on the Tuesday morning, so the three together have more than 25 slot times.
+ * S-5's data: A, 13 slots every hour on a Tuesday, 09:00 failed; B, every 30 min on a Saturday
+ * (13 + 5 slot times); with `withC`, C, every 15 min on the Tuesday from 08:15 to 11:45, so the
+ * three together have more than 25 slot times (26) and all three have 11:00. C is run only for the
+ * states that read it: each run costs the fake worker about 0.4 s per slot.
  */
-async function s5Versions(request: APIRequestContext, control: TestControl): Promise<string> {
+async function s5Versions(
+  request: APIRequestContext,
+  control: TestControl,
+  withC: boolean,
+): Promise<string> {
   const { version } = await buildFakeInstance(request, control, 988);
   await runDayWithFailedSlot(request, control, version, {
     name: 'Day',
@@ -557,12 +563,14 @@ async function s5Versions(request: APIRequestContext, control: TestControl): Pro
     to: '1200',
     every: 30,
   });
-  await finishVersionOn(request, version, {
-    date: '2025-03-11',
-    from: '0600',
-    to: '1200',
-    every: 15,
-  });
+  if (withC) {
+    await finishVersionOn(request, version, {
+      date: '2025-03-11',
+      from: '0815',
+      to: '1145',
+      every: 15,
+    });
+  }
   return version;
 }
 
@@ -1813,9 +1821,10 @@ test.describe('Lab', () => {
   const S5 =
     'Lab · S-5 compare at a slot, with and without the slot, holds at 1440, 1024 and 1024 with Aa';
 
+  // Split by the versions each state reads as well: A and B, or A, B and C.
   for (const { name, at } of HELD_SIZES) {
-    test(`${S5} · ${name}`, async ({ page, request, control }) => {
-      const version = await s5Versions(request, control);
+    test(`${S5} · A and B at ${name}`, async ({ page, request, control }) => {
+      const version = await s5Versions(request, control, false);
       const main = page.getByRole('main');
 
       // 08:00, both versions, on two dates: 13 + 5 slot times fit on one line.
@@ -1830,8 +1839,15 @@ test.describe('Lab', () => {
       await page.reload();
       await expect(main.getByText(/^No slot at 07:30 in Version A: /)).toBeVisible();
       await s5Holds(page, false, false, at);
+    });
+  }
 
-      // Three versions: 31 slot times, the axis scrolls sideways with the slot kept in view.
+  for (const { name, at } of HELD_SIZES) {
+    test(`${S5} · A, B and C at ${name}`, async ({ page, request, control }) => {
+      const version = await s5Versions(request, control, true);
+      const main = page.getByRole('main');
+
+      // Three versions: 26 slot times, the axis scrolls sideways with the slot kept in view.
       await page.goto(`/#/lab/${version}/compare/A,B,C?period=1100`);
       await page.reload();
       await expect(main.getByRole('heading', { level: 2 })).toHaveText(/^At 11:00, /);
