@@ -1,0 +1,93 @@
+# The pilot G-3 decides the radius, the board and D3's value (ARCHITECTURE.md § 12).
+# Values decided on 2026-12-26. Every HHMM and the date are quoted: unquoted, YAML reads
+# 0600 as the octal integer 384 and 2025-03-04 as a date.
+set: working-day
+scenario: 1
+data: computed
+instance:
+  name: play-working-day
+  dataset: latest
+  radius_m: 1000
+  min_od_distance_m: 501
+  seed: 42
+day:
+  from: "0600"
+  to: "1800"
+  every: 60
+  date: "first-tuesday"
+  levels:
+    "0600": 50
+    "0700": 110
+    "0800": 140
+    "0900": 120
+    "1000": 80
+    "1100": 60
+    "1200": 80
+    "1300": 70
+    "1400": 70
+    "1500": 80
+    "1600": 110
+    "1700": 130
+    "1800": 90
+fixed_goals:
+  cost_bike_chf: 0.6
+  pt_fare_chf: 2.0
+  car_parking_fee_chf: 2.8
+  flat_price_per_ride_chf: 2.0
+stock_rule: chained-stock
+board:
+  decisions:
+    - id: d1
+      label_key: board.d1
+      goal: ridership_weight
+      optional: false
+      options:
+        - {id: "0", value: 0}
+        - {id: "0p5", value: 0.5}
+        - {id: "8", value: 8}
+    - id: d2
+      label_key: board.d2
+      goal: lowest_price_chf
+      optional: false
+      options:
+        - {id: "0", value: 0}
+        - {id: "0p5", value: 0.5}
+        - {id: "1", value: 1.0}
+    - id: d3
+      label_key: board.d3
+      goal: station_balance_weight
+      optional: false
+      options:
+        - {id: "no", value: 0}
+        - {id: "yes", value: 0.5}
+    - id: d4
+      label_key: board.d4
+      goal: max_displayed_options
+      optional: false
+      options:
+        - {id: "1", value: 1}
+        - {id: "3", value: 3}
+        - {id: "10", value: 10}
+    - id: d5
+      label_key: board.d5
+      stock_scale: true
+      optional: true
+      options:
+        - {id: "today", value: 1}
+  cells: all
+extra_days:
+  - id: model-default
+    kind: model_default
+    label_key: extra.model_default
+    reference: true
+    goals:
+      ridership_weight: 8
+      lowest_price_chf: 0.6
+      station_balance_weight: 0.5
+      max_displayed_options: 10
+  - id: city-parking-5
+    kind: city_card
+    label_key: extra.city_parking_5
+    based_on: model-default
+    goals:
+      car_parking_fee_chf: 5

@@ -15,6 +15,7 @@ dependencies = [
   "psycopg[binary]>=3",
   "pydantic>=2",
   "pydantic-settings",
+  "pyyaml>=6.0.5",
   "sqlalchemy>=2",
   "sum_nsm_dynamic_pricing",
   "uvicorn",
@@ -31,6 +32,7 @@ dev = [
   "pytest",
   "pytest-cov",
   "ruff",
+  "types-pyyaml>=6.0.12.20261226",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -117,6 +119,7 @@ forbidden_modules = [
   "starlette",
   "sum_nsm_dynamic_pricing",
   "uvicorn",
+  "yaml",
 ]
 
 [[tool.importlinter.contracts]]
@@ -136,6 +139,7 @@ forbidden_modules = [
   "starlette",
   "sum_nsm_dynamic_pricing",
   "uvicorn",
+  "yaml",
 ]
 
 [[tool.importlinter.contracts]]

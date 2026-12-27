@@ -384,6 +384,38 @@ its slots, which do not cascade), finished runs and their steps in one transacti
 version or of a city instance answers 409 `has_pricing_versions` (with `pricing_version_ids`)
 while pricing versions exist, unless `?including_pricing_versions=true` is sent.
 
+### Play sets
+
+The days Play needs are written in one committed file per set, `play/sets/{set}.yaml`
+(`working-day.yaml`, `sample.yaml` for the fake city's full Play, `fixture.yaml` for the
+tests). The radius, the board, D3's value and the levels live only in the set file; the pilot
+G-3 decides them (ARCHITECTURE.md § 12), and no value of a set is repeated in code. A set holds
+`set` (its id, equal to the file name), `scenario` (1 or 2), `data` (`sample` or `computed`),
+`instance` (`name`, `dataset` = `latest` or a data set id, and any of the 14 city-instance
+parameters by their API names; absent ones stay at the package defaults), `day` (`from`, `to`,
+`every`, `date` = `first-tuesday` or `YYYY-MM-DD`, `levels` by `HHMM`), `fixed_goals` (pricing
+goals held in every day), `stock_rule` (`seeded` or `chained-stock`), `board` (`decisions`, each
+with `id`, `label_key`, `goal` or `stock_scale: true`, `options` of `{id, value}` and
+`optional`; `cells`: `all` for the product, or a list of maps of decision id to option id) and
+`extra_days` (each with `id`, `kind` = `model_default` or `city_card`, `label_key`, `goals`, an
+optional `based_on` another extra day and `reference: true` on exactly one of them). Every `HHMM`
+and the date are quoted: unquoted, YAML reads `0600` as the octal integer 384, and the loader
+refuses it. A key written twice in one map, or a file that is not UTF-8 YAML, is refused too
+(PyYAML alone would keep the last value of a repeated key).
+
+`domain/play_sets.py` is pure: `play_set_from_mapping` turns a parsed document into a frozen
+`PlaySet` or raises `PlaySetRefused` (422 `play_set_refused`), naming the field as a dotted path
+(`board.cells[3].d2`, `extra_days[1].based_on`, `day.levels.0830`) and the value. `days_of`
+lists the cells in board order, then the extra days; a cell's id is
+`d1-{option}_d2-{option}_…`, one segment per decision that is not optional or has more than one
+option (so `_d5-` appears only when D5 offers a choice); an extra day keeps its own id. A day's
+goals are the fixed goals, then the cell's options, or the `based_on` chain from its root down
+and the day's own; its stock scale is the cell's `stock_scale` option, else 1. The `PlaySets`
+port (`load(set_id)`) has the adapter `infrastructure/play_sets/yaml_files.py` (`YamlPlaySets`,
+the only module that imports `yaml`; an id other than `[a-z0-9-]+` or a missing file is
+`PlaySetNotFound`, 404 `play_set_not_found`) and the fake `InMemoryPlaySets`; one contract suite
+runs against both. Nothing wires the port into the composition root yet.
+
 ### Slot summaries
 
 Each priced slot's numbers (ARCHITECTURE.md § 6.1 of the initiative) are stored once in
