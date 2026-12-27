@@ -1073,6 +1073,35 @@
               }
             ],
             "title": "Name"
+          },
+          "stock_rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How each slot's start stock is made: `seeded`, every slot from its own seeded draw; `chained-stock`, every slot after the first from the bikes the previous slot left (rule `chained-stock v1`). Set by `play-data`; the Lab does not show it. Another value is 422 `stock_rule_not_allowed`. Absent: `based_on`'s, else `seeded`.",
+            "title": "Stock Rule"
+          },
+          "stock_scale": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740992.0,
+                "minimum": -9007199254740992.0,
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The factor on the seeded start stock, capped at each station's capacity (rule `more-bikes v1`): 1 to 2. Set by `play-data`; the Lab does not show it. Another value is 422 `stock_scale_not_allowed`. Absent: `based_on`'s, else 1.",
+            "title": "Stock Scale"
           }
         },
         "title": "CreatePricingVersionRequest",
@@ -4008,6 +4037,25 @@
               }
             ],
             "title": "Station Balance Weight"
+          },
+          "stock_rule": {
+            "description": "How each slot's start stock is made: `seeded`, every slot from its own seeded draw; `chained-stock`, every slot after the first from the bikes the previous slot left (rule `chained-stock v1`). Set by `play-data`; the Lab does not show it. Another value is 422 `stock_rule_not_allowed`. Absent: unchanged.",
+            "title": "Stock Rule",
+            "type": "string"
+          },
+          "stock_scale": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740992.0,
+                "minimum": -9007199254740992.0,
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "description": "The factor on the seeded start stock, capped at each station's capacity (rule `more-bikes v1`): 1 to 2. Set by `play-data`; the Lab does not show it. Another value is 422 `stock_scale_not_allowed`. Absent: unchanged.",
+            "title": "Stock Scale"
           }
         },
         "title": "PricingVersionPatch",
@@ -4208,6 +4256,20 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "stock_rule": {
+            "description": "How each slot's start stock is made: `seeded`, every slot from its own seeded draw; `chained-stock`, every slot after the first from the bikes the previous slot left (rule `chained-stock v1`). Set by `play-data`; the Lab does not show it. Another value is 422 `stock_rule_not_allowed`.",
+            "enum": [
+              "seeded",
+              "chained-stock"
+            ],
+            "title": "Stock Rule",
+            "type": "string"
+          },
+          "stock_scale": {
+            "description": "The factor on the seeded start stock, capped at each station's capacity (rule `more-bikes v1`): 1 to 2. Set by `play-data`; the Lab does not show it. Another value is 422 `stock_scale_not_allowed`.",
+            "title": "Stock Scale",
+            "type": "number"
           }
         },
         "required": [
@@ -4232,7 +4294,9 @@
           "day",
           "origin",
           "slots",
-          "rules"
+          "rules",
+          "stock_rule",
+          "stock_scale"
         ],
         "title": "PricingVersionResource",
         "type": "object"
@@ -5886,7 +5950,7 @@
         "description": "Why a slot failed, read from its failed step; never stored on the slot.",
         "properties": {
           "code": {
-            "description": "The slot code: `trip_planner_failures`, `solver_no_solution`, `stopped`, `date_not_served`, `graph_changed` or `baseline_missing`.",
+            "description": "The slot code: `trip_planner_failures`, `solver_no_solution`, `stopped`, `date_not_served`, `graph_changed`, `baseline_missing` or `previous_slot_missing`.",
             "title": "Code",
             "type": "string"
           },

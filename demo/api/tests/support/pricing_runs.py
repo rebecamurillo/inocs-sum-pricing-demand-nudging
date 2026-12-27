@@ -2,13 +2,17 @@
 (routes, travellers and bikes, the pricing model, the traveller simulation) on the in-memory
 adapters, run through the real `ProcessNextRun`."""
 
+import json
 import threading
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from pricing_demo.application.ports.pricing_solver import SolveOutcome, SolveRequest
+from pricing_demo.application.ports.step_executor import StopSignal
 from pricing_demo.application.ports.traveller_simulation import TravellerSimulation
 from pricing_demo.application.ports.worker_registry import WorkerIdentity
+from pricing_demo.application.start_stocks import StartStocks
 from pricing_demo.application.step_registry import StepRegistry
 from pricing_demo.application.use_cases.process_next_run import ProcessNextRun
 from pricing_demo.application.use_cases.run_pricing_step import PricingModelStepExecutor
@@ -53,6 +57,32 @@ def simulation_step(run: Run) -> RunStep:
     return next(item for item in run.steps if item.step is StepName.TRAVELLER_SIMULATION)
 
 
+@dataclass(frozen=True)
+class SolveCall:
+    """A solve the rig's solver was asked for, with the start stock of each station the
+    working `Instance_1.json` held when the solver read it."""
+
+    request: SolveRequest
+    station_inventory: Mapping[str, float]
+
+
+@dataclass
+class RecordingSolver:
+    """The fake solver, recording each request and the stock its working instance held."""
+
+    solver: FakePricingSolver
+    calls: list[SolveCall] = field(default_factory=list)
+
+    def solve(self, request: SolveRequest, stop: StopSignal) -> SolveOutcome:
+        outcome = self.solver.solve(request, stop)
+        path = request.working_dir / "Instance_1.json"
+        if path.is_file():
+            instance = json.loads(path.read_text(encoding="utf-8"))
+            stock = instance["bike_stations"]["station_inventory"]
+            self.calls.append(SolveCall(request, stock))
+        return outcome
+
+
 class PricingRig:
     """The rig's built instance `geneva-3km.v1`, its pricing versions and the worker's steps."""
 
@@ -80,8 +110,10 @@ class PricingRig:
         )
         for step in SLOT_STEPS:
             self.registry.register(step, self.slot_steps, self.slot_steps)
+        self.solver = RecordingSolver(FakePricingSolver(self.settings, FakeWaiter(FixedClock(T0))))
+        self._rule: Callable[[], TravellerSimulation] = BalancedScore
         self.model = PricingModelStepExecutor(
-            FakePricingSolver(self.settings, FakeWaiter(FixedClock(T0))),
+            self.solver,
             FakeProbe(ComponentName.SOLVER, self.settings),
             self.reports,
             "w-1",
@@ -93,6 +125,11 @@ class PricingRig:
             self.rig.sources,
             self.rig.clock,
             self.rig.read_model,
+            start_stocks=StartStocks(
+                self.rig.pricing, self.rig.artifacts, self.rig.read_model, self.rig.simulations
+            ),
+            # The solve reads the chain of the rule the simulation step links under.
+            rule=lambda: self._rule(),
         )
         self.registry.register(StepName.PRICING_MODEL, self.model, self.model)
         self.use_rule(rule or BalancedScore())
@@ -113,6 +150,7 @@ class PricingRig:
         self, rule: Callable[[], TravellerSimulation]
     ) -> TravellerSimulationStepExecutor:
         """The step reads its rule from `rule`, as the worker's composition root gives it."""
+        self._rule = rule
         self.simulation = TravellerSimulationStepExecutor(
             rule,
             self.rig.pricing,

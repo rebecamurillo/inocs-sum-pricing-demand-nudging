@@ -48,6 +48,7 @@ from pricing_demo.application.ports.pricing_solver import PricingSolver
 from pricing_demo.application.ports.step_executor import StepExecutor
 from pricing_demo.application.ports.waiter import Waiter
 from pricing_demo.application.ports.worker_registry import WorkerIdentity
+from pricing_demo.application.start_stocks import StartStocks
 from pricing_demo.application.step_registry import StepRegistry
 from pricing_demo.application.use_cases.backfill_service_dates import BackfillServiceDates
 from pricing_demo.application.use_cases.backfill_slot_summaries import BackfillSlotSummaries
@@ -317,6 +318,8 @@ def register_pricing_steps(
     pricing_versions = PostgresPricingVersions(engine)
     (solver_probe,) = [item for item in probes if item.component is ComponentName.SOLVER]
     solver = build_pricing_solver(settings, fake_settings, waiter)
+    simulations = PostgresSimulations(engine)
+    read_model = PostgresReadModel(engine)
     pricing_model = PricingModelStepExecutor(
         solver,
         solver_probe,
@@ -329,7 +332,11 @@ def register_pricing_steps(
         repository,
         WorkerBuildSources(fingerprint.current, graph),
         clock,
-        PostgresReadModel(engine),
+        read_model,
+        # A slot's start stock: the solve reads the `model_prices` chain under the rule the
+        # traveller simulation links under (story p1-3).
+        start_stocks=StartStocks(pricing_versions, artifacts, read_model, simulations),
+        rule=rule,
     )
     registry.register(StepName.PRICING_MODEL, pricing_model, pricing_model)
     simulation = TravellerSimulationStepExecutor(
@@ -337,8 +344,8 @@ def register_pricing_steps(
         pricing_versions,
         artifacts,
         solves,
-        PostgresSimulations(engine),
-        PostgresReadModel(engine),
+        simulations,
+        read_model,
         PostgresRouteFailures(engine),
         repository,
         clock,

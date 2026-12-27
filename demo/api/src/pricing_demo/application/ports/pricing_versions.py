@@ -4,11 +4,14 @@ from typing import Protocol
 
 from pricing_demo.domain.city_instances import Number
 from pricing_demo.domain.pricing_versions import (
+    DEFAULT_STOCK_SCALE,
+    SEEDED,
     DraftDay,
     PricingGoals,
     PricingVersion,
     PricingVersionSummary,
     Slot,
+    StockRule,
     VersionState,
 )
 from pricing_demo.domain.runs import Run
@@ -26,11 +29,14 @@ class PricingVersions(Protocol):
         based_on_id: str | None,
         created_at: datetime,
         kept_from_id: str | None = None,
+        stock_rule: StockRule = SEEDED,
+        stock_scale: Number = DEFAULT_STOCK_SCALE,
     ) -> PricingVersion:
         """Take `next_pricing_letter` of the instance version and increment it under a row
         lock, in one transaction with the insert of the draft (named `Version {letter}` when
         `name` is None, with the origin `day`) and its day and slots, remembering
-        `kept_from_id`, the version whose values it kept. Raises `InstanceVersionNotFound`,
+        `kept_from_id`, the version whose values it kept, and its stock rule and stock scale
+        (checked by the caller). Raises `InstanceVersionNotFound`,
         and `UnknownBasedOn` when `based_on_id` is not (or no longer) a pricing version of
         the instance version."""
         ...
@@ -75,8 +81,11 @@ class PricingVersions(Protocol):
         changes: Mapping[str, Number],
         name: str | None = None,
         day: DraftDay | None = None,
+        stock_rule: StockRule | None = None,
+        stock_scale: Number | None = None,
     ) -> PricingVersion:
-        """Set the named goals, leaving the others as stored, and the name when given; when
+        """Set the named goals, leaving the others as stored, and the name, the stock rule and
+        the stock scale when given (None: unchanged); when
         `day` is given, set the day's date, from, to and every and replace the version's slots
         by `day.slots`, in the same transaction under the version's row lock. Raises
         `PricingVersionNotFound` and `VersionSealed`; nothing is stored then."""

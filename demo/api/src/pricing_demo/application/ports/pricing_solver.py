@@ -21,6 +21,10 @@ class SolveRequest:
     # The `HHMM` of the slot a day run's step solves; None for a solve that belongs to no slot
     # (`VerifySolve`). The real solver ignores it; the fake one acts on it.
     slot: str | None = None
+    # The start stock by station id the solver must use instead of the instance's
+    # (`domain/start_stock.py`): the adapter writes it into the working directory's
+    # `Instance_1.json` before solving. None leaves the instance file as it was built.
+    station_inventory: Mapping[str, float] | None = None
 
 
 @dataclass(frozen=True)

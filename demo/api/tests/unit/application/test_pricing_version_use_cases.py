@@ -22,6 +22,8 @@ from pricing_demo.domain.pricing_versions import (
     IsShowcase,
     LevelNotAllowed,
     PricingVersionNotFound,
+    StockRuleNotAllowed,
+    StockScaleNotAllowed,
     UnknownBasedOn,
     VersionDay,
     VersionState,
@@ -542,3 +544,60 @@ def test_the_slots_of_a_version_come_in_slot_order_merged_with_the_version_state
 def test_the_slots_of_an_unknown_version_are_refused() -> None:
     with pytest.raises(PricingVersionNotFound):
         ListPricingVersionSlots(Rig().rig.pricing).execute("geneva-3km.v1.A")
+
+
+def test_based_on_copies_the_stock_rule_and_scale_unless_the_request_sets_them() -> None:
+    rig = Rig()
+    source = rig.create.execute(
+        VERSION, None, None, stock_rule="chained-stock", stock_scale=1.5
+    ).version
+
+    copied = rig.create.execute(VERSION, None, source.id).version
+    changed = rig.create.execute(VERSION, None, source.id, stock_rule="seeded").version
+    fresh = rig.create.execute(VERSION, None, None).version
+
+    assert (source.stock_rule, source.stock_scale) == ("chained-stock", 1.5)
+    assert (copied.stock_rule, copied.stock_scale) == ("chained-stock", 1.5)
+    assert (changed.stock_rule, changed.stock_scale) == ("seeded", 1.5)
+    assert (fresh.stock_rule, fresh.stock_scale) == ("seeded", 1)
+
+
+@pytest.mark.parametrize(
+    ("changes", "error"),
+    [
+        ({"stock_rule": "banana"}, StockRuleNotAllowed),
+        ({"stock_scale": 2.5}, StockScaleNotAllowed),
+        ({"stock_scale": 0.9}, StockScaleNotAllowed),
+    ],
+)
+def test_a_stock_rule_or_scale_out_of_bounds_stores_nothing(
+    changes: dict[str, object], error: type[Exception]
+) -> None:
+    rig = Rig()
+    draft = rig.create.execute(VERSION, None, None).version
+
+    with pytest.raises(error):
+        rig.create.execute(VERSION, None, None, **changes)  # type: ignore[arg-type]
+    with pytest.raises(error):
+        rig.update.execute(draft.id, {"pt_fare_chf": 9.0}, **changes)  # type: ignore[arg-type]
+
+    assert [item.version.id for item in rig.list.execute(VERSION)] == [draft.id]
+    stored = rig.rig.pricing.get(draft.id)
+    assert stored is not None
+    assert (stored.goals.pt_fare_chf, stored.stock_rule, stored.stock_scale) == (
+        draft.goals.pt_fare_chf,
+        "seeded",
+        1,
+    )
+
+
+def test_a_draft_takes_a_stock_rule_and_scale_and_a_sealed_version_refuses_them_first() -> None:
+    rig = Rig()
+    draft = rig.create.execute(VERSION, None, None).version
+
+    updated = rig.update.execute(draft.id, {}, stock_rule="chained-stock", stock_scale=2).version
+
+    assert (updated.stock_rule, updated.stock_scale) == ("chained-stock", 2)
+    sealed_pricing_version(rig.rig, draft.id, RunState.SUCCEEDED)
+    with pytest.raises(VersionSealed):
+        rig.update.execute(draft.id, {}, stock_scale=2.5)

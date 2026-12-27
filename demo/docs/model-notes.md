@@ -63,21 +63,32 @@ files.
 
 ## Input overrides of the adapter
 
-Three run-time overrides change what the package reads or writes for a slot of a day run. None
-edits the package: each is done by the adapter in the stage child (`pricing_model/stage_runner.py`),
-in its own process, and carries a rule id that is part of the step's input key (`domain/build_plan.py`).
+Five run-time overrides change what the package reads or writes for a slot of a day run. None
+edits the package. The first three are done by the adapter in the stage child
+(`pricing_model/stage_runner.py`), in its own process, and carry a rule id that is part of the
+step's input key (`domain/build_plan.py`). The two start stock overrides (story p1-3) are done by
+the pricing solver adapter (`pricing_model/pricing_solver.py`, `slot_instance.py`
+`rewrite_station_inventory`) in the solve's working directory, before the stage child starts;
+their rule ids and the hash of the start stock are part of the solve's and the simulations'
+keys (`domain/pricing_keys.py`). A seeded version at scale 1 has neither: its solve reads the
+instance file as step 4 built it.
 
 | Override | Package file and line it overrides | Rule id | What the adapter does | Pinned by |
 | --- | --- | --- | --- | --- |
 | Depart-at | `utils/constants.py:9` and `:22` (`"arriveBy": True` in `DEFAULT_OTP_PARAMS` and `DEFAULT_CAR_OTP_PARAMS`), read at `routing/route_builder.py:264,317-318` | `depart-at v1` | When the routes stage spec says `direction: "depart_at"` (every slot), `ask_as_departures` sets `arriveBy` to `False` on the package's two dicts before `compute_routes()`: the keys are assigned, the names never rebound, so the route builder's import at `:264` reads the changed dicts. The slot's time is a departure time (BR-6) | `tests/characterisation/test_stages.py::test_the_routes_child_asks_the_stub_as_depart_at_at_the_slots_date_and_time` |
 | Each pair's demand | `instance/generator.py:110-115` (`random.randint(min_demand, max_demand)` per pair, in the order of the routes) | `baseline-per-pair v1` | After the package wrote its file and it is renamed `Instance_1.json`, and before `parse_json_instance` and the bike-legs file, `rewrite_slot_instance` (`pricing_model/slot_instance.py`) sets each `OD_pairs[].demand` to the slot's travellers, `slot_travellers(baseline, level)` of the pair's stored constants, and `info.total_demand` to their sum. A pair without a constant writes no file and fails the step `baseline_missing`; no default is used | `tests/characterisation/test_stages.py::test_the_travellers_child_rewrites_demand_total_demand_and_car_parking_times_from_the_spec`, `::test_a_pair_without_a_baseline_fails_baseline_missing_and_leaves_no_instance` |
 | Each car option's parking time | `instance/generator.py:159-161` (`random.uniform(min_park_time, max_park_time)` per car arc, and the arc's `total_travel_and_parking_time_min`) | `baseline-per-pair v1` | In the same rewrite, every car arc of `car_paths["{origin}_{destination}"]` gets the pair's stored `parking_time_min` and `total_travel_and_parking_time_min` = that + `total_travel_time_min`; `total_travel_cost` and every other field stay the package's | `tests/characterisation/test_stages.py::test_the_travellers_child_rewrites_demand_total_demand_and_car_parking_times_from_the_spec` |
+| Each slot's start stock, chained | `optimizer/solver.py:63-70` (the start stock is `parsed_data["station_inventory"]` because the demonstrator passes `inventory_level` None), read from `bike_stations.station_inventory` at `optimizer/parser.py:31` | `chained-stock v1` | For a version with the stock rule `chained-stock`, slot n > 1: the end stock (`simulation_stations.bikes_end`) of the version's `model_prices` simulation of slot n − 1, under the rule the traveller simulation links under, capped at each station's capacity, is written into `bike_stations.station_inventory` of the slot's `Instance_1.json` in the solve's working directory; the capacities and every other field stay the package's, `inventory_level` stays None. Slot 1 starts from its seeded draw (× the scale). A slot whose previous slot left no end stock fails `previous_slot_missing`. The `flat` simulation's chain (slot n starts from the `flat` end stock of slot n − 1) is the demonstrator's own simulation, not the package's | `tests/characterisation/test_station_inventory_override.py::test_stock_changes_result`, `tests/contract/test_pricing_solver.py::test_a_start_stock_is_written_into_the_working_instance_before_the_solve` |
+| Each slot's start stock, more bikes | `optimizer/solver.py:63-70`, `optimizer/parser.py:31` | `more-bikes v1` | For a version with a stock scale above 1: each station's seeded stock becomes min(capacity, round half up(scale × seeded)), written the same way; the slot summary records the bikes added and the bikes that did not fit (`bikes_added`, `bikes_not_fitted`) | `tests/characterisation/test_station_inventory_override.py::test_stock_changes_result` |
 
 The artefact hash, the read model and `verify-build` see the rewritten file. The unit tests of
 the rewrite (`tests/unit/infrastructure/pricing_model/test_slot_instance.py`) read the file the
 package writes in the characterisation rig, committed unchanged as
 `tests/unit/infrastructure/pricing_model/fixtures/Instance_1.json`;
 `test_the_package_writes_the_unit_fixture_before_the_rewrite` keeps it equal to the package's.
+`verify-solve` re-solves a slot from its stored instance only: it does not write the start
+stock of a chained or scaled slot, so it re-solves such a slot from the seeded stock (a limit,
+left as it is).
 
 Entries 1, 2, 5, 13, 14, 16, 18, 19, 21 and 22 were read in the code and not yet reproduced by a run on
 this set-up (18 was re-checked on 2026-11-25). Entries 4, 8, 9, 10, 11, 12, 15, 17, 20 and 23 to 29 were

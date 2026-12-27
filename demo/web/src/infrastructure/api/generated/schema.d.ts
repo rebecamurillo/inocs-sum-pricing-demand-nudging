@@ -1104,6 +1104,16 @@ export interface components {
             } | null;
             /** Name */
             name?: string | null;
+            /**
+             * Stock Rule
+             * @description How each slot's start stock is made: `seeded`, every slot from its own seeded draw; `chained-stock`, every slot after the first from the bikes the previous slot left (rule `chained-stock v1`). Set by `play-data`; the Lab does not show it. Another value is 422 `stock_rule_not_allowed`. Absent: `based_on`'s, else `seeded`.
+             */
+            stock_rule?: string | null;
+            /**
+             * Stock Scale
+             * @description The factor on the seeded start stock, capped at each station's capacity (rule `more-bikes v1`): 1 to 2. Set by `play-data`; the Lab does not show it. Another value is 422 `stock_scale_not_allowed`. Absent: `based_on`'s, else 1.
+             */
+            stock_scale?: number | null;
         };
         /** DayComparisonResource */
         DayComparisonResource: {
@@ -2220,6 +2230,16 @@ export interface components {
             ridership_weight?: number;
             /** Station Balance Weight */
             station_balance_weight?: number;
+            /**
+             * Stock Rule
+             * @description How each slot's start stock is made: `seeded`, every slot from its own seeded draw; `chained-stock`, every slot after the first from the bikes the previous slot left (rule `chained-stock v1`). Set by `play-data`; the Lab does not show it. Another value is 422 `stock_rule_not_allowed`. Absent: unchanged.
+             */
+            stock_rule?: string;
+            /**
+             * Stock Scale
+             * @description The factor on the seeded start stock, capped at each station's capacity (rule `more-bikes v1`): 1 to 2. Set by `play-data`; the Lab does not show it. Another value is 422 `stock_scale_not_allowed`. Absent: unchanged.
+             */
+            stock_scale?: number;
         };
         /** PricingVersionRef */
         PricingVersionRef: {
@@ -2310,6 +2330,17 @@ export interface components {
              * @enum {string}
              */
             status: "draft" | "sealed";
+            /**
+             * Stock Rule
+             * @description How each slot's start stock is made: `seeded`, every slot from its own seeded draw; `chained-stock`, every slot after the first from the bikes the previous slot left (rule `chained-stock v1`). Set by `play-data`; the Lab does not show it. Another value is 422 `stock_rule_not_allowed`.
+             * @enum {string}
+             */
+            stock_rule: "seeded" | "chained-stock";
+            /**
+             * Stock Scale
+             * @description The factor on the seeded start stock, capped at each station's capacity (rule `more-bikes v1`): 1 to 2. Set by `play-data`; the Lab does not show it. Another value is 422 `stock_scale_not_allowed`.
+             */
+            stock_scale: number;
         };
         /** PricingVersionSimulationList */
         PricingVersionSimulationList: {
@@ -2904,7 +2935,7 @@ export interface components {
         RunSlotFailureResource: {
             /**
              * Code
-             * @description The slot code: `trip_planner_failures`, `solver_no_solution`, `stopped`, `date_not_served`, `graph_changed` or `baseline_missing`.
+             * @description The slot code: `trip_planner_failures`, `solver_no_solution`, `stopped`, `date_not_served`, `graph_changed`, `baseline_missing` or `previous_slot_missing`.
              */
             code: string;
             /**

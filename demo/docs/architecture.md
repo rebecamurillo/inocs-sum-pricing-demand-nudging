@@ -384,6 +384,16 @@ its slots, which do not cascade), finished runs and their steps in one transacti
 version or of a city instance answers 409 `has_pricing_versions` (with `pricing_version_ids`)
 while pricing versions exist, unless `?including_pricing_versions=true` is sent.
 
+A version also holds a stock rule and a stock scale (story p1-3; `pricing_versions.stock_rule`,
+text, check `seeded` or `chained-stock`, default `seeded`; `stock_scale`, double, check 1 to 2,
+default 1; rows stored before them are `seeded` at 1, revision `b3e9f1c7a052`). `POST` sets them
+(absent: `based_on`'s, else `seeded` and 1) and `PATCH` on a draft changes them (absent:
+unchanged; `null` is `validation_failed`); the domain refuses another value with 422
+`stock_rule_not_allowed` or `stock_scale_not_allowed` before anything is stored, after
+`version_sealed` on a sealed version. `GET` answers both. They are set by `play-data`; the Lab's
+screens do not show them. The seal trigger freezes both on a sealed version, beside the goals
+and the day. What they do to a slot is under "Pricing runs" (the start stock of a slot).
+
 ### Play sets
 
 The days Play needs are written in one committed file per set, `play/sets/{set}.yaml`
@@ -436,6 +446,14 @@ priced slot with both simulations under the worker's current rule and no current
 worker's start before its first claim (`RunWorker`'s `backfill_slot_summaries`; an unreadable
 slot is logged and skipped) and in `pricing-demo-worker backfill-slot-summaries` (exit 1 when a
 slot was skipped, each on stderr with its id). The Alembic revision writes no row.
+The station figures of a row (`stations_empty_start`, `stations_full_start` and the balance
+term) read the slot's actual start stock: `SlotSummaryInputs` passes the instance's stations
+with the `model_prices` start stock of the slot (`StartStocks`, `start_stock.with_start`), and
+the row holds `bikes_added` and `bikes_not_fitted` (unit `bikes`, source `derived`; 0 and 0 for
+a slot with no start stock of its own, null for a chained slot after the first) from
+`more-bikes v1`. These two names were added without a change of formula: the derivation stays
+1 and a row stored before them reads them as absent. A chained slot whose previous slot has no
+end stock under the rule gets no row (`SlotInputsMissing`).
 
 ### The day of a version
 
@@ -557,6 +575,31 @@ step's keeper.
   solve stays. A car option needs its cost and parking time, which step 4's ingestion now stores
   in `route_options`; an artefact ingested earlier has nulls, and its simulation fails with
   `stage_error`.
+
+**The start stock of a slot** (story p1-3; `domain/start_stock.py`, `application/start_stocks.py`
+`StartStocks`). A version with the stock rule `seeded` at scale 1 has none: its keys, its
+instance file and its results are those of a version before stock rules existed. Otherwise
+every slot has one, by station: `seeded` at a scale above 1 gives each slot its seeded draw
+under `more-bikes v1` (min(capacity, round half up(scale × seeded)), capacities unchanged);
+`chained-stock` gives slot 1 its seeded draw (× the scale, rules `chained-stock v1` and
+`more-bikes v1`) and slot n > 1 the end stock (`simulation_stations.bikes_end`) its version's
+simulation of slot n − 1 left, capped at capacity (`chained-stock v1`). The previous slot is the
+one before in the version's slot order and its link is the one of the same scheme under the
+rule the simulation step uses: the solve and the `model_prices` simulation read the
+`model_prices` chain, the `flat` simulation the `flat` chain. The stock reaches the solve
+(`SolveRequest.station_inventory`: both solver adapters write it into the working
+`Instance_1.json`, model-notes "Input overrides of the adapter"), each scheme's simulation
+instance, the result summary and the slot summary; its rules and sha256 are in the solve key
+and both simulation keys (`"start_stock": {rules, sha256}`, absent without one), so a chained
+slot never reuses a seeded result and versions with the same flat key and flat start stock
+share their `flat` simulations. A chained slot whose previous slot has no end stock (it failed,
+or is not simulated under the current rule) fails its `pricing_model` or `traveller_simulation`
+step with `previous_slot_missing` (slot code `previous_slot_missing`) before anything is probed
+or copied: the slot only fails and the run goes on; a later run of the unpriced slots, in time
+order, heals the chain. A `simulation` run under another rule makes no solve: a chained slot
+keeps the solve made from the `model_prices` chain of the rule it was priced under, while its
+two simulations and its slot summary start from the chain of the new rule (a limit, left as
+it is).
 
 A run succeeds only when both steps are done or kept. The `pricing_model` step has an executor in
 both sets: the fake `PricingSolver` in the fake set, and in the real set `PackagePricingSolver`

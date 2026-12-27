@@ -38,6 +38,17 @@ PricingState = Literal["draft", "queued", "running", "failed", "cancelled", "res
 Origin = Literal["one_period", "day"]
 ORIGINS: tuple[Origin, ...] = ("one_period", "day")
 
+# The start stock of a version's slots (`domain/start_stock.py`, ARCHITECTURE.md § 3.2): each
+# slot from its seeded draw, or each slot after the first from the bikes the previous slot
+# left; the seeded stock is multiplied by the scale, 1 to 2. Set by `play-data`; the Lab does
+# not show them.
+StockRule = Literal["seeded", "chained-stock"]
+SEEDED: StockRule = "seeded"
+CHAINED: StockRule = "chained-stock"
+STOCK_RULES: tuple[StockRule, ...] = (SEEDED, CHAINED)
+STOCK_SCALE_MIN, STOCK_SCALE_MAX = 1, 2
+DEFAULT_STOCK_SCALE: Number = 1
+
 
 class PricingVersionNotFound(DomainError):
     def __init__(self, version_id: str) -> None:
@@ -229,6 +240,27 @@ class DateNotOffered(DomainError):
         super().__init__(f"The date {day_date.isoformat()} is not among the dates offered.")
 
 
+class StockRuleNotAllowed(DomainError):
+    """A stock rule other than `seeded` and `chained-stock`."""
+
+    def __init__(self, value: object) -> None:
+        self.value = value
+        super().__init__(
+            f"The stock rule {value!r} is not allowed: it is {SEEDED!r} or {CHAINED!r}."
+        )
+
+
+class StockScaleNotAllowed(DomainError):
+    """A stock scale that is not a number from 1 to 2."""
+
+    def __init__(self, value: object) -> None:
+        self.value = value
+        super().__init__(
+            f"The stock scale {value!r} is not allowed: it is "
+            f"{STOCK_SCALE_MIN} to {STOCK_SCALE_MAX}."
+        )
+
+
 @dataclass(frozen=True)
 class PricingGoals:
     """The eight values of a pricing version. Whatever was sent is kept: a value that breaks a
@@ -319,6 +351,8 @@ class PricingVersion:
     kept_from_id: str | None = None
     origin: Origin = "day"
     day: VersionDay | None = None
+    stock_rule: StockRule = SEEDED
+    stock_scale: Number = DEFAULT_STOCK_SCALE
 
 
 @dataclass(frozen=True)

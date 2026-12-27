@@ -156,6 +156,8 @@ export function slotFailureReason(failure: SlotFailure | null, stepCode: string 
       return `the city instance has no baseline for ${pairs} hub pairs`;
     case 'graph_changed':
       return "the trip planner's graph changed during the day run";
+    case 'previous_slot_missing':
+      return 'the previous slot of the chained day has no end stock';
     case 'stopped':
       return stepCode !== null && OWN_STEP_CODES.has(stepCode)
         ? firstClause(stepCode, failure.reason)

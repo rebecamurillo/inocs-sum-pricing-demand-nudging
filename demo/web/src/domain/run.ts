@@ -37,7 +37,7 @@ export type RunSlotState = 'waiting' | 'running' | 'done' | 'failed' | 'not_run'
 /** Why a slot failed, read by the API from its failed step: the slot code and the step's reason. */
 export interface SlotFailure {
   readonly step: string;
-  /** `trip_planner_failures`, `solver_no_solution`, `stopped`, `date_not_served`, `graph_changed`, `baseline_missing`. */
+  /** `trip_planner_failures`, `solver_no_solution`, `stopped`, `date_not_served`, `graph_changed`, `baseline_missing`, `previous_slot_missing`. */
   readonly code: string;
   readonly reason: string;
   /** The number of hub pairs the reason names (`trip_planner_failures`, `baseline_missing`); null otherwise. */

@@ -1,7 +1,8 @@
 """Reads what a slot summary is computed from, for step 5b and for the backfill alike: the
 slot's stored solve, its instance and routes through its `slot_steps` rows (never through the
-instance version or the slot's time, X-2), the instance version's hubs, and the failed queries
-of the run step that produced its routes."""
+instance version or the slot's time, X-2), the instance version's hubs, the failed queries
+of the run step that produced its routes, and the slot's start stock under the `model_prices`
+chain (`StartStocks`): its stations are counted at the stock the slot began with."""
 
 from collections.abc import Mapping
 from datetime import datetime
@@ -12,9 +13,11 @@ from pricing_demo.application.ports.route_failures import RouteFailures
 from pricing_demo.application.ports.run_queue import RunQueue
 from pricing_demo.application.ports.simulations import SimulationSummary, StoredSimulation
 from pricing_demo.application.ports.solves import Solves
+from pricing_demo.application.start_stocks import PreviousSlotMissing, StartStocks
 from pricing_demo.domain.pricing_versions import PricingVersion
 from pricing_demo.domain.runs import StepName, routes_step_position
 from pricing_demo.domain.slot_summary import SlotSummary, summarise_slot
+from pricing_demo.domain.start_stock import with_start
 
 
 class SlotInputsMissing(ValueError):
@@ -51,12 +54,14 @@ class SlotSummaryInputs:
         solves: Solves,
         route_failures: RouteFailures,
         queue: RunQueue,
+        start_stocks: StartStocks,
     ) -> None:
         self._artifacts = artifacts
         self._read_model = read_model
         self._solves = solves
         self._route_failures = route_failures
         self._queue = queue
+        self._start_stocks = start_stocks
 
     def summarise(
         self,
@@ -82,12 +87,17 @@ class SlotSummaryInputs:
         solve = self._solves.solve_of(version.id, slot_id)
         if solve is None:
             raise SlotInputsMissing(f"the slot {slot_id} has no stored solve")
+        stock = self._start_stocks.of(version, slot_id, "model_prices", rule_id, rule_version)
+        if isinstance(stock, PreviousSlotMissing):
+            raise SlotInputsMissing(
+                f"the slot {stock.previous_slot_id} before {slot_id} has no end stock"
+            )
         return summarise_slot(
             slot_id=slot_id,
             rows=self._solves.rows(solve.key),
             options=self._read_model.route_options(instance_key),
             deltas=self._read_model.option_station_deltas(instance_key),
-            station_bikes=self._read_model.station_bikes(instance_key),
+            station_bikes=with_start(self._read_model.station_bikes(instance_key), stock),
             hubs=self._read_model.hubs(hubs_key),
             hub_pairs=self._read_model.hub_pairs(instance_key),
             quality=solve.quality,
@@ -98,6 +108,8 @@ class SlotSummaryInputs:
             rule_id=rule_id,
             rule_version=rule_version,
             created_at=created_at,
+            bikes_added=0 if stock is None else stock.bikes_added,
+            bikes_not_fitted=0 if stock is None else stock.bikes_not_fitted,
         )
 
     def _failed_queries(self, routes_key: str | None) -> int:

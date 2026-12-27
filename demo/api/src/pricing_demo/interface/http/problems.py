@@ -76,6 +76,8 @@ from pricing_demo.domain.pricing_versions import (
     SimulationCurrent,
     SlotNotOnGrid,
     SlotPriced,
+    StockRuleNotAllowed,
+    StockScaleNotAllowed,
     TimeNotAllowed,
     UnknownBasedOn,
 )
@@ -220,6 +222,12 @@ DOMAIN_PROBLEMS: Mapping[type[DomainError], Problem] = {
     ToNotAfterFrom: Problem(422, "to_not_after_from", "To is not after From"),
     SlotNotOnGrid: Problem(422, "slot_not_on_grid", "The time is not a slot of the day's grid"),
     LevelNotAllowed: Problem(422, "level_not_allowed", "The demand level is not allowed"),
+    StockRuleNotAllowed: Problem(
+        422, "stock_rule_not_allowed", "The stock rule is not seeded or chained-stock"
+    ),
+    StockScaleNotAllowed: Problem(
+        422, "stock_scale_not_allowed", "The stock scale is not a number from 1 to 2"
+    ),
     DateNotOffered: Problem(422, "date_not_offered", "The date is not among the dates offered"),
     HubPairNotFound: Problem(404, "hub_pair_not_found", "The instance has no such hub pair"),
     IsShowcase: Problem(409, "is_showcase", "The pricing version is the showcase"),

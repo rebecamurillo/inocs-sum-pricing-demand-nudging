@@ -11,6 +11,7 @@ import pytest
 from pricing_demo.infrastructure.pricing_model.slot_instance import (
     BaselineMissing,
     rewrite_slot_instance,
+    rewrite_station_inventory,
     write_instance,
 )
 
@@ -122,3 +123,28 @@ def test_the_file_is_written_with_the_packages_json_settings(tmp_path: Path) -> 
 
     assert path.read_text(encoding="utf-8") == json.dumps(instance, ensure_ascii=False, indent=2)
     assert json.loads(path.read_text(encoding="utf-8")) == instance
+
+
+def test_the_start_stock_sets_every_stations_inventory_and_nothing_else() -> None:
+    instance = package_instance()
+    stations = [str(item) for item in instance["bike_stations"]["station_list"]]
+    stock = {station: float(index) for index, station in enumerate(stations)}
+
+    rewritten = rewrite_station_inventory(instance, stock)
+
+    assert rewritten["bike_stations"]["station_inventory"] == stock
+    assert set(rewritten["bike_stations"]["station_inventory"]) == set(stations)
+    untouched = copy.deepcopy(rewritten)
+    untouched["bike_stations"]["station_inventory"] = instance["bike_stations"]["station_inventory"]
+    assert untouched == instance
+    # A copy: the instance given is left as it was.
+    assert instance == package_instance()
+
+
+def test_a_station_without_a_start_stock_is_refused_by_name() -> None:
+    instance = package_instance()
+    stations = [str(item) for item in instance["bike_stations"]["station_list"]]
+    stock = dict.fromkeys(stations[1:], 1.0)
+
+    with pytest.raises(ValueError, match=stations[0]):
+        rewrite_station_inventory(instance, stock)

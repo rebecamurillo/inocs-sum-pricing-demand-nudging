@@ -21,22 +21,29 @@ from typing import Literal, NoReturn, cast
 from pricing_demo.domain.city_instances import PARAMETER_NAMES, Number
 from pricing_demo.domain.day_grid import EVERY_ALLOWED, day_grid
 from pricing_demo.domain.errors import DomainError
-from pricing_demo.domain.pricing_versions import GOAL_NAMES, LEVEL_MAX, LEVEL_MIN, LEVEL_STEP
+from pricing_demo.domain.pricing_versions import (
+    DEFAULT_STOCK_SCALE,
+    GOAL_NAMES,
+    LEVEL_MAX,
+    LEVEL_MIN,
+    LEVEL_STEP,
+    STOCK_RULES,
+    STOCK_SCALE_MAX,
+    STOCK_SCALE_MIN,
+    StockRule,
+)
 
 Scenario = Literal[1, 2]
 DataKind = Literal["sample", "computed"]
-StockRule = Literal["seeded", "chained-stock"]
 ExtraDayKind = Literal["model_default", "city_card"]
 DayKind = Literal["cell", "model_default", "city_card"]
 
 SCENARIOS: tuple[Scenario, ...] = (1, 2)
 DATA_KINDS: tuple[DataKind, ...] = ("sample", "computed")
-STOCK_RULES: tuple[StockRule, ...] = ("seeded", "chained-stock")
 EXTRA_DAY_KINDS: tuple[ExtraDayKind, ...] = ("model_default", "city_card")
 FIRST_TUESDAY = "first-tuesday"
-# A stock scale multiplies the stations' stock; a day off the board keeps today's stock.
-STOCK_SCALE_MIN, STOCK_SCALE_MAX = 1, 2
-DEFAULT_STOCK_SCALE: Number = 1
+# A stock scale multiplies the stations' stock (bounds and default in `pricing_versions`); a
+# day off the board keeps today's stock.
 
 TOP_LEVEL_KEYS = (
     "set",

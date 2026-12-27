@@ -42,6 +42,8 @@ SIMULATION_ADAPTERS = ("domain", "package")
 ROUTE_MODES = ("pt_bike", "pt_only", "car")
 VERSION_STATUSES = ("draft", "sealed")
 ORIGINS = ("one_period", "day")
+# A pricing version's stock rule (`domain/start_stock.py`); its stock scale is 1 to 2.
+STOCK_RULES = ("seeded", "chained-stock")
 SLOT_STEP_NAMES = ("routes", "travellers_and_bikes")
 PRICING_GOAL_COLUMNS = (
     "cost_bike_chf",
@@ -324,6 +326,10 @@ pricing_versions = Table(
     Column("to", Text, nullable=False),
     Column("every", Integer, nullable=False),
     Column("origin", Text, nullable=False),
+    # How each slot's start stock is made (story p1-3): set by `play-data`, not shown by the
+    # Lab; a version stored before them is `seeded` at scale 1.
+    Column("stock_rule", Text, nullable=False, server_default="seeded"),
+    Column("stock_scale", Double, nullable=False, server_default="1"),
     UniqueConstraint(
         "instance_version_id", "letter", name="uq_pricing_versions_instance_version_id"
     ),
@@ -331,6 +337,8 @@ pricing_versions = Table(
     CheckConstraint(one_of("flat_price_kind", FLAT_PRICE_KINDS), name="flat_price_kind"),
     CheckConstraint("every IN (15, 30, 60, 120)", name="every"),
     CheckConstraint(one_of("origin", ORIGINS), name="origin"),
+    CheckConstraint(one_of("stock_rule", STOCK_RULES), name="stock_rule"),
+    CheckConstraint("stock_scale >= 1 AND stock_scale <= 2", name="stock_scale"),
 )
 
 # The slots of a pricing version's day: id `{pricing_version_id}.{HHMM}`.

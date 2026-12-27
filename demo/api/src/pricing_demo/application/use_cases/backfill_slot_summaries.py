@@ -14,6 +14,7 @@ from pricing_demo.application.ports.slot_summaries import SlotSummaries
 from pricing_demo.application.ports.solves import Solves
 from pricing_demo.application.ports.traveller_simulation import TravellerSimulation
 from pricing_demo.application.slot_summary_inputs import SlotSummaryInputs
+from pricing_demo.application.start_stocks import StartStocks
 from pricing_demo.domain.pricing_versions import PricingVersion
 from pricing_demo.domain.slot_summary import SLOT_SUMMARY_DERIVATION_VERSION
 
@@ -58,7 +59,14 @@ class BackfillSlotSummaries:
         self._simulations = simulations
         self._summaries = summaries
         self._clock = clock
-        self._inputs = SlotSummaryInputs(artifacts, read_model, solves, route_failures, queue)
+        self._inputs = SlotSummaryInputs(
+            artifacts,
+            read_model,
+            solves,
+            route_failures,
+            queue,
+            StartStocks(pricing_versions, artifacts, read_model, simulations),
+        )
 
     def execute(self) -> BackfillResult:
         rule = self._rule()

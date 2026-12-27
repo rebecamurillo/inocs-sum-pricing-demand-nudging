@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from pricing_demo.domain.pricing_keys import (
@@ -12,6 +14,7 @@ from pricing_demo.domain.pricing_keys import (
     solve_key,
 )
 from pricing_demo.domain.pricing_versions import PricingGoals, new_draft_goals
+from pricing_demo.domain.start_stock import CHAINED_STOCK_RULE, StartStock
 
 GOALS = new_draft_goals(None)
 INSTANCE = "i" * 64
@@ -203,3 +206,37 @@ def test_the_flat_amount_changes_the_flat_simulation_key_and_a_goal_does_not() -
     assert a_simulation_key(**{**flat, "flat_price_amount_chf": 1.5}) != a_simulation_key(**flat)
     # A flat simulation does not read the solve: two versions of other goals share it.
     assert a_simulation_key(**{**flat, "solve_key": "x"}) == a_simulation_key(**flat)
+
+
+STOCK = StartStock({"s1": 4, "s2": 7.0}, (CHAINED_STOCK_RULE,), None, None)
+SIMULATION_ARGS: tuple[Any, ...] = (INSTANCE, "r", 1, {}, "flat", None, "per_ride", 1.0, 2.0, 2.8)
+
+
+def test_no_start_stock_leaves_the_inputs_as_they_were() -> None:
+    assert solve_inputs(GOALS, INSTANCE, FINGERPRINT, start_stock=None) == solve_inputs(
+        GOALS, INSTANCE, FINGERPRINT
+    )
+    assert "start_stock" not in solve_inputs(GOALS, INSTANCE, FINGERPRINT)
+    assert "start_stock" not in simulation_inputs(*SIMULATION_ARGS)
+    assert simulation_key(*SIMULATION_ARGS, start_stock=None) == simulation_key(*SIMULATION_ARGS)
+    assert solve_key(GOALS, INSTANCE, FINGERPRINT, start_stock=None) == a_solve_key()
+
+
+def test_a_start_stock_adds_its_rules_and_hash_to_both_keys() -> None:
+    expected = {"rules": ["chained-stock v1"], "sha256": STOCK.sha256}
+
+    assert solve_inputs(GOALS, INSTANCE, FINGERPRINT, start_stock=STOCK)["start_stock"] == expected
+    assert simulation_inputs(*SIMULATION_ARGS, start_stock=STOCK)["start_stock"] == expected
+    assert solve_key(GOALS, INSTANCE, FINGERPRINT, start_stock=STOCK) != a_solve_key()
+    assert simulation_key(*SIMULATION_ARGS, start_stock=STOCK) != simulation_key(*SIMULATION_ARGS)
+
+
+def test_another_start_stock_gives_other_keys() -> None:
+    other = StartStock({"s1": 5, "s2": 7}, (CHAINED_STOCK_RULE,), None, None)
+
+    assert solve_key(GOALS, INSTANCE, FINGERPRINT, start_stock=other) != solve_key(
+        GOALS, INSTANCE, FINGERPRINT, start_stock=STOCK
+    )
+    assert simulation_key(*SIMULATION_ARGS, start_stock=other) != simulation_key(
+        *SIMULATION_ARGS, start_stock=STOCK
+    )

@@ -7,7 +7,9 @@ from sqlalchemy.exc import IntegrityError
 from pricing_demo.domain.builds import DraftChanged, RunActive
 from pricing_demo.domain.city_instances import InstanceVersionNotFound, Number, VersionSealed
 from pricing_demo.domain.pricing_versions import (
+    DEFAULT_STOCK_SCALE,
     GOAL_NAMES,
+    SEEDED,
     DraftDay,
     DraftSlot,
     IsShowcase,
@@ -17,6 +19,7 @@ from pricing_demo.domain.pricing_versions import (
     PricingVersionNotFound,
     PricingVersionSummary,
     Slot,
+    StockRule,
     UnknownBasedOn,
     VersionDay,
     VersionState,
@@ -70,6 +73,8 @@ def _version(row) -> PricingVersion:  # type: ignore[no-untyped-def]
         sealed_at=row.sealed_at,
         origin=row.origin,
         day=VersionDay(row.date, getattr(row, "from"), row.to, row.every),
+        stock_rule=row.stock_rule,
+        stock_scale=row.stock_scale,
     )
 
 
@@ -101,6 +106,8 @@ def pricing_version_values(version: PricingVersion) -> dict[str, object]:
         "created_at": version.created_at,
         "sealed_at": version.sealed_at,
         "origin": version.origin,
+        "stock_rule": version.stock_rule,
+        "stock_scale": version.stock_scale,
         **(
             {}
             if version.day is None
@@ -127,6 +134,8 @@ class PostgresPricingVersions:
         based_on_id: str | None,
         created_at: datetime,
         kept_from_id: str | None = None,
+        stock_rule: StockRule = SEEDED,
+        stock_scale: Number = DEFAULT_STOCK_SCALE,
     ) -> PricingVersion:
         with self._engine.begin() as connection:
             # The row lock serialises two drafts of one instance version, and a deletion of it:
@@ -178,6 +187,8 @@ class PostgresPricingVersions:
                 created_at=created_at,
                 origin="day",
                 day=VersionDay(day.date, day.from_, day.to, day.every),
+                stock_rule=stock_rule,
+                stock_scale=stock_scale,
             )
             connection.execute(insert(pricing_versions).values(pricing_version_values(version)))
             connection.execute(insert(pricing_version_slots), slot_values(version.id, day.slots))
@@ -266,6 +277,8 @@ class PostgresPricingVersions:
         changes: Mapping[str, Number],
         name: str | None = None,
         day: DraftDay | None = None,
+        stock_rule: StockRule | None = None,
+        stock_scale: Number | None = None,
     ) -> PricingVersion:
         with self._engine.begin() as connection:
             status = connection.execute(
@@ -278,6 +291,10 @@ class PostgresPricingVersions:
             if status == "sealed":
                 raise VersionSealed(version_id)
             values: dict[str, object] = {**changes, **({} if name is None else {"name": name})}
+            if stock_rule is not None:
+                values["stock_rule"] = stock_rule
+            if stock_scale is not None:
+                values["stock_scale"] = stock_scale
             if day is not None:
                 values.update(date=day.date, to=day.to, every=day.every)
                 values["from"] = day.from_

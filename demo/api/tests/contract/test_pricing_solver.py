@@ -39,11 +39,19 @@ class Rig:
     extra_files: tuple[str, ...] = field(default=(), kw_only=True)
 
     def solve(
-        self, goals: Mapping[str, float] | None = None, stop: threading.Event | None = None
+        self,
+        goals: Mapping[str, float] | None = None,
+        stop: threading.Event | None = None,
+        station_inventory: Mapping[str, float] | None = None,
     ) -> SolveOutcome:
         return self.port.solve(
             SolveRequest(
-                "run-1", self.folder, goals or GOALS, dict(FIXED_SOLVER_INPUTS), FINGERPRINT
+                "run-1",
+                self.folder,
+                goals or GOALS,
+                dict(FIXED_SOLVER_INPUTS),
+                FINGERPRINT,
+                station_inventory=station_inventory,
             ),
             stop or threading.Event(),
         )
@@ -341,3 +349,22 @@ def test_the_fake_summary_averages_the_prices_of_the_offered_options(fake_rig: F
     assert solve.package_summary["Avg Bike Price (for all offered arcs)"] == pytest.approx(
         sum(prices) / len(prices)
     )
+
+
+def test_a_start_stock_is_written_into_the_working_instance_before_the_solve(rig: Rig) -> None:
+    stations = rig.instance["bike_stations"]["station_list"]  # type: ignore[index]
+    stock = {str(station): 0.0 for station in stations}
+
+    outcome = rig.solve(station_inventory=stock)
+
+    assert outcome.failure_code is None, outcome.failure_reason
+    written = json.loads((rig.folder / "Instance_1.json").read_text(encoding="utf-8"))
+    assert written["bike_stations"]["station_inventory"] == stock
+
+
+def test_no_start_stock_leaves_the_working_instance_as_it_was(rig: Rig) -> None:
+    before = (rig.folder / "Instance_1.json").read_bytes()
+
+    rig.solve()
+
+    assert (rig.folder / "Instance_1.json").read_bytes() == before

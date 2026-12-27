@@ -20,7 +20,16 @@ from pricing_demo.application.ports.step_executor import StepOutcome, StopSignal
 from pricing_demo.application.ports.traveller_simulation import TravellerSimulation
 from pricing_demo.application.run_step_writes import write_kept
 from pricing_demo.application.slot_summary_inputs import SlotSummaryInputs, simulation_summary
-from pricing_demo.domain.failure_codes import SIMULATION_CHECK_FAILED
+from pricing_demo.application.start_stocks import (
+    PreviousSlotMissing,
+    Scheme,
+    StartStocks,
+)
+from pricing_demo.domain.failure_codes import (
+    PREVIOUS_SLOT_MISSING,
+    SIMULATION_CHECK_FAILED,
+    failure_reason,
+)
 from pricing_demo.domain.pricing_keys import KEPT_SIMULATION_REASON, simulation_key
 from pricing_demo.domain.pricing_versions import PricingVersion, PricingVersionNotFound
 from pricing_demo.domain.run_recovery import STAGE_ERROR
@@ -28,6 +37,7 @@ from pricing_demo.domain.runs import Run, RunStep, StepName
 from pricing_demo.domain.simulation_inputs import simulation_instance_from
 from pricing_demo.domain.slot_summary import SlotSummary
 from pricing_demo.domain.solves import model_bike_prices
+from pricing_demo.domain.start_stock import StartStock, with_start
 from pricing_demo.domain.traveller_simulation import (
     FlatPrice,
     ModelPrices,
@@ -39,7 +49,7 @@ logger = logging.getLogger(__name__)
 
 NO_INSTANCE_REASON = "the instance version has no stored build"
 NO_SOLVE_REASON = "the pricing model's solve of this version is not stored"
-SCHEMES = ("model_prices", "flat")
+SCHEMES: tuple[Scheme, ...] = ("model_prices", "flat")
 
 
 @dataclass(frozen=True)
@@ -50,6 +60,9 @@ class _Context:
     instance_key: str
     solve_key: str
     keys: dict[str, str]  # the simulation key of each scheme
+    # The start stock of each scheme (`domain/start_stock.py`); None for a seeded version at
+    # scale 1.
+    stocks: dict[str, StartStock | None]
 
 
 class TravellerSimulationStepExecutor:
@@ -70,6 +83,12 @@ class TravellerSimulationStepExecutor:
 
     Each store of the links also writes the slot's summary under the rule of its simulations
     (`domain/slot_summary.py`), in the same transaction: a slot is never linked without it.
+
+    Each scheme simulates from the slot's start stock under the version's stock rule and scale
+    (`StartStocks`): under `chained-stock` the `model_prices` simulation starts from the end
+    stock of the previous slot's `model_prices` simulation (as the solve does) and the `flat`
+    one from the previous slot's `flat` end stock; the stock is in each key. A chained slot
+    whose previous slot left no end stock fails `previous_slot_missing`.
     """
 
     def __init__(
@@ -93,12 +112,15 @@ class TravellerSimulationStepExecutor:
         self._read_model = read_model
         self._queue = queue
         self._clock = clock
-        self._inputs = SlotSummaryInputs(artifacts, read_model, solves, route_failures, queue)
+        self._start_stocks = StartStocks(pricing_versions, artifacts, read_model, simulations)
+        self._inputs = SlotSummaryInputs(
+            artifacts, read_model, solves, route_failures, queue, self._start_stocks
+        )
         self._demonstrator_version = demonstrator_version
 
     def keep(self, run: Run, step: RunStep) -> bool:
         context = self._context(run, step)
-        if isinstance(context, str):
+        if not isinstance(context, _Context):
             return False
         current = self._linked_under_rule(context)
         if current is not None:
@@ -147,6 +169,8 @@ class TravellerSimulationStepExecutor:
 
     def execute(self, run: Run, step: RunStep, stop: StopSignal) -> StepOutcome:
         context = self._context(run, step)
+        if isinstance(context, PreviousSlotMissing):
+            return StepOutcome.failed(PREVIOUS_SLOT_MISSING, failure_reason(PREVIOUS_SLOT_MISSING))
         if isinstance(context, str):
             return StepOutcome.failed(STAGE_ERROR, context)
         started = self._clock.now()
@@ -154,15 +178,20 @@ class TravellerSimulationStepExecutor:
         new: list[StoredSimulation] = []
         counts: dict[str, Any] = {"reused": [name for name in SCHEMES if name not in missing]}
         try:
-            instance = simulation_instance_from(
-                self._read_model.hub_pairs(context.instance_key),
-                self._read_model.route_options(context.instance_key),
-                self._read_model.station_bikes(context.instance_key),
-                self._read_model.option_station_deltas(context.instance_key),
-            )
+            hub_pairs = self._read_model.hub_pairs(context.instance_key)
+            route_options = self._read_model.route_options(context.instance_key)
+            station_bikes = self._read_model.station_bikes(context.instance_key)
+            deltas = self._read_model.option_station_deltas(context.instance_key)
             for name in missing:
                 if stop.is_set():
                     return StepOutcome.stopped_on_signal()
+                # Each scheme from its own start stock: the chains of the two schemes differ.
+                instance = simulation_instance_from(
+                    hub_pairs,
+                    route_options,
+                    with_start(station_bikes, context.stocks[name]),
+                    deltas,
+                )
                 outputs = context.rule.simulate(instance, self._scheme(name, context))
                 goals = context.version.goals
                 new.append(
@@ -170,7 +199,7 @@ class TravellerSimulationStepExecutor:
                         key=context.keys[name],
                         instance_key=context.instance_key,
                         outputs=outputs,
-                        scheme_kind=name,  # type: ignore[arg-type]
+                        scheme_kind=name,
                         solve_key=context.solve_key if name == "model_prices" else None,
                         flat_price_kind=goals.flat_price_kind if name == "flat" else None,
                         flat_price_amount_chf=(
@@ -266,8 +295,8 @@ class TravellerSimulationStepExecutor:
             for name in SCHEMES
         ]
 
-    def _context(self, run: Run, step: RunStep) -> _Context | str:
-        """The keys of the two simulations, or the reason there are none."""
+    def _context(self, run: Run, step: RunStep) -> _Context | PreviousSlotMissing | str:
+        """The keys of the two simulations, or why there are none."""
         rule = self._rule()
         version = self._pricing_versions.get(run.subject.id)
         if version is None:
@@ -281,6 +310,12 @@ class TravellerSimulationStepExecutor:
         solve_key = self._solves.solve_key_of(version.id, slot_id)
         if solve_key is None:
             return NO_SOLVE_REASON
+        stocks: dict[str, StartStock | None] = {}
+        for name in SCHEMES:
+            found = self._start_stocks.of(version, slot_id, name, rule.rule_id, rule.rule_version)
+            if isinstance(found, PreviousSlotMissing):
+                return found
+            stocks[name] = found
         goals = version.goals
         common: dict[str, Any] = {
             "instance_key": instance_key,
@@ -297,6 +332,7 @@ class TravellerSimulationStepExecutor:
                 solve_key=solve_key,
                 flat_price_kind=None,
                 flat_price_amount_chf=None,
+                start_stock=stocks["model_prices"],
             ),
             "flat": simulation_key(
                 **common,
@@ -304,6 +340,7 @@ class TravellerSimulationStepExecutor:
                 solve_key=None,
                 flat_price_kind=goals.flat_price_kind,
                 flat_price_amount_chf=float(goals.flat_price_per_ride_chf),
+                start_stock=stocks["flat"],
             ),
         }
-        return _Context(rule, version, slot_id, instance_key, solve_key, keys)
+        return _Context(rule, version, slot_id, instance_key, solve_key, keys, stocks)

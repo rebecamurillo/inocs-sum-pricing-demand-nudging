@@ -13,6 +13,7 @@ from typing import Any
 from pricing_demo.application.ports.pricing_solver import SolveOutcome, SolveRequest
 from pricing_demo.application.ports.step_executor import StopSignal
 from pricing_demo.domain.run_recovery import STAGE_ERROR
+from pricing_demo.infrastructure.pricing_model.slot_instance import write_start_stock
 from pricing_demo.infrastructure.pricing_model.solve_reading import (
     RESULTS_FILE,
     ProvenanceBase,
@@ -57,6 +58,13 @@ class PackagePricingSolver:
     def solve(self, request: SolveRequest, stop: StopSignal) -> SolveOutcome:
         if stop.is_set():
             return SolveOutcome(stopped=True)
+        if request.station_inventory is not None:
+            try:
+                write_start_stock(request.working_dir, request.station_inventory)
+            except (OSError, KeyError, TypeError, ValueError) as error:
+                return SolveOutcome(
+                    failure_code=STAGE_ERROR, failure_reason=f"{type(error).__name__}: {error}"
+                )
         spec = StageSpec(
             step="pricing_model",
             # The child starts inside it: a relative path would be looked up from there.

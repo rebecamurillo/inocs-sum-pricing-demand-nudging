@@ -374,7 +374,7 @@ class RunSlotFailureResource(BaseModel):
     step: str
     code: str = Field(
         description="The slot code: `trip_planner_failures`, `solver_no_solution`, `stopped`, "
-        "`date_not_served`, `graph_changed` or `baseline_missing`."
+        "`date_not_served`, `graph_changed`, `baseline_missing` or `previous_slot_missing`."
     )
     reason: str
     hub_pairs: int | None = Field(
@@ -1242,6 +1242,18 @@ LEVELS_DESCRIPTION = (
     "is 422 `slot_not_on_grid`."
 )
 
+STOCK_RULE_DESCRIPTION = (
+    "How each slot's start stock is made: `seeded`, every slot from its own seeded draw; "
+    "`chained-stock`, every slot after the first from the bikes the previous slot left (rule "
+    "`chained-stock v1`). Set by `play-data`; the Lab does not show it. Another value is 422 "
+    "`stock_rule_not_allowed`."
+)
+STOCK_SCALE_DESCRIPTION = (
+    "The factor on the seeded start stock, capped at each station's capacity (rule "
+    "`more-bikes v1`): 1 to 2. Set by `play-data`; the Lab does not show it. Another value is "
+    "422 `stock_scale_not_allowed`."
+)
+
 
 class CreatePricingVersionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -1256,6 +1268,13 @@ class CreatePricingVersionRequest(BaseModel):
         "day of `based_on` when it was set up as a day.",
     )
     levels: dict[str, int] | None = Field(default=None, description=LEVELS_DESCRIPTION)
+    stock_rule: str | None = Field(
+        default=None,
+        description=STOCK_RULE_DESCRIPTION + " Absent: `based_on`'s, else `seeded`.",
+    )
+    stock_scale: ParameterNumber | None = Field(
+        default=None, description=STOCK_SCALE_DESCRIPTION + " Absent: `based_on`'s, else 1."
+    )
 
 
 class PricingVersionPatch(BaseModel):
@@ -1287,6 +1306,12 @@ class PricingVersionPatch(BaseModel):
         "still on the grid keeps its stored level and a new time is at 100.",
     )
     levels: dict[str, int] = Field(default_factory=_ABSENT, description=LEVELS_DESCRIPTION)
+    stock_rule: str = Field(
+        default_factory=_ABSENT, description=STOCK_RULE_DESCRIPTION + " Absent: unchanged."
+    )
+    stock_scale: ParameterNumber = Field(
+        default_factory=_ABSENT, description=STOCK_SCALE_DESCRIPTION + " Absent: unchanged."
+    )
 
     @field_validator("name")
     @classmethod
@@ -1307,8 +1332,21 @@ class PricingVersionPatch(BaseModel):
     def levels_change(self) -> dict[str, int] | None:
         return self.levels if "levels" in self.model_fields_set else None
 
+    def stock_change(self) -> tuple[str | None, Number | None]:
+        """The stock rule and the stock scale the request set; None for one it left out."""
+        return (
+            self.stock_rule if "stock_rule" in self.model_fields_set else None,
+            self.stock_scale if "stock_scale" in self.model_fields_set else None,
+        )
 
-assert set(PricingVersionPatch.model_fields) - {"name", "day", "levels"} == set(GOAL_NAMES)
+
+assert set(PricingVersionPatch.model_fields) - {
+    "name",
+    "day",
+    "levels",
+    "stock_rule",
+    "stock_scale",
+} == set(GOAL_NAMES)
 
 
 class PricingGoalsResource(BaseModel):
@@ -1407,6 +1445,8 @@ class PricingVersionResource(BaseModel):
     )
     slots: list[PricingSlotResource] = Field(description="In time order.")
     rules: list[PricingRuleResultResource]
+    stock_rule: Literal["seeded", "chained-stock"] = Field(description=STOCK_RULE_DESCRIPTION)
+    stock_scale: float = Field(description=STOCK_SCALE_DESCRIPTION)
 
     @classmethod
     def from_view(cls, view: PricingVersionView) -> "PricingVersionResource":
@@ -1457,6 +1497,8 @@ class PricingVersionResource(BaseModel):
                 for item, travellers in zip(view.slots, view.travellers, strict=True)
             ],
             rules=[PricingRuleResultResource.from_domain(item) for item in view.rules],
+            stock_rule=version.stock_rule,
+            stock_scale=version.stock_scale,
         )
 
 

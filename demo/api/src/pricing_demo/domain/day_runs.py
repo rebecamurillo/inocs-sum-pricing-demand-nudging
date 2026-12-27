@@ -97,6 +97,8 @@ STOPPED = "stopped"
 DATE_NOT_SERVED = "date_not_served"
 GRAPH_CHANGED = "graph_changed"
 BASELINE_MISSING = "baseline_missing"
+# A slot of a `chained-stock` version whose previous slot left no end stock (story p1-3).
+PREVIOUS_SLOT_MISSING = "previous_slot_missing"
 SLOT_FAILURE_CODES = (
     TRIP_PLANNER_FAILURES,
     SOLVER_NO_SOLUTION,
@@ -104,6 +106,7 @@ SLOT_FAILURE_CODES = (
     DATE_NOT_SERVED,
     GRAPH_CHANGED,
     BASELINE_MISSING,
+    PREVIOUS_SLOT_MISSING,
 )
 
 # The step code and reason of the one step a honoured cancel stops.
@@ -119,6 +122,7 @@ _SLOT_CODE_OF_STEP_CODE: Mapping[str, str] = {
     "solver_no_solution": SOLVER_NO_SOLUTION,
     "baseline_missing": BASELINE_MISSING,
     "graph_changed": GRAPH_CHANGED,
+    "previous_slot_missing": PREVIOUS_SLOT_MISSING,
 }
 
 # The slot codes whose reason names a number of hub pairs.

@@ -7,7 +7,12 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from pricing_demo.application.ports.artifacts import Artifact
 from pricing_demo.application.ports.pricing_versions import PricingVersions
 from pricing_demo.domain.builds import RunActive
-from pricing_demo.domain.pricing_versions import DraftDay, DraftSlot, HasPricingVersions
+from pricing_demo.domain.pricing_versions import (
+    DraftDay,
+    DraftSlot,
+    HasPricingVersions,
+    new_draft_goals,
+)
 from pricing_demo.domain.runs import RunKind, RunState, StepName
 from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPRINT
 from pricing_demo.infrastructure.persistence.artifacts import PostgresArtifacts
@@ -18,7 +23,8 @@ from pricing_demo.infrastructure.persistence.package_fingerprints import (
 from pricing_demo.infrastructure.persistence.pricing_versions import PostgresPricingVersions
 from pricing_demo.infrastructure.persistence.run_repository import PostgresRunRepository
 from pricing_demo.infrastructure.persistence.tables import run_steps, runs
-from tests.support.pricing_versions import insert_pricing_version
+from tests.support.instances import ensure_instance_versions
+from tests.support.pricing_versions import ONE_SLOT_DAY, insert_pricing_version
 from tests.support.runs import T0, later, make_run
 
 pytestmark = pytest.mark.integration
@@ -361,3 +367,33 @@ def test_a_drafts_new_day_replaces_slots_a_run_attempt_linked_before_it_queued(
     assert [tuple(item) for item in slots] == [("0600", 100), ("0700", 120)]
     assert links == 0
     assert artifacts.stored_keys({"key-routes"}) == {"key-routes"}
+
+
+def test_the_stock_rule_and_scale_round_trip(migrated_database: Engine) -> None:
+    ensure_instance_versions(migrated_database, ["geneva-3km.v1"])
+    pricing = PostgresPricingVersions(migrated_database)
+    goals = new_draft_goals(None)
+
+    plain = pricing.create_draft("geneva-3km.v1", None, goals, ONE_SLOT_DAY, None, T0)
+    chained = pricing.create_draft(
+        "geneva-3km.v1",
+        None,
+        goals,
+        ONE_SLOT_DAY,
+        None,
+        T0,
+        stock_rule="chained-stock",
+        stock_scale=1.5,
+    )
+
+    stored = pricing.get(plain.id)
+    assert stored is not None
+    assert (stored.stock_rule, stored.stock_scale) == ("seeded", 1)
+    assert pricing.get(chained.id) == chained
+    assert (chained.stock_rule, chained.stock_scale) == ("chained-stock", 1.5)
+
+    updated = pricing.update_draft(plain.id, {}, stock_rule="chained-stock", stock_scale=2)
+    assert (updated.stock_rule, updated.stock_scale) == ("chained-stock", 2)
+    unchanged = pricing.update_draft(plain.id, {"pt_fare_chf": 3.0})
+    assert (unchanged.stock_rule, unchanged.stock_scale) == ("chained-stock", 2)
+    assert pricing.get(plain.id) == unchanged
