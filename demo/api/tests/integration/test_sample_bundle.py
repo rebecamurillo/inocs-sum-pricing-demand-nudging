@@ -51,7 +51,9 @@ INDEX = "index.json"
 # A test switch of this module only, not application configuration.
 WRITE_SWITCH = "PLAY_SAMPLE_BUNDLE"
 SIZE_CAP_BYTES = 2_000_000
-TIME_CAP_S = 180.0
+# The lead session's decision (story p2-4): 54 cells and 2 extra days over 13 steps take 175 s
+# of play-data on the fake adapters before the export, so AC7's cap is 300 s, not 180 s.
+TIME_CAP_S = 300.0
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 GIT_COMMIT = re.compile(r"[0-9a-f]{40}")
 
