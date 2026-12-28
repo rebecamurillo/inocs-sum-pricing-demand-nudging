@@ -323,6 +323,10 @@ included) into a temporary folder, renames it to `{bundle root}/{bundle_id}/` an
 `{bundle root}/index.json`; it writes nothing outside the bundle root (default
 `web/public/play/`, `--bundle-dir`; the play-data root is `--play-data-dir`, default `play/out/`).
 Exit status: 0 with the bundle's folder printed, 1 a refusal on stderr (nothing written).
+Until the real bundle is exported (Q-A6), the committed `web/public/play/` holds the sample
+bundle (`data: sample`), the export of `play/sets/sample.yaml` on the fake adapters, which
+`tests/integration/test_sample_bundle.py` reproduces and regenerates with
+`PLAY_SAMPLE_BUNDLE=write make test-integration` (story p2-4).
 
 The export also writes `pairs.json`, `geometry.json` and `who-pays.json` (story p2-3); their
 content enters the `bundle_id` hash. `pairs.json.traveller` and `.worked_example` are both the

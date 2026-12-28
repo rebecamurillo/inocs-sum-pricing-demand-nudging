@@ -88,6 +88,14 @@ The worker's integration tests (`test_worker_claim.py`, `test_worker_lease.py`,
 with a fixed clock and a fake waiter, so the 1 s poll, the 5 s heartbeat, the 2 s cancellation
 check, the 10 s recovery pass and the 60 s lease are driven by the test and never slept. Concurrency is tested with threads and a barrier.
 
+`test_sample_bundle.py` reproduces the committed sample bundle (`web/public/play/sample-{hash}/`
+and its `index.json` entry) from `play/sets/sample.yaml` on the fake adapters: `play-data`'s use
+case stores the days once for the module, with the fake rule weighing travel time 0.98 and price
+0.02 and the fake city returning the bikes its bike + PT trips take (`bikes_returned`), then
+`play-export` must give the committed files byte for byte, the export time excepted, within
+300 s. After any change to the export, to the fakes it runs on or to `sample.yaml`, regenerate
+the bundle with `PLAY_SAMPLE_BUNDLE=write make test-integration` and commit the result.
+
 ## End-to-end tests
 
 ```

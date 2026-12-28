@@ -2,8 +2,10 @@
 `play-export` give for `sample.yaml` on the fake adapters (PA-13, Q-A6, story p2-4).
 
 `play-data` stores the sample's days once for the module through the rig of
-`test_play_data.py`, with the fake simulation rule staged on travel time so that bike trips are
-carried. The committed folder is reproduced from them byte for byte, export time excluded.
+`test_play_data.py`, with the fake simulation rule staged mostly on travel time and the fake
+city returning the bikes its bike + PT trips take (`STAGED`), so that bike trips are carried
+over the whole chained day. The committed folder is reproduced from them byte for byte, export
+time excluded.
 
 Regenerate the committed bundle after a change to the export or to `sample.yaml` with
 `PLAY_SAMPLE_BUNDLE=write make test-integration`: before comparing, `test_reproducible` then
@@ -27,19 +29,20 @@ import yaml
 from sqlalchemy import Engine
 
 from pricing_demo.application.ports.clock import Clock
-from pricing_demo.domain.play_bundle import BundleIndex, Manifest
+from pricing_demo.domain.play_bundle import BundleIndex, DayFile, Days, Manifest, TravellerStop
 from pricing_demo.domain.play_export import updated_index
 from pricing_demo.infrastructure.config.settings import DEMO_DIR, Settings
 from pricing_demo.infrastructure.fakes.clock import FixedClock
 from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPRINT
 from pricing_demo.infrastructure.persistence.engine import create_db_engine
+from pricing_demo.infrastructure.persistence.fake_settings import PostgresFakeSettings
 from pricing_demo.infrastructure.persistence.package_fingerprints import (
     PostgresPackageFingerprints,
 )
 from pricing_demo.infrastructure.play_bundle.schema import dump_document, parse_document
 from pricing_demo.infrastructure.play_sets.runs_report import write_runs_report
 from pricing_demo.worker import main as worker_main
-from tests.integration.test_play_data import SETS, Rig, carry_bikes, compose
+from tests.integration.test_play_data import SETS, Rig, compose
 from tests.support.database import migrate_to_head, require_database_url, reset_schema
 from tests.support.runs import T0
 
@@ -54,6 +57,18 @@ SIZE_CAP_BYTES = 2_000_000
 # The lead session's decision (story p2-4): 54 cells and 2 extra days over 13 steps take 175 s
 # of play-data on the fake adapters before the export, so AC7's cap is 300 s, not 180 s.
 TIME_CAP_S = 300.0
+# The lead session's decision (story p2-4, replacing `carry_bikes` here): under `chained-stock`
+# the fake city must return the bikes its bike + PT trips take (`bikes_returned`), or the stock
+# drains by 0800 and no traveller's pair exists; and the rule weighs the price a little (both
+# weights above 0) so that d1 and d2 change the day's bike + PT share. 0.02 is the price weight
+# that carries bike + PT in the most steps of `model-default` among those that give a pair at
+# the traveller stop and a share that the board changes (search in the story's report).
+STAGED: dict[str, object] = {
+    "bikes_returned": True,
+    "simulation_rule": {"price_weight": 0.02, "time_weight": 0.98, "version": 1},
+}
+# The steps of `model-default` with a carried bike + PT trip under `STAGED` (wanted: 8 or more).
+MODEL_DEFAULT_STEPS_WITH_BIKE = 13
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 GIT_COMMIT = re.compile(r"[0-9a-f]{40}")
 
@@ -106,7 +121,7 @@ def stored(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Stored]:
             reset_schema(engine)
             migrate_to_head()
             rig = compose(engine, tmp_path_factory.mktemp(SET_ID))
-            carry_bikes(rig)
+            PostgresFakeSettings(rig.engine).set_pricing_model(STAGED)
             shutil.copy(SETS / f"{SET_ID}.yaml", rig.sets_dir / f"{SET_ID}.yaml")
             started = time.monotonic()
             report = rig.use_case.execute(SET_ID)
@@ -220,6 +235,49 @@ def test_shape() -> None:
     (entry,) = [item for item in index.bundles if item.id == folder.name]
     assert (entry.data, entry.set, entry.scenario) == ("sample", SET_ID, 1)
 
+    # The traveller's pair (p2-2's rule): a pair at the traveller stop, with a carried bike + PT
+    # trip at that step in at least one stored day.
+    (traveller,) = [stop for stop in manifest.stops if stop.kind == "traveller"]
+    assert isinstance(traveller, TravellerStop)
+    pair = traveller.pair
+    assert pair.origin_hub != pair.destination_hub
+    at = steps.index(traveller.time)
+    carried_on_pair = [
+        path.name
+        for path in sorted(folder.glob("day-*.json"))
+        if (step := cast(DayFile, parse_document("day.json", path.read_text("utf-8"))).steps[at])
+        is not None
+        for item in step.pairs
+        if (item.origin_hub, item.destination_hub) == (pair.origin_hub, pair.destination_hub)
+        for offer in item.offers
+        if offer.status == "carried"
+    ]
+    assert carried_on_pair, f"no stored day carries bike + PT on {pair} at {traveller.time}"
+
+    # The day's bike + PT share differs across the 54 cells, and d1 or d2 changes it.
+    days = cast(Days, parse_document("days.json", (folder / "days.json").read_text("utf-8"))).days
+    share = {
+        cell.day_id: days[cell.day_id].totals.share_of_100.pt_bike.value
+        for cell in manifest.board.cells
+    }
+    assert len(set(share.values())) > 1, f"the share is {set(share.values())} in every cell"
+
+    def changes(decision: str) -> bool:
+        by_others: dict[tuple[tuple[str, str], ...], set[float | int | None]] = {}
+        for cell in manifest.board.cells:
+            others = tuple(sorted((k, v) for k, v in cell.options.items() if k != decision))
+            by_others.setdefault(others, set()).add(share[cell.day_id])
+        return any(len(values) > 1 for values in by_others.values())
+
+    assert changes("d1") or changes("d2")
+
+    # `model-default` carries bike + PT in the steps the staging reaches.
+    reference = days[manifest.reference_day_id]
+    with_bike = [
+        step.time for step in reference.steps if step is not None and step.travellers.pt_bike.value
+    ]
+    assert len(with_bike) == MODEL_DEFAULT_STEPS_WITH_BIKE, with_bike
+
 
 def test_size() -> None:
     folder = committed()
@@ -259,8 +317,9 @@ def test_reproducible_across_commits(stored: Stored, tmp_path: Path) -> None:
     ours, theirs = files_of(first), files_of(second)
     assert sorted(ours) == sorted(theirs)
     for name in sorted(ours):
-        assert blank_exported_at(name, ours[name].decode()) == blank_exported_at(
-            name, theirs[name].decode()
+        kind = kind_of(name)
+        assert blank_exported_at(kind, ours[name].decode()) == blank_exported_at(
+            kind, theirs[name].decode()
         ), f"{name} differs between the two exports"
     first_index = (tmp_path / "first" / INDEX).read_text(encoding="utf-8")
     second_index = (tmp_path / "second" / INDEX).read_text(encoding="utf-8")
