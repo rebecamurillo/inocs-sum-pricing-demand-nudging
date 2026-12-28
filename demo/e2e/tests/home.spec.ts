@@ -500,4 +500,77 @@ test.describe('Home', () => {
     await play.click();
     await expect(page).toHaveURL(/#\/play$/);
   });
+
+  test('Play card · computed data shows no chip, and Home reads only index.json', async ({
+    page,
+  }) => {
+    // The chip follows the index entry's `data`, not the page: a computed default has none.
+    await page.route('**/play/index.json', async (route) => {
+      const response = await route.fetch();
+      const index = (await response.json()) as { bundles: Record<string, unknown>[] };
+      const bundles = index.bundles.map((bundle) => ({ ...bundle, data: 'computed' }));
+      await route.fulfill({ response, json: { ...index, bundles } });
+    });
+    const playFiles: string[] = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith('/play/')) playFiles.push(path);
+    });
+    const served = page.waitForResponse((response) =>
+      new URL(response.url()).pathname.endsWith('/play/index.json'),
+    );
+    await page.goto('/#/');
+    expect((await served).status()).toBe(200);
+
+    const card = playCard(page);
+    await expect(card.getByText(CARD.text, { exact: true })).toBeVisible();
+    await expect(page.getByText('Sample data', { exact: true })).toHaveCount(0);
+    await expect(card.getByRole('button', { name: CARD.button })).toBeEnabled();
+    await page.getByRole('button', { name: 'FR' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(H1_FR);
+    await expect(page.getByText("Données d'exemple", { exact: true })).toHaveCount(0);
+    // Home never loads the bundle's own files.
+    expect(playFiles).toEqual(['/play/index.json']);
+  });
+
+  test('index failure keeps the card · an HTTP error, a body that is not JSON, a default not listed', async ({
+    page,
+  }) => {
+    const variants = [
+      {
+        name: 'HTTP 500',
+        fulfil: { status: 500, contentType: 'text/plain', body: 'server error' },
+      },
+      {
+        name: 'not JSON',
+        fulfil: { status: 200, contentType: 'application/json', body: '{"bundles": [' },
+      },
+      {
+        name: 'default not listed',
+        fulfil: {
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ bundles: [], default: 'sample-0aa26a806c3f' }),
+        },
+      },
+    ];
+    for (const variant of variants) {
+      await page.unroute('**/play/index.json');
+      await page.route('**/play/index.json', (route) => route.fulfill(variant.fulfil));
+      const served = page.waitForResponse((response) =>
+        new URL(response.url()).pathname.endsWith('/play/index.json'),
+      );
+      await page.goto('about:blank');
+      await page.goto('/#/');
+      await served;
+      await expect(page.getByRole('heading', { level: 1 }), variant.name).toHaveText(H1);
+      const card = playCard(page);
+      await expect(card.getByText(CARD.text, { exact: true }), variant.name).toBeVisible();
+      await expect(page.getByText('Sample data', { exact: true }), variant.name).toHaveCount(0);
+      const play = card.getByRole('button', { name: CARD.button });
+      await expect(play, variant.name).toBeEnabled();
+      await play.click();
+      await expect(page, variant.name).toHaveURL(/#\/play$/);
+    }
+  });
 });
