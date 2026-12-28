@@ -7,11 +7,49 @@ import { finishVersion, putShowcase, readShowcase } from '../support/pricing';
 // that pinned the card disabled ("Coming after the proof of concept", "Play the game →") now
 // assert the enabled "Play →" opening `#/play`; the showcase's stat tile is hidden, not removed
 // (D-4), so the scenarios that read it now read the map and its legend.
+//
+// Design review of 2026-12-28 (fix list items 17 to 22), with the reason of each changed check:
+// - no box beside the title unless a showcase is set or its read failed (17): the scenarios that
+//   read the no-showcase text in the box now assert that there is no box;
+// - "Play →" is the primary button and "Open the Lab →" the secondary one (18);
+// - the limits line no longer points at "the figure above", which is hidden (19);
+// - the title and the three points state the research's aims, with the report as their source,
+//   in place of the unsourced claims about cars (21);
+// - the Lab card says what the Lab runs today: the time slots of a day (22).
 
-const noShowcase =
-  'No result on this page yet. In the Lab, open the result of a pricing version and choose "Use on the home page".';
+const noShowcase = 'No result on this page yet';
 
-const H1 = 'Bike prices per trip, set to bring more travellers to bike and public transport.';
+const H1 =
+  'Bike prices per trip: research on bringing more travellers to bike and public transport.';
+const TAB_TITLE = 'Dynamic pricing · SUM';
+const SOURCE = {
+  note: 'Aims and questions of the research, not measured results.',
+  tag: 'PhD committee report, August 2025, p. 3',
+};
+const SOURCE_FR = {
+  note: 'Buts et questions de la recherche, pas des résultats mesurés.',
+  tag: 'Rapport au comité de thèse, août 2025, p. 3',
+};
+const LIMITS =
+  'A research model by placeholder, Inria INOCS, run on one zone of Geneva with simulated demand.';
+const LIMITS_FR =
+  'Un modèle de recherche de placeholder, Inria INOCS, exécuté sur une zone de Genève avec une demande simulée.';
+// The claims the review found without a source, and the sentence on the hidden figure.
+const WITHDRAWN = [
+  'set to bring more travellers',
+  'Too often the car wins',
+  'replace a car',
+  'take cars off the street',
+  'The figure above',
+  'one morning hour',
+];
+const WITHDRAWN_FR = [
+  'fixés pour amener',
+  'Trop souvent la voiture gagne',
+  'remplacer une voiture',
+  'retirer des voitures',
+  'Le chiffre ci-dessus',
+];
 const LEAD =
   'A research model from the SUM project offers each trip a bike + public transport price, according to what the operator wants most. Travellers take it or leave it. Their choices decide how many take the bike with public transport.';
 const CARD = {
@@ -21,9 +59,9 @@ const CARD = {
   button: 'Play →',
 };
 
-// The mockup's `data-fr` (mockups/p4-1-S-1-home.html).
+// The mockup's `data-fr` (mockups/p4-1-S-1-home.html), but for the title (see above, 21).
 const H1_FR =
-  'Des prix de vélo par trajet, fixés pour amener plus de voyageurs au vélo et au transport public.';
+  'Des prix de vélo par trajet : une recherche pour amener plus de voyageurs au vélo et au transport public.';
 const LEAD_FR =
   "Un modèle de recherche du projet SUM propose à chaque trajet un prix vélo + transport public, selon ce que l'opérateur veut le plus. Les voyageurs l'acceptent ou non. Leurs choix décident combien prennent le vélo avec les transports publics.";
 const CARD_FR = {
@@ -36,7 +74,7 @@ const CARD_FR = {
 const LAB_CARD = [
   'For analysts and researchers',
   'Lab: run the model yourself',
-  'Prepare a city instance, set the pricing goals, run the model live for one morning hour, then compare versions and the price of any trip.',
+  'Prepare a city instance, set the pricing goals, run the model live for the time slots of a day, each slot priced on its own, then compare versions and the price of any trip.',
 ];
 
 const S2_HEADING = 'You run the shared bikes of a city, with its public transport.';
@@ -48,11 +86,13 @@ const texts = [
   'For cities and public transport operators',
   LEAD,
   'The problem',
-  'For each trip, people compare time, price and changes. Too often the car wins, and a flat bike price is the same on every trip.',
+  'For each trip, a traveller compares the time and the price of each option, and may take the car. A flat bike price is the same on every trip.',
   'The idea',
-  "You say what matters: more riders, the operator's profit, bikes where they are needed. The model chooses a price for each trip, lower where a bike can replace a car. Nobody is forced: travellers still choose.",
+  "You say what matters: more riders, the operator's profit, bikes where they are needed. The model sets a price for each trip, expecting how travellers will choose. Nobody is forced: travellers still choose.",
   'A familiar lever, a different goal',
-  'Plane tickets move with demand to fill the plane. Here the price moves with the trip, to take cars off the street.',
+  'Plane tickets move with demand to fill the plane. Here the price is set trip by trip, and the research tests whether that brings more travellers to bike and public transport.',
+  SOURCE.note,
+  SOURCE.tag,
   'Two ways in. Choose by what you want to do.',
   CARD.who,
   CARD.title,
@@ -65,11 +105,44 @@ const LEGEND =
 
 /** The visual of a set showcase: the map and its legend, never the stat tile (D-4). */
 async function expectShowcase(page: Page) {
+  await expect(hero(page)).toHaveAttribute('data-showcase', 'set');
   await expect(page.getByTestId('home-visual')).toBeVisible();
   await expect(page.getByTestId('home-map')).toBeAttached();
+  // The map fills its box (retro D1): its container once measured 0 px high.
+  await expect(page.getByTestId('home-map')).toBeVisible();
+  const visual = await page.getByTestId('home-visual').boundingBox();
+  const map = await page.getByTestId('home-map').boundingBox();
+  expect(visual?.height ?? 0).toBeGreaterThan(100);
+  expect(Math.abs((map?.height ?? 0) - (visual?.height ?? -1))).toBeLessThanOrEqual(1);
+  expect(Math.abs((map?.width ?? 0) - (visual?.width ?? -1))).toBeLessThanOrEqual(1);
+  const canvas = await page
+    .getByTestId('home-map')
+    .evaluate((element) => element.querySelector('canvas')?.getBoundingClientRect().height ?? 0);
+  expect(Math.abs(canvas - (visual?.height ?? -1))).toBeLessThanOrEqual(1);
   await expect(page.getByTestId('home-legend')).toHaveText(LEGEND);
   await expect(page.getByTestId('home-tile')).toHaveCount(0);
   await expect(page.getByTestId('home-figure')).toHaveCount(0);
+}
+
+/** Section 1, which says how the showcase's read ended: `loading`, `none`, `set` or `error`. */
+function hero(page: Page, name = 'Understand it') {
+  return page.getByRole('region', { name });
+}
+
+/** With no showcase set, there is no box beside the title: no ground, no text, no map. */
+async function expectNoVisual(page: Page, name = 'Understand it') {
+  await expect(hero(page, name)).toHaveAttribute('data-showcase', 'none');
+  await expect(page.getByTestId('home-visual')).toHaveCount(0);
+  await expect(page.getByTestId('home-skeleton')).toHaveCount(0);
+  await expect(page.getByTestId('home-map')).toHaveCount(0);
+  await expect(page.getByText(noShowcase)).toHaveCount(0);
+  // Nothing in section 1 is drawn on the map's ground colour.
+  const grounds = await hero(page, name).evaluate((section) =>
+    Array.from(section.querySelectorAll('*'))
+      .map((element) => getComputedStyle(element).backgroundColor)
+      .filter((colour) => colour === 'rgb(228, 229, 226)'),
+  );
+  expect(grounds).toEqual([]);
 }
 
 /** The Play card, found by its title. */
@@ -107,11 +180,13 @@ async function expectHomeTexts(page: Page) {
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(H1);
   for (const text of texts) await expect(page.getByText(text, { exact: true })).toBeVisible();
-  await expect(
-    page.getByText(
-      "A research model by placeholder, Inria INOCS, run on one zone of Geneva with simulated demand. The figure above comes from the model's prices and a simulation of travellers, not from a trial in the street.",
-    ),
-  ).toBeVisible();
+  await expect(page.getByTestId('limits-line')).toHaveText(LIMITS);
+  await expect(page.getByTestId('home-source').getByText(SOURCE.tag)).toHaveAttribute(
+    'data-kind',
+    'report',
+  );
+  const body = await page.evaluate(() => document.body.textContent);
+  for (const claim of WITHDRAWN) expect(body, claim).not.toContain(claim);
   await expect(page.getByRole('contentinfo')).toContainText(
     'Funded by the European Union under Horizon Europe, project SUM.',
   );
@@ -125,14 +200,36 @@ async function expectHomeTexts(page: Page) {
   await expect(play).toBeEnabled();
   await expect(play).not.toHaveAttribute('aria-disabled');
   await expect(page.getByText('Coming after the proof of concept')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Open the Lab →' })).toHaveAttribute(
-    'data-primary',
-    'true',
-  );
+  await expectPlayPrimary(page, CARD.button);
+}
+
+/** "Play →" is the one primary button, filled blue; "Open the Lab →" is outlined (18). */
+async function expectPlayPrimary(page: Page, playButton: string) {
+  const play = page.getByRole('button', { name: playButton });
+  const lab = page.getByRole('button', { name: 'Open the Lab →' });
+  await expect(play).toHaveAttribute('data-primary', 'true');
+  await expect(lab).not.toHaveAttribute('data-primary');
+  const primaries = await page
+    .getByRole('button')
+    .evaluateAll(
+      (buttons) =>
+        buttons.filter((button) => button.getAttribute('data-primary') === 'true').length,
+    );
+  expect(primaries).toBe(1);
+  const colours = (button: typeof play) =>
+    button.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { background: style.backgroundColor, text: style.color };
+    });
+  expect(await colours(play)).toEqual({
+    background: 'rgb(0, 68, 148)',
+    text: 'rgb(255, 255, 255)',
+  });
+  expect(await colours(lab)).toEqual({ background: 'rgb(255, 255, 255)', text: 'rgb(0, 68, 148)' });
 }
 
 test.describe('Home', () => {
-  test('Home · with no showcase set, Home shows its no-showcase state; "Use on the home page" on L-3 sets it', async ({
+  test('Home · with no showcase set, Home shows no box beside the title; "Use on the home page" on L-3 sets it', async ({
     page,
     request,
     control,
@@ -144,17 +241,16 @@ test.describe('Home', () => {
 
     await page.goto('/#/');
 
-    await expect(page.getByTestId('home-visual')).toContainText(noShowcase);
-    await expect(page.getByTestId('home-visual')).not.toContainText('SIMULATION');
+    await expectNoVisual(page);
+    await expect(page.getByText('SIMULATION', { exact: true })).toHaveCount(0);
     expect(apiRequests).toHaveLength(1);
     expect(new URL(apiRequests[0] ?? '').pathname).toBe('/api/v1/showcase');
-    // The visual keeps its size: square above 900 px.
-    const box = await page.getByTestId('home-visual').boundingBox();
-    expect(Math.abs((box?.width ?? 0) - (box?.height ?? 1))).toBeLessThanOrEqual(1);
-    const ground = await page
-      .getByTestId('home-visual')
-      .evaluate((element) => getComputedStyle(element).backgroundColor);
-    expect(ground).toBe('rgb(228, 229, 226)');
+    // Section 1 uses the width the box held: the three points sit side by side at 1440 px.
+    const points = await hero(page)
+      .getByRole('listitem')
+      .evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)));
+    expect(points).toHaveLength(3);
+    expect(new Set(points).size).toBe(1);
 
     // L-3 of a finished version: the action sets the showcase with one click.
     const { version } = await buildFakeInstance(request, control);
@@ -240,8 +336,12 @@ test.describe('Home', () => {
       await expect(page.getByRole('button', { name: 'Open the Lab →' })).toBeInViewport();
     }
 
-    // At 390 px the Lab card sits below the Play card and the visual is 5:4.
+    // At 390 px the Lab card sits below the Play card and the visual is 5:4. The page is loaded
+    // again first (retro D2): the loop's last "Try it" scrolls smoothly, and two boxes read
+    // while it scrolls are read at two scroll positions.
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await expectShowcase(page);
     const play = await page.getByRole('article').first().boundingBox();
     const lab = await page.getByRole('article').last().boundingBox();
     expect(lab?.y ?? 0).toBeGreaterThan((play?.y ?? 0) + (play?.height ?? 0) - 1);
@@ -276,6 +376,74 @@ test.describe('Home', () => {
     expect(await htmlLang(page)).toBe('fr');
     for (const text of [H1, LEAD, CARD.who, CARD.title, CARD.text]) {
       await expect(page.getByText(text, { exact: true })).toHaveCount(0);
+    }
+    // The aims, their source, the limits line and the primary button, in French too.
+    const source = page.getByTestId('home-source');
+    await expect(source.getByText(SOURCE_FR.note, { exact: true })).toBeVisible();
+    await expect(source.getByText(SOURCE_FR.tag, { exact: true })).toHaveAttribute(
+      'data-kind',
+      'report',
+    );
+    await expect(page.getByTestId('limits-line')).toHaveText(LIMITS_FR);
+    const body = await page.evaluate(() => document.body.textContent);
+    for (const claim of [...WITHDRAWN, ...WITHDRAWN_FR]) expect(body, claim).not.toContain(claim);
+    await expectPlayPrimary(page, CARD_FR.button);
+    await expectNoVisual(page, 'Comprendre');
+  });
+
+  test('the tab title fits Home, Play and the Lab; the header title is whole at 390 px, EN and FR', async ({
+    page,
+  }) => {
+    for (const hash of ['#/', '#/play', '#/lab']) {
+      await page.goto(`/${hash}`);
+      await expect(page).toHaveTitle(TAB_TITLE);
+    }
+    expect(TAB_TITLE).not.toContain('Lab');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/#/');
+    const header = page.getByRole('banner');
+    for (const language of [
+      { button: 'EN', title: 'Dynamic pricing', tryIt: 'Try it' },
+      { button: 'FR', title: 'Tarification dynamique', tryIt: 'Essayer' },
+    ]) {
+      await header.getByRole('button', { name: language.button }).click();
+      const title = header.getByText(language.title, { exact: true });
+      await expect(title).toBeVisible();
+      // Nothing of the title is cut or hidden behind an ellipsis.
+      const cut = await title.evaluate((element) => ({
+        wide: element.scrollWidth > element.clientWidth,
+        tall: element.scrollHeight > element.clientHeight,
+        ellipsis: getComputedStyle(element).textOverflow,
+      }));
+      expect(cut, language.button).toEqual({ wide: false, tall: false, ellipsis: 'clip' });
+      // The header keeps its 56 px and every part of it is inside the 390 px.
+      const bar = await header.boundingBox();
+      expect(bar?.height, language.button).toBe(56);
+      const parts = [
+        title,
+        header.getByRole('group'),
+        header.getByRole('button', { name: language.tryIt }),
+      ];
+      let right = 0;
+      for (const part of parts) {
+        const box = await part.boundingBox();
+        expect(box, language.button).not.toBeNull();
+        const left = box?.x ?? -1;
+        // No part starts before the one on its left ends, and none leaves the 390 px.
+        expect(left, language.button).toBeGreaterThanOrEqual(right);
+        right = left + (box?.width ?? 0);
+        expect(right, language.button).toBeLessThanOrEqual(390);
+        expect(box?.y ?? -1, language.button).toBeGreaterThanOrEqual(bar?.y ?? 0);
+        expect((box?.y ?? 0) + (box?.height ?? 0), language.button).toBeLessThanOrEqual(
+          (bar?.y ?? 0) + (bar?.height ?? 0),
+        );
+      }
+      const widths = await page.evaluate(() => ({
+        scroll: document.documentElement.scrollWidth,
+        inner: window.innerWidth,
+      }));
+      expect(widths.scroll, language.button).toBeLessThanOrEqual(widths.inner);
     }
   });
 
@@ -323,16 +491,37 @@ test.describe('Home', () => {
     expect(await htmlLang(page)).toBe('fr');
 
     // Play → Home: English chosen in Play gives Home in English, French gives it in French.
+    // Each language button is pressed once Play's own top bar is there (retro R2): until the
+    // route has changed, "EN" and "FR" are still Home's.
+    await expect(page.getByRole('link', { name: '← Accueil' })).toBeVisible();
     await page.getByRole('button', { name: 'EN' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(S2_HEADING);
     await page.getByRole('link', { name: '← Home' }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(H1);
     expect(await htmlLang(page)).toBe('en');
     await page.getByRole('button', { name: CARD.button }).click();
+    await expect(page).toHaveURL(/#\/play$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(S2_HEADING);
+    await expect(page.getByRole('link', { name: '← Home' })).toBeVisible();
     await page.getByRole('button', { name: 'FR' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(S2_HEADING_FR);
     await page.getByRole('link', { name: '← Accueil' }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(H1_FR);
     expect(await htmlLang(page)).toBe('fr');
     await expectLabEnglish(page);
+
+    // From French Home into the Lab inside the app, with no reload (retro R4): leaving Home
+    // gives <html lang="en"> back, and the stored language stays French.
+    await page.getByRole('button', { name: 'Open the Lab →' }).click();
+    await expect(page).toHaveURL(/#\/lab$/);
+    await expect(page.getByText('Dynamic pricing · Lab')).toBeVisible();
+    expect(await htmlLang(page)).toBe('en');
+    expect(
+      JSON.parse((await page.evaluate((key) => localStorage.getItem(key), PREFS_KEY)) ?? 'null'),
+    ).toMatchObject({ lang: 'fr' });
+    await page.getByRole('link', { name: '← Home' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(H1_FR);
+    expect(await htmlLang(page)).toBe('fr');
 
     // With French stored, the Lab's entry and one of its results screens are English (AC8).
     const { version } = await buildFakeInstance(request, control);
@@ -345,11 +534,20 @@ test.describe('Home', () => {
       'Financé par',
       H1_FR,
     ];
-    for (const hash of ['#/lab', `#/lab/${version}/result/${letter}`]) {
+    const screens = [
+      { hash: '#/lab', shown: page.getByRole('link', { name: '← Home' }) },
+      {
+        hash: `#/lab/${version}/result/${letter}`,
+        shown: page.getByRole('button', { name: 'Use on the home page' }),
+      },
+    ];
+    for (const { hash, shown } of screens) {
       await page.goto(`/${hash}`);
       await page.reload();
       await expect(page.getByText('Dynamic pricing · Lab')).toBeVisible();
       await expect(page.getByRole('link', { name: '← Home' })).toBeVisible();
+      // The screen's own content is there before its text is read (retro R3).
+      await expect(shown).toBeVisible();
       expect(await htmlLang(page)).toBe('en');
       const body = await page.evaluate(() => document.body.textContent);
       for (const text of french) expect(body, `${hash}: ${text}`).not.toContain(text);
@@ -490,10 +688,12 @@ test.describe('Home', () => {
     await page.goto('/#/');
     await failed;
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(H1);
-    await expect(page.getByTestId('home-visual')).toContainText(noShowcase);
+    await expectNoVisual(page);
     await expect(page.getByText('Open the Lab →')).toBeVisible();
     const card = playCard(page);
     await expect(card.getByText(CARD.text, { exact: true })).toBeVisible();
+    // The chip's absence is read once the card says the read failed (retro R1), not before.
+    await expect(card).toHaveAttribute('data-index', 'failed');
     await expect(page.getByText('Sample data', { exact: true })).toHaveCount(0);
     const play = card.getByRole('button', { name: CARD.button });
     await expect(play).toBeEnabled();
@@ -524,6 +724,8 @@ test.describe('Home', () => {
 
     const card = playCard(page);
     await expect(card.getByText(CARD.text, { exact: true })).toBeVisible();
+    // The chip's absence is read once the card says the index was read (retro R1).
+    await expect(card).toHaveAttribute('data-index', 'loaded');
     await expect(page.getByText('Sample data', { exact: true })).toHaveCount(0);
     await expect(card.getByRole('button', { name: CARD.button })).toBeEnabled();
     await page.getByRole('button', { name: 'FR' }).click();
@@ -550,22 +752,26 @@ test.describe('Home', () => {
         fulfil: {
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ bundles: [], default: 'sample-0aa26a806c3f' }),
+          body: JSON.stringify({ bundles: [], default: 'sample-9266f0eb36a5' }),
         },
       },
     ];
     for (const variant of variants) {
       await page.unroute('**/play/index.json');
       await page.route('**/play/index.json', (route) => route.fulfill(variant.fulfil));
+      // Armed after about:blank (retro R6): before it, a late index.json of the previous
+      // variant's `#/play` could be the response that is awaited.
+      await page.goto('about:blank');
       const served = page.waitForResponse((response) =>
         new URL(response.url()).pathname.endsWith('/play/index.json'),
       );
-      await page.goto('about:blank');
       await page.goto('/#/');
       await served;
       await expect(page.getByRole('heading', { level: 1 }), variant.name).toHaveText(H1);
       const card = playCard(page);
       await expect(card.getByText(CARD.text, { exact: true }), variant.name).toBeVisible();
+      // Each of the three is a failed read of the index; the absence is read after it (R1).
+      await expect(card, variant.name).toHaveAttribute('data-index', 'failed');
       await expect(page.getByText('Sample data', { exact: true }), variant.name).toHaveCount(0);
       const play = card.getByRole('button', { name: CARD.button });
       await expect(play, variant.name).toBeEnabled();

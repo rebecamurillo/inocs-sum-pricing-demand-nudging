@@ -107,7 +107,43 @@ describe('loadPlayBundle by bundle id (the scenario switch)', () => {
     ],
     defaultId: SAMPLE_BUNDLE_ID,
   });
-  const partnerManifest = { ...sampleManifest, bundleId: PARTNER };
+  // A scenario-2 bundle carries its integrated fare, as an export of scenario 2 writes it
+  // (corrected with the p5 retrospective's B6: without the fare the loader now refuses it).
+  const partnerManifest = {
+    ...sampleManifest,
+    bundleId: PARTNER,
+    cityFigures: {
+      ...sampleManifest.cityFigures,
+      ptFareIntermodal: { value: 1.5, producer: 'lab_input' as const, rule: null },
+    },
+  };
+
+  it('refuses a scenario-2 bundle whose manifest has no integrated fare (p5 B6)', async () => {
+    const bare = { ...sampleManifest, bundleId: PARTNER };
+    const { source } = fakePlayBundleSource(pairedIndex(), { others: { [PARTNER]: bare } });
+
+    const failure = loadPlayBundle(source, PARTNER);
+    await expect(failure).rejects.toThrow(PlayLoadFailed);
+    await expect(failure).rejects.toMatchObject({ file: 'manifest.json' });
+    await expect(failure).rejects.toThrow(/pt_fare_intermodal_chf/);
+    // A fare stored as a gap is no fare either.
+    const gap = fakePlayBundleSource(pairedIndex(), {
+      others: {
+        [PARTNER]: {
+          ...partnerManifest,
+          cityFigures: {
+            ...partnerManifest.cityFigures,
+            ptFareIntermodal: { value: null, producer: 'lab_input', rule: null },
+          },
+        },
+      },
+    });
+    await expect(loadPlayBundle(gap.source, PARTNER)).rejects.toMatchObject({
+      file: 'manifest.json',
+    });
+    // The scenario-1 bundle of the same index needs none.
+    expect((await loadPlayBundle(source)).indexEntry.id).toBe(SAMPLE_BUNDLE_ID);
+  });
 
   it("loads that bundle's core with its own index entry", async () => {
     const index = pairedIndex();

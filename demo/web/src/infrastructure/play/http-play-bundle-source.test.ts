@@ -15,7 +15,7 @@ const committed = import.meta.glob<string>(
 const files = new Map(
   Object.entries(committed).map(([path, text]) => [path.slice(PLAY_PREFIX.length), text]),
 );
-const SAMPLE = 'sample-0aa26a806c3f';
+const SAMPLE = 'sample-9266f0eb36a5';
 
 function served(overrides: Record<string, Response | Error> = {}) {
   const requested: string[] = [];
@@ -44,7 +44,7 @@ describe('HttpPlayBundleSource', () => {
       {
         id: SAMPLE,
         data: 'sample',
-        exportedAt: '2026-12-28T05:21:56.843564+00:00',
+        exportedAt: '2026-12-28T22:07:55.035015+00:00',
         scenario: 1,
         pairsWith: null,
         boardHash: '219e3f241e3d',
@@ -150,10 +150,10 @@ describe('HttpPlayBundleSource', () => {
       ['evening', '1700'],
     ]);
     expect(manifest.stops[0]?.pair).toEqual({
-      originHub: 'H1',
-      originName: 'Fake stop H1-3',
-      destinationHub: 'H2',
-      destinationName: 'Fake stop H2-3',
+      originHub: 'H4',
+      originName: 'Fake stop H4-3',
+      destinationHub: 'H1',
+      destinationName: 'Fake stop H1-3',
     });
     expect(manifest.stops[2]?.pair).toBeNull();
     const flat = days.days.flat;
@@ -171,6 +171,28 @@ describe('HttpPlayBundleSource', () => {
       stationsEmptyEnd: { value: 5 },
       stationsFullEnd: { value: 5 },
     });
+  });
+
+  it("maps the manifest's integrated fare, null when the bundle has none (p5 B2)", async () => {
+    const plain = await served().source.loadCore(SAMPLE);
+    expect(plain.manifest.cityFigures.ptFareIntermodal).toBeNull();
+
+    // The sample's manifest with an integrated fare, as a scenario-2 export writes it.
+    const wire = JSON.parse(files.get(`/play/${SAMPLE}/manifest.json`) ?? '{}') as {
+      city: Record<string, unknown>;
+    };
+    wire.city.pt_fare_intermodal_chf = { value: 1.5, producer: 'lab_input', rule: null };
+    const { source } = served({
+      [`/play/${SAMPLE}/manifest.json`]: new Response(JSON.stringify(wire)),
+    });
+    const { manifest } = await source.loadCore(SAMPLE);
+
+    expect(manifest.cityFigures.ptFareIntermodal).toEqual({
+      value: 1.5,
+      producer: 'lab_input',
+      rule: null,
+    });
+    expect(manifest.cityFigures.ptFare.value).toBe(2);
   });
 
   it("maps a city station's seeded stock, a days.json step's travellers and till, and the totals' steps_present", async () => {
@@ -244,27 +266,27 @@ describe('HttpPlayBundleSource', () => {
     if (file.name !== 'pairs.json') throw new Error('pairs.json is not mapped');
     const example = file.pairs.workedExample;
 
-    expect(example.originHub).toBe('H1');
-    expect(example.destinationHub).toBe('H2');
+    expect(example.originHub).toBe('H4');
+    expect(example.destinationHub).toBe('H1');
     expect(example.steps['0800']?.car[0]).toEqual({
-      arcId: 'car_1',
-      minutes: { value: 4.750196515669547, producer: 'lab_input', rule: null },
-      costChf: { value: 1.07192, producer: 'lab_input', rule: null },
+      arcId: 'car_14',
+      minutes: { value: 4.614949596339574, producer: 'lab_input', rule: null },
+      costChf: { value: 1.18952, producer: 'lab_input', rule: null },
     });
-    expect(example.steps['0800']?.ptOnly[0]?.arcId).toBe('1p');
+    expect(example.steps['0800']?.ptOnly[0]?.arcId).toBe('14p');
     expect(example.days.flat?.['0800']?.[0]).toEqual({
-      arcId: '1b',
-      tripKey: 'BICYCLE:H1>stop|BUS:stop>H2',
+      arcId: '14b',
+      tripKey: 'BICYCLE:H4>stop|BUS:stop>H1',
       status: 'offered_nobody',
-      bestOther: 'pt_only',
+      bestOther: 'car',
       bikePrice: { value: 2, producer: 'lab_input', rule: null },
-      minutes: { value: 1.065, producer: 'lab_input', rule: null },
+      minutes: { value: 2.808333333333333, producer: 'lab_input', rule: null },
       minutesSaved: {
-        value: 0.03333333333333344,
+        value: 1.8066162630062412,
         producer: 'demonstrator',
         rule: 'minutes-saved v1',
       },
-      tippingPrice: { value: -0.553841, producer: 'model', rule: 'tipping-price v1' },
+      tippingPrice: { value: 1.867203, producer: 'model', rule: 'tipping-price v1' },
     });
     expect(Object.keys(example.days)).toHaveLength(58);
   });
@@ -299,25 +321,25 @@ describe('HttpPlayBundleSource', () => {
     const block = file.pairs.traveller;
     const sim = (value: number) => ({ value, producer: 'simulation', rule: 'balanced-score v1' });
 
-    expect(block.originHub).toBe('H1');
-    expect(block.destinationHub).toBe('H2');
+    expect(block.originHub).toBe('H4');
+    expect(block.destinationHub).toBe('H1');
     expect(Object.keys(block.steps)).toHaveLength(13);
     expect(block.steps['0800']?.ptOnly[0]?.costChf.value).toBe(2);
     const offer = block.days['d1-0_d2-0_d3-no_d4-1']?.['0800']?.[0];
     expect(offer).toMatchObject({
-      arcId: '1b',
-      tripKey: 'BICYCLE:H1>stop|BUS:stop>H2',
+      arcId: '14b',
+      tripKey: 'BICYCLE:H4>stop|BUS:stop>H1',
       status: 'carried',
       bikePrice: { value: 0.6, producer: 'model', rule: null },
     });
     expect(offer?.legs).toEqual([
-      { mode: 'BICYCLE', fromName: 'H1', toName: 'stop' },
-      { mode: 'BUS', fromName: 'stop', toName: 'H2' },
+      { mode: 'BICYCLE', fromName: 'H4', toName: 'stop' },
+      { mode: 'BUS', fromName: 'stop', toName: 'H1' },
     ]);
     expect(block.split['d1-0_d2-0_d3-no_d4-1']?.['0800']).toEqual([
-      { arcId: '1b', mode: 'pt_bike', travellers: sim(25), travellersFlat: sim(0) },
-      { arcId: '1p', mode: 'pt_only', travellers: sim(62), travellersFlat: sim(87) },
-      { arcId: 'car_1', mode: 'car', travellers: sim(0), travellersFlat: sim(0) },
+      { arcId: '14b', mode: 'pt_bike', travellers: sim(16), travellersFlat: sim(0) },
+      { arcId: '14p', mode: 'pt_only', travellers: sim(60), travellersFlat: sim(76) },
+      { arcId: 'car_14', mode: 'car', travellers: sim(0), travellersFlat: sim(0) },
     ]);
   });
 

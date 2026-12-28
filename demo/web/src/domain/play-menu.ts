@@ -8,6 +8,7 @@ import type {
   OtherOption,
   PairModes,
   PairOfferRecord,
+  PlayCityFigures,
   PlayPairsRecord,
   PlayStop,
   PlayStopRecord,
@@ -78,6 +79,37 @@ export function pickedOffer(menu: Menu, tripKey: string | null): MenuOffer | nul
   return menu.offers.find((offer) => offer.tripKey === tripKey) ?? null;
 }
 
+/**
+ * The stored pick of a traveller who declines the bike (GAME-DESIGN § 2 M-3): public transport
+ * alone or the car. A trip key is built from its legs (`MODE:from>to|…`), so it never reads so.
+ */
+export const DECLINED_PICK: Readonly<Record<OtherMode, string>> = {
+  pt_only: 'mode:pt_only',
+  car: 'mode:car',
+};
+
+/** The mode a stored pick declines the bike for, else `null` (a trip key, or no pick). */
+export function declinedMode(pick: string | null): OtherMode | null {
+  if (pick === DECLINED_PICK.pt_only) return 'pt_only';
+  if (pick === DECLINED_PICK.car) return 'car';
+  return null;
+}
+
+/** What the traveller took at the stop: a bike trip of the menu, another mode, or nothing yet. */
+export type StopPick =
+  | { readonly kind: 'bike'; readonly offer: MenuOffer }
+  | { readonly kind: 'declined'; readonly mode: OtherMode }
+  | null;
+
+/** The stored pick read against the menu; another mode can be taken only beside a menu. */
+export function stopPick(menu: Menu, pick: string | null): StopPick {
+  if (menu.kind !== 'menu') return null;
+  const mode = declinedMode(pick);
+  if (mode !== null) return { kind: 'declined', mode };
+  const offer = pickedOffer(menu, pick);
+  return offer === null ? null : { kind: 'bike', offer };
+}
+
 export type LegWords = Readonly<Record<'BICYCLE' | 'BUS' | 'TRAM' | 'RAIL', string>>;
 
 function legWord(mode: string, words: LegWords): string {
@@ -101,9 +133,14 @@ function fastest(options: readonly OtherOption[]): OtherOption | null {
 }
 
 export interface Consequence {
-  /** The fastest public transport alone at the step: its fare is the trip's ticket. */
+  /** The fastest public transport alone at the step, with its own fare. */
   readonly ptOnly: OtherOption | null;
   readonly car: { readonly option: OtherOption; readonly cost: Figure } | null;
+  /**
+   * The ticket of a bike + public transport trip: the bundle's integrated fare when it has one
+   * (scenario 2), else the fare of public transport alone.
+   */
+  readonly fare: number | null;
   /** The demonstrator's sum: the bike price + the ticket. */
   readonly total: number | null;
   /** The same trip at the flat price: the flat price + the ticket. */
@@ -112,20 +149,30 @@ export interface Consequence {
   readonly difference: number | null;
 }
 
-/** What the pick costs and takes, against public transport alone and the car (AC10). */
+/** The integrated fare of the bundle's city, `null` when it has none. */
+export function integratedFare(figures: Pick<PlayCityFigures, 'ptFareIntermodal'>): number | null {
+  return figures.ptFareIntermodal?.value ?? null;
+}
+
+/**
+ * What the pick costs and takes, against public transport alone and the car (AC10).
+ * `integrated` is the bundle's integrated fare (`integratedFare`), `null` without one.
+ */
 export function consequence(
   offer: Pick<PairOfferRecord, 'bikePrice'>,
   modes: PairModes | undefined,
   parkingFee: Figure | undefined,
   flatPrice: number | null,
+  integrated: number | null = null,
 ): Consequence {
   const ptOnly = modes === undefined ? null : fastest(modes.ptOnly);
   const car = modes === undefined ? null : fastest(modes.car);
-  const fare = ptOnly?.costChf.value ?? null;
+  const fare = integrated ?? ptOnly?.costChf.value ?? null;
   const bike = offer.bikePrice.value;
   return {
     ptOnly,
     car: car === null ? null : { option: car, cost: demonstratorCarTripCost(car, parkingFee) },
+    fare,
     total: bike === null || fare === null ? null : cents(bike + fare),
     flatTotal: flatPrice === null || fare === null ? null : cents(flatPrice + fare),
     difference: bike === null || flatPrice === null ? null : cents(bike - flatPrice),
@@ -156,11 +203,45 @@ export function simulatedTravellers(
   return { ...first.travellers, value };
 }
 
+export interface SplitByMode {
+  readonly ptBike: number;
+  readonly ptOnly: number;
+  readonly car: number;
+  /** A figure of the split, for its producer's pill. */
+  readonly figure: Figure;
+}
+
+/**
+ * The simulated travellers of the pair at the step by what they took, each mode's options added;
+ * `null` when the split is not stored or holds a gap.
+ */
+export function splitByMode(
+  pairs: PlayPairsRecord,
+  dayId: string,
+  time: string,
+): SplitByMode | null {
+  const { split } = pairs.traveller;
+  const day = Object.hasOwn(split, dayId) ? split[dayId] : undefined;
+  const options = day !== undefined && Object.hasOwn(day, time) ? (day[time] ?? []) : [];
+  const first = options[0];
+  if (first === undefined || options.some((option) => option.travellers.value === null)) {
+    return null;
+  }
+  const of = (mode: 'pt_bike' | 'pt_only' | 'car') =>
+    options
+      .filter((option) => option.mode === mode)
+      .reduce((total, option) => total + (option.travellers.value ?? 0), 0);
+  return { ptBike: of('pt_bike'), ptOnly: of('pt_only'), car: of('car'), figure: first.travellers };
+}
+
 export type R1 =
   | { readonly kind: 'skipped'; readonly reason: 'no-offer' | 'missing' }
   | {
       readonly kind: 'default' | 'flat-loss';
-      /** Whole minutes the trip saves against `other`. */
+      /**
+       * Whole minutes the trip saves against `other`; `null` when it saves none at that
+       * precision, so that no sentence says "saves 0 minutes".
+       */
       readonly minutes: number | null;
       readonly other: OtherMode | null;
       /** The model's tipping price, when it states one. */
@@ -192,13 +273,40 @@ export function r1(
   const saved = offer.minutesSaved.value;
   return {
     kind: flatLoss ? 'flat-loss' : 'default',
-    minutes: saved === null ? null : Math.round(saved),
+    minutes: saved === null || Math.round(saved) <= 0 ? null : Math.round(saved),
     other: flatLoss ? (flatOffer.bestOther ?? offer.bestOther) : offer.bestOther,
     worth: reckoningPrice(offer),
     price: offer.bikePrice.value,
     lo: inputs?.bikePriceMin?.value ?? null,
     hi: inputs?.bikePriceMax?.value ?? null,
   };
+}
+
+/**
+ * Whether the stored prices of several trips follow what each trip is worth to its traveller: at
+ * least two trips with a price and a tipping price above zero, never a lower price for a higher
+ * tipping price, and at least one higher price. Only then may a screen say that prices follow
+ * what trips save (review finding G3: the sample's prices do not).
+ */
+export function pricesFollowSavings(
+  offers: readonly Pick<PairOfferRecord, 'bikePrice' | 'tippingPrice'>[],
+): boolean {
+  const reckoned = offers
+    .flatMap((offer) => {
+      const price = offer.bikePrice.value;
+      const worth = offer.tippingPrice.value;
+      return price === null || worth === null || worth <= 0 ? [] : [{ price, worth }];
+    })
+    .sort((a, b) => a.worth - b.worth);
+  if (reckoned.length < 2) return false;
+  let rises = false;
+  for (let at = 1; at < reckoned.length; at += 1) {
+    const before = reckoned[at - 1];
+    const here = reckoned[at];
+    if (before === undefined || here === undefined || here.price < before.price) return false;
+    if (here.price > before.price) rises = true;
+  }
+  return rises;
 }
 
 export interface SameTrip {
@@ -310,11 +418,19 @@ export function r4(stop: PlayStopRecord, dayId: string, flatDayId: string | null
 export type PickLabel =
   | { readonly kind: 'none' }
   | { readonly kind: 'skipped' }
-  | { readonly kind: 'picked'; readonly offer: MenuOffer };
+  | { readonly kind: 'picked'; readonly offer: MenuOffer }
+  /** The traveller declined the bike for another mode. */
+  | { readonly kind: 'declined'; readonly mode: OtherMode };
 
-/** The ticket's pick line: the picked trip, "—" before the pick, or the skipped pick (AC7). */
+/**
+ * The ticket's pick line: the picked trip, the mode taken instead of the bike, "—" before the
+ * pick, or the skipped pick (AC7).
+ */
 export function pickLabel(menu: Menu, tripKey: string | null): PickLabel {
   if (menu.kind !== 'menu') return { kind: 'skipped' };
-  const offer = pickedOffer(menu, tripKey);
-  return offer === null ? { kind: 'none' } : { kind: 'picked', offer };
+  const pick = stopPick(menu, tripKey);
+  if (pick === null) return { kind: 'none' };
+  return pick.kind === 'bike'
+    ? { kind: 'picked', offer: pick.offer }
+    : { kind: 'declined', mode: pick.mode };
 }

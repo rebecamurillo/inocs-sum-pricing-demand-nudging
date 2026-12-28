@@ -34,6 +34,8 @@ htmlcov/
 otp/data/*
 !otp/data/.gitkeep
 var/
+# What make play-data writes about one machine's database (runs.json), and probe bundles
+play/out/
 
 # The map's background, built by make basemap
 web/public/basemap/

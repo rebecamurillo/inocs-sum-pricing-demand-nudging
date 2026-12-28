@@ -3,11 +3,11 @@ import { boardState, planEntries } from '../../domain/play-board';
 import type { PlayCore } from '../../domain/play-bundle';
 import { flatDayFacts, travellerStop } from '../../domain/play-city';
 import { clockTime, flatDaySimulation } from '../../domain/play-states';
-import { pickLabel, consequence, modesAt, tripName } from '../../domain/play-menu';
+import { pickLabel, consequence, integratedFare, modesAt, tripName } from '../../domain/play-menu';
 import { P2_NONE, p2Answer } from '../../domain/play-compare';
 import { chfOrGap, countOrGap, fill } from '../../domain/play-text';
 import { shortLabel } from './board-words';
-import { compareSetup, decisionName } from './PlayCompare';
+import { compareSetup, decisionName, nameList } from './PlayCompare';
 import styles from './PlayShell.module.css';
 import { travellerMenu } from './PlayDayStop';
 import { PlayPill } from './PlayPill';
@@ -134,13 +134,19 @@ function TicketLine({
   const played =
     p2 === undefined || setup === null
       ? null
-      : p2Answer(manifest.board, setup.options, setup.dayId, core.days, String(p2));
+      : p2Answer(manifest.board, setup.options, setup.dayId, core.days, String(p2), setup.skipped);
+  // Decisions that moved riders by as much are all named; none is crowned.
   const p2Text =
     p2 === undefined
       ? none
       : played === null
         ? p2Name(String(p2))
-        : fill(t.ticket.p2Value, { d: p2Name(String(p2)), dStar: p2Name(played.winner) });
+        : played.tied.length === 0
+          ? fill(t.ticket.p2NoneMoved, { d: p2Name(String(p2)) })
+          : fill(played.tied.length === 1 ? t.ticket.p2Value : t.ticket.p2Tie, {
+              d: p2Name(String(p2)),
+              dStar: nameList(played.tied.map(p2Name), t),
+            });
   const passed = day ?? {
     travellerPassed: progress.furthest >= ENDED_STEP,
     ended: progress.furthest >= ENDED_STEP,
@@ -170,6 +176,7 @@ function TicketLine({
       modesAt(pairs, stop.time),
       undefined,
       manifest.flatPrice.value,
+      integratedFare(manifest.cityFigures),
     );
     pickText = fill(t.ticket.pickTrip, {
       trip: tripName(label.offer.legs, t.day.stop.legs),
@@ -177,6 +184,8 @@ function TicketLine({
       total: chfOrGap(result.total, money, 2),
       flatTotal: chfOrGap(result.flatTotal, money, 2),
     });
+  } else if (label?.kind === 'declined') {
+    pickText = t.ticket.pickOther[label.mode];
   } else if (label?.kind === 'skipped' && passed.travellerPassed) {
     pickText = t.ticket.pickSkipped;
   }

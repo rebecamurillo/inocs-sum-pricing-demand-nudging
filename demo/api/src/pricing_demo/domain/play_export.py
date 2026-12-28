@@ -37,7 +37,8 @@ simulation key differs from the reference day's is compared with its own flat da
 - `who-pays.json` groups the carried bike + PT trips of a day's `steps_present` by origin hub,
   with the per-trip difference of the price against flat.
 - Every day shares one instance per step (`InstanceKeysDiffer`), and within one step and pair two
-  offers never share a `trip_key` (`TripKeyNotUnique`).
+  offers never share a `trip_key`: options with the same legs are one trip when their duration
+  is the same too, and get a numbered key otherwise (`keyed_bike_options`).
 
 Pure: no I/O, no clock.
 """
@@ -193,21 +194,18 @@ class InstanceKeysDiffer(DomainError):
 
 
 class TripKeyNotUnique(DomainError):
-    """Two bike + PT options of one pair at one step have the same legs, so their `trip_key`
-    would name two trips."""
+    """Two bike + PT options of one pair at one step ended with the same `trip_key`. Options
+    with the same legs are told apart by `keyed_bike_options`, so this is a consistency check:
+    it is met only when a numbered key equals the key of another option's legs."""
 
     def __init__(self, step: str, origin_hub: str, destination_hub: str, trip_key: str) -> None:
         self.step = step
         self.origin_hub = origin_hub
         self.destination_hub = destination_hub
         self.trip_key = trip_key
-        if trip_key:
-            reason = f"have the same trip key {trip_key}"
-        else:
-            reason = "have no legs, so their trip key cannot tell them apart"
         super().__init__(
             f"At {step} two bike + PT options of the pair {origin_hub} to {destination_hub} "
-            f"{reason}."
+            f"have the same trip key {trip_key}."
         )
 
 
@@ -221,6 +219,16 @@ class PlayDayNotStored(DomainError):
             f"The day {day_id} has no finished pricing version named {version_name}: run "
             "play-data first."
         )
+
+
+class PlaySlotNotReadable(DomainError):
+    """A slot that counts as priced lacks something the export reads of it: its instance, its
+    two simulations under one rule, a simulation's rows or its start stock."""
+
+    def __init__(self, slot_id: str, reason: str) -> None:
+        self.slot_id = slot_id
+        self.reason = reason
+        super().__init__(f"The stored slot {slot_id} cannot be exported: {reason}.")
 
 
 class PlayRunsReportMissing(DomainError):
@@ -679,17 +687,26 @@ def traveller_pair(
     city: CityRead,
 ) -> StopPair:
     """Among the pairs whose step offers bike + PT, PT alone and the car, with a carried bike +
-    PT trip in at least one stored day, the one with the most travellers on the flat day `flat`
-    (`flat` is that day's steps); ties by hub name. `NoTravellerPair` when none qualifies."""
+    PT trip at the step in at least one stored day: the one that carries such a trip on the
+    most days of the board (the cells; an extra day is not on the board), so that the
+    traveller's stop has a trip to show in as many of the visitor's days as the data allows.
+    Ties go to the most travellers on the flat day `flat` (`flat` is that day's steps), then to
+    the hub names, then to the hub ids: the pair never depends on the order of the days or of
+    the options. `NoTravellerPair` when none qualifies."""
     modes: dict[tuple[str, str], set[str]] = {}
     for option in city.route_options.get(step, ()):
         modes.setdefault((option.origin_hub, option.destination_hub), set()).add(option.mode)
-    carried = {
-        (item.origin_hub, item.destination_hub)
-        for day in days
-        if (model := day.model.get(step)) is not None
-        for item in _carried_bike(model)
-    }
+    carried: set[tuple[str, str]] = set()
+    board_days: dict[tuple[str, str], int] = {}
+    for day in days:
+        model = day.model.get(step)
+        if model is None:
+            continue
+        on_day = {(item.origin_hub, item.destination_hub) for item in _carried_bike(model)}
+        carried |= on_day
+        if day.day.kind == "cell":
+            for pair in on_day:
+                board_days[pair] = board_days.get(pair, 0) + 1
     candidates = [pair for pair, found in modes.items() if set(MODES) <= found and pair in carried]
     if not candidates:
         raise NoTravellerPair(step)
@@ -704,7 +721,14 @@ def traveller_pair(
         return names.get(hub, hub)
 
     origin, destination = min(
-        candidates, key=lambda pair: (-on_flat.get(pair, 0), name(pair[0]), name(pair[1]))
+        candidates,
+        key=lambda pair: (
+            -board_days.get(pair, 0),
+            -on_flat.get(pair, 0),
+            name(pair[0]),
+            name(pair[1]),
+            pair,
+        ),
     )
     return StopPair(origin, destination, name(origin), name(destination))
 
@@ -947,6 +971,53 @@ def option_minutes(option: RouteOptionRow) -> float:
     )
 
 
+NOT_OFFERED_RANK = 2
+
+
+def keyed_bike_options(
+    options: Sequence[RouteOptionRow], status_rank: Mapping[str, int]
+) -> list[tuple[RouteOptionRow, str]]:
+    """The bike + PT options of one pair and step, each with its `trip_key`, by option id.
+
+    The key is the legs' (`trip_key`). Options that share it are told apart by the options'
+    own values, which no day's prices change, so every day of a set names them alike:
+
+    - options with the same legs and the same duration (`option_minutes`) show the visitor
+      nothing that differs: they are one trip, and one is kept, the first by `status_rank`
+      (the option's rank in the step at hand: carried, offered to nobody, not offered), then
+      by id;
+    - the trips left are ordered by duration, then travel time, transfer time, distance and
+      id: the first keeps the legs' key, the others get `#2`, `#3` … after it.
+
+    An option whose legs no other option has keeps its key as it is.
+    """
+    by_key: dict[str, dict[float, RouteOptionRow]] = {}
+    for item in sorted(
+        (option for option in options if option.mode == "pt_bike"),
+        key=lambda row: (status_rank.get(row.arc_id, NOT_OFFERED_RANK), row.arc_id),
+    ):
+        by_key.setdefault(trip_key(named_legs(item.legs)), {}).setdefault(
+            option_minutes(item), item
+        )
+    keyed: list[tuple[RouteOptionRow, str]] = []
+    for key, trips in by_key.items():
+        ordered = sorted(
+            trips.values(),
+            key=lambda row: (
+                option_minutes(row),
+                row.total_travel_time_s,
+                row.total_transfer_time_s,
+                row.total_distance_m,
+                row.arc_id,
+            ),
+        )
+        keyed.extend(
+            (item, key if rank == 1 else f"{key}#{rank}")
+            for rank, item in enumerate(ordered, start=1)
+        )
+    return sorted(keyed, key=lambda found: found[0].arc_id)
+
+
 def _travellers_by_arc(step: StepRead) -> dict[str, int]:
     found: dict[str, int] = {}
     for item in step.choices:
@@ -970,11 +1041,11 @@ def _pair_offers(
         fastest[item.mode] = min(fastest.get(item.mode, minutes), minutes)
     found: list[PairOffer] = []
     keys: set[str] = set()
-    for item in sorted(
-        (option for option in options if option.mode == "pt_bike"), key=lambda row: row.arc_id
-    ):
+    status_of = {
+        arc_id: 0 if carried.get(arc_id, 0) > 0 else 1 for arc_id in offered
+    }  # carried, then offered to nobody; an option not offered ranks last
+    for item, key in keyed_bike_options(options, status_of):
         legs = named_legs(item.legs)
-        key = trip_key(legs)
         if key in keys:
             raise TripKeyNotUnique(time, pair.origin_hub, pair.destination_hub, key)
         keys.add(key)

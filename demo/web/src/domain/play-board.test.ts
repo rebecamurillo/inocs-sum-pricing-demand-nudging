@@ -5,6 +5,7 @@ import {
   GREYED_D1_OPTION,
   boardState,
   cellFor,
+  greyedDecisions,
   isD1Greyed,
   planEntries,
   resolveOptions,
@@ -92,6 +93,14 @@ describe('isD1Greyed', () => {
     expect(isD1Greyed(fullBoard([D2, D3]), { d2: '1' }, RIDE_COST)).toBe(false);
     expect(isD1Greyed(SAMPLE, { d2: 'x' }, RIDE_COST)).toBe(false);
     expect(isD1Greyed(fullBoard([D1, D3]), { d2: '1' }, RIDE_COST)).toBe(false);
+  });
+});
+
+describe('greyedDecisions (fix list item 5)', () => {
+  it('names D1 while it is greyed, and nothing otherwise', () => {
+    expect(greyedDecisions(SAMPLE, { d2: '1' }, RIDE_COST)).toEqual(['d1']);
+    expect(greyedDecisions(SAMPLE, { d2: '0p5' }, RIDE_COST)).toEqual([]);
+    expect(greyedDecisions(SAMPLE, { d2: '1' }, null)).toEqual([]);
   });
 });
 

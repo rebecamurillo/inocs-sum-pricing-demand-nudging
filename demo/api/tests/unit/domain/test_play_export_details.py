@@ -100,7 +100,8 @@ def test_traveller_pair_rule() -> None:
         "H2",
     )
 
-    # H2→H3 carried in one stored day and more travellers on the flat day: it wins.
+    # H2→H3 carried on as many days of the board (both cells) and more travellers on the flat
+    # day: it wins.
     carried = a_step(
         "0800", (choice("a1b", 1, 1.0), choice("b1b", 2, 1.5)), (offer("a1b", 1), offer("b1b", 1.5))
     )
@@ -110,7 +111,11 @@ def test_traveller_pair_rule() -> None:
         for day in days_of(play_set)
         if day.id != "city-parking-5"
     }
-    days = with_model(all_days(play_set, flat=flat), "d1-0", {"0800": carried})
+
+    def on_both_cells(days: Sequence[DayRead]) -> tuple[DayRead, ...]:
+        return with_model(with_model(days, "d1-0", {"0800": carried}), "d1-8", {"0800": carried})
+
+    days = on_both_cells(all_days(play_set, flat=flat))
     other = bundle_of(play_set, days)
     assert (other.pairs.traveller.origin_hub, other.pairs.traveller.destination_hub) == (
         "H2",
@@ -121,8 +126,11 @@ def test_traveller_pair_rule() -> None:
     # A tie on the flat day goes by hub name: Gare before Plainpalais.
     even = a_step("0800", (choice("b2", 3), choice("a3", 3)), FLAT_OFFERS)
     flat_even = {day_id: {**steps, "0800": even} for day_id, steps in flat.items()}
-    tied = with_model(all_days(play_set, flat=flat_even), "d1-0", {"0800": carried})
+    tied = on_both_cells(all_days(play_set, flat=flat_even))
     assert bundle_of(play_set, tied).pairs.traveller.origin_hub == "H1"
+    # Carried on one cell only, H2→H3 is no longer the pair: H1→H2 is carried on both.
+    one_cell = with_model(all_days(play_set, flat=flat), "d1-0", {"0800": carried})
+    assert bundle_of(play_set, one_cell).pairs.traveller.origin_hub == "H1"
 
 
 def test_worked_example_pair() -> None:
@@ -136,8 +144,9 @@ def test_worked_example_pair() -> None:
 
 def test_traveller_pair_counts_flat_day() -> None:
     play_set = a_set()
-    # H2→H3 carries 9 travellers in d1-0 under the model, and its own flat day (that of
-    # city-parking-5) is full of H2→H3 travellers; the flat day `flat` has more on H1→H2.
+    # H2→H3 carries 9 travellers under the model in both cells, as many days of the board as
+    # H1→H2, and its own flat day (that of city-parking-5) is full of H2→H3 travellers; the flat
+    # day `flat` has more on H1→H2.
     many = a_step(
         "0800",
         (choice("a1b", 1, 1.0), choice("b1b", 9, 1.5)),
@@ -151,7 +160,9 @@ def test_traveller_pair_counts_flat_day() -> None:
             "1000": flat_step("1000", "fk-5"),
         }
     }
-    days = with_model(all_days(play_set, flat=flat), "d1-0", {"0800": many})
+    days = with_model(
+        with_model(all_days(play_set, flat=flat), "d1-0", {"0800": many}), "d1-8", {"0800": many}
+    )
 
     bundle = bundle_of(play_set, days)
 
@@ -431,29 +442,105 @@ def test_geometry_key_unambiguous() -> None:
     )
     check_one_instance_per_step(same)
 
-    # Two bike + PT options of H1→H2 with the same legs: one trip key at one step.
-    twin = replaced("a2b", legs=(leg("BICYCLE", "Gare", "Plainpalais"),))
-    with pytest.raises(TripKeyNotUnique) as twins:
-        build_bundle(inputs_of(play_set, days, city=city_with(twin)))
-    found = twins.value
+
+# -- options of one pair and step with the same legs ----------------------------------------
+
+SAME_LEGS = (leg("BICYCLE", "Gare", "Plainpalais"),)
+A1B_KEY = "BICYCLE:Gare>Plainpalais"
+
+
+def offers_at(bundle: PlayBundle, day_id: str, time: str) -> list[tuple[str, str]]:
+    return [
+        (item.arc_id, item.trip_key) for item in bundle.pairs.traveller.days[day_id][time].offers
+    ]
+
+
+def test_options_with_the_same_legs_and_another_duration_get_a_numbered_key() -> None:
+    play_set = a_set()
+    days = all_days(play_set)
+    # a2b makes a1b's trip in 20 minutes instead of 15: the same legs, another trip.
+    slower = replaced("a2b", legs=SAME_LEGS, total_travel_time_s=1200)
+
+    bundle = bundle_of(play_set, days, city=city_with(slower))
+
+    # The faster one keeps the key of its legs; every day and its flat day name them alike.
+    for day_id in ("d1-0", "d1-8", "model-default", "city-parking-5", "flat"):
+        for time in TIMES:
+            assert offers_at(bundle, day_id, time) == [("a1b", A1B_KEY), ("a2b", f"{A1B_KEY}#2")]
+
+    # The order is the options' own (duration first), not their ids: with a1b the slower one,
+    # a2b has the bare key. A third twin, slower still, is #3.
+    seconds = {"a1b": 1500, "a2b": 900, "a0b": 1800}
+    other = tuple(
+        replace(item, legs=SAME_LEGS, total_travel_time_s=seconds[item.arc_id])
+        if item.arc_id in seconds
+        else item
+        for item in (*OPTIONS, option("a0b", ("H1", "H2"), "pt_bike", 1))
+    )
+    reordered = bundle_of(play_set, days, city=city_with(other))
+    assert offers_at(reordered, "d1-0", "0800") == [
+        ("a0b", f"{A1B_KEY}#3"),
+        ("a1b", f"{A1B_KEY}#2"),
+        ("a2b", A1B_KEY),
+    ]
+    # An option without a twin keeps its key.
+    plain = bundle_of(play_set, days)
+    assert offers_at(plain, "d1-0", "0800") == [("a1b", A1B_KEY), ("a2b", A2B_KEY)]
+
+
+def test_options_alike_in_all_that_is_shown_are_one_trip() -> None:
+    play_set = a_set()
+    days = all_days(play_set)
+    # The same legs and the same duration: nothing the visitor sees tells them apart.
+    twin = replaced("a2b", legs=SAME_LEGS)
+
+    bundle = bundle_of(play_set, days, city=city_with(twin))
+
+    # Both carried at 0800: the lower id stays. At 0900 only a1b is offered.
+    assert offers_at(bundle, "d1-0", "0800") == [("a1b", A1B_KEY)]
+    assert offers_at(bundle, "d1-0", "0900") == [("a1b", A1B_KEY)]
+    # The split still counts each option's travellers.
+    split = bundle.pairs.traveller.days["d1-0"]["0800"].split
+    assert [(item.arc_id, value(item.travellers)) for item in split][:2] == [("a1b", 3), ("a2b", 1)]
+
+    # The one that is offered stays, before the one that is not; carried before offered.
+    only_a2b = a_step("0800", (choice("a2b", 2, 0.5), choice("a3", 4)), (offer("a2b", 0.5),))
+    offered = bundle_of(
+        play_set, with_model(days, "d1-0", {"0800": only_a2b}), city=city_with(twin)
+    )
+    (kept,) = offered.pairs.traveller.days["d1-0"]["0800"].offers
+    assert (kept.arc_id, kept.trip_key, kept.status) == ("a2b", A1B_KEY, "carried")
+    assert offers_at(offered, "d1-8", "0800") == [("a1b", A1B_KEY)]
+
+    # Two options without legs and of one duration are one trip too, with the empty key.
+    legless = tuple(
+        replace(item, legs=()) if item.arc_id in ("a1b", "a2b") else item for item in OPTIONS
+    )
+    bare = bundle_of(play_set, days, city=city_with(legless))
+    assert offers_at(bare, "d1-0", "0800") == [("a1b", "")]
+
+
+def test_a_numbered_key_that_meets_another_option_s_key_is_refused() -> None:
+    play_set = a_set()
+    days = all_days(play_set)
+    # A stop named "Plainpalais#2" gives a third option the key the second twin gets.
+    clash = (
+        *replaced("a2b", legs=SAME_LEGS, total_travel_time_s=1200),
+        option("a9b", ("H1", "H2"), "pt_bike", 1, legs=(leg("BICYCLE", "Gare", "Plainpalais#2"),)),
+    )
+
+    with pytest.raises(TripKeyNotUnique) as caught:
+        build_bundle(inputs_of(play_set, days, city=city_with(clash)))
+
+    found = caught.value
     assert (found.step, found.origin_hub, found.destination_hub, found.trip_key) == (
         "0800",
         "H1",
         "H2",
-        "BICYCLE:Gare>Plainpalais",
+        f"{A1B_KEY}#2",
     )
-    for part in ("0800", "H1", "H2", "BICYCLE:Gare>Plainpalais"):
+    for part in ("0800", "H1", "H2", f"{A1B_KEY}#2"):
         assert part in str(found)
-
-    # Two options without legs are not reported as one trip: refused, saying the legs are
-    # missing.
-    legless = tuple(
-        replace(item, legs=()) if item.arc_id in ("a1b", "a2b") else item for item in OPTIONS
-    )
-    with pytest.raises(TripKeyNotUnique) as bare:
-        build_bundle(inputs_of(play_set, days, city=city_with(legless)))
-    assert bare.value.trip_key == ""
-    assert "no legs" in str(bare.value)
 
 
 # -- geometry -------------------------------------------------------------------------------

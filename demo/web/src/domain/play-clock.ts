@@ -120,6 +120,17 @@ export function clockLabel(t: number, manifest: Pick<PlayManifest, 'steps'>): st
   return `${hh}:${mm}`;
 }
 
+/**
+ * The day as every screen names it: from its first step's time to the end of its last step, the
+ * span S-5's clock runs (06:00 → 19:00 for thirteen hourly steps from 06:00).
+ */
+export function dayPeriod(manifest: Clocked): { first: string; last: string } {
+  return {
+    first: clockLabel(0, manifest),
+    last: clockLabel(daySpanMinutes(manifest), manifest),
+  };
+}
+
 export interface TimelineTick {
   /** Where the tick sits on the timeline, 0 … 1. */
   readonly fraction: number;

@@ -55,7 +55,7 @@ from pricing_demo.domain.day_grid import EveryNotAllowed, ToNotAfterFrom
 from pricing_demo.domain.errors import DomainError
 from pricing_demo.domain.failure_codes import UnknownFailureCode
 from pricing_demo.domain.play_bundle import PlayBundleRefused
-from pricing_demo.domain.play_data import NoTuesdayOffered, PlayBuildFailed
+from pricing_demo.domain.play_data import NoTuesdayOffered, NoWorkerRunning, PlayBuildFailed
 from pricing_demo.domain.play_export import (
     FlatKeysDiffer,
     InstanceKeysDiffer,
@@ -63,6 +63,7 @@ from pricing_demo.domain.play_export import (
     PlayDayNotStored,
     PlayInstanceNotBuilt,
     PlayRunsReportMissing,
+    PlaySlotNotReadable,
     TripKeyNotUnique,
 )
 from pricing_demo.domain.play_sets import PlaySetNotFound, PlaySetRefused
@@ -268,6 +269,7 @@ DOMAIN_PROBLEMS: Mapping[type[DomainError], Problem] = {
     PlayBuildFailed: Problem(
         409, "play_build_failed", "The build of the Play set's instance version failed"
     ),
+    NoWorkerRunning: Problem(503, "play_no_worker_running", "No worker is running"),
     FlatKeysDiffer: Problem(
         422, "play_flat_keys_differ", "Days that share a flat day have different flat keys"
     ),
@@ -276,6 +278,9 @@ DOMAIN_PROBLEMS: Mapping[type[DomainError], Problem] = {
     ),
     PlayDayNotStored: Problem(
         422, "play_day_not_stored", "A day of the Play set has no finished stored version"
+    ),
+    PlaySlotNotReadable: Problem(
+        422, "play_slot_not_readable", "A stored slot of the Play set cannot be exported"
     ),
     PlayRunsReportMissing: Problem(
         422, "play_runs_report_missing", "The Play set's runs.json is missing or incomplete"

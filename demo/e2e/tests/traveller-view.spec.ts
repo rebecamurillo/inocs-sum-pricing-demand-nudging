@@ -1,4 +1,4 @@
-import type { APIRequestContext } from '@playwright/test';
+import type { APIRequestContext, Locator } from '@playwright/test';
 import { buildFakeInstance } from '../support/build';
 import { expect, test } from '../support/fixtures';
 import {
@@ -17,6 +17,7 @@ import {
   quotedHubs,
   quoteOf,
   sameHubPair,
+  type PlaceLine,
 } from '../support/trips';
 
 // Their own distances, so no other scenario's build finds these routes already computed.
@@ -46,6 +47,17 @@ async function finishDay(
 }
 
 const escaped = (text: string) => text.replaceAll('.', '\\.');
+
+/**
+ * Waits until Point A shows the hub of the stop just chosen for it. The field is empty while
+ * the trip's day quote of the new point is read, and that quote redraws both fields when it
+ * arrives. A fill of Point B that starts before it is typed after the label the quote puts
+ * back in Point B (`hub H4 · Fake stop H4-1Fake stop H1-2`), and no name matches that text.
+ * Point A's hub label comes from the same answer: once it shows, Point B has its own.
+ */
+async function pointAShowsItsHub(fieldA: Locator, stop: PlaceLine): Promise<void> {
+  await expect(fieldA).toHaveValue(new RegExp(`^hub ${stop.hub_id} · .+`));
+}
 
 test.describe('Traveller view', () => {
   test('L-5 · two points priced by version B at 07:00; switching to C changes the prices; points in one hub and outside the zone show their messages', async ({
@@ -112,6 +124,7 @@ test.describe('Traveller view', () => {
       `${stopA.name} · stop · hub ${stopA.hub_id}`,
     );
     await listA.getByRole('option').first().click();
+    await pointAShowsItsHub(fieldA, stopA);
     await fieldB.fill(stopB.name);
     await expect(main.getByRole('listbox').getByRole('option').first()).toBeVisible();
     await fieldB.press('ArrowDown');
@@ -170,6 +183,7 @@ test.describe('Traveller view', () => {
     await page.reload();
     await fieldA.fill(stopA.name);
     await main.getByRole('listbox').getByRole('option').first().click();
+    await pointAShowsItsHub(fieldA, stopA);
     await fieldB.fill(stopB.name);
     await main.getByRole('listbox').getByRole('option').first().click();
     const { origin, destination } = await quotedHubs(request, `${built.version}.B`, stopA, stopB);
@@ -212,6 +226,7 @@ test.describe('Traveller view', () => {
     const [sameA, sameB] = await sameHubPair(request, built.version);
     await fieldA.fill(sameA.name);
     await main.getByRole('listbox').getByRole('option').first().click();
+    await pointAShowsItsHub(fieldA, sameA);
     await fieldB.fill(sameB.name);
     await main.getByRole('listbox').getByRole('option').first().click();
     await expect(main.getByRole('status')).toHaveText(
@@ -279,6 +294,7 @@ test.describe('Traveller view', () => {
     const fieldB = main.getByRole('combobox', { name: 'Point B' });
     await fieldA.fill(stopA.name);
     await main.getByRole('listbox').getByRole('option').first().click();
+    await pointAShowsItsHub(fieldA, stopA);
     await fieldB.fill(stopB.name);
     await main.getByRole('listbox').getByRole('option').first().click();
 
@@ -348,6 +364,7 @@ test.describe('Traveller view', () => {
     ).toBeVisible();
     await fieldA.fill(stopA.name);
     await main.getByRole('listbox').getByRole('option').first().click();
+    await pointAShowsItsHub(fieldA, stopA);
     await fieldB.fill(stopB.name);
     await main.getByRole('listbox').getByRole('option').first().click();
     await expect(
@@ -373,6 +390,7 @@ test.describe('Traveller view', () => {
     const fieldB = main.getByRole('combobox', { name: 'Point B' });
     await fieldA.fill(stopA.name);
     await main.getByRole('listbox').getByRole('option').first().click();
+    await pointAShowsItsHub(fieldA, stopA);
     await fieldB.fill(stopB.name);
     await main.getByRole('listbox').getByRole('option').first().click();
 

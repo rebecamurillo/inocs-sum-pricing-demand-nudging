@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { PlayCore } from '../../domain/play-bundle';
 import { landingStep } from '../../domain/play-route';
-import { fill } from '../../domain/play-text';
 import { usePlayRoute } from '../hooks/useHashRoute';
 import { CompareMap } from './CompareMap';
 import { PlayCity } from './PlayCity';
-import { PlayCompare, compareRows, compareSetup } from './PlayCompare';
+import { PlayCompare, comparedDecisions, compareRows, compareSetup } from './PlayCompare';
 import { PlayDayStage } from './PlayDay';
 import { PlayDebrief } from './PlayDebrief';
 import { PlayDecisions } from './PlayDecisions';
@@ -19,6 +18,7 @@ import { PlayTopBar } from './PlayTopBar';
 import { PlayProvider, usePlay, usePlayFile } from './usePlay';
 
 const COMPARE_STEP = 4;
+const DEBRIEF_STEP = 5;
 
 /** Play at `#/play` (S-2) and `#/play/1` … `#/play/5` (S-3 … S-7), in one persistent shell. */
 export function PlayShell() {
@@ -85,14 +85,8 @@ function PlayFrame() {
         <PlayStepCard key={step} step={step} core={core.value}>
           {screen}
         </PlayStepCard>
-        {step === 1 || step === 2 ? (
-          <PlayMap core={core.value} step={step} />
-        ) : (
-          <section
-            className={styles.map}
-            aria-label={fill(t.map.label, { city: core.value.manifest.city.cityName })}
-          />
-        )}
+        {/* S-7 shows the city alone: no day is on the map there. */}
+        <PlayMap core={core.value} step={step === 1 || step === 2 ? step : DEBRIEF_STEP} />
       </div>
     );
   }
@@ -103,6 +97,7 @@ function PlayFrame() {
       data-testid="play-root"
       data-large={largeText}
       data-screen={step === 0 ? 'entry' : 'step'}
+      data-step={step}
     >
       <PlayTopBar current={step} />
       {stage}
@@ -117,8 +112,11 @@ function PlayFrame() {
  */
 function CompareStage({ core }: { core: PlayCore }) {
   const { t, money, progress } = usePlay();
-  const [lever, setLever] = useState(core.manifest.board.decisions[0]?.id ?? '');
+  const [chosen, setLever] = useState<string | null>(null);
   const setup = compareSetup(core, progress);
+  // A decision that does not change the visitor's day (a greyed D1) is not a lever here.
+  const levers = comparedDecisions(core, setup).map((decision) => decision.id);
+  const lever = chosen !== null && levers.includes(chosen) ? chosen : (levers[0] ?? '');
   const rows = setup === null ? [] : compareRows(core, setup, lever, t, money);
   return (
     <div className={styles.stage}>

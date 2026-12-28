@@ -16,6 +16,14 @@ goes and what may import what. Decisions and their reasons are in
   server proxies it, and in Docker the web container's nginx does. There is no CORS set-up.
   That nginx also serves Play's bundle under `/play/` gzip-compressed (`web/nginx.conf`); another
   host for Play must compress JSON too, or a visitor downloads the bundle raw (about 50 times more).
+- The same web app is also built as a site with no API, for GitHub Pages: Home and Play only.
+  Two build-time settings make it: `PUBLIC_BASE_PATH` (Astro's `base`, default `/`) and
+  `PUBLIC_STATIC_SITE=1`. `web/src/composition/site.ts` reads them once into a `Site`
+  (`domain/site.ts`); the adapters take the base and write every address on the site's origin
+  (`/api/v1`, `/play`, `/basemap`) through `sitePath`, and the components read the `Site` from a
+  React context (`presentation/hooks/site.tsx`). On a static site Home asks for no showcase and
+  `#/lab…` shows a notice instead of the Lab. See [`run-live.md`](run-live.md) § Publishing Play
+  on GitHub Pages.
 - The API touches only the database. The worker is the process that runs the package and
   reaches the trip planner: it claims queued runs from PostgreSQL, one at a time, and executes
   their steps ([D-12](decisions.md)). The API and the worker share only PostgreSQL, so the API
@@ -320,8 +328,8 @@ differs has its own `flat-{id}`, and the export refuses (`FlatKeysDiffer`) when 
 together disagree. The car cost per km of the city facts is a demonstrator figure (rule
 `car-cost-per-km v1`: the least-squares slope of the stored car options' cost against their
 distance), read from the model's output. `FilePlayBundles` (`infrastructure/play_bundle/files.py`)
-writes `manifest.json`, `city.json`, `days.json` and one `day-{id}.json` per day (every flat day
-included) into a temporary folder, renames it to `{bundle root}/{bundle_id}/` and updates
+writes `manifest.json`, `city.json`, `days.json`, `pairs.json`, `geometry.json`, `who-pays.json`
+and one `day-{id}.json` per day (every flat day included) into a temporary folder, renames it to `{bundle root}/{bundle_id}/` and updates
 `{bundle root}/index.json`; it writes nothing outside the bundle root (default
 `web/public/play/`, `--bundle-dir`; the play-data root is `--play-data-dir`, default `play/out/`).
 Exit status: 0 with the bundle's folder printed, 1 a refusal on stderr (nothing written).

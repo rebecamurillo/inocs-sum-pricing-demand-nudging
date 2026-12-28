@@ -142,7 +142,7 @@ Run from this folder; `make help` lists them.
 | `make format` | applies ruff format and prettier |
 | `make dev` | PostgreSQL in Docker (and OpenTripPlanner when `otp/data/graph.obj` exists); API (with reload), worker and web dev server on the host. Ctrl-C stops those three; the containers keep running until `make down` |
 | `make worker` | the worker alone on the host, for live runs; Ctrl-C stops it |
-| `make play-data SET={set}` | creates and runs every day of the Play set `play/sets/{set}.yaml` through the running worker (`make worker` beside it) and writes `play/out/{set}/runs.json`; when every day succeeded it also writes the set's Play bundle under `web/public/play/{bundle id}/` and updates `web/public/play/index.json`; exit 3 when a slot failed, run it again to retry |
+| `make play-data SET={set}` | creates and runs every day of the Play set `play/sets/{set}.yaml` through the running worker (`make worker` beside it) and writes `play/out/{set}/runs.json`; when every day succeeded it also writes the set's Play bundle under `web/public/play/{bundle id}/` and updates `web/public/play/index.json` (`OUT_DIR=` and `BUNDLE_DIR=` for other folders), then prints the bundle's size on stderr. Progress goes to stderr. Exit 3 when a slot failed, 4 when `NO_WORKER=stop` was given and no worker reported (`NO_WORKER_AFTER=` seconds, default 60), 130 on Ctrl-C: run it again, it resumes and computes no finished day again. `SET=working-day-probe` is a 6-day probe of `working-day` for a first run on real data. Do not run `make otp-graph` or `make city-data` between two calls for one set ([`docs/run-live.md`](docs/run-live.md) § Play data) |
 | `uv --directory api run pricing-demo-worker play-export {set}` | writes the Play bundle of a set again from the days `play-data` stored (`--bundle-dir`, default `web/public/play`; `--play-data-dir`, default `play/out`) and prints its folder; exit 1 when a day is not stored under its current inputs. Play ships with the sample bundle (`data: sample`) committed under `web/public/play/`, regenerated with `PLAY_SAMPLE_BUNDLE=write make test-integration` |
 | `make city-data` | imports the Geneva timetable, the bus legs drawn on the streets and the first bike-station snapshot as a city data set |
 | `make otp-graph` | builds OpenTripPlanner's graph from the latest city data set (`DATASET=<id>` for another): copies its timetable to `otp/data/gtfs.zip`, sets the service window, runs the build in Docker and writes `otp/data/graph-manifest.json` |
@@ -166,6 +166,7 @@ time. `make e2e` uses its own project, ports and in-memory database, so it runs 
 | PostgreSQL | `localhost:5440`, database, user and password `pricing_demo` |
 | OpenTripPlanner | <http://localhost:8080> (only when started, see `otp/README.md`) |
 | e2e stack (during `make e2e`) | <http://localhost:14400> |
+| Home and Play as a static site, no API (GitHub Pages) | `https://<owner>.github.io/<repository>/demo/`, published by `.github/workflows/pages.yml` on a push to `main`: [`docs/run-live.md`](docs/run-live.md) § Publishing Play on GitHub Pages |
 
 ## The Lab
 

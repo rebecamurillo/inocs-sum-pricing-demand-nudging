@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { ByMode, Figure, PlayDayRecord, PlayStepRecord } from './play-bundle';
-import { endOfDay, p1AnswerTone, roundedSign, takeAway } from './play-end-of-day';
+import {
+  P1_CLOSE_POINTS,
+  endOfDay,
+  p1Feedback,
+  roundedSign,
+  takeAway,
+  tillAgainstFlat,
+} from './play-end-of-day';
 
 const sim = (value: number | null): Figure => ({
   value,
@@ -58,6 +65,8 @@ describe('play-end-of-day', () => {
     const flat = day(18, modes(0, 0, 0), [step('0600', 2, 2), step('0700', 10, 11), null]);
     expect(endOfDay(yours, flat, counters)).toEqual({
       riders: { yours: 27, flat: 18 },
+      // The travellers behind the riders of 100, as the counters given here end (all 0).
+      headcount: { yours: 0, flat: 0, total: 0 },
       newRiders: {
         kind: 'more',
         n: 9,
@@ -74,7 +83,8 @@ describe('play-end-of-day', () => {
     const yours = day(15, modes(-3, 2, 1), [step('0600', 1, 1)]);
     const flat = day(18, modes(0, 0, 0), [step('0600', 1, 1)]);
     expect(endOfDay(yours, flat, counters).newRiders).toEqual({ kind: 'fewer' });
-    expect(takeAway(15, 18)).toBe('not-more');
+    // Fix list item 4: fewer riders is said as fewer, not as "not more".
+    expect(takeAway(15, 18)).toBe('fewer');
   });
 
   it('a mode whose net change is positive took more travellers than at the flat price', () => {
@@ -96,7 +106,9 @@ describe('play-end-of-day', () => {
     const yours = day(31, modes(0.4, -0.4, 0), [step('0600', 0, 0)]);
     const flat = day(31, modes(0, 0, 0), [step('0600', 0, 0)]);
     expect(endOfDay(yours, flat, counters).newRiders).toEqual({ kind: 'same' });
-    expect(takeAway(31, 31)).toBe('not-more');
+    // Fix list item 4: as many riders is said as the same.
+    expect(takeAway(31, 31)).toBe('same');
+    expect(takeAway(31.4, 31)).toBe('same');
   });
 
   it('ranges the stations over the stored steps only, and drops a day with none', () => {
@@ -109,12 +121,32 @@ describe('play-end-of-day', () => {
     expect(endOfDay(gap, flat, counters).newRiders).toBeNull();
   });
 
-  it('gives the P-1 tone both ways, and none without an answer or a value', () => {
-    expect(p1AnswerTone(25, 27, 18)).toBe('close');
-    expect(p1AnswerTone(20, 27, 18)).toBe('else');
-    expect(p1AnswerTone(undefined, 27, 18)).toBeNull();
-    expect(p1AnswerTone('many', 27, 18)).toBeNull();
-    expect(p1AnswerTone(25, null, 18)).toBeNull();
+  // Fix list item 3 replaced the P-1 tone (close when no further from the day than from the flat
+  // day) by the answer's direction against the day's result and a fixed distance for "close".
+  it('says P-1 more, the same or fewer than the result, and none without an answer or a value', () => {
+    expect(p1Feedback(25, 27)).toEqual({ direction: 'fewer', distance: 2, close: true });
+    expect(p1Feedback(20, 27)).toEqual({ direction: 'fewer', distance: 7, close: false });
+    expect(p1Feedback(27, 27)).toEqual({ direction: 'same', distance: 0, close: false });
+    expect(p1Feedback(30, 27)).toEqual({ direction: 'more', distance: 3, close: true });
+    expect(p1Feedback(undefined, 27)).toBeNull();
+    expect(p1Feedback('many', 27)).toBeNull();
+    expect(p1Feedback(25, null)).toBeNull();
     expect(takeAway(null, 18)).toBeNull();
+  });
+
+  it('calls P-1 close only within 5 of 100 of the result, however near the flat day is', () => {
+    expect(P1_CLOSE_POINTS).toBe(5);
+    // The review's case: 80 predicted, 31 found, the flat day at 31 too.
+    expect(p1Feedback(80, 31)).toEqual({ direction: 'more', distance: 49, close: false });
+    expect(p1Feedback(36, 31)?.close).toBe(true);
+    expect(p1Feedback(37, 31)?.close).toBe(false);
+    expect(p1Feedback(26, 31)?.close).toBe(true);
+    expect(p1Feedback(25, 31)?.close).toBe(false);
+  });
+
+  it("compares the till with the flat day's in whole francs", () => {
+    expect(tillAgainstFlat(1074, 4326)).toBe('fewer');
+    expect(tillAgainstFlat(2150.4, 2150)).toBe('same');
+    expect(tillAgainstFlat(2151, 2150)).toBe('more');
   });
 });

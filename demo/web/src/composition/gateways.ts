@@ -21,24 +21,25 @@ function browserStorage(): Storage | null {
   }
 }
 
-export function createGateways(): Gateways {
-  // The adapters call the API on their own origin under /api; no address is configured.
+/** `base` is the path the site is served under (`site.base`): `/` unless the build sets one. */
+export function createGateways(base: string): Gateways {
+  // The adapters call the API on their own origin under {base}api; no address is configured.
   return {
-    systemStatus: new HttpSystemStatusGateway(browserFetch),
+    systemStatus: new HttpSystemStatusGateway(browserFetch, base),
     layoutPreferences: new LocalStorageLayoutPreferences(browserStorage()),
-    cityDatasets: new HttpCityDatasetGateway(browserFetch),
-    basemap: new HttpBasemapGateway(browserFetch),
-    cityInstances: new HttpCityInstanceGateway(browserFetch),
-    runs: new HttpRunGateway(browserFetch),
-    pricing: new HttpPricingGateway(browserFetch),
-    trips: new HttpTripGateway(browserFetch),
+    cityDatasets: new HttpCityDatasetGateway(browserFetch, base),
+    basemap: new HttpBasemapGateway(browserFetch, base),
+    cityInstances: new HttpCityInstanceGateway(browserFetch, base),
+    runs: new HttpRunGateway(browserFetch, base),
+    pricing: new HttpPricingGateway(browserFetch, base),
+    trips: new HttpTripGateway(browserFetch, base),
   };
 }
 
-/** Play's gateways: the static bundle under /play and the device's storage, never the API. */
-export function createPlayGateways(): PlayGateways {
+/** Play's gateways: the static bundle under {base}play and the device's storage, never the API. */
+export function createPlayGateways(base: string): PlayGateways {
   return {
-    bundle: new HttpPlayBundleSource(browserFetch),
+    bundle: new HttpPlayBundleSource(browserFetch, base),
     progress: new LocalStoragePlayProgress(browserStorage()),
   };
 }

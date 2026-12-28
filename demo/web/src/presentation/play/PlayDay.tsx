@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { boardState } from '../../domain/play-board';
 import type {
   Figure,
@@ -28,7 +28,7 @@ import {
   missingStepText,
   stopsSentence,
 } from '../../domain/play-text';
-import { pickedOffer } from '../../domain/play-menu';
+import { consequence, modesAt, stopPick } from '../../domain/play-menu';
 import { DayCharts } from './DayCharts';
 import { PlayDayEnd } from './PlayDayEnd';
 import { PlayDayMap, type DayView } from './PlayDayMap';
@@ -44,6 +44,8 @@ import { usePlayClock } from './usePlayClock';
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 /** "Side by side" is offered from this viewport width (UX-SPEC § S-5). */
 const SIDE_BY_SIDE_PX = 1440;
+/** Below this width S-5 is stacked: the map on top, the card under it (the CSS breakpoint). */
+const STACKED_PX = 980;
 const DAY_STEP = 4;
 /** The flat day `day-flat.json` holds, read with the core. */
 const CORE_FLAT_DAY = 'flat';
@@ -105,6 +107,14 @@ export function PlayDayStage({ core }: { core: PlayCore }) {
   const [view, setView] = useState<DayView>('yours');
   const [sideBySide, setSideBySide] = useState(false);
   const wide = useWide();
+  // The legend starts closed where the map is small (below 980 px, the stacked layout).
+  const [legendOpen, setLegendOpen] = useState(() => window.innerWidth >= STACKED_PX);
+  // The legend's height is kept free under the maps, so it never lies over a hub or a station.
+  const [legendHeight, setLegendHeight] = useState(0);
+  const stage = useRef<HTMLDivElement>(null);
+  // After "Start the day" and "Continue the day" the button pressed is gone: the focus goes to
+  // the player's play / pause button, and the map is brought back into view.
+  const toPlayer = useRef(false);
 
   const yoursName: PlayFileName = `day-${dayId ?? ''}.json`;
   const flatName: PlayFileName = `day-${flatId ?? CORE_FLAT_DAY}.json`;
@@ -133,11 +143,25 @@ export function PlayDayStage({ core }: { core: PlayCore }) {
     pairs === null || dayId === null || yours === null
       ? null
       : travellerMenu(core, pairs, dayId, yours);
-  const picked = menu === null ? null : pickedOffer(menu, progress.pick0800);
-  const pickedRoute: PlayRoute | null =
-    picked === null || menu === null || geometry === null
+  const pick = menu === null ? null : stopPick(menu, progress.pick0800);
+  // The way taken instead of the bike is the stop's own: the fastest of its mode at that step.
+  const others =
+    pairs === null || menu === null
       ? null
-      : (geometry.routes[`${menu.time}/${picked.arcId}`] ?? null);
+      : consequence({ bikePrice: manifest.flatPrice }, modesAt(pairs, menu.time), undefined, null);
+  const pickedArc =
+    pick === null
+      ? null
+      : pick.kind === 'bike'
+        ? pick.offer.arcId
+        : pick.mode === 'pt_only'
+          ? (others?.ptOnly?.arcId ?? null)
+          : (others?.car?.option.arcId ?? null);
+  const pickedKey = menu === null || pickedArc === null ? null : `${menu.time}/${pickedArc}`;
+  const pickedRoute: PlayRoute | null =
+    pickedKey === null || geometry === null || !Object.hasOwn(geometry.routes, pickedKey)
+      ? null
+      : (geometry.routes[pickedKey] ?? null);
   const travellerTime = manifest.stops.find((item) => item.kind === 'traveller')?.time ?? null;
   const travellerPassed =
     clock.started &&
@@ -148,6 +172,15 @@ export function PlayDayStage({ core }: { core: PlayCore }) {
   useEffect(() => {
     if (requested && filesReady) start();
   }, [requested, filesReady, start]);
+
+  const playing = clock.started && clock.stop === null;
+  useEffect(() => {
+    const root = stage.current;
+    if (!toPlayer.current || !playing || root === null) return;
+    toPlayer.current = false;
+    if (typeof root.scrollTo === 'function') root.scrollTo({ top: 0 });
+    root.querySelector<HTMLButtonElement>('[data-play-toggle]')?.focus({ preventScroll: true });
+  }, [playing]);
 
   const f = chfOrGap(manifest.flatPrice.value, money);
   const cityName = manifest.city.cityName;
@@ -166,7 +199,10 @@ export function PlayDayStage({ core }: { core: PlayCore }) {
           <PlayDayStop
             key={`${stop.kind}-${stop.time}`}
             context={{ core, stop, dayId, yours, pairs }}
-            onContinue={clock.resume}
+            onContinue={() => {
+              toPlayer.current = true;
+              clock.resume();
+            }}
           />
         ) : clock.started ? (
           <DayPanel
@@ -175,7 +211,8 @@ export function PlayDayStage({ core }: { core: PlayCore }) {
             flat={flat}
             index={index}
             furthestIndex={clock.furthestIndex}
-            now={clockLabel(clock.position.t, manifest)}
+            // The counters add whole steps: their label ends where the last step counted ends.
+            now={clockLabel(((clock.furthestIndex ?? 0) + 1) * manifest.stepMinutes, manifest)}
             ended={ended}
           />
         ) : (
@@ -183,6 +220,7 @@ export function PlayDayStage({ core }: { core: PlayCore }) {
             core={core}
             loading={requested}
             onStart={() => {
+              toPlayer.current = true;
               setRequested(true);
             }}
           />
@@ -214,6 +252,7 @@ export function PlayDayStage({ core }: { core: PlayCore }) {
       stop={stop}
       dayId={dayId}
       pickedRoute={pickedRoute}
+      bottomInset={legendHeight}
       label={
         item === 'yours'
           ? fill(t.day.mapYours, { city: cityName })
@@ -224,7 +263,7 @@ export function PlayDayStage({ core }: { core: PlayCore }) {
   ));
 
   return (
-    <div className={styles.dayStage}>
+    <div className={styles.dayStage} ref={stage}>
       <PlayStepCard step={3} core={core} ticket={{ travellerPassed, ended }}>
         <ScenarioSwitch step={3} />
         {panel}
@@ -261,7 +300,12 @@ export function PlayDayStage({ core }: { core: PlayCore }) {
               </button>
             ) : null}
           </div>
-          <Legend data={core.manifest.data} />
+          <Legend
+            data={core.manifest.data}
+            open={legendOpen}
+            onOpen={setLegendOpen}
+            onHeight={setLegendHeight}
+          />
         </div>
         <PlayPlayer
           manifest={manifest}
@@ -273,8 +317,36 @@ export function PlayDayStage({ core }: { core: PlayCore }) {
   );
 }
 
-function Legend({ data }: { data: PlayCore['manifest']['data'] }) {
+/** The room kept between the legend and the lowest thing drawn on the map, px. */
+const LEGEND_GAP_PX = 16;
+
+function Legend({
+  data,
+  open,
+  onOpen,
+  onHeight,
+}: {
+  data: PlayCore['manifest']['data'];
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  /** The height the maps keep free for the legend, as it opens, closes or wraps. */
+  onHeight: (px: number) => void;
+}) {
   const { t } = usePlay();
+  const box = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const element = box.current;
+    if (element === null) return undefined;
+    const report = () => {
+      onHeight(element.offsetHeight + LEGEND_GAP_PX);
+    };
+    const observer = new ResizeObserver(report);
+    observer.observe(element);
+    report();
+    return () => {
+      observer.disconnect();
+    };
+  }, [onHeight]);
   const pill =
     data === 'sample' ? fill(t.pill.sample, { label: t.day.legendPill }) : t.day.legendPill;
   const items = [
@@ -286,7 +358,15 @@ function Legend({ data }: { data: PlayCore['manifest']['data'] }) {
     ['full', t.day.legendFull],
   ] as const;
   return (
-    <details className={styles.dayLegend} open>
+    <details
+      ref={box}
+      className={styles.dayLegend}
+      data-testid="play-legend"
+      open={open}
+      onToggle={(event) => {
+        onOpen(event.currentTarget.open);
+      }}
+    >
       <summary>{t.day.legend}</summary>
       <ul>
         {items.map(([key, text]) => (
@@ -389,7 +469,7 @@ function DayPanel({
       <section className={styles.counters} aria-labelledby="play-so-far">
         <h2 id="play-so-far" className={styles.countersHeading}>
           {t.day.soFar}{' '}
-          <span className={styles.sub}>
+          <span className={styles.sub} data-testid="play-so-far-span">
             {fill(t.day.soFarSpan, { from: clockLabel(0, manifest), to: now })}
           </span>
         </h2>

@@ -11,7 +11,9 @@ from typing import Any, cast
 import pytest
 from sqlalchemy import Engine
 
+from pricing_demo.application.start_stocks import PreviousSlotMissing
 from pricing_demo.application.use_cases.export_play_set import ExportPlaySet, ExportResult
+from pricing_demo.domain.errors import DomainError
 from pricing_demo.domain.play_bundle import (
     BundleIndex,
     City,
@@ -25,7 +27,11 @@ from pricing_demo.domain.play_bundle import (
     WhoPays,
     check_bundle,
 )
-from pricing_demo.domain.play_export import PlayDayNotStored, PlayRunsReportMissing
+from pricing_demo.domain.play_export import (
+    PlayDayNotStored,
+    PlayRunsReportMissing,
+    PlaySlotNotReadable,
+)
 from pricing_demo.infrastructure.config.settings import DEMO_DIR, Settings
 from pricing_demo.infrastructure.fakes.city_datasets import fake_city_dataset
 from pricing_demo.infrastructure.play_bundle.schema import parse_document
@@ -246,3 +252,57 @@ def test_runs_json_under_given_root(rig: Rig, tmp_path: Path) -> None:
     with pytest.raises(PlayRunsReportMissing):
         export(rig, tmp_path / "play", play_data_root=rig.out_dir)
     assert snapshot(PLAY_OUT) == before
+
+
+def test_the_export_measures_the_files_it_wrote(rig: Rig, tmp_path: Path) -> None:
+    stored(rig)
+
+    result = export(rig, tmp_path / "play")
+
+    assert result.sizes is not None
+    assert {name: size.raw for name, size in result.sizes.items()} == {
+        path.name: path.stat().st_size for path in Path(result.path).iterdir()
+    }
+    assert all(size.gzip > 0 for size in result.sizes.values())
+
+
+@pytest.mark.parametrize(
+    ("damage", "reason"),
+    [
+        ("no_links", "no simulation under the model's prices and the flat price by one rule"),
+        ("no_instance", "no stored instance"),
+        ("no_simulation", "is not stored"),
+        ("no_start_stock", "no start stock"),
+    ],
+)
+def test_a_priced_slot_that_cannot_be_read_is_refused_in_one_line(
+    rig: Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: str, reason: str
+) -> None:
+    stored(rig)
+    made = exporter(rig, tmp_path / "play")
+    # What a damaged store would answer for a slot that counts as priced.
+    if damage == "no_links":
+        monkeypatch.setattr(made._simulations, "linked_of", lambda version_id: [])
+    elif damage == "no_instance":
+        monkeypatch.setattr(made._artifacts, "links_of_slot", lambda slot_id: {})
+    elif damage == "no_simulation":
+        monkeypatch.setattr(made._simulations, "stored_of", lambda key: None)
+    else:
+        monkeypatch.setattr(
+            made._start_stocks,
+            "of",
+            lambda version, slot_id, *rule: PreviousSlotMissing(slot_id, "the slot before"),
+        )
+
+    with pytest.raises(PlaySlotNotReadable) as caught:
+        made.execute("fixture")
+
+    refusal = caught.value
+    assert isinstance(refusal, DomainError)
+    assert refusal.slot_id.endswith(".0800")
+    assert reason in refusal.reason
+    assert str(refusal) == (
+        f"The stored slot {refusal.slot_id} cannot be exported: {refusal.reason}."
+    )
+    assert "\n" not in str(refusal)
+    assert not (tmp_path / "play").exists()

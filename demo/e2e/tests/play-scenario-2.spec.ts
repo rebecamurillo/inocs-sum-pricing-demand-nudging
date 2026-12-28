@@ -34,6 +34,37 @@ interface IndexFile {
   readonly bundles: readonly IndexEntry[];
   readonly default: string;
 }
+interface Figure {
+  readonly value: number | null;
+}
+/** What the fare test reads of the fixture's manifest. */
+interface FareManifest {
+  readonly bundle_id: string;
+  readonly steps: readonly string[];
+  readonly stops: readonly { readonly kind: string; readonly time: string }[];
+  readonly city: {
+    readonly pt_fare_chf: Figure;
+    readonly pt_fare_intermodal_chf?: Figure | null;
+  };
+  readonly board: {
+    readonly cells: readonly {
+      readonly day_id: string;
+      readonly options: Readonly<Record<string, string>>;
+    }[];
+  };
+}
+interface FarePairs {
+  readonly traveller: {
+    readonly days: Readonly<
+      Record<
+        string,
+        Readonly<
+          Record<string, { readonly offers: readonly { status: string; bike_price_chf: Figure }[] }>
+        >
+      >
+    >;
+  };
+}
 
 async function seed(page: Page, values: Record<string, string>): Promise<void> {
   await page.addInitScript((stored) => {
@@ -51,6 +82,9 @@ async function open(page: Page, hash: string): Promise<void> {
 }
 
 async function stepReady(page: Page, step: number): Promise<void> {
+  // The shell names the step it shows: the heading of the step left cannot satisfy this wait
+  // (p5 retrospective V1), so what follows reads the new step.
+  await expect(page.getByTestId('play-root')).toHaveAttribute('data-step', String(step));
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   if (step === 5) await expect(page.getByTestId('play-debrief-ticket')).toBeVisible();
   if (step === 4) await expect(page.getByTestId('play-p2-answer')).toBeVisible();
@@ -212,6 +246,90 @@ test.describe('Scenario 2 in Play (p5-2)', () => {
           '{}',
       ),
     ).toEqual(PROGRESS);
+  });
+
+  // p5 retrospective B1–B3: on a scenario-2 bundle a bike + public transport trip pays the
+  // integrated fare. The fares are read from the fixture's manifest, the trip from pairs.json.
+  test('S-5 "You pay" adds the integrated fare, not the plain one', async ({ page, request }) => {
+    const files = playFixtureFiles('scenario-2');
+    const manifest = JSON.parse(files.get('manifest.json') ?? '{}') as FareManifest;
+    const integrated = manifest.city.pt_fare_intermodal_chf?.value ?? null;
+    const plain = manifest.city.pt_fare_chf.value;
+    if (integrated === null || plain === null) throw new Error('the fixture has no fares');
+    expect(integrated).not.toBe(plain);
+    const decisions = { d1: '0', d2: '0', d3: 'no', d4: '1' };
+    const cell = manifest.board.cells.find((item) =>
+      Object.entries(decisions).every(([id, option]) => item.options[id] === option),
+    );
+    const stop = manifest.stops.find((item) => item.kind === 'traveller');
+    if (cell === undefined || stop === undefined) throw new Error('no cell or traveller stop');
+    const response = await request.get(`/play/${SAMPLE_BUNDLE}/pairs.json`);
+    const pairs = (await response.json()) as FarePairs;
+    const offer = pairs.traveller.days[cell.day_id]?.[stop.time]?.offers.find(
+      (item) => item.status === 'carried',
+    );
+    const q = offer?.bike_price_chf.value ?? null;
+    if (q === null) throw new Error('no carried trip at the traveller stop');
+    const chf = (value: number) => `CHF ${value.toFixed(2)}`;
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.clock.install();
+    await usePlayFixture(page, 'scenario-2');
+    await seed(page, {
+      [progressKey(manifest.bundle_id)]: JSON.stringify({
+        decisions,
+        predictions: { p1: 30 },
+        pick0800: null,
+        furthest: 3,
+      }),
+      [PREFS_KEY]: JSON.stringify({ lang: 'en', largeText: false }),
+    });
+    await page.goto('/#/play/3');
+    await stepReady(page, 3);
+    await expect(page.getByTestId('play-scenario-switch')).toHaveAttribute(
+      'data-bundle',
+      manifest.bundle_id,
+    );
+    await page.getByRole('button', { name: '▶ Start the day' }).click();
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    // Under reduced motion → steps onto the traveller stop and opens it.
+    for (let at = 0; at < manifest.steps.indexOf(stop.time); at += 1) {
+      await page.keyboard.press('ArrowRight');
+    }
+    const panel = page.getByTestId('play-stop');
+    await expect(panel).toHaveAttribute('data-kind', 'traveller');
+
+    const option = panel.getByTestId('play-menu-option').first();
+    await expect(option).toContainText(`bike + ticket ${chf(integrated)}`);
+    // Public transport alone keeps the plain fare.
+    await expect(panel.getByTestId('play-menu-other').first()).toContainText(chf(plain));
+    await option.click();
+    await panel.getByRole('button', { name: 'Take this trip' }).click();
+    const consequence = panel.getByTestId('play-consequence');
+    await expect(consequence).toContainText(
+      `You pay ${chf(q + integrated)} in all (bike ${chf(q)} + ticket ${chf(integrated)};`,
+    );
+    await expect(consequence).toContainText(`Public transport alone: ${chf(plain)},`);
+    await expect(consequence).not.toContainText(`ticket ${chf(plain)}`);
+  });
+
+  // p5 retrospective B6: a bundle offered as "An integrated ticket" must carry its fare.
+  test('scenario-2 bundle without an integrated fare is refused', async ({ page }) => {
+    const files = playFixtureFiles('scenario-2');
+    const manifest = JSON.parse(files.get('manifest.json') ?? '{}') as FareManifest;
+    const bare = { ...manifest, city: { ...manifest.city, pt_fare_intermodal_chf: null } };
+    await usePlayFixture(page, 'scenario-2');
+    await page.route(`**/play/${manifest.bundle_id}/manifest.json`, (route) =>
+      route.fulfill({ contentType: 'application/json', body: JSON.stringify(bare) }),
+    );
+    await seed(page, { [progressKey(manifest.bundle_id)]: JSON.stringify(PROGRESS) });
+    await page.goto('/#/play/4');
+
+    await expect(page.getByRole('alert')).toContainText(
+      'Play could not load its results. Try again.',
+    );
+    await expect(page.getByTestId('play-p2-answer')).toHaveCount(0);
+    await expect(page.getByTestId('play-scenario-switch')).toHaveCount(0);
   });
 
   test('switch by keyboard', async ({ page }) => {

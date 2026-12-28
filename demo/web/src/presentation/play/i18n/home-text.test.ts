@@ -8,11 +8,14 @@ function leaves(value: unknown): unknown[] {
   return Object.values(value).flatMap(leaves);
 }
 
-// The strings of the mockup `mockups/p4-1-S-1-home.html`, its text and its `data-fr` (AC1).
+// The strings of the mockup `mockups/p4-1-S-1-home.html`, its text and its `data-fr` (AC1). The
+// title is no longer the mockup's: "set to bring more travellers" stated an unconfirmed result, so
+// it now states the research's aim (lead's decision, 2026-12-28).
 const MOCKUP = {
   en: {
     eyebrow: 'For cities and public transport operators',
-    title: 'Bike prices per trip, set to bring more travellers to bike and public transport.',
+    title:
+      'Bike prices per trip: research on bringing more travellers to bike and public transport.',
     lead: 'A research model from the SUM project offers each trip a bike + public transport price, according to what the operator wants most. Travellers take it or leave it. Their choices decide how many take the bike with public transport.',
     tryIt: 'Try it',
     who: 'About 10 minutes · for everyone',
@@ -23,7 +26,7 @@ const MOCKUP = {
   fr: {
     eyebrow: 'Pour les villes et les opérateurs de transport public',
     title:
-      'Des prix de vélo par trajet, fixés pour amener plus de voyageurs au vélo et au transport public.',
+      'Des prix de vélo par trajet : une recherche pour amener plus de voyageurs au vélo et au transport public.',
     lead: "Un modèle de recherche du projet SUM propose à chaque trajet un prix vélo + transport public, selon ce que l'opérateur veut le plus. Les voyageurs l'acceptent ou non. Leurs choix décident combien prennent le vélo avec les transports publics.",
     tryIt: 'Essayer',
     who: 'Environ 10 minutes · pour tous',
@@ -80,10 +83,50 @@ describe("Home's strings (S-1)", () => {
     });
   });
 
-  it('keep the English limits line and footer as built', () => {
+  it('state the title and the three points as aims, with the report page they are read on', () => {
+    const unsourced = {
+      en: [
+        'set to bring',
+        'Too often the car wins',
+        'replace a car',
+        'take cars off the street',
+        'The figure above',
+      ],
+      fr: [
+        'fixés pour amener',
+        'Trop souvent la voiture gagne',
+        'remplacer une voiture',
+        'retirer des voitures',
+        'Le chiffre ci-dessus',
+      ],
+    };
+    for (const [lang, text] of [
+      ['en', en],
+      ['fr', fr],
+    ] as const) {
+      const all = leaves(text.home).join(' ');
+      for (const claim of unsourced[lang]) expect(all, claim).not.toContain(claim);
+      // § 1.1 "Thesis Motivation and Goals" of the report is on its printed page 3.
+      expect(text.home.hero.source.page).toBe('3');
+    }
+    expect(en.home.hero.source.note).toBe(
+      'Aims and questions of the research, not measured results.',
+    );
+    expect(fr.home.hero.source.note).toBe(
+      'Buts et questions de la recherche, pas des résultats mesurés.',
+    );
+    // The citation itself is Play's: one wording for the report on every screen.
+    expect(en.source.report).toBe('PhD committee report, August 2025, p. {n}');
+    expect(fr.source.report).toBe('Rapport au comité de thèse, août 2025, p. {n}');
+  });
+
+  it('keep the English limits line and footer as built, without the sentence on the hidden figure', () => {
     expect(en.home.limits.before).toBe('A research model by ');
     expect(en.home.limits.after).toBe(
-      ", Inria INOCS, {run} on one zone of Geneva with simulated demand. The figure above comes from the model's prices and a simulation of travellers, not from a trial in the street.",
+      ', Inria INOCS, {run} on one zone of Geneva with simulated demand.',
+    );
+    expect(fr.home.limits.after).toBe(
+      ', Inria INOCS, {run} sur une zone de Genève avec une demande simulée.',
     );
     expect(en.home.footer.statement).toBe(
       'Funded by the European Union under Horizon Europe, project SUM.',

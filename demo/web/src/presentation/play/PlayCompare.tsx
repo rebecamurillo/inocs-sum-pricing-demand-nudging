@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
-import { boardState, resolveOptions } from '../../domain/play-board';
+import { boardState, greyedDecisions, resolveOptions } from '../../domain/play-board';
 import type { BoardDecision, PlayCore, PlayDayCompareRecord } from '../../domain/play-bundle';
 import { demonstratorLossAtFloor, flatDayIdOf } from '../../domain/play-city';
 import { highestStep, stationSeries } from '../../domain/play-charts';
@@ -14,12 +14,15 @@ import {
   integratedTicketBundle,
   leverRows,
   moreBikes,
+  nobodyDrives,
+  daysWithBoth,
   p2Answer,
   r2Variant,
   referenceExtra,
   storedDay,
   travellerTrips,
   type DeeperRow,
+  type Extremes,
   type Options,
   type P2Answer,
 } from '../../domain/play-compare';
@@ -42,7 +45,7 @@ import { PlayPill } from './PlayPill';
 import styles from './PlayShell.module.css';
 import { ScenarioSwitch } from './ScenarioSwitch';
 import { SourceTag } from './SourceTag';
-import { usePlay, usePlayPairs } from './usePlay';
+import { usePartnerCore, usePlay, usePlayPairs } from './usePlay';
 
 const NEXT_STEP = 5;
 const DECISIONS_HREF = '#/play/2';
@@ -52,6 +55,11 @@ export interface CompareSetup {
   readonly options: Options;
   readonly dayId: string;
   readonly flatDayId: string | null;
+  /**
+   * The decisions left out of P-2, "Compare by" and Go deeper: a greyed D1, which S-4 said does
+   * not change the visitor's day.
+   */
+  readonly skipped: readonly string[];
 }
 
 /** `null` while the board is not answered (no day to compare): S-6 shows the guard then. */
@@ -63,7 +71,22 @@ export function compareSetup(core: PlayCore, progress: PlayProgress): CompareSet
   if (state.kind !== 'ready' || options === null) return null;
   const yours = storedDay(core.days, state.dayId);
   const flatDayId = yours?.flatDayId ?? flatDayIdOf(core.days, manifest.referenceDayId);
-  return { options, dayId: state.dayId, flatDayId };
+  const skipped = greyedDecisions(manifest.board, progress.decisions, rideCost);
+  return { options, dayId: state.dayId, flatDayId, skipped };
+}
+
+/** The decisions S-6 compares, in board order: the board's but those `setup` leaves out. */
+export function comparedDecisions(core: PlayCore, setup: CompareSetup | null): BoardDecision[] {
+  const skipped = setup?.skipped ?? [];
+  return core.manifest.board.decisions.filter((decision) => !skipped.includes(decision.id));
+}
+
+/** The names of several decisions or options as one phrase: "A, B and C". */
+export function nameList(names: readonly string[], t: PlayText): string {
+  const head = names.slice(0, -1);
+  const last = names[names.length - 1] ?? '';
+  const { listSeparator, lastSeparator } = t.debrief.who;
+  return head.length === 0 ? last : `${head.join(listSeparator)}${lastSeparator}${last}`;
 }
 
 /** The values filled into an option's words ({v}, {n}, {cost}). */
@@ -263,9 +286,23 @@ function Compare({
   const stored = progress.predictions.p2;
   const p2 = stored === undefined ? null : String(stored);
   const [draft, setDraft] = useState<string | null>(p2);
-  const answer = p2 === null ? null : p2Answer(board, setup.options, setup.dayId, core.days, p2);
+  const answer =
+    p2 === null ? null : p2Answer(board, setup.options, setup.dayId, core.days, p2, setup.skipped);
   const yours = storedDay(core.days, setup.dayId);
   const name = (id: string) => decisionName(t, board, id);
+  const compared = comparedDecisions(core, setup);
+  // T-S6's own line names every decision that moved riders most, or says that none did.
+  const moved =
+    answer === null
+      ? null
+      : answer.tied.length === 0
+        ? t.compare.takePlayNone
+        : fill(answer.tied.length === 1 ? t.compare.takePlay : t.compare.takePlayTie, {
+            d: nameList(
+              answer.tied.map((id) => name(id).the),
+              t,
+            ),
+          });
 
   return (
     <>
@@ -276,7 +313,7 @@ function Compare({
         <h3 id="play-p2-question">{t.compare.p2Question}</h3>
         <fieldset className={styles.choices} data-testid="play-p2">
           <legend className={styles.visuallyHidden}>{t.compare.p2Question}</legend>
-          {[...board.decisions.map((decision) => decision.id), P2_NONE].map((id) => (
+          {[...compared.map((decision) => decision.id), P2_NONE].map((id) => (
             <label key={id} className={styles.choice}>
               <input
                 type="radio"
@@ -311,12 +348,10 @@ function Compare({
           <Lever core={core} setup={setup} lever={lever} onLever={onLever} />
           <section className={styles.take} aria-label={t.take.title}>
             <b>{t.take.title}</b>
-            <p>{t.compare.takeAway}</p>
-            <SourceTag kind="report" text={fill(t.source.report, { n: t.compare.reportPage })} />
-            {answer === null ? null : (
-              <p className={styles.own}>
-                {fill(t.compare.takePlay, { d: name(answer.winner).the })}{' '}
-                <SourceTag kind="calc" text={t.day.end.ownResult} />
+            <TakeTrade core={core} setup={setup} />
+            {moved === null ? null : (
+              <p className={styles.own} data-testid="play-take-s6">
+                {moved} <SourceTag kind="calc" text={t.day.end.ownResult} />
               </p>
             )}
           </section>
@@ -365,12 +400,22 @@ function P2Line({
       ) : (
         <>
           <p>
-            {fill(t.compare.p2Answer, {
-              d: said,
-              dStar: decisionName(t, board, answer.winner).the,
-              x1: countOrGap(answer.x1, money),
-              x2: countOrGap(answer.x2, money),
-            })}{' '}
+            {answer.tied.length === 0
+              ? fill(t.compare.p2AnswerNone, { d: said })
+              : answer.tied.length > 1
+                ? fill(t.compare.p2AnswerTie, {
+                    d: said,
+                    dStar: nameList(
+                      answer.tied.map((id) => decisionName(t, board, id).the),
+                      t,
+                    ),
+                  })
+                : fill(t.compare.p2Answer, {
+                    d: said,
+                    dStar: decisionName(t, board, answer.winner).the,
+                    x1: countOrGap(answer.x1, money),
+                    x2: countOrGap(answer.x2, money),
+                  })}{' '}
             <SourceTag kind="calc" text={t.day.end.ownResult} />{' '}
             {pill === null ? null : <PlayPill figure={pill} data={data} />}
           </p>
@@ -416,8 +461,10 @@ function Lever({
   const held = heldDecisions(board, setup.options, lever).map((item) => {
     const other = board.decisions.find((entry) => entry.id === item.id);
     const words = other === undefined ? null : decisionWords(t, other.labelKey);
-    const short =
-      other === undefined || item.option === null
+    // A greyed D1 is held at an option the visitor did not choose: S-4 called it "no effect".
+    const short = setup.skipped.includes(item.id)
+      ? t.ticket.noEffect
+      : other === undefined || item.option === null
         ? (item.option ?? '—')
         : (optionWords(t, other, item.option)?.short ?? item.option);
     return words === null ? `${item.id.toUpperCase()} ${short}` : fill(words.held, { short });
@@ -430,7 +477,7 @@ function Lever({
         <legend id="play-compare-by-label" className={styles.choicesLabel}>
           {t.compare.compareBy}
         </legend>
-        {board.decisions.map((item) => (
+        {comparedDecisions(core, setup).map((item) => (
           <label key={item.id} className={styles.choice}>
             <input
               type="radio"
@@ -523,9 +570,14 @@ function R2({
         <p>
           {r2.d2.research} <SourceTag kind="report" text={fill(t.source.report, { n: 24 })} />
         </p>
-        {best === null ? null : (
-          <p>
-            {fill(r2.d2.play, { option: optionLabel(t, decision, best) })}{' '}
+        {best.length === 0 ? null : (
+          <p data-testid="play-r2-profit">
+            {mostProfitText(
+              best.map((id) => optionLabel(t, decision, id)),
+              domainRows.filter((row) => row.kind !== 'flat' && row.day !== null).length,
+              { one: r2.d2.play, tie: r2.d2.playTie, all: r2.d2.playAllTie },
+              t,
+            )}{' '}
             <SourceTag kind="calc" text={t.day.end.ownResult} />
           </p>
         )}
@@ -557,6 +609,22 @@ function R2({
       {pill === null ? null : <PlayPill figure={pill} data={data} />}
     </section>
   );
+}
+
+/**
+ * "Here the most profit came at …": one option earns the most, several earn the same and more
+ * than the rest, or every stored option earns the same; a tie crowns none.
+ */
+export function mostProfitText(
+  labels: readonly string[],
+  storedOptions: number,
+  text: { readonly one: string; readonly tie: string; readonly all: string },
+  t: PlayText,
+): string {
+  if (labels.length === 1) return fill(text.one, { option: labels[0] ?? '' });
+  return fill(labels.length >= storedOptions ? text.all : text.tie, {
+    options: nameList(labels, t),
+  });
 }
 
 function optionOf(row: ChartRow, setup: CompareSetup, lever: string): string | null {
@@ -629,7 +697,10 @@ function CityCards({ core }: { core: PlayCore }) {
   const [open, setOpen] = useState<string | null>(null);
   const panel = useId();
   const cards = cityCards(manifest);
-  const integrated = integratedTicketBundle(core.bundles, core.indexEntry.id);
+  // Offered only once its bundle has loaded: a bundle the loader refuses is offered nowhere.
+  const partnerCore = usePartnerCore();
+  const integrated =
+    partnerCore === null ? null : integratedTicketBundle(core.bundles, core.indexEntry.id);
   const reference = referenceExtra(manifest);
   const referenceWords = extraWords(t, reference?.labelKey ?? null);
   if (cards.length === 0 && integrated === null) return null;
@@ -722,6 +793,14 @@ function CityCharts({
   ];
   const n = cardDay?.totals.shareOf100.ptBike.value ?? null;
   const n0 = referenceDay?.totals.shareOf100.ptBike.value ?? null;
+  const causes = causesOf(
+    t,
+    'city',
+    leverValues(undefined, manifest.cityFigures.rideCost.value, money),
+  );
+  // With nobody in a car on either day, "the car costs more, so more trips …" would say riders
+  // left a car: the gap is then the simulation rule's, and the card says so (fix list item 16).
+  const noCar = nobodyDrives(referenceDay, cardDay);
   return (
     <div className={styles.cityCharts} data-testid="play-city-charts" data-day={cardId}>
       <p className={styles.held}>{fill(t.compare.city.held, { card: words?.differs ?? title })}</p>
@@ -738,16 +817,92 @@ function CityCharts({
       <CompareCharts
         rows={rows}
         manifest={manifest}
-        causes={causesOf(
-          t,
-          'city',
-          leverValues(undefined, manifest.cityFigures.rideCost.value, money),
-        )}
+        causes={noCar ? { ...causes, who: t.compare.cause.city.whoNoCar, whoIsOwn: true } : causes}
       />
     </div>
   );
 }
 
+/** A tie of up to this many days names them; a longer one counts them. */
+const NAMED_TIE = 3;
+
+/** A day of Go deeper as its row is named: the flat day, yours, "{decision}: {option}", an extra. */
+function dayLabel(
+  row: DeeperRow<PlayDayCompareRecord>,
+  core: PlayCore,
+  t: PlayText,
+  money: MoneyText,
+): string {
+  const { manifest } = core;
+  const { board } = manifest;
+  switch (row.kind) {
+    case 'flat':
+      return fill(t.compare.rowFlat, { f: chfOrGap(manifest.flatPrice.value, money) });
+    case 'yours':
+      return t.compare.rowYours;
+    case 'option': {
+      const decision = board.decisions.find((item) => item.id === row.decisionId);
+      return fill(t.compare.rowSay, {
+        name: decisionName(t, board, row.decisionId ?? '').name,
+        label: optionLabel(t, decision, row.optionId),
+      });
+    }
+    case 'reference':
+    case 'city': {
+      const words = extraWords(t, row.labelKey);
+      const fee = chfOrGap(manifest.cityFigures.parkingFee[row.dayId]?.value ?? null, money);
+      return fill(words?.row ?? row.dayId, { fee });
+    }
+  }
+}
+
+/**
+ * T-S6's first sentence, chosen from the days of the picture (the flat day, the visitor's and
+ * each day one decision away): the research's "no decision wins everything" stands when no day
+ * has both the most riders and the most profit; otherwise the days that have both are named and
+ * the research's sentence follows as the research's.
+ */
+function TakeTrade({ core, setup }: { core: PlayCore; setup: CompareSetup }) {
+  const { t, money, byCount } = usePlay();
+  const dots = deeperDots(
+    core.manifest.board,
+    setup.options,
+    setup.dayId,
+    core.days,
+    setup.flatDayId,
+    setup.skipped,
+  );
+  const both = daysWithBoth(extremes(dots));
+  const report = (
+    <SourceTag kind="report" text={fill(t.source.report, { n: t.compare.reportPage })} />
+  );
+  if (both.length === 0) {
+    return (
+      <p data-testid="play-take-s6-trade" data-variant="against">
+        {t.compare.takeAway} {report}
+      </p>
+    );
+  }
+  const here =
+    both.length > NAMED_TIE
+      ? fill(t.compare.takeBothMany, { n: both.length, total: dots.length })
+      : fill(byCount(both.length, t.compare.takeBoth), {
+          a: nameList(
+            both.map((day) => dayLabel(day, core, t, money)),
+            t,
+          ),
+        });
+  return (
+    <>
+      <p data-testid="play-take-s6-trade" data-variant="both">
+        {here} <SourceTag kind="calc" text={t.day.end.ownResult} />
+      </p>
+      <p>
+        {t.compare.takeResearch} {report}
+      </p>
+    </>
+  );
+}
 const PLOT_W = 320;
 const PLOT_H = 180;
 const PAD = 28;
@@ -758,31 +913,18 @@ function Deeper({ core, setup }: { core: PlayCore; setup: CompareSetup }) {
   const { board, data } = manifest;
   const text = t.compare.deeper;
   const f = chfOrGap(manifest.flatPrice.value, money);
-  const dots = deeperDots(board, setup.options, setup.dayId, core.days, setup.flatDayId);
+  const dots = deeperDots(
+    board,
+    setup.options,
+    setup.dayId,
+    core.days,
+    setup.flatDayId,
+    setup.skipped,
+  );
   const table = deeperTable(dots, manifest, core.days);
   const ends = extremes(dots);
 
-  const label = (row: DeeperRow<PlayDayCompareRecord>): string => {
-    switch (row.kind) {
-      case 'flat':
-        return fill(t.compare.rowFlat, { f });
-      case 'yours':
-        return t.compare.rowYours;
-      case 'option': {
-        const decision = board.decisions.find((item) => item.id === row.decisionId);
-        return fill(t.compare.rowSay, {
-          name: decisionName(t, board, row.decisionId ?? '').name,
-          label: optionLabel(t, decision, row.optionId),
-        });
-      }
-      case 'reference':
-      case 'city': {
-        const words = extraWords(t, row.labelKey);
-        const fee = chfOrGap(manifest.cityFigures.parkingFee[row.dayId]?.value ?? null, money);
-        return fill(words?.row ?? row.dayId, { fee });
-      }
-    }
-  };
+  const label = (row: DeeperRow<PlayDayCompareRecord>) => dayLabel(row, core, t, money);
   const differs = (row: DeeperRow<PlayDayCompareRecord>): string => {
     switch (row.kind) {
       case 'flat':
@@ -798,6 +940,36 @@ function Deeper({ core, setup }: { core: PlayCore; setup: CompareSetup }) {
     }
   };
 
+  // The most riders and the most profit: days that tie are all named, and none is crowned.
+  const extremesText = (found: Extremes<PlayDayCompareRecord>): string => {
+    const r = countOrGap(found.riders.day.totals.ridersOf100.value, money);
+    const p = chfOrGap(roundOrNull(found.profit.day.totals.tillChf.value), money, 0);
+    if (found.ridersTied.length === 1 && found.profitTied.length === 1) {
+      return found.riders.dayId === found.profit.dayId
+        ? fill(text.both, { a: label(found.riders) })
+        : fill(text.apart, { a: label(found.riders), r, b: label(found.profit), p });
+    }
+    const names = (days: readonly DeeperRow<PlayDayCompareRecord>[]) =>
+      nameList(days.map(label), t);
+    // A long tie is counted, not listed: the table below names every day.
+    const total = dots.length;
+    const ridersText =
+      found.ridersTied.length > NAMED_TIE
+        ? fill(text.mostRidersMany, { r, n: found.ridersTied.length, total })
+        : fill(found.ridersTied.length === 1 ? text.mostRiders : text.mostRidersTie, {
+            a: names(found.ridersTied),
+            r,
+          });
+    const profitText =
+      found.profitTied.length > NAMED_TIE
+        ? fill(text.mostProfitMany, { p, n: found.profitTied.length, total })
+        : fill(found.profitTied.length === 1 ? text.mostProfit : text.mostProfitTie, {
+            b: names(found.profitTied),
+            p,
+          });
+    return `${ridersText} ${profitText}`;
+  };
+
   const riders = dots.map((dot) => dot.day.totals.ridersOf100.value ?? 0);
   const tills = dots.map((dot) => dot.day.totals.tillChf.value ?? 0);
   const rMin = Math.min(0, ...riders);
@@ -807,6 +979,13 @@ function Deeper({ core, setup }: { core: PlayCore; setup: CompareSetup }) {
   const x = (value: number) => PAD + ((value - tMin) / (tMax - tMin)) * (PLOT_W - 2 * PAD);
   const y = (value: number) => PLOT_H - PAD - ((value - rMin) / (rMax - rMin)) * (PLOT_H - 2 * PAD);
   const pill = dots[0]?.day.totals.tillChf ?? null;
+  // The dots drawn at one point of the picture (the same riders of 100 and the same result in
+  // whole francs): the first of them carries the label of all.
+  const place = (dot: (typeof dots)[number]) =>
+    `${String(dot.day.totals.ridersOf100.value)}/${String(roundOrNull(dot.day.totals.tillChf.value))}`;
+  const spot = (dot: (typeof dots)[number]) => dots.find((other) => place(other) === place(dot));
+  const together = (dot: (typeof dots)[number]) =>
+    dots.filter((other) => place(other) === place(dot)).length;
 
   return (
     <details className={styles.deeper} data-testid="play-deeper">
@@ -840,24 +1019,20 @@ function Deeper({ core, setup }: { core: PlayCore; setup: CompareSetup }) {
                 fill={dot.kind === 'yours' ? '#2e2d29' : '#fff'}
                 stroke="#2e2d29"
               />
-              <text x={x(p) + 6} y={y(r) - 4} fontSize="8" fill="#2e2d29">
-                {label(dot)}
-              </text>
+              {/* Days at one point share one label, "{first} +{n}": the table names them all. */}
+              {spot(dot) === dot ? (
+                <text x={x(p) + 6} y={y(r) - 4} fontSize="8" fill="#2e2d29">
+                  {together(dot) === 1
+                    ? label(dot)
+                    : fill(text.dotMany, { a: label(dot), n: together(dot) - 1 })}
+                </text>
+              ) : null}
             </g>,
           ];
         })}
       </svg>
       <p data-testid="play-deeper-answer">
-        {ends === null
-          ? t.compare.gap
-          : ends.riders.dayId === ends.profit.dayId
-            ? fill(text.both, { a: label(ends.riders) })
-            : fill(text.apart, {
-                a: label(ends.riders),
-                r: countOrGap(ends.riders.day.totals.ridersOf100.value, money),
-                b: label(ends.profit),
-                p: chfOrGap(roundOrNull(ends.profit.day.totals.tillChf.value), money, 0),
-              })}{' '}
+        {ends === null ? t.compare.gap : extremesText(ends)}{' '}
         {pill === null ? null : <PlayPill figure={pill} data={data} />}
       </p>
       <h4>{text.table}</h4>

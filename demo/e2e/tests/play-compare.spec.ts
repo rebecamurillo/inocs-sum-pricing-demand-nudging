@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { SAMPLE_BUNDLE } from '../support/play-fixtures';
+import { SAMPLE_BUNDLE, playFixtureFiles, usePlayFixture } from '../support/play-fixtures';
 
 // S-6 "Compare by one lever" (story p3-5) on the committed sample bundle. Every expected row,
 // day id, share, price, till and station count is read from the bundle's files (manifest.json,
@@ -51,6 +51,7 @@ interface Day {
 }
 interface Manifest {
   readonly steps: readonly string[];
+  readonly step_minutes: number;
   readonly reference_day_id: string;
   readonly extra_days: readonly { id: string; kind: string; label_key: string }[];
   readonly board: {
@@ -228,8 +229,14 @@ test.describe('S-6 Compare by one lever', () => {
     // Each chart's pill names the rule of the figure it draws, read from the visitor's day.
     const yours = data.days[data.dayId];
     const firstStep = yours?.steps.find((step) => step !== null);
-    const pill = (figure: Figure | undefined) =>
-      `SIMULATION · rule ${(figure?.rule ?? '').split(' ')[0] ?? ''}, provisional`;
+    // Second pass (fix list item 15): the rounding of the shares is said in plain words, never
+    // by its rule id; every other figure keeps its rule's name.
+    const pill = (figure: Figure | undefined) => {
+      const rule = (figure?.rule ?? '').split(' ')[0] ?? '';
+      return rule === 'largest-remainder'
+        ? 'SIMULATION · shares rounded to add up to 100'
+        : `SIMULATION · rule ${rule}, provisional`;
+    };
     for (const [name, title, figureOf] of [
       ['who', 'Who rides what?', yours?.totals.share_of_100.pt_bike],
       ['price', 'What does a traveller pay for the bike?', yours?.totals.mean_bike_price_chf],
@@ -282,9 +289,15 @@ test.describe('S-6 Compare by one lever', () => {
           .getByTestId('play-bar'),
       ).toHaveAttribute('data-value', String(data.days[row.day]?.totals.till_chf.value));
     }
-    const first = data.manifest.steps[0] ?? '';
-    const last = data.manifest.steps.at(-1) ?? '';
-    await expect(earn).toContainText(`${hhmm(first)}–${hhmm(last)}`);
+    // Second pass (fix list item 15): the day is named as S-5's clock runs it, from its first
+    // step to the end of its last one (it named the last step's start: 18:00 against 19:00).
+    const first = data.manifest.steps[0] ?? '0000';
+    const endMinutes =
+      Number(first.slice(0, 2)) * 60 +
+      Number(first.slice(2)) +
+      data.manifest.steps.length * data.manifest.step_minutes;
+    const end = `${String(Math.floor(endMinutes / 60) % 24).padStart(2, '0')}${String(endMinutes % 60).padStart(2, '0')}`;
+    await expect(earn).toContainText(`${hhmm(first)}–${hhmm(end)}`);
 
     // Stations: one step line per row of empty + full per step, never summed, on one scale.
     const series = chart(page, 'stations').getByTestId('play-station-series');
@@ -359,7 +372,19 @@ test.describe('S-6 Compare by one lever', () => {
     expect(await dots.evaluateAll((items) => items.map((item) => item.dataset.day))).toEqual(
       expectedDots,
     );
-    await expect(page.getByTestId('play-deeper-answer')).toContainText(/most riders/);
+    // Fix list item 7: days that tie for the most riders are counted or named, none crowned, so
+    // the sentence may open on "Most riders" (it always read "… the most riders …").
+    const answer = page.getByTestId('play-deeper-answer');
+    await expect(answer).toContainText(/most riders/i);
+    const riders = expectedDots.map((id) => data.days[id]?.totals.riders_of_100.value ?? null);
+    const most = Math.max(...riders.filter((value) => value !== null));
+    const tied = riders.filter((value) => value === most).length;
+    await expect(answer).toContainText(`${String(most)} of 100`);
+    if (tied > 3) {
+      await expect(answer).toContainText(
+        `Most riders: ${String(most)} of 100, the same on ${String(tied)} of the ${String(expectedDots.length)} days.`,
+      );
+    }
     const table = page.getByTestId('play-deeper-table');
     const body = await table
       .getByRole('row')
@@ -384,18 +409,17 @@ test.describe('S-6 Compare by one lever', () => {
     request,
   }) => {
     const data = await bundle(request);
-    // An index that lists a scenario-2 bundle pairing with the sample, built from the sample's.
-    const index = await json<IndexFile>(request, '/play/index.json');
-    const sample = index.bundles.find((entry) => entry.id === SAMPLE_BUNDLE) ?? {};
-    const paired: IndexFile = {
-      ...index,
-      bundles: [
-        ...index.bundles,
-        { ...sample, id: `${SAMPLE_BUNDLE}-scenario-2`, scenario: 2, pairs_with: SAMPLE_BUNDLE },
-      ],
-    };
+    // Second pass: the card is offered once the scenario-2 bundle has loaded (a bundle the
+    // loader refuses is offered nowhere), so the index that pairs one with the sample is the
+    // scenario-2 fixture's, which serves that bundle; the sample stays the bundle on screen.
+    const fixture = playFixtureFiles('scenario-2');
+    const paired = JSON.parse(fixture.get('index.json') ?? '{}') as IndexFile;
+    await usePlayFixture(page, 'scenario-2');
     await page.route('**/play/index.json', (route) =>
-      route.fulfill({ contentType: 'application/json', body: JSON.stringify(paired) }),
+      route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ ...paired, default: SAMPLE_BUNDLE }),
+      }),
     );
     await openS6(page, { p2: data.winner.id });
 

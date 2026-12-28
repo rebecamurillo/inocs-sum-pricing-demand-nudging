@@ -921,9 +921,16 @@
   border-radius: 99px;
 }
 
-/* The map of S-3 and S-4: the canvas fills the region; caption and legend sit over it. */
+/* The map of S-3, S-4, S-6 and S-7: the canvas fills the region; caption and legend sit over it. */
 
 .mapCanvas {
+  position: absolute;
+  inset: 0;
+}
+
+/* Two classes: maplibre's own `.maplibregl-map { position: relative }` has one and would win by
+   source order, leaving the canvas 0 px high instead of filling the map (as `.dayMap` below). */
+.map > .mapCanvas {
   position: absolute;
   inset: 0;
 }
@@ -1084,15 +1091,52 @@
   transform: translateX(-50%);
 }
 
+/* A line's handle shows under the pointer or the keyboard focus only: thirty of them at once hid
+   the travellers. It still takes a tap where it lies, at the middle of its line. */
 .lineTarget {
-  background: rgb(255 255 255 / 70%);
+  background: rgb(255 255 255 / 85%);
   border: 1px solid var(--map-ref);
   border-radius: 50%;
+  opacity: 0;
 }
 
 .lineTarget:hover,
+.lineTarget:focus,
+.lineTarget[data-highlight='true'] {
+  opacity: 1;
+}
+
+.lineTarget:hover,
+.lineTarget:focus,
 .gauge:hover {
   outline: 2px solid var(--ink);
+}
+
+.hubName {
+  position: absolute;
+  z-index: 2;
+  max-width: 11em;
+  overflow: hidden;
+  font-size: 0.72em;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  text-shadow:
+    0 0 3px var(--map-ground),
+    0 0 3px var(--map-ground),
+    0 0 6px var(--map-ground);
+  transform: translate(-50%, 14px);
+}
+
+.hubName[data-side='left'] {
+  transform: translate(calc(-100% + 8px), 14px);
+}
+
+.hubName[data-side='right'] {
+  transform: translate(-8px, 14px);
 }
 
 .dayMapLabel {
@@ -1203,17 +1247,22 @@
   background: var(--blue);
 }
 
+/* The legend is a strip along the maps' lower edge; each map fits its city above it. */
 .dayLegend {
   position: absolute;
-  bottom: 10px;
+  right: 10px;
+  bottom: 8px;
   left: 10px;
   z-index: 3;
-  max-width: 300px;
-  padding: 6px 10px;
+  padding: 5px 10px;
   font-size: 0.75em;
   background: rgb(255 255 255 / 94%);
   border-radius: 10px;
   box-shadow: 0 6px 18px rgb(46 45 41 / 7%);
+}
+
+.dayLegend:not([open]) {
+  right: auto;
 }
 
 .dayLegend summary {
@@ -1223,12 +1272,16 @@
 }
 
 .dayLegend ul {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2px 8px;
-  margin: 4px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 3px 0;
   padding: 0;
   list-style: none;
+}
+
+.dayLegend p {
+  margin: 0 0 3px;
 }
 
 .dayLegend li {
@@ -1648,6 +1701,18 @@
     font-size: 1.15em;
   }
 
+  /* "CHF 4,326" in a quarter of a phone's width: one line, a size smaller. */
+  .counter[data-counter='till'] .counterValue {
+    font-size: 0.82em;
+    line-height: 1.5;
+    white-space: nowrap;
+  }
+
+  .counter[data-counter='till'] .counterFlat b {
+    font-size: 1em;
+    white-space: nowrap;
+  }
+
   .counterLabel {
     display: none;
   }
@@ -1676,18 +1741,27 @@
   }
 
   .dayLegend {
-    max-width: calc(100% - 20px);
     font-size: 0.66em;
   }
 
+  /* Closed, the drawer's button stays at the foot of the screen; open, the charts take their
+     place in the card, under the counters and the end-of-day sentences, and cover nothing. */
   .drawer {
     position: sticky;
     bottom: 0;
     z-index: 4;
-    max-height: 60vh;
-    overflow: auto;
     background: var(--surface);
     box-shadow: 0 -6px 14px rgb(46 45 41 / 8%);
+  }
+
+  .drawer[data-open='true'] {
+    position: static;
+    box-shadow: none;
+  }
+
+  /* Fourteen clock labels do not fit a phone's width: every other one is written. */
+  .tick:nth-of-type(even) {
+    font-size: 0;
   }
 
   .popover {
@@ -1845,6 +1919,15 @@
   padding: 8px 12px;
   background: var(--tint);
   border-radius: 10px;
+}
+
+.answer:focus {
+  outline: none;
+}
+
+.answer:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }
 
 .reflection {

@@ -6,8 +6,12 @@ import type {
   PlayIndexEntry,
   PlayLazyFile,
 } from '../../domain/play-bundle';
+import { integratedFare } from '../../domain/play-menu';
 import { PlayLoadFailed } from '../errors';
 import type { PlayBundleSource } from '../ports/play-bundle-source';
+
+/** The scenario whose bike + public transport trips pay the integrated fare. */
+const INTEGRATED_SCENARIO = 2;
 
 // One load per source and per bundle: the composition root builds one source per visit, so each
 // scenario's core files are read once however often Play's screens ask (constraint 1).
@@ -36,6 +40,18 @@ async function loadCore(source: PlayBundleSource, bundleId: string | undefined):
   const index = await source.loadIndex();
   const indexEntry = bundleId === undefined ? defaultEntry(index) : listedEntry(index, bundleId);
   const files = await source.loadCore(indexEntry.id);
+  // Scenario 2 is "an integrated ticket": without its fare the bundle would be offered under
+  // that name and priced at the plain fare, so it is refused (p5 retrospective B6, until the
+  // owner decides otherwise).
+  if (
+    indexEntry.scenario === INTEGRATED_SCENARIO &&
+    integratedFare(files.manifest.cityFigures) === null
+  ) {
+    throw new PlayLoadFailed(
+      'manifest.json',
+      `the scenario-2 bundle ${indexEntry.id} has no city.pt_fare_intermodal_chf`,
+    );
+  }
   return { indexEntry, bundles: index.bundles, ...files };
 }
 

@@ -22,6 +22,19 @@ export const REPORT_PERIOD = { from: '0800', to: '1000' } as const;
 /** The closing poll's choices, CHF (choices, not figures). */
 export const POLL_CHF: readonly number[] = [0, 1, 8];
 
+/** The decision of the board that sets what a rider is worth (D1). */
+const WORTH_DECISION = 'd1';
+
+/**
+ * The closing poll's choices: the worths of a rider the board offered at D1, so the poll asks
+ * about the values the visitor played with; its fixed choices on a board without that decision.
+ */
+export function pollChoices(board: Board): readonly number[] {
+  const worth = board.decisions.find((decision) => decision.id === WORTH_DECISION);
+  const values = worth?.options.map((option) => option.value) ?? [];
+  return values.length === 0 ? POLL_CHF : values;
+}
+
 /** P-3's answers (GAME-DESIGN § 8). */
 export type P3Answer = 'nobody' | 'some' | 'everyone';
 
@@ -154,8 +167,30 @@ export function c4Seen(board: Board, rows: readonly CompareRow[]): boolean {
   const lever = board.decisions.find((decision) => decision.id === D2);
   if (lever === undefined) return false;
   const best = d2Research(board, D2, rows);
-  const option = lever.options.find((item) => item.id === best);
+  // A tie crowns no option: the report's floor is seen only when it alone earns the most.
+  const option = best.length === 1 ? lever.options.find((item) => item.id === best[0]) : undefined;
   return option?.value === REPORT_C4_FLOOR_CHF;
+}
+
+/**
+ * C-3 ("free rides bring the most riders; a higher lowest price brings fewer") is seen in Play
+ * when, on the D2 rows of the visitor's day, no option has more riders of 100 than the lowest
+ * floor and the highest floor has fewer than the lowest.
+ */
+export function c3Seen(board: Board, rows: readonly CompareRow[]): boolean {
+  const lever = board.decisions.find((decision) => decision.id === D2);
+  if (lever === undefined) return false;
+  const stored = lever.options.flatMap((option) => {
+    const found = rows.find((item) => item.kind !== 'flat' && item.optionId === option.id);
+    const riders = found?.day?.totals.ridersOf100.value ?? null;
+    return riders === null ? [] : [{ floor: option.value, riders }];
+  });
+  if (stored.length < 2) return false;
+  const byFloor = [...stored].sort((a, b) => a.floor - b.floor);
+  const lowest = byFloor[0];
+  const highest = byFloor[byFloor.length - 1];
+  if (lowest === undefined || highest === undefined) return false;
+  return stored.every((item) => item.riders <= lowest.riders) && highest.riders < lowest.riders;
 }
 
 /** The menu line is seen when D4 is on the board and its stored rows do not all give one day. */
@@ -179,22 +214,36 @@ export interface ResearchGroups {
   readonly open: readonly ClaimId[];
 }
 
-/** The three groups of "What the research found"; C-4 and the menu line move on stored values. */
-export function researchGroups(seen: { c4: boolean; menu: boolean }): ResearchGroups {
+/** Which research sentences the visitor's stored days show (each read from the bundle). */
+export interface SeenClaims {
+  /** C-1: the visitor's day has more riders of 100 than its flat day. */
+  readonly c1: boolean;
+  /** C-6: no day of the picture has both the most riders and the most profit. */
+  readonly c6: boolean;
+  readonly c3: boolean;
+  readonly c4: boolean;
+  readonly menu: boolean;
+}
+
+/**
+ * The three groups of "What the research found". A sentence stands under "Seen in Play" only
+ * when the stored days of the visitor's play show it; otherwise it moves under "In the report,
+ * not shown in Play". No sentence is seen by default.
+ */
+export function researchGroups(seen: SeenClaims): ResearchGroups {
+  const shown = (id: 'c1' | 'c6' | 'c3' | 'c4' | 'menu') => (seen[id] ? [id] : []);
+  const hidden = (id: 'c1' | 'c6' | 'c3' | 'c4' | 'menu') => (seen[id] ? [] : [id]);
   return {
-    seen: [
-      'c1',
-      'c6',
-      'c3',
-      ...(seen.c4 ? ['c4' as const] : []),
-      ...(seen.menu ? ['menu' as const] : []),
-    ],
+    seen: [...shown('c1'), ...shown('c6'), ...shown('c3'), ...shown('c4'), ...shown('menu')],
     notShown: [
+      ...hidden('c1'),
+      ...hidden('c6'),
+      ...hidden('c3'),
       'c2',
-      ...(seen.c4 ? [] : ['c4' as const]),
+      ...hidden('c4'),
       'c7',
       'c5',
-      ...(seen.menu ? [] : ['menu' as const]),
+      ...hidden('menu'),
     ],
     open: ['c8'],
   };

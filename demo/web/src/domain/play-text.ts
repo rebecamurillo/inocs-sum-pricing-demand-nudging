@@ -18,6 +18,22 @@ export function formatDecimal(value: number, separator: string, digits?: number)
   return text.replace('.', separator);
 }
 
+/** A sentence in its form for one and its form for any other count. */
+export interface CountForms {
+  readonly one: string;
+  readonly other: string;
+}
+
+/**
+ * The form of a sentence for `count`: `one` for 1, and for 0 too in a language that counts zero
+ * as singular (`zeroIsOne`, French); `other` for every other count and for a gap.
+ */
+export function countForm(count: number | null, forms: CountForms, zeroIsOne = false): string {
+  if (count === null) return forms.other;
+  const whole = Math.round(Math.abs(count));
+  return whole === 1 || (zeroIsOne && whole === 0) ? forms.one : forms.other;
+}
+
 export interface HourText {
   /** The sentence (b) for 60-minute steps. */
   readonly hourly: string;
@@ -95,6 +111,8 @@ export interface PillText {
   readonly model: string;
   /** "SIMULATION · rule {rule}, provisional" */
   readonly simulation: string;
+  /** The shares of 100: the simulation's counts rounded so that they add up to 100. */
+  readonly simulationRounded: string;
   readonly simulationNoRule: string;
   readonly demonstrator: string;
   /** "Flat price set in the Lab: CHF {f} per ride" */
@@ -109,6 +127,9 @@ export interface PillText {
 }
 
 const VERSION_SUFFIX = /\s+v\d+$/;
+
+/** The rule that rounds a day's shares by mode to whole travellers of 100 adding up to 100. */
+const ROUNDING_RULE = 'largest-remainder';
 
 /** The rule as a pill names it: `balanced-score v1` → `balanced-score`. */
 export function ruleName(rule: string): string {
@@ -129,9 +150,10 @@ function producerLabel(figure: Figure, text: PillText, options: PillOptions): st
     case 'model':
       return text.model;
     case 'simulation':
-      return figure.rule === null
-        ? text.simulationNoRule
-        : fill(text.simulation, { rule: ruleName(figure.rule) });
+      if (figure.rule === null) return text.simulationNoRule;
+      // The rounding of the shares is said in plain words: its rule id means nothing on screen.
+      if (ruleName(figure.rule) === ROUNDING_RULE) return text.simulationRounded;
+      return fill(text.simulation, { rule: ruleName(figure.rule) });
     case 'demonstrator':
       return text.demonstrator;
     case 'lab_input':

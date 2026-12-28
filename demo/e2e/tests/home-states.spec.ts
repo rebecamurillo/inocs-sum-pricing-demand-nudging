@@ -26,10 +26,14 @@ async function expectSquareGroundVisual(page: Page) {
 }
 
 test.describe('Home states', () => {
-  test('Home · while the showcase loads the tile is a skeleton; when the API does not answer or errs, the visual keeps its size and says so', async ({
+  test('Home · while the showcase loads and when none is set there is no box; when the API does not answer or errs, the visual keeps its size and says so', async ({
     page,
   }) => {
-    // Loading: the answer is held until the skeleton has been seen.
+    // Loading: the answer is held until the page has been read. Design review of 2026-12-28
+    // (fix list item 17): the box shows only a showcase or a failed read, so the skeleton it
+    // held while loading is gone; a box that came and went on every load of a page with no
+    // showcase was the defect.
+    const hero = page.getByRole('region', { name: 'Understand it' });
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -39,10 +43,18 @@ test.describe('Home states', () => {
       await route.continue();
     });
     await page.goto('/#/');
-    await expect(page.getByTestId('home-skeleton')).toBeVisible();
-    await expectSquareGroundVisual(page);
-    release();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(hero).toHaveAttribute('data-showcase', 'loading');
+    await expect(page.getByTestId('home-visual')).toHaveCount(0);
     await expect(page.getByTestId('home-skeleton')).toHaveCount(0);
+    const loading = await page.getByRole('heading', { level: 1 }).boundingBox();
+    release();
+    // No showcase is set: still no box, and the title has not moved.
+    await expect(hero).toHaveAttribute('data-showcase', 'none');
+    await expect(page.getByTestId('home-visual')).toHaveCount(0);
+    await expect(page.getByTestId('home-skeleton')).toHaveCount(0);
+    await expect(page.getByText('No result on this page yet')).toHaveCount(0);
+    expect(await page.getByRole('heading', { level: 1 }).boundingBox()).toEqual(loading);
     await page.unrouteAll({ behavior: 'wait' });
 
     // No answer.
@@ -75,7 +87,7 @@ test.describe('Home states', () => {
     for (const hash of ['#/elsewhere', '#/play/later', '#nothing', '#/laboratory']) {
       await page.goto(`/${hash}`);
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-        'Bike prices per trip, set to bring more travellers to bike and public transport.',
+        'Bike prices per trip: research on bringing more travellers to bike and public transport.',
       );
       await expect(page.getByRole('button', { name: 'Open the Lab →' })).toBeVisible();
       expect(new URL(page.url()).hash).toBe(hash);
@@ -200,6 +212,12 @@ test.describe('Home states', () => {
     await expect(page.getByTestId('home-legend')).toBeVisible();
     await expect(page.getByTestId('home-visual')).toBeVisible();
     await expect(page.getByTestId('home-map')).toBeAttached();
+    // The map is as high as its box (retro D1), not 0 px.
+    await expect(page.getByTestId('home-map')).toBeVisible();
+    const box = await page.getByTestId('home-visual').boundingBox();
+    const map = await page.getByTestId('home-map').boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThan(100);
+    expect(Math.abs((map?.height ?? 0) - (box?.height ?? -1))).toBeLessThanOrEqual(1);
     await expect(page.getByTestId('home-tile')).toHaveCount(0);
     await expect(page.getByTestId('home-figure')).toHaveCount(0);
     await expect(page.getByText('SIMULATION', { exact: true })).toHaveCount(0);

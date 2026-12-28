@@ -240,7 +240,12 @@ def test_shape() -> None:
     assert sorted(stop.kind for stop in manifest.stops) == ["evening", "quiet", "traveller"]
     assert [extra.id for extra in manifest.extra_days] == ["model-default", "city-parking-5"]
     assert manifest.reference_day_id == "model-default"
-    assert index.default == folder.name
+    # The index's default is the sample until a bundle computed on real data is committed
+    # beside it: then it is the newest computed scenario-1 bundle (`updated_index`), and the
+    # sample stays in the index.
+    computed = [item for item in index.bundles if (item.data, item.scenario) == ("computed", 1)]
+    newest = max(computed, key=lambda item: (item.exported_at, item.id), default=None)
+    assert index.default == (folder.name if newest is None else newest.id)
     (entry,) = [item for item in index.bundles if item.id == folder.name]
     assert (entry.data, entry.set, entry.scenario) == ("sample", SET_ID, 1)
 

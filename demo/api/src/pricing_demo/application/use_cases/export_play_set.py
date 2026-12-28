@@ -22,6 +22,7 @@ from pricing_demo.application.start_stocks import Scheme, SlotInstanceMissing, S
 from pricing_demo.domain.city_instances import Number
 from pricing_demo.domain.derived_result import station_is_empty, station_is_full
 from pricing_demo.domain.play_bundle import Mode
+from pricing_demo.domain.play_bundle_size import FileSize
 from pricing_demo.domain.play_data import day_inputs_hash, play_version_name
 from pricing_demo.domain.play_export import (
     ChoiceRead,
@@ -33,6 +34,7 @@ from pricing_demo.domain.play_export import (
     PlayDayNotStored,
     PlayInstanceNotBuilt,
     PlayRunsReportMissing,
+    PlaySlotNotReadable,
     ProvenanceRead,
     StationEndRead,
     StepRead,
@@ -55,6 +57,8 @@ from pricing_demo.domain.start_stock import StartStock, with_start
 class ExportResult:
     bundle_id: str
     path: str
+    # Each written file by name with its size, for the size report; None: not measured.
+    sizes: Mapping[str, FileSize] | None = None
 
 
 @dataclass(frozen=True)
@@ -196,7 +200,8 @@ class ExportPlaySet:
         self._bundles.write_index(
             updated_index(self._bundles.read_index(), index_entry(bundle.manifest))
         )
-        return ExportResult(bundle.manifest.bundle_id, path)
+        bundle_id = bundle.manifest.bundle_id
+        return ExportResult(bundle_id, path, self._bundles.file_sizes(bundle_id))
 
     def _date(self, play_set: PlaySet, report: Mapping[str, object]) -> date:
         """The set's ISO date, or the first Tuesday `play-data` resolved (re-resolving it would
@@ -255,13 +260,18 @@ class ExportPlaySet:
             if link.slot_id == slot.id:
                 by_rule.setdefault((link.rule_id, link.rule_version), {})[link.price_scheme] = link
         shared = [found for found in by_rule.values() if {MODEL_PRICES, FLAT} <= set(found)]
+        if not shared:
+            raise PlaySlotNotReadable(
+                slot.id,
+                "it has no simulation under the model's prices and the flat price by one rule",
+            )
         links = max(
             shared, key=lambda found: max(found[MODEL_PRICES].created_at, found[FLAT].created_at)
         )
         rule_id, rule_version = links[MODEL_PRICES].rule_id, links[MODEL_PRICES].rule_version
         instance_key = self._artifacts.links_of_slot(slot.id).get(StepName.TRAVELLERS_AND_BIKES)
         if instance_key is None:
-            raise SlotInstanceMissing(f"the slot {slot.id} has no stored instance")
+            raise PlaySlotNotReadable(slot.id, "it has no stored instance")
         solve_key = self._solves.solve_key_of(version.id, slot.id)
         assert solve_key is not None  # a priced slot has its solve
         summary = self._slot_summaries.current(
@@ -299,7 +309,9 @@ class ExportPlaySet:
         stored = self._simulations.stored_of(link.simulation_key)
         summary = self._simulations.summary_of(link.simulation_key)
         if stored is None or summary is None:
-            raise ValueError(f"The simulation {link.simulation_key} of {slot.id} is not stored.")
+            raise PlaySlotNotReadable(
+                slot.id, f"its simulation {link.simulation_key} is not stored"
+            )
         options = self._options_of(instance_key)
         legs = {item.arc_id: item.bike_legs or 0 for item in options}
         choices = tuple(
@@ -330,11 +342,20 @@ class ExportPlaySet:
                 for item in options
                 if item.mode == "pt_bike"
             )
-        stock = self._start_stocks.of(
-            version, slot.id, cast(Scheme, link.price_scheme), link.rule_id, link.rule_version
-        )
+        try:
+            stock = self._start_stocks.of(
+                version, slot.id, cast(Scheme, link.price_scheme), link.rule_id, link.rule_version
+            )
+        except SlotInstanceMissing as missing:
+            raise PlaySlotNotReadable(
+                slot.id, f"its start stock cannot be read: {missing}"
+            ) from missing
         if stock is not None and not isinstance(stock, StartStock):
-            raise ValueError(f"The priced slot {slot.id} has no start stock.")
+            raise PlaySlotNotReadable(
+                slot.id,
+                f"it has no start stock: the slot before it, {stock.previous_slot_id}, has no "
+                f"end stock under the {link.price_scheme} scheme",
+            )
         start = with_start(self._bikes_of(instance_key), stock)
         return StepRead(
             time=slot.time,

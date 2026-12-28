@@ -24,6 +24,7 @@ import {
   formatChf,
   greyedReason,
   p1Answer,
+  type CountForms,
   type MoneyText,
 } from '../../domain/play-text';
 import { usePlayRoute } from '../hooks/useHashRoute';
@@ -41,7 +42,7 @@ const DAY_STEP = 3;
 
 /** S-4 "Your decisions": the operator's board, "Your plan", P-1 and "Start the day →". */
 export function PlayDecisions({ core }: { core: PlayCore }) {
-  const { t, money, progress, setDecision, setPrediction, reach } = usePlay();
+  const { t, money, byCount, progress, setDecision, setPrediction, reach } = usePlay();
   const { navigate } = usePlayRoute();
   const pairs = usePlayPairs();
   const { manifest } = core;
@@ -84,6 +85,7 @@ export function PlayDecisions({ core }: { core: PlayCore }) {
             example,
             t,
             money,
+            byCount,
             decisions: progress.decisions,
           })}
           optionValues={(optionId) => optionValues(decision, optionId, rideCost, money, core)}
@@ -227,6 +229,7 @@ interface FactSources {
   readonly example: WorkedExample | null;
   readonly t: PlayText;
   readonly money: MoneyText;
+  readonly byCount: (count: number | null, forms: CountForms) => string;
   /** The visitor's decisions: D5's added bikes are read from the cell of each option. */
   readonly decisions: Readonly<Record<string, string>>;
 }
@@ -253,7 +256,7 @@ function Fact({
 /** The facts beside each question, every value read from the bundle with its source. */
 function decisionFacts(
   id: string,
-  { core, facts, example, t, money, decisions }: FactSources,
+  { core, facts, example, t, money, byCount, decisions }: FactSources,
 ): ReactNode {
   const { manifest } = core;
   const data = manifest.data;
@@ -353,7 +356,7 @@ function decisionFacts(
       return example === null ? null : (
         <Fact
           data={data}
-          text={fill(t.board.d4.factTrips, {
+          text={fill(byCount(example.bikeTrips, t.board.d4.factTrips), {
             origin: names(example.originHub),
             destination: names(example.destinationHub),
             k: example.bikeTrips,

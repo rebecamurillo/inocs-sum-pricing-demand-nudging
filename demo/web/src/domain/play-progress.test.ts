@@ -4,6 +4,7 @@ import {
   DEFAULT_PREFS,
   EMPTY_PROGRESS,
   canSwitch,
+  changeDecision,
   PREFS_KEY,
   parsePrefs,
   parseProgress,
@@ -37,7 +38,7 @@ const progress: PlayProgress = {
 
 describe('the progress keys', () => {
   it('versions the progress by bundle and keeps the preferences apart', () => {
-    expect(progressKey('sample-0aa26a806c3f')).toBe('play.v1.sample-0aa26a806c3f');
+    expect(progressKey('sample-9266f0eb36a5')).toBe('play.v1.sample-9266f0eb36a5');
     expect(PREFS_KEY).toBe('play.v1.prefs');
   });
 });
@@ -111,6 +112,47 @@ describe('reach', () => {
   });
 });
 
+describe('changeDecision (p3 retrospective F1)', () => {
+  const played: PlayProgress = {
+    decisions: { d1: '8', d2: '0p5', d3: 'yes' },
+    predictions: { p1: 25, p2: 'd1', p3: 'some', poll: 8 },
+    pick0800: 'BICYCLE:H1>stop|TRAM:stop>H2',
+    furthest: 5,
+  };
+
+  it('change D2 after S-5: the pick and the answers after S-4 go, P-1 stays, back to S-5', () => {
+    expect(changeDecision(played, 'd2', '1')).toEqual({
+      decisions: { d1: '8', d2: '1', d3: 'yes' },
+      predictions: { p1: 25 },
+      pick0800: null,
+      furthest: 3,
+    });
+    // The progress changed is not touched.
+    expect(played.pick0800).toBe('BICYCLE:H1>stop|TRAM:stop>H2');
+  });
+
+  it('clears the pick of a day left half way, and keeps a furthest step below S-5', () => {
+    const midDay = { ...played, predictions: { p1: 25 }, furthest: 3 };
+    expect(changeDecision(midDay, 'd3', 'no')).toEqual({
+      decisions: { d1: '8', d2: '0p5', d3: 'no' },
+      predictions: { p1: 25 },
+      pick0800: null,
+      furthest: 3,
+    });
+    const onBoard: PlayProgress = { ...EMPTY_PROGRESS, decisions: { d2: '0' }, furthest: 2 };
+    expect(changeDecision(onBoard, 'd3', 'yes')).toEqual({
+      decisions: { d2: '0', d3: 'yes' },
+      predictions: {},
+      pick0800: null,
+      furthest: 2,
+    });
+  });
+
+  it('changes nothing when the option chosen is the one already chosen', () => {
+    expect(changeDecision(played, 'd2', '0p5')).toBe(played);
+  });
+});
+
 describe('scenario switch', () => {
   // A board whose cells are stored: the visitor's d1 8 · d3 yes is one of them.
   const stored: Board = {
@@ -156,8 +198,8 @@ describe('scenario switch', () => {
     // What the switch writes reads back on the target board, under the target's key.
     const written = switchProgress(progress, 4);
     expect(parseProgress(JSON.parse(JSON.stringify(written)), stored)).toEqual(written);
-    expect(progressKey('sample-0aa26a806c3f-scenario-2')).toBe(
-      'play.v1.sample-0aa26a806c3f-scenario-2',
+    expect(progressKey('sample-9266f0eb36a5-scenario-2')).toBe(
+      'play.v1.sample-9266f0eb36a5-scenario-2',
     );
   });
 });

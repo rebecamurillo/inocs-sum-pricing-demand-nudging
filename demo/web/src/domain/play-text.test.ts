@@ -40,6 +40,7 @@ const hourFr = {
 const pillEn: PillText = {
   model: "Pricing model's result",
   simulation: 'SIMULATION · rule {rule}, provisional',
+  simulationRounded: 'SIMULATION · shares rounded to add up to 100',
   simulationNoRule: 'SIMULATION',
   demonstrator: 'Computed by the demonstrator',
   flatPrice: 'Flat price set in the Lab: CHF {f} per ride',
@@ -52,6 +53,7 @@ const pillEn: PillText = {
 const pillFr: PillText = {
   model: 'Résultat du modèle de tarification',
   simulation: 'SIMULATION · règle {rule}, provisoire',
+  simulationRounded: 'SIMULATION · parts arrondies pour totaliser 100',
   simulationNoRule: 'SIMULATION',
   demonstrator: 'Calculé par le démonstrateur',
   flatPrice: 'Prix fixe défini dans le Lab : CHF {f} par trajet',

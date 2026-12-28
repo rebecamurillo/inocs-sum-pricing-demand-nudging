@@ -13,6 +13,8 @@ const X0 = 30;
 const X1 = 310;
 const Y0 = 78;
 const Y1 = 8;
+/** The clock labels that fit under a chart of this width without touching. */
+const MAX_AXIS_LABELS = 8;
 
 /** A step line: one flat segment per step, broken at a gap (PI-5). */
 function stepPath(values: readonly (number | null)[], top: number): string {
@@ -63,6 +65,9 @@ function StepChart({
         </text>
         {timelineTicks(manifest)
           .filter((tick) => tick.label !== null)
+          // The chart is a card's width: more labels than fit side by side are written every
+          // other one, from the first.
+          .filter((_, at, labelled) => labelled.length <= MAX_AXIS_LABELS || at % 2 === 0)
           .map((tick) => (
             <text
               key={tick.fraction}

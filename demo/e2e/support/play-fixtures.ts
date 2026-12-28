@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
 // The Play test bundles of e2e/fixtures/play/ (story p3-2), served with page.route over the
 // committed sample bundle the e2e stack serves under /play.
 
-export const SAMPLE_BUNDLE = 'sample-0aa26a806c3f';
+export const SAMPLE_BUNDLE = 'sample-9266f0eb36a5';
 
 export type PlayFixture =
   | 'no-d3'

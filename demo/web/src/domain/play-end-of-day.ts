@@ -3,6 +3,7 @@
 // P-1 tone and the take-away's variant. Direction words follow stored signs; stations are
 // stated as a range over the stored steps, never summed (PI-4); a gap stays a gap (PI-5).
 import type { PlayDayRecord, PlayStepRecord } from './play-bundle';
+import type { Direction } from './play-city';
 import type { DayCounters } from './play-counters';
 
 /** The sign of `value` at `digits` decimals: a difference that rounds to 0 is the same (AC9). */
@@ -36,6 +37,12 @@ export interface StationsRange {
 
 export interface EndOfDay {
   readonly riders: { readonly yours: number | null; readonly flat: number | null };
+  /**
+   * The travellers behind the riders of 100, as the counters end: those on bike + public
+   * transport in each day, and every traveller of the visitor's day. Two days can share a count
+   * of 100 and differ here, so the sentences state both.
+   */
+  readonly headcount: { readonly yours: number; readonly flat: number; readonly total: number };
   /** `null` when the net change is not stored. */
   readonly newRiders: NewRiders | null;
   /** The till counters' end values, so the sentence equals the counters. */
@@ -81,27 +88,57 @@ export function endOfDay(
 ): EndOfDay {
   return {
     riders: { yours: yours.totals.ridersOf100.value, flat: flat.totals.ridersOf100.value },
+    headcount: {
+      yours: Math.round(counters.yours.ptBike),
+      flat: Math.round(counters.flat.ptBike),
+      total: Math.round(counters.yours.ptBike + counters.yours.ptOnly + counters.yours.car),
+    },
     newRiders: newRiders(yours),
     till: { yours: counters.yours.till, flat: counters.flat.till },
     stations: { yours: stationsRange(yours), flat: stationsRange(flat) },
   };
 }
 
-/**
- * P-1's tone: close when the answer is no further from the visitor's day than from the flat day,
- * no threshold invented; `null` without a numeric answer or a stored value.
- */
-export function p1AnswerTone(
-  answer: number | string | undefined,
-  m: number | null,
-  f1: number | null,
-): 'close' | 'else' | null {
-  if (typeof answer !== 'number' || m === null || f1 === null) return null;
-  return Math.abs(answer - m) <= Math.abs(answer - f1) ? 'close' : 'else';
+function direction(sign: -1 | 0 | 1): Direction {
+  return sign > 0 ? 'more' : sign < 0 ? 'fewer' : 'same';
 }
 
-/** T-S5's variant by the sign of the visitor's riders of 100 − the flat day's (whole numbers). */
-export function takeAway(m: number | null, f1: number | null): 'more' | 'not-more' | null {
+/** P-1 is "close" within this many travellers of 100 of the day's result (fix list, item 3). */
+export const P1_CLOSE_POINTS = 5;
+
+export interface P1Feedback {
+  /** The answer against the day's result: more, the same or fewer (whole travellers of 100). */
+  readonly direction: Direction;
+  /** How far the answer is from the result, in travellers of 100. */
+  readonly distance: number;
+  /** Not the same, and within `P1_CLOSE_POINTS` of the result. */
+  readonly close: boolean;
+}
+
+/**
+ * P-1's answer against what the day gave, `m` of 100: its direction and whether it is close.
+ * `null` without a numeric answer or a stored result.
+ */
+export function p1Feedback(
+  answer: number | string | undefined,
+  m: number | null,
+): P1Feedback | null {
+  if (typeof answer !== 'number' || m === null) return null;
+  const sign = roundedSign(answer - m, 0);
+  const distance = Math.abs(Math.round(answer) - Math.round(m));
+  return { direction: direction(sign), distance, close: sign !== 0 && distance <= P1_CLOSE_POINTS };
+}
+
+/**
+ * T-S5's and T-S7's variant: the visitor's riders of 100 against the flat day's, more, the same
+ * or fewer at whole numbers (the precision the sentences state); `null` on a gap.
+ */
+export function takeAway(m: number | null, f1: number | null): Direction | null {
   if (m === null || f1 === null) return null;
-  return roundedSign(m - f1, 0) > 0 ? 'more' : 'not-more';
+  return direction(roundedSign(m - f1, 0));
+}
+
+/** The operator's till against the flat day's, at whole francs (the precision shown). */
+export function tillAgainstFlat(yours: number, flat: number): Direction {
+  return direction(roundedSign(Math.round(yours) - Math.round(flat), 0));
 }

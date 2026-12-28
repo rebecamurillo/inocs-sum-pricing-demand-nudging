@@ -12,12 +12,14 @@ const SHOWCASE_KEY = ['showcase'] as const;
 /**
  * The home page's showcase, read once per visit: no polling, no previous data kept. Home and the
  * Lab read it with the same options, so they share one query while both are mounted.
+ * `enabled` is false on a static site, which serves no API: the request is then never sent.
  */
-export function useShowcase() {
+export function useShowcase(enabled = true) {
   const { pricing } = useGateways();
   return useQuery({
     queryKey: SHOWCASE_KEY,
     queryFn: () => loadShowcase(pricing),
+    enabled,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,

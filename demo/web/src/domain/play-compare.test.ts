@@ -20,6 +20,7 @@ import {
   p2Answer,
   r2Variant,
   referenceExtra,
+  ridersAgainstProfit,
   sameDay,
   scenarioPartner,
   spans,
@@ -269,12 +270,46 @@ describe('P-2', () => {
     const stored = days({ flat: built(5), ax: built(20), bx: built(22), ay: built(22) });
     const answer = p2Answer(board, { d1: 'a', d2: 'x' }, 'ax', stored, 'd2');
 
-    expect(answer).toMatchObject({ winner: 'd1', x1: 20, x2: 22, tone: 'else' });
+    // Fix list item 7: d2 moved riders as much as d1, so answering d2 is close (it was 'else').
+    expect(answer).toMatchObject({ winner: 'd1', x1: 20, x2: 22, tone: 'close' });
     expect(answer?.spans.map((span) => span.id)).toEqual(['d1', 'd2']);
     // The flat day is never a row of a span, the gap is not 0.
     expect(answer?.x1).not.toBe(5);
     const rows = leverRows(board, { d1: 'a', d2: 'x' }, 'ax', stored, 'flat', 'd1');
     expect(rows[3]).toEqual({ kind: 'option', optionId: 'c', dayId: null, day: null });
+  });
+
+  it('names every decision of a tie, and none when no decision moved riders (fix list item 7)', () => {
+    // d1's rows: ax 20, bx 22 → span 2; d2's: ax 20, ay 22 → span 2.
+    const stored = days({ ax: built(20), bx: built(22), ay: built(22) });
+    const tied = p2Answer(board, { d1: 'a', d2: 'x' }, 'ax', stored, 'd2');
+    expect(tied?.tied).toEqual(['d1', 'd2']);
+    // Either decision of the tie is a close answer; "none" is not.
+    expect(tied?.tone).toBe('close');
+    expect(p2Answer(board, { d1: 'a', d2: 'x' }, 'ax', stored, 'none')?.tone).toBe('else');
+
+    const one = days({ ax: built(20), bx: built(26), ay: built(21) });
+    expect(p2Answer(board, { d1: 'a', d2: 'x' }, 'ax', one, 'd1')?.tied).toEqual(['d1']);
+
+    const flatOut = days({ ax: built(20), bx: built(20), cx: built(20), ay: built(20) });
+    const none = p2Answer(board, { d1: 'a', d2: 'x' }, 'ax', flatOut, 'd1');
+    expect(none?.tied).toEqual([]);
+    expect(none?.tone).toBe('else');
+  });
+
+  it('leaves a skipped decision (a greyed D1) out of the spans and of the answer (fix list item 5)', () => {
+    const stored = days({ ax: built(20), bx: built(26), cx: built(23), ay: built(21) });
+    const options = { d1: 'a', d2: 'x' };
+
+    expect(spans(board, options, 'ax', stored, ['d1'])).toEqual([
+      { id: 'd2', min: 20, max: 21, span: 1 },
+    ]);
+    const answer = p2Answer(board, options, 'ax', stored, 'd1', ['d1']);
+    expect(answer).toMatchObject({ winner: 'd2', x1: 20, x2: 21, tone: 'else', tied: ['d2'] });
+    expect(deeperDots(board, options, 'ax', stored, null, ['d1']).map((dot) => dot.dayId)).toEqual([
+      'ax',
+      'ay',
+    ]);
   });
 
   it('gives "none" the close tone when every span is 0, and no answer without two stored rows', () => {
@@ -326,18 +361,26 @@ describe('R-2', () => {
     expect(sameDay(built(null), built(null))).toBe(false);
   });
 
-  it("gives D2's Play clause the option with the highest till, first on ties, gaps left out", () => {
+  // Fix list item 7: a tie crowns no option, so the clause's options are a list (it gave the
+  // first on ties, and `null` without a stored row).
+  it("gives D2's Play clause every option with the highest till, a tie named whole, gaps left out", () => {
     const stored = days({ ax: built(20, 1800), ay: built(22, 2000) });
     const rows = leverRows(board, { d1: 'a', d2: 'x' }, 'ax', stored, null, 'd2');
-    expect(d2Research(board, 'd2', rows)).toBe('y');
+    expect(d2Research(board, 'd2', rows)).toEqual(['y']);
 
     const tied = days({ ax: built(20, 2000), ay: built(22, 2000) });
     expect(
       d2Research(board, 'd2', leverRows(board, { d1: 'a', d2: 'x' }, 'ax', tied, null, 'd2')),
-    ).toBe('x');
+    ).toEqual(['x', 'y']);
+    // Equal in whole francs, as shown, is a tie too.
+    const near = days({ ax: built(20, 2000.4), ay: built(22, 1999.6) });
+    expect(
+      d2Research(board, 'd2', leverRows(board, { d1: 'a', d2: 'x' }, 'ax', near, null, 'd2')),
+    ).toEqual(['x', 'y']);
     expect(
       d2Research(board, 'd2', leverRows(board, { d1: 'b', d2: 'y' }, 'by', days({}), null, 'd2')),
-    ).toBeNull();
+    ).toEqual([]);
+    expect(d2Research(board, 'd9', rows)).toEqual([]);
   });
 
   it("reads D4's trips of the traveller's pair at the stop's time per day, null when not stored", () => {
@@ -501,6 +544,23 @@ describe('city cards and Go deeper', () => {
     });
   });
 
+  it('names every day of a tie for the most riders and for the most profit (fix list item 7)', () => {
+    const stored = days({
+      flat: built(31, 4326),
+      ax: built(31, 1074.2),
+      bx: built(27, 1074),
+      ay: built(31, 4325.6),
+    });
+    const ends = extremes(deeperDots(board, { d1: 'a', d2: 'x' }, 'ax', stored, 'flat'));
+
+    expect(ends?.ridersTied.map((dot) => dot.dayId)).toEqual(['flat', 'ax', 'ay']);
+    // The till ties in whole francs, as shown.
+    expect(ends?.profitTied.map((dot) => dot.dayId)).toEqual(['flat', 'ay']);
+    expect(ends?.riders.dayId).toBe('flat');
+    // A day with both is not riders against profit.
+    expect(ridersAgainstProfit(ends)).toBe(false);
+  });
+
   it('draws one dot per stored day one decision away, and names the extremes', () => {
     const stored = days({
       flat: built(18, 1850),
@@ -522,6 +582,13 @@ describe('city cards and Go deeper', () => {
     expect(extremes(dots)).toMatchObject({ riders: { dayId: 'bx' }, profit: { dayId: 'cx' } });
     const one = extremes([dots[1]].filter((dot) => dot !== undefined));
     expect(one?.riders.dayId).toBe(one?.profit.dayId);
+    // No tie here: one day has the most riders, another the most profit (C-6 is seen).
+    const ends = extremes(dots);
+    expect(ends?.ridersTied.map((dot) => dot.dayId)).toEqual(['bx']);
+    expect(ends?.profitTied.map((dot) => dot.dayId)).toEqual(['cx']);
+    expect(ridersAgainstProfit(ends)).toBe(true);
+    expect(ridersAgainstProfit(one)).toBe(false);
+    expect(ridersAgainstProfit(null)).toBe(false);
 
     const table = deeperTable(
       dots,

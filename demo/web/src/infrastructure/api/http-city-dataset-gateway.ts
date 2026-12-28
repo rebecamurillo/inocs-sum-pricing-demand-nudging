@@ -1,6 +1,7 @@
 import { ApiProblemError } from '../../application/errors';
 import type { CityDatasetGateway } from '../../application/ports/city-dataset-gateway';
 import type { CityDataset, GeoBounds } from '../../domain/map';
+import { sitePath } from '../../domain/site';
 import type { components } from './generated/schema';
 
 type CityDatasetListResponse = components['schemas']['CityDatasetList'];
@@ -26,14 +27,18 @@ function toCityDataset(response: CityDatasetResponse): CityDataset {
 export class HttpCityDatasetGateway implements CityDatasetGateway {
   private readonly fetchImpl: typeof fetch;
 
-  constructor(fetchImpl: typeof fetch) {
+  private readonly path: string;
+
+  /** `base` is the path the site is served under; the API is on the same origin, below it. */
+  constructor(fetchImpl: typeof fetch, base = '/') {
     this.fetchImpl = fetchImpl;
+    this.path = sitePath(base, cityDatasetsPath);
   }
 
   async list(): Promise<CityDataset[]> {
     let response: Response;
     try {
-      response = await this.fetchImpl(cityDatasetsPath, {
+      response = await this.fetchImpl(this.path, {
         headers: { Accept: 'application/json' },
       });
     } catch (cause) {

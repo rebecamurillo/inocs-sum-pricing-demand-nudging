@@ -724,7 +724,9 @@ test.describe('Play S-3 and S-4', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(
       "Étape 1 · La ville aujourd'hui",
     );
-    await expect(page.getByText(`La journée aujourd'hui, au tarif unique de ${f}`)).toBeVisible();
+    // Second pass (fix list item 15, French pairs): the flat price is "prix fixe" everywhere,
+    // as its pill says; it was "tarif unique" here and "prix fixe" on S-5.
+    await expect(page.getByText(`La journée aujourd'hui, au prix fixe de ${f}`)).toBeVisible();
     await expect(page.getByText(`Un voyageur, à ${facts.time}`)).toBeVisible();
     await page.getByRole('button', { name: "Essayer le trajet d'un voyageur ↓" }).click();
     await expect(
@@ -753,7 +755,7 @@ test.describe('Play S-3 and S-4', () => {
     await expect(page.getByTestId('ticket')).toContainText('D1 sans effet');
     await expect(page.getByRole('button', { name: 'Lancer la journée →' })).toBeDisabled();
     await expect(page.getByTestId('play-map-caption')).toContainText(
-      `Posée en D3 : stations vides ou pleines à la fin de ${facts.time}, au tarif unique de ${f}`,
+      `Posée en D3 : stations vides ou pleines à la fin de ${facts.time}, au prix fixe de ${f}`,
     );
   });
 });

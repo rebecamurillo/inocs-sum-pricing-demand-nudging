@@ -7,7 +7,10 @@ import type {
   PlayStopRecord,
 } from './play-bundle';
 import {
+  DECLINED_PICK,
   consequence,
+  declinedMode,
+  integratedFare,
   menuAt,
   pickLabel,
   pickedOffer,
@@ -16,6 +19,8 @@ import {
   r4,
   sameTripAt,
   simulatedTravellers,
+  splitByMode,
+  stopPick,
   travellerStop,
   tripName,
 } from './play-menu';
@@ -219,6 +224,73 @@ describe('play-menu', () => {
     );
     expect(noFare).toMatchObject({ total: null, flatTotal: null, difference: null, car: null });
     expect(consequence(picked, undefined, undefined, 2)).toMatchObject({ ptOnly: null, car: null });
+  });
+
+  it('adds the integrated fare, not the plain one, to a bike + public transport trip (p5 B1)', () => {
+    const picked = offer(KEY_A, 'carried', 1.2);
+    // The bundle's integrated fare is CHF 1.50; public transport alone stays at CHF 2.
+    const result = consequence(picked, MODES, lab(2.8), 2, 1.5);
+    expect(result.fare).toBe(1.5);
+    expect(result).toMatchObject({ total: 2.7, flatTotal: 3.5, difference: -0.8 });
+    expect(result.ptOnly?.costChf.value).toBe(2);
+    // Without one, the trip's ticket is the fare of public transport alone.
+    expect(consequence(picked, MODES, lab(2.8), 2, null).fare).toBe(2);
+    expect(consequence(picked, MODES, lab(2.8), 2).total).toBe(3.2);
+    expect(integratedFare({ ptFareIntermodal: lab(1.5) })).toBe(1.5);
+    expect(integratedFare({ ptFareIntermodal: null })).toBeNull();
+    expect(integratedFare({ ptFareIntermodal: lab(null) })).toBeNull();
+    // An integrated fare stands even where the step stores no public transport alone.
+    expect(consequence(picked, undefined, undefined, 2, 1.5)).toMatchObject({
+      ptOnly: null,
+      fare: 1.5,
+      total: 2.7,
+    });
+  });
+
+  it('reads a pick that declines the bike: public transport alone or the car (fix list item 6)', () => {
+    const menu = menuAt(CARRIED, 'cell', '0800');
+    expect(declinedMode(DECLINED_PICK.pt_only)).toBe('pt_only');
+    expect(declinedMode(DECLINED_PICK.car)).toBe('car');
+    expect(declinedMode(KEY_A)).toBeNull();
+    expect(declinedMode(null)).toBeNull();
+    expect(stopPick(menu, DECLINED_PICK.pt_only)).toEqual({ kind: 'declined', mode: 'pt_only' });
+    expect(stopPick(menu, DECLINED_PICK.car)).toEqual({ kind: 'declined', mode: 'car' });
+    expect(stopPick(menu, KEY_B)).toMatchObject({ kind: 'bike', offer: { tripKey: KEY_B } });
+    expect(stopPick(menu, null)).toBeNull();
+    expect(stopPick(menu, 'another trip')).toBeNull();
+    // Without a menu there is nothing to decline.
+    expect(stopPick(menuAt(CARRIED, 'cell', '1400'), DECLINED_PICK.car)).toBeNull();
+    // The ticket's pick line names the mode taken; a declined pick is not a bike trip.
+    expect(pickLabel(menu, DECLINED_PICK.car)).toEqual({ kind: 'declined', mode: 'car' });
+    expect(pickedOffer(menu, DECLINED_PICK.car)).toBeNull();
+    // No stored trip key reads as a declined pick.
+    expect(Object.values(DECLINED_PICK).some((key) => key.includes('>'))).toBe(false);
+  });
+
+  it('splits the simulated travellers of the pair by what they took', () => {
+    expect(splitByMode(CARRIED, 'cell', '0800')).toEqual({
+      ptBike: 140,
+      ptOnly: 200,
+      car: 0,
+      figure: sim(80),
+    });
+    expect(splitByMode(CARRIED, 'cell', '1100')).toBeNull();
+    expect(splitByMode(CARRIED, 'other', '0800')).toBeNull();
+  });
+
+  it('states no minutes saved when the trip saves none (fix list item 6)', () => {
+    const none = { value: 0.03, producer: 'demonstrator' as const, rule: 'minutes-saved v1' };
+    const slower = { value: -4, producer: 'demonstrator' as const, rule: 'minutes-saved v1' };
+    for (const minutesSaved of [none, slower]) {
+      const stored = pairs({ cell: { '0800': [offer(KEY_A, 'carried', 1.5, { minutesSaved })] } });
+      const menu = menuAt(stored, 'cell', '0800');
+      expect(r1(pickedOffer(menu, KEY_A), menu, stored, null, undefined)).toMatchObject({
+        kind: 'default',
+        minutes: null,
+        other: 'pt_only',
+        price: 1.5,
+      });
+    }
   });
 
   it('counts the simulated travellers of the pair at the step', () => {

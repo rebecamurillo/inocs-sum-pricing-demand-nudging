@@ -12,6 +12,7 @@ import signal
 import socket
 import sys
 import threading
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
@@ -74,7 +75,7 @@ from pricing_demo.application.use_cases.recover_interrupted_runs import RecoverI
 from pricing_demo.application.use_cases.refresh_bike_stations import RefreshBikeStations
 from pricing_demo.application.use_cases.report_components import ReportComponents
 from pricing_demo.application.use_cases.run_build_step import BuildStepExecutor
-from pricing_demo.application.use_cases.run_play_set import RunPlaySet
+from pricing_demo.application.use_cases.run_play_set import PlayDataWatch, RunPlaySet
 from pricing_demo.application.use_cases.run_pricing_slot import RunPricingSlot
 from pricing_demo.application.use_cases.run_pricing_step import PricingModelStepExecutor
 from pricing_demo.application.use_cases.run_pricing_version import RunPricingVersion
@@ -88,10 +89,27 @@ from pricing_demo.application.use_cases.verify_build import VerifyBuild
 from pricing_demo.application.use_cases.verify_solve import VerifySolve
 from pricing_demo.domain.build_plan import BUILD_STEPS, SLOT_STEPS
 from pricing_demo.domain.build_verification import report_lines
-from pricing_demo.domain.city_datasets import DisjointAreas
+from pricing_demo.domain.builds import ComponentUnavailable
+from pricing_demo.domain.city_datasets import DisjointAreas, TripPlannerUnavailable
 from pricing_demo.domain.city_instances import InstanceVersionNotFound
 from pricing_demo.domain.errors import DomainError
-from pricing_demo.domain.play_data import EXIT_SUCCEEDED, play_data_exit_code
+from pricing_demo.domain.play_bundle_size import size_report_lines
+from pricing_demo.domain.play_data import (
+    EXIT_NO_WORKER,
+    EXIT_SUCCEEDED,
+    NO_WORKER_AFTER_S,
+    BuildAwaited,
+    DayEnded,
+    DaysStored,
+    FailedSlot,
+    NoWorkerRunning,
+    NoWorkerSeen,
+    PlayDataEvent,
+    PlayDataReport,
+    SlotRerun,
+    play_data_exit_code,
+)
+from pricing_demo.domain.runner_liveness import is_alive
 from pricing_demo.domain.runs import StepName
 from pricing_demo.domain.solve_verification import report_lines as solve_report_lines
 from pricing_demo.domain.system_status import PROBED_COMPONENTS, ComponentName
@@ -733,12 +751,28 @@ def parser() -> argparse.ArgumentParser:
     playing = commands.add_parser(
         "play-data",
         help="create and run every day of a Play set through the running worker, write "
-        "play/out/{set}/runs.json and, when every day succeeded, the set's Play bundle",
+        "play/out/{set}/runs.json and, when every day succeeded, the set's Play bundle; "
+        "run again, it resumes: a finished day is not computed again and only the unpriced "
+        "slots of a failed day are run again",
     )
     playing.add_argument("set", help="the set's file name without .yaml, e.g. working-day")
     playing.add_argument("--sets-dir", type=Path, default=DEFAULT_PLAY_SETS_DIR)
     playing.add_argument("--out-dir", type=Path, default=DEFAULT_PLAY_OUT_DIR)
     playing.add_argument("--bundle-dir", type=Path, default=DEFAULT_PLAY_BUNDLE_DIR)
+    playing.add_argument(
+        "--no-worker-after",
+        type=positive_seconds,
+        default=NO_WORKER_AFTER_S,
+        metavar="SECONDS",
+        help="seconds without a report of any worker and without a run ending, after which "
+        "the command says that no worker seems to be running (default: %(default)s)",
+    )
+    playing.add_argument(
+        "--stop-without-worker",
+        action="store_true",
+        help="exit 4 then, instead of saying it and waiting on; the runs stay queued and the "
+        "same command resumes them",
+    )
     exporting = commands.add_parser(
         "play-export",
         help="write the Play bundle of a set from the days play-data stored, into "
@@ -837,8 +871,9 @@ def export_play_set(
     bundle_root: Path,
     play_data_root: Path,
 ) -> int:
-    """Export the set's bundle and print its folder: exit 0; a refusal goes to stderr with
-    exit 1 and writes nothing."""
+    """Export the set's bundle and print its folder, then its size report on stderr
+    (`domain/play_bundle_size.py`; it warns and never refuses): exit 0; a refusal goes to
+    stderr with exit 1."""
     try:
         result = build_export_play_set(
             settings, engine, sets_dir, bundle_root, play_data_root
@@ -847,6 +882,9 @@ def export_play_set(
         print(str(error), file=sys.stderr)
         return 1
     print(result.path)
+    if result.sizes is not None:
+        for line in size_report_lines(result.bundle_id, result.sizes):
+            print(line, file=sys.stderr)
     return 0
 
 
@@ -856,17 +894,148 @@ def run_play_export(args: argparse.Namespace, settings: Settings, engine: Engine
     )
 
 
+START_A_WORKER = "Start one in another terminal, from demo/: make worker."
+RESUME = (
+    "Then run the same command again: the runs already queued stay queued, and a day that "
+    "has finished is not computed again."
+)
+NO_WORKER = f"No worker seems to be running. {START_A_WORKER} {RESUME}"
+INTERRUPTED = (
+    "Interrupted. The runs already queued stay queued and a running worker goes on with "
+    "them. Run the same command again to resume: a day that has finished is not computed "
+    "again."
+)
+# What a shell reports for a command ended by Ctrl-C.
+EXIT_INTERRUPTED = 130
+
+
+def positive_seconds(text: str) -> float:
+    seconds = float(text)
+    if not seconds > 0:
+        raise argparse.ArgumentTypeError(f"{text} is not a number of seconds above 0")
+    return seconds
+
+
+def elapsed_text(seconds: float) -> str:
+    """`H:MM:SS`."""
+    whole = int(seconds)
+    return f"{whole // 3600}:{whole % 3600 // 60:02d}:{whole % 60:02d}"
+
+
+def failed_slots_text(slots: Sequence[FailedSlot]) -> str:
+    """`0900 pricing_model solver_no_solution; 1000 …`: each unpriced slot with the step and
+    the code of its last failed step, when it has one."""
+    return "; ".join(
+        " ".join(part for part in (item.slot, item.step, item.code) if part) for item in slots
+    )
+
+
+def runs_wait(count: int) -> str:
+    return "1 run waits" if count == 1 else f"{count} runs wait"
+
+
+def play_event_text(event: PlayDataEvent) -> str:
+    """One line for the operator of a long `play-data` call."""
+    if isinstance(event, BuildAwaited):
+        return (
+            f"Waiting for the build of the city instance version {event.version_id} "
+            f"(run {event.run_id})."
+        )
+    if isinstance(event, DaysStored):
+        return (
+            f"{event.total} days: {event.finished} already finished, not computed again; "
+            f"{event.to_rerun} with unpriced slots, run again; "
+            f"{event.awaited} queued or running, waited for."
+        )
+    if isinstance(event, DayEnded):
+        if event.failed_slots:
+            state = f"failed ({failed_slots_text(event.failed_slots)})"
+        else:
+            state = "succeeded"
+        so_far = f" Failed so far: {', '.join(event.failed_days)}." if event.failed_days else ""
+        return f"{event.done} of {event.total} days done. {event.day_id} {state}.{so_far}"
+    if isinstance(event, SlotRerun):
+        return f"{event.day_id}: the unpriced slot {event.slot} is run again."
+    if isinstance(event, NoWorkerSeen):
+        return (
+            f"No worker seems to be running: none has reported for {event.silent_s:.0f} s and "
+            f"{runs_wait(event.pending_runs)}. {START_A_WORKER} Still waiting; Ctrl-C stops "
+            "this command, the runs stay queued, and the same command resumes them."
+        )
+    return "A worker reports again."
+
+
+def play_data_watch(
+    no_worker_after_s: float,
+    stop_without_worker: bool,
+    now: Callable[[], float] = time.monotonic,
+) -> PlayDataWatch:
+    """The wait options of one `play-data` call, and its progress written to stderr as
+    `[H:MM:SS] …` (the time since the call began); stdout keeps the command's result."""
+    started = now()
+
+    def tell(event: PlayDataEvent) -> None:
+        line = f"[{elapsed_text(now() - started)}] {play_event_text(event)}"
+        print(line, file=sys.stderr, flush=True)
+
+    return PlayDataWatch(no_worker_after_s, stop_without_worker, tell)
+
+
+def worker_is_reporting(engine: Engine) -> bool:
+    """Whether a worker reported within the liveness window."""
+    latest = PostgresRunRepository(engine).latest_worker_heartbeat()
+    return is_alive(latest, SystemClock().now())
+
+
+def no_worker_refused(error: DomainError, engine: Engine) -> bool:
+    """Whether a refusal of `play-data` comes from no worker reporting: the runner is among
+    the components it names, or the trip planner is "not ready" (its state is what a worker
+    last reported) while no worker reports."""
+    if isinstance(error, ComponentUnavailable):
+        return any(reason.component is ComponentName.RUNNER for reason in error.reasons)
+    return isinstance(error, TripPlannerUnavailable) and not worker_is_reporting(engine)
+
+
+def failed_days_lines(set_id: str, report: PlayDataReport) -> list[str]:
+    """The failed days of a report, each with its unpriced slots, and how to run only those
+    again."""
+    failed = [day for day in report.days if day.state == "failed"]
+    return [
+        f"{len(failed)} of {len(report.days)} days failed:",
+        *(f"  {day.day_id}: {failed_slots_text(day.failed_slots)}" for day in failed),
+        "The other days are stored and are not computed again. To run only the unpriced slots "
+        f"of the failed days again, run the same command again (make play-data SET={set_id}): "
+        "it runs them one at a time in time order, and writes the bundle once every day has "
+        "succeeded.",
+    ]
+
+
 def run_play_data(args: argparse.Namespace, settings: Settings, engine: Engine) -> int:
     """Store every day of the set, write `{out}/{set}/runs.json`, print one line per day
-    (`{day} {state} {version}`) and the report's path: exit 3 when a slot failed (a day whose
-    slot could not be run again also prints why on stderr); when every day succeeded, export
-    the set's bundle (`play-export` with these folders) and print its folder last: exit 0, or 1
-    when the export is refused. A refusal of the run goes to stderr with exit 1 and writes no
-    report."""
+    (`{day} {state} {version}`) and the report's path: exit 3 when a slot failed (stderr lists
+    the failed days with their unpriced slots and how to run only those again; a day whose
+    slot could not be run again also prints why); when every day succeeded, export the set's
+    bundle (`play-export` with these folders) and print its folder last: exit 0, or 1 when the
+    export is refused. A refusal of the run goes to stderr with exit 1 and writes no report.
+
+    While it waits, stderr gets one line per step of the call with the time since its start
+    (`play_data_watch`). When no worker reports for `--no-worker-after` seconds it says so and
+    how to start one, and goes on waiting; with `--stop-without-worker` it exits 4 instead.
+    Ctrl-C exits 130. Stopped either way, the same command resumes: nothing is lost."""
+    watch = play_data_watch(args.no_worker_after, args.stop_without_worker)
     try:
-        report = build_run_play_set(settings, engine, args.sets_dir).execute(args.set)
+        report = build_run_play_set(settings, engine, args.sets_dir).execute(args.set, watch)
+    except KeyboardInterrupt:
+        print(INTERRUPTED, file=sys.stderr)
+        return EXIT_INTERRUPTED
+    except NoWorkerRunning as error:
+        print(str(error), file=sys.stderr)
+        print(NO_WORKER, file=sys.stderr)
+        return EXIT_NO_WORKER
     except DomainError as error:
         print(str(error), file=sys.stderr)
+        if no_worker_refused(error, engine):
+            print(NO_WORKER, file=sys.stderr)
         return 1
     path = write_runs_report(args.out_dir, report)
     for day in report.days:
@@ -876,6 +1045,8 @@ def run_play_data(args: argparse.Namespace, settings: Settings, engine: Engine) 
     print(path)
     code = play_data_exit_code(report)
     if code != EXIT_SUCCEEDED:
+        for line in failed_days_lines(args.set, report):
+            print(line, file=sys.stderr)
         return code
     return export_play_set(settings, engine, args.set, args.sets_dir, args.bundle_dir, args.out_dir)
 
@@ -886,7 +1057,8 @@ def run_command(args: argparse.Namespace, settings: Settings) -> int:
     `backfill-slot-summaries`, the days of `play-data`, the bundle folder of `play-export`), or the
     reason
     on stderr (exit 1; exit 2 for `verify-build` and `verify`, whose exit 1 is a result that
-    differs; exit 3 for `play-data` when a slot failed)."""
+    differs; for `play-data`, exit 3 when a slot failed, 4 when it was asked to stop without a
+    worker and none reported, 130 when it was interrupted)."""
     engine = create_db_engine(settings.database_url)
     try:
         if args.command == "play-data":

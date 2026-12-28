@@ -484,6 +484,14 @@ def play_set_from_mapping(raw: Mapping[str, object], set_id: str) -> PlaySet:
     instance = _instance(reader, document["instance"])
     day = _day(reader, document["day"])
     fixed_goals = reader.goals(document["fixed_goals"], "fixed_goals")
+    # Scenario 2 is the integrated ticket: a day without the fare would be a scenario 1 day,
+    # and the page refuses a scenario 2 bundle that names none.
+    if scenario == 2 and INTERMODAL_FARE not in fixed_goals:
+        reader.refuse(
+            f"fixed_goals.{INTERMODAL_FARE}",
+            None,
+            "a scenario 2 set gives every day the integrated bike + public transport fare",
+        )
     stock_rule = reader.choice(document["stock_rule"], "stock_rule", STOCK_RULES)
     board = _board(reader, document["board"])
     cell_ids = {_cell_id(board.decisions, cell) for cell in board.cells}

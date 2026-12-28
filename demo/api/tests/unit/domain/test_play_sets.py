@@ -759,6 +759,64 @@ def test_intermodal_goal_accepted() -> None:
     assert as_decision.field == "board.decisions[0].goal"
 
 
+def test_the_probe_is_a_few_days_of_working_day_with_the_same_inputs() -> None:
+    probe, working_day = load("working-day-probe"), load("working-day")
+
+    # The same city instance, day, goals and stock rule: the same instance version, routes,
+    # travellers and solves as the full set's.
+    assert (probe.scenario, probe.data) == (working_day.scenario, working_day.data)
+    assert dict(probe.instance.parameters) == dict(working_day.instance.parameters)
+    assert (probe.instance.name, probe.instance.dataset) == (
+        working_day.instance.name,
+        working_day.instance.dataset,
+    )
+    assert probe.day == working_day.day
+    assert dict(probe.fixed_goals) == dict(working_day.fixed_goals)
+    assert probe.stock_rule == working_day.stock_rule
+    assert probe.board.decisions == working_day.board.decisions
+    assert probe.extra_days == working_day.extra_days
+    # Four cells at the extremes of D1 and D2, and the two extra days: 6 days, 78 solves.
+    full = {day.id: day for day in days_of(working_day)}
+    days = days_of(probe)
+    assert [day.id for day in days] == [
+        "d1-0_d2-0_d3-no_d4-10",
+        "d1-0_d2-1_d3-no_d4-10",
+        "d1-8_d2-0_d3-no_d4-10",
+        "d1-8_d2-1_d3-no_d4-10",
+        "model-default",
+        "city-parking-5",
+    ]
+    assert len(days) * len(probe.day.levels) == 78
+    # Each of its days is the full set's day of the same id, input for input.
+    assert all(day == full[day.id] for day in days)
+
+
+def test_a_scenario_2_set_names_the_integrated_fare_for_every_day() -> None:
+    without = refusal(changed(set_value("scenario", 2)))
+    assert (without.field, without.value) == ("fixed_goals.pt_fare_intermodal_chf", None)
+    assert str(without) == (
+        "Play set fixture: fixed_goals.pt_fare_intermodal_chf = None is refused: a scenario 2 "
+        "set gives every day the integrated bike + public transport fare."
+    )
+    # On an extra day alone it is not the fare of every day.
+
+    def on_the_reference_day_only(document: Document) -> None:
+        document["scenario"] = 2
+        document["extra_days"][0]["goals"]["pt_fare_intermodal_chf"] = 3.4
+
+    assert refusal(changed(on_the_reference_day_only)).field == (
+        "fixed_goals.pt_fare_intermodal_chf"
+    )
+
+    def with_the_fare(document: Document) -> None:
+        document["scenario"] = 2
+        document["fixed_goals"]["pt_fare_intermodal_chf"] = 0
+
+    play_set = play_set_from_mapping(changed(with_the_fare), "fixture")
+    assert play_set.scenario == 2
+    assert all(day.goals["pt_fare_intermodal_chf"] == 0 for day in days_of(play_set))
+
+
 def test_no_committed_set_is_a_scenario_2_set() -> None:
     for path in sorted(SETS.glob("*.yaml")):
         document = yaml.safe_load(path.read_text(encoding="utf-8"))

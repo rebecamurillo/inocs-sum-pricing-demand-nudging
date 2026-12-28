@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from pricing_demo.domain.play_bundle import PlayBundle, PlayBundleRefused
+from pricing_demo.domain.play_bundle_size import file_size
 from pricing_demo.domain.play_export import index_entry, updated_index
 from pricing_demo.infrastructure.play_bundle.files import FilePlayBundles
 from tests.unit.domain.test_play_export import a_set, all_days, bundle_of
@@ -84,3 +85,19 @@ def test_the_index_round_trips(tmp_path: Path) -> None:
 
     assert files.read_index() == index
     assert sorted(item.name for item in (tmp_path / "play").iterdir()) == ["index.json"]
+
+
+def test_the_sizes_of_a_written_bundle_are_those_of_its_files(tmp_path: Path) -> None:
+    files = FilePlayBundles(tmp_path / "play", tmp_path / "out")
+    bundle = a_bundle()
+    folder = Path(files.write_bundle(bundle))
+    files.write_index(updated_index(None, index_entry(bundle.manifest)))
+
+    sizes = files.file_sizes(bundle.manifest.bundle_id)
+
+    # The bundle's own files, not the index beside its folder.
+    assert sizes == {path.name: file_size(path.read_bytes()) for path in folder.iterdir()}
+    assert {"manifest.json", "city.json", "days.json", "pairs.json", "geometry.json"} <= set(sizes)
+    assert sizes["manifest.json"].raw == (folder / "manifest.json").stat().st_size
+    with pytest.raises(PlayBundleRefused):
+        files.file_sizes("../up")

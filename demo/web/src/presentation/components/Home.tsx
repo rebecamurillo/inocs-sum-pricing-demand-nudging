@@ -2,9 +2,13 @@ import { useRef } from 'react';
 import { RUN_UNMODIFIED_CONFIRMED } from '../../domain/footer';
 import { limitsLine } from '../../domain/home-text';
 import { fill } from '../../domain/play-text';
+import { LAB_GUIDE_LINK, LAB_STATIC_NOTICE } from '../../domain/site';
 import type { PlayText } from '../play/i18n/en';
+import { SourceTag as ReportTag } from '../play/SourceTag';
 import { useHashRoute } from '../hooks/useHashRoute';
 import { useHomePlay } from '../hooks/useHomePlay';
+import { useShowcase } from '../hooks/useShowcase';
+import { useSite } from '../hooks/site';
 import { Footer } from './Footer';
 import styles from './Home.module.css';
 import { HomeVisual } from './HomeVisual';
@@ -17,11 +21,27 @@ function limitsAfter(text: PlayText['home']['limits'], runUnmodified: boolean): 
 /** Home (S-1): in English and French from Play's keys and preference; the Lab card in English. */
 export function Home() {
   const { navigate } = useHashRoute();
-  const { t, lang, setLang, sample } = useHomePlay();
+  const { t, lang, setLang, sample, index } = useHomePlay();
   const home = t.home;
   const section2 = useRef<HTMLElement>(null);
   // The author and whether it is a placeholder come from the domain; the words from the keys.
   const limits = limitsLine(RUN_UNMODIFIED_CONFIRMED);
+  // The box beside the title exists only for a showcase or a failed read of it. While it loads
+  // and when none is set (also a page served with no API) section 1 takes the whole width.
+  // A static site serves no API: the showcase is not asked for, and none is set.
+  const { staticSite, labGuideUrl } = useSite();
+  const showcase = useShowcase(!staticSite);
+  const shown = showcase.data ?? null;
+  const showcaseState = staticSite
+    ? 'none'
+    : shown !== null
+      ? 'set'
+      : showcase.isPending
+        ? 'loading'
+        : showcase.isError
+          ? 'error'
+          : 'none';
+  const boxed = showcaseState === 'set' || showcaseState === 'error';
 
   const tryIt = () => {
     // The hash stays: the router owns it. Smooth scrolling is off under reduced motion.
@@ -58,9 +78,13 @@ export function Home() {
         </div>
       </header>
       <main>
-        <section className={styles.hero} aria-label={home.hero.label}>
-          <div className={[styles.wrap, styles.heroGrid].join(' ')}>
-            <div>
+        <section className={styles.hero} aria-label={home.hero.label} data-showcase={showcaseState}>
+          <div
+            className={[styles.wrap, styles.heroGrid, boxed ? '' : styles.heroAlone]
+              .filter((name) => name !== '')
+              .join(' ')}
+          >
+            <div className={styles.heroText}>
               <p className={styles.eyebrow}>{home.hero.eyebrow}</p>
               <h1 className={styles.title}>{home.hero.title}</h1>
               <p className={styles.lead}>{home.hero.lead}</p>
@@ -77,8 +101,15 @@ export function Home() {
                   </li>
                 ))}
               </ol>
+              <p className={styles.source} data-testid="home-source">
+                <span>{home.hero.source.note}</span>{' '}
+                <ReportTag
+                  kind="report"
+                  text={fill(t.source.report, { n: home.hero.source.page })}
+                />
+              </p>
             </div>
-            <HomeVisual text={home.visual} />
+            {boxed ? <HomeVisual showcase={shown} text={home.visual} /> : null}
           </div>
         </section>
         <section ref={section2} className={styles.try} aria-labelledby="home-try">
@@ -88,16 +119,19 @@ export function Home() {
             </h2>
             <p className={styles.sectionTitle}>{home.try.section}</p>
             <div className={styles.cards}>
-              <article className={[styles.card, styles.play].join(' ')}>
+              {/* `data-index` says how the read of Play's index stands: "no chip" is read after it. */}
+              <article className={[styles.card, styles.play].join(' ')} data-index={index}>
                 <div className={styles.cardHead}>
                   <p className={styles.who}>{home.play.who}</p>
                   {sample ? <span className={styles.chip}>{t.top.sample}</span> : null}
                 </div>
                 <h3>{home.play.title}</h3>
                 <p className={styles.cardText}>{t.claim.home}</p>
+                {/* Play is the way in for most visitors: the page's one primary button. */}
                 <button
                   type="button"
-                  className={styles.secondary}
+                  className={styles.primary}
+                  data-primary="true"
                   onClick={() => {
                     navigate({ kind: 'play', step: 0 });
                   }}
@@ -110,19 +144,28 @@ export function Home() {
                 <p className={styles.who}>For analysts and researchers</p>
                 <h3>Lab: run the model yourself</h3>
                 <p className={styles.cardText}>
-                  Prepare a city instance, set the pricing goals, run the model live for one morning
-                  hour, then compare versions and the price of any trip.
+                  Prepare a city instance, set the pricing goals, run the model live for the time
+                  slots of a day, each slot priced on its own, then compare versions and the price
+                  of any trip.
                 </p>
-                <button
-                  type="button"
-                  className={styles.primary}
-                  data-primary="true"
-                  onClick={() => {
-                    navigate({ kind: 'lab', period: null });
-                  }}
-                >
-                  Open the Lab →
-                </button>
+                {staticSite ? (
+                  <>
+                    <p className={styles.cardText}>{LAB_STATIC_NOTICE}</p>
+                    <a className={styles.secondary} href={labGuideUrl}>
+                      {LAB_GUIDE_LINK}
+                    </a>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className={styles.secondary}
+                    onClick={() => {
+                      navigate({ kind: 'lab', period: null });
+                    }}
+                  >
+                    Open the Lab →
+                  </button>
+                )}
               </article>
             </div>
             <p className={styles.fine} data-testid="limits-line">

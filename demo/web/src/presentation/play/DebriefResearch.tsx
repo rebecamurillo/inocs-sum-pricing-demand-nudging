@@ -1,15 +1,24 @@
 import type { ReactNode } from 'react';
-import type { PlayCore } from '../../domain/play-bundle';
-import { d2Research, leverRows, storedDay } from '../../domain/play-compare';
+import type { Figure, PlayCore } from '../../domain/play-bundle';
+import {
+  d2Research,
+  deeperDots,
+  extremes,
+  leverRows,
+  ridersAgainstProfit,
+  storedDay,
+} from '../../domain/play-compare';
 import { dayCounters, playedIndices } from '../../domain/play-counters';
 import {
   REPORT_PERIOD,
+  c3Seen,
   c4Seen,
   menuSeen,
   researchGroups,
   type ClaimId,
 } from '../../domain/play-debrief';
-import { endOfDay } from '../../domain/play-end-of-day';
+import { endOfDay, takeAway } from '../../domain/play-end-of-day';
+import { integratedFare } from '../../domain/play-menu';
 import { clockTime } from '../../domain/play-states';
 import {
   chfOrGap,
@@ -21,7 +30,7 @@ import {
 } from '../../domain/play-text';
 import { optionWords } from './board-words';
 import type { PlayText } from './i18n/en';
-import type { CompareSetup } from './PlayCompare';
+import { mostProfitText, type CompareSetup } from './PlayCompare';
 import { PlayPill } from './PlayPill';
 import styles from './PlayShell.module.css';
 import { SourceTag } from './SourceTag';
@@ -64,8 +73,27 @@ export function DebriefResearch({ core, setup }: { core: PlayCore; setup: Compar
     leverRows(board, setup.options, setup.dayId, core.days, setup.flatDayId, lever);
   const d2Rows = rows('d2');
   const seenC4 = c4Seen(board, d2Rows);
-  const groups = researchGroups({ c4: seenC4, menu: menuSeen(board, rows('d4')) });
   const yours = storedDay(core.days, setup.dayId);
+  const flat = storedDay(core.days, setup.flatDayId);
+  // Each sentence stands under "Seen in Play" only when the stored days of this play show it.
+  const m = yours?.totals.ridersOf100.value ?? null;
+  const f1 = flat?.totals.ridersOf100.value ?? null;
+  const c1 = takeAway(m, f1);
+  const dots = deeperDots(
+    board,
+    setup.options,
+    setup.dayId,
+    core.days,
+    setup.flatDayId,
+    setup.skipped,
+  );
+  const groups = researchGroups({
+    c1: c1 === 'more',
+    c6: ridersAgainstProfit(extremes(dots)),
+    c3: c3Seen(board, d2Rows),
+    c4: seenC4,
+    menu: menuSeen(board, rows('d4')),
+  });
   const own = <SourceTag kind="calc" text={t.day.end.ownResult} />;
   const pill =
     yours === null ? null : <PlayPill figure={yours.totals.tillChf} data={manifest.data} />;
@@ -74,6 +102,21 @@ export function DebriefResearch({ core, setup }: { core: PlayCore; setup: Compar
   const best = d2Research(board, 'd2', d2Rows);
 
   const extra = (id: ClaimId): ReactNode => {
+    if (id === 'c1' && c1 !== null && yours !== null) {
+      return (
+        <>
+          {' '}
+          <span data-testid="play-c1-play" data-riders={c1}>
+            {fill(text.claim.c1Play[c1], {
+              m: countOrGap(m, money),
+              f1: countOrGap(f1, money),
+              f: values.f,
+            })}
+          </span>{' '}
+          {own} <PlayPill figure={yours.totals.ridersOf100} data={manifest.data} />
+        </>
+      );
+    }
     if (id === 'c4' && seenC4) {
       return (
         <>
@@ -82,12 +125,19 @@ export function DebriefResearch({ core, setup }: { core: PlayCore; setup: Compar
         </>
       );
     }
-    if (id === 'c4' && best !== null && d2 !== undefined) {
-      const option = optionWords(t, d2, best)?.label ?? best;
+    if (id === 'c4' && best.length > 0 && d2 !== undefined) {
       return (
         <>
           {' '}
-          <span>{fill(text.claim.c4Here, { option })}</span> {own}
+          <span data-testid="play-c4-here">
+            {mostProfitText(
+              best.map((option) => optionWords(t, d2, option)?.label ?? option),
+              d2Rows.filter((row) => row.kind !== 'flat' && row.day !== null).length,
+              { one: text.claim.c4Here, tie: text.claim.c4Tie, all: text.claim.c4AllTie },
+              t,
+            )}
+          </span>{' '}
+          {own}
         </>
       );
     }
@@ -173,15 +223,20 @@ function OwnLines({ core, setup }: { core: PlayCore; setup: CompareSetup }) {
   const count = (value: number | null) => countOrGap(value, money);
   const f = chfOrGap(manifest.flatPrice.value, money);
   const own = <SourceTag kind="calc" text={t.day.end.ownResult} />;
-  const pill = <PlayPill figure={yours.totals.tillChf} data={manifest.data} />;
+  // Each line carries the source of its own figure (p3 retrospective F5): the riders line the
+  // net change it counts, the stations line a station count, the totals line the riders of 100.
+  const ridersFigure = yours.totals.netChangeVsFlat.ptBike;
+  const stationsFigure = yours.steps.find((step) => step !== null)?.stationsEmptyEnd ?? null;
+  const totalsFigure = yours.totals.ridersOf100;
 
-  const lines: { key: string; text: string }[] = [];
+  const lines: { key: string; text: string; figure: Figure | null }[] = [];
   const riders = end.newRiders;
   if (riders?.kind === 'more') {
     const { car, ptOnly } = riders.left;
     const filled = { n: count(riders.n), car: count(car), pt: count(ptOnly) };
     lines.push({
       key: 'riders',
+      figure: ridersFigure,
       text: fill(
         car !== null && ptOnly !== null
           ? text.newRiders
@@ -194,7 +249,7 @@ function OwnLines({ core, setup }: { core: PlayCore; setup: CompareSetup }) {
       ),
     });
   } else if (riders !== null) {
-    lines.push({ key: 'riders', text: text.noNewRiders });
+    lines.push({ key: 'riders', text: text.noNewRiders, figure: ridersFigure });
   }
   const range = end.stations.yours;
   const range0 = end.stations.flat;
@@ -210,11 +265,13 @@ function OwnLines({ core, setup }: { core: PlayCore; setup: CompareSetup }) {
     };
     lines.push({
       key: 'stations',
+      figure: stationsFigure,
       text: fill(range0 === null ? text.stationsYours : text.stations, values),
     });
   }
   lines.push({
     key: 'totals',
+    figure: totalsFigure,
     text: `${fill(text.totals, {
       m: count(yours.totals.ridersOf100.value),
       f1: count(flat.totals.ridersOf100.value),
@@ -226,7 +283,8 @@ function OwnLines({ core, setup }: { core: PlayCore; setup: CompareSetup }) {
     <ul className={styles.researchList}>
       {lines.map((line) => (
         <li key={line.key} data-testid="play-own-line" data-own={line.key}>
-          <span>{line.text}</span> {own} {pill}
+          <span>{line.text}</span> {own}{' '}
+          {line.figure === null ? null : <PlayPill figure={line.figure} data={manifest.data} />}
         </li>
       ))}
     </ul>
@@ -245,6 +303,8 @@ export function DebriefDeeper({ core }: { core: PlayCore }) {
   const m = manifest.stepMinutes;
   const rule = storedDay(core.days, manifest.referenceDayId)?.totals.tillChf.rule ?? null;
   const fare = chfOrGap(manifest.cityFigures.ptFare.value, money);
+  // On a bundle with an integrated fare (scenario 2), a bike + public transport trip pays it.
+  const integrated = integratedFare(manifest.cityFigures);
   const cost = chfOrGap(manifest.cityFigures.rideCost.value, money, PRICE_DIGITS);
   const codes: readonly (keyof PlayText['debrief']['deeper']['code'])[] = [
     'c1',
@@ -263,7 +323,16 @@ export function DebriefDeeper({ core }: { core: PlayCore }) {
       <p data-testid="play-debrief-model">
         <b>{fill(text.model, { m })}</b> {fill(text.modelText, { m })} {text.defaults}{' '}
         <SourceTag kind="default" text={t.source.modelDefault} />{' '}
-        {fill(text.values, { fare, cost })} <SourceTag kind="calc" text={t.source.modelValue} />
+        <span data-testid="play-debrief-values">
+          {integrated === null
+            ? fill(text.values, { fare, cost })
+            : fill(text.valuesIntegrated, {
+                fare,
+                integrated: chfOrGap(integrated, money, PRICE_DIGITS),
+                cost,
+              })}
+        </span>{' '}
+        <SourceTag kind="calc" text={t.source.modelValue} />
       </p>
       <p>
         {hourSentence(m, t.hour)} {text.chained}

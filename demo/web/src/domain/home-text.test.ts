@@ -17,12 +17,18 @@ const join = (line: ReturnType<typeof limitsLine>) => `${line.before}${line.auth
 describe('limitsLine', () => {
   it('reads "run on" while the author has not accepted "run unmodified"', () => {
     expect(join(limitsLine(false))).toBe(
-      `A research model by ${MODEL_AUTHOR}, Inria INOCS, run on one zone of Geneva with simulated demand. The figure above comes from the model's prices and a simulation of travellers, not from a trial in the street.`,
+      `A research model by ${MODEL_AUTHOR}, Inria INOCS, run on one zone of Geneva with simulated demand.`,
     );
   });
 
   it('reads "run unmodified on" with the flag on', () => {
     expect(limitsLine(true).after).toMatch(/^, Inria INOCS, run unmodified on one zone of Geneva /);
+  });
+
+  it('does not point at a figure: the stat tile is hidden (D-4)', () => {
+    for (const runUnmodified of [false, true]) {
+      expect(join(limitsLine(runUnmodified))).not.toMatch(/figure/i);
+    }
   });
 
   it('takes the author and its placeholder state from the footer constants', () => {

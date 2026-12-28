@@ -197,13 +197,125 @@ rebuilt since its day run) is named on stderr and its day stays failed. A change
 board value, a goal) gives its days new names, so new versions are created and run; the old
 versions are kept and not used.
 
+**Do not run `make otp-graph` or `make city-data` between two calls for one set.** A day is
+tied to the graph its day run started on: after a rebuild its unpriced slots can no longer be
+run again (the day stays failed), and days whose routes were computed on two graphs are
+refused together by the export. A new data set (`make city-data`; the set says
+`dataset: latest`) makes every day of the set a new day: all of them are computed again.
+
+While it waits, the command writes its progress to stderr, each line with the time since its
+start; stdout keeps the result (one line per day, the path of `runs.json`, the bundle's folder):
+
+```
+[0:00:02] 56 days: 0 already finished, not computed again; 0 with unpriced slots, run again; 56 queued or running, waited for.
+[0:01:10] 1 of 56 days done. d1-0_d2-0_d3-no_d4-1 succeeded.
+[0:02:03] 2 of 56 days done. d1-0_d2-0_d3-no_d4-3 failed (0900 pricing_model solver_no_solution; 1000 pricing_model previous_slot_missing). Failed so far: d1-0_d2-0_d3-no_d4-3.
+```
+
+One day's failure does not stop the others. The exit codes:
+
+| Exit | Meaning | What to do |
+| --- | --- | --- |
+| 0 | every day succeeded and the bundle is written | — |
+| 1 | the command or the export was refused; the reason is on stderr | fix the reason, run it again |
+| 3 | a slot failed; stderr lists the failed days with their unpriced slots; no bundle | run it again: only those slots are run |
+| 4 | `NO_WORKER=stop` was given and no worker reported | `make worker`, then run it again |
+| 130 | Ctrl-C | run it again |
+
+Whatever stopped it, the same command resumes: the runs already queued stay queued and a
+running worker goes on with them, a day that has finished is not computed again, and nothing
+is lost.
+
+When no worker has reported for 60 seconds while runs wait, the command says so, with the way
+to start one, and goes on waiting. The options:
+
+| `make` variable | Effect |
+| --- | --- |
+| `NO_WORKER=stop` | exit 4 then, instead of waiting |
+| `NO_WORKER_AFTER=120` | that many seconds instead of 60 |
+| `OUT_DIR=play/out` | the folder of `{set}/runs.json` (from `demo/`) |
+| `BUNDLE_DIR=play/out/probe-bundle` | the folder the bundle and its `index.json` are written to, instead of `web/public/play/` |
+
+`play/out/` is not committed: `runs.json` names versions and runs of one machine's database.
+
+**A probe first.** `play/sets/working-day-probe.yaml` is `working-day.yaml` with 4 of its 54
+cells (D1 "0" and "8", D2 "0" and "1") and its two extra days: 6 days and 78 solves instead of
+56 and 728. It routes the 13 hours and exports a bundle, so it shows on real data, in a fraction
+of the time, whether the export is refused and how large the files are:
+
+```sh
+make play-data SET=working-day-probe BUNDLE_DIR=play/out/probe-bundle
+```
+
+Its days are days of the full set with the same inputs. `make play-data SET=working-day`
+afterwards finds the same city instance version and keeps the routes, the travellers, the
+solves and the simulations the probe stored; it creates its own pricing versions.
+
+After the bundle is written (by `play-data` or `play-export`), stderr gets its size: the number
+of files, the total as written and at gzip level 6 (as the site serves it), the first paint
+(`manifest.json` + `city.json` + `days.json`), the largest day file, `geometry.json` and
+`pairs.json`. A line starting with `Warning:` follows when the bundle is over 100 MB or one file
+over 50 MB as written: GitHub refuses a file over 100 MB and a Pages site over 1 GB. The size
+never refuses the export.
+
 When every day succeeded it then writes the set's Play bundle: `web/public/play/{bundle id}/`
-(`manifest.json`, `city.json`, `days.json` and one `day-{id}.json` per day) and the entry of
+(`manifest.json`, `city.json`, `days.json`, `pairs.json`, `geometry.json`, `who-pays.json` and
+one `day-{id}.json` per day, the flat days included) and the entry of
 `web/public/play/index.json`, and prints the bundle's folder last. To write the bundle again
 from the stored days without running anything, run
 `uv --directory api run pricing-demo-worker play-export working-day`; it reads
 `play/out/working-day/runs.json` and refuses when a day of the set is not stored under its
 current inputs.
+
+## Publishing Play on GitHub Pages
+
+The workflow `.github/workflows/pages.yml` publishes one GitHub Pages site for the repository:
+the folder `site/` at its root, and the web app, built as a static site, under `demo/`:
+
+```
+https://<owner>.github.io/<repository>/        site/ (landing page, mockups)
+https://<owner>.github.io/<repository>/demo/   Home and Play
+```
+
+That site has no API. Home asks for no showcase, the Lab card and the `#/lab…` addresses say
+that the Lab runs on a computer with the full stack and link `demo/README.md`, and Play reads
+the bundle files committed under `web/public/play/`.
+
+To publish a bundle:
+
+1. `make play-data SET=working-day` (above) writes `web/public/play/{set}-{hash}/` and updates
+   `web/public/play/index.json`, whose `default` names the bundle Play opens.
+2. Commit both: the new folder `demo/web/public/play/{set}-{hash}/` with every file in it, and
+   `demo/web/public/play/index.json`. A bundle folder that `index.json` no longer lists can be
+   deleted in the same commit. Nothing else is needed: the database and `play/out/` stay on the
+   machine.
+3. Push to `main`. The workflow runs on a push to `main` that changes `site/**`, `demo/web/**`,
+   `demo/contracts/**` or the workflow file, and can be started by hand (Actions → pages → Run
+   workflow). It builds `demo/web` with Node 22 and deploys.
+
+Set once, in the repository on GitHub: Settings → Pages → Build and deployment → Source =
+**GitHub Actions**.
+
+Inside `demo/` a `.json` file is ordinary Git content (`demo/.gitattributes`); at the repository
+root `*.json` goes to Git LFS. `git check-attr filter -- demo/web/public/play/index.json` must
+answer `unspecified`. The workflow fails, naming the files, when a published `.json` is an LFS
+pointer.
+
+To see the static site before pushing, from `demo/`:
+
+```sh
+PUBLIC_BASE_PATH=/<repository>/demo/ PUBLIC_STATIC_SITE=1 npm --prefix web run build
+mkdir -p /tmp/pages/<repository>
+cp -R web/dist /tmp/pages/<repository>/demo
+python3 -m http.server 4393 --bind 127.0.0.1 --directory /tmp/pages
+# http://127.0.0.1:4393/<repository>/demo/ ; Ctrl-C stops the server
+npm --prefix web run build    # web/dist is the default build again
+```
+
+`PUBLIC_BASE_PATH` is the path the site is served under (default `/`), `PUBLIC_STATIC_SITE=1`
+builds the site with no API. Both are read at build time only; without them the build is the
+one the local stack serves. The link to `demo/README.md` points at the repository named by
+`PUBLIC_REPOSITORY_URL`, which the workflow sets.
 
 ## Read the results with care
 

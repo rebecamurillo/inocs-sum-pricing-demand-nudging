@@ -22,6 +22,7 @@ import type {
 import { scenarioPartner } from '../../domain/play-compare';
 import {
   EMPTY_PROGRESS,
+  changeDecision,
   reach as reachStep,
   switchProgress,
   type PlayLang,
@@ -29,7 +30,7 @@ import {
   type PlayProgress,
 } from '../../domain/play-progress';
 import type { PlayLoadState } from '../../domain/play-states';
-import type { MoneyText } from '../../domain/play-text';
+import { countForm, type CountForms, type MoneyText } from '../../domain/play-text';
 import { en, type PlayText } from './i18n/en';
 import { fr } from './i18n/fr';
 import { usePlayGateways } from './PlayGateways';
@@ -38,6 +39,9 @@ const DICTIONARIES: Readonly<Record<PlayLang, PlayText>> = { en, fr };
 
 // The thousands separator is a no-break space in French, so it is not a dictionary string.
 const THOUSANDS: Readonly<Record<PlayLang, string>> = { en: ',', fr: '\u00a0' };
+
+// French writes zero in the singular ("0 trajet"), English in the plural ("0 trips").
+const ZERO_IS_SINGULAR: Readonly<Record<PlayLang, boolean>> = { en: false, fr: true };
 
 // The bundle never changes during a visit: read once, never again on focus or reconnect.
 const ONCE = {
@@ -66,6 +70,8 @@ export interface PlayContextValue {
   readonly t: PlayText;
   /** How prices and counts are written in the language on screen. */
   readonly money: MoneyText;
+  /** A sentence in the form its count takes in the language on screen ("1 trip", "2 trips"). */
+  readonly byCount: (count: number | null, forms: CountForms) => string;
   readonly lang: PlayLang;
   readonly setLang: (lang: PlayLang) => void;
   readonly largeText: boolean;
@@ -73,11 +79,17 @@ export interface PlayContextValue {
   /** The progress in the bundle on screen (empty until the core is loaded). */
   readonly progress: PlayProgress;
   readonly reach: (step: number) => void;
-  /** Keeps the option chosen for a decision of the board. */
+  /**
+   * Keeps the option chosen for a decision of the board. A changed decision clears the 08:00
+   * pick and every answer given after S-4, and brings the furthest step back to S-5.
+   */
   readonly setDecision: (id: string, option: string) => void;
   /** Keeps an answer to a prediction (`p1` …). */
   readonly setPrediction: (key: string, value: number | string) => void;
-  /** Keeps the trip the visitor took at the traveller stop, by its `trip_key` (S-5). */
+  /**
+   * Keeps what the visitor took at the traveller stop (S-5): a bike trip by its `trip_key`, or
+   * the mode taken instead of the bike (`DECLINED_PICK`).
+   */
   readonly setPick: (tripKey: string) => void;
   /** "Play again" (S-7) and "Start again" (S-2): the progress goes, the language and Aa stay. */
   readonly playAgain: () => void;
@@ -207,6 +219,7 @@ export function PlayProvider({ children }: { children: ReactNode }) {
     reportFileFailure,
     t: DICTIONARIES[prefs.lang],
     money: { decimal: DICTIONARIES[prefs.lang].city.decimal, thousands: THOUSANDS[prefs.lang] },
+    byCount: (count, forms) => countForm(count, forms, ZERO_IS_SINGULAR[prefs.lang]),
     lang: prefs.lang,
     setLang: (lang) => {
       changePrefs({ ...prefs, lang });
@@ -220,11 +233,8 @@ export function PlayProvider({ children }: { children: ReactNode }) {
       changeProgress((current) => reachStep(current, step));
     },
     setDecision: (id, option) => {
-      changeProgress((current) =>
-        current.decisions[id] === option
-          ? current
-          : { ...current, decisions: { ...current.decisions, [id]: option } },
-      );
+      // The pick and the answers given after S-4 belong to the day that was played (p3 F1).
+      changeProgress((current) => changeDecision(current, id, option));
     },
     setPrediction: (key, answer) => {
       changeProgress((current) =>

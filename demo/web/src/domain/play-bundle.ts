@@ -51,6 +51,11 @@ export interface PlayCityFigures {
   readonly rideCost: Figure;
   /** The public transport fare of a journey. */
   readonly ptFare: Figure;
+  /**
+   * The integrated fare: what a bike + public transport trip pays for its public transport
+   * (scenario 2). `null` when the bundle has none: such a trip then pays `ptFare`.
+   */
+  readonly ptFareIntermodal: Figure | null;
   readonly docks: Figure;
   readonly bikesAtStart: Figure;
   readonly hubCount: Figure;

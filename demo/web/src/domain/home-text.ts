@@ -8,7 +8,8 @@ export function limitsLine(runUnmodified: boolean): ModelSourceLine {
     before: 'A research model by ',
     author: MODEL_AUTHOR,
     authorIsPlaceholder: MODEL_AUTHOR_IS_PLACEHOLDER,
-    after: `, Inria INOCS, ${runUnmodified ? 'run unmodified' : 'run'} on one zone of Geneva with simulated demand. The figure above comes from the model's prices and a simulation of travellers, not from a trial in the street.`,
+    // No sentence on "the figure above": the stat tile is hidden (D-4).
+    after: `, Inria INOCS, ${runUnmodified ? 'run unmodified' : 'run'} on one zone of Geneva with simulated demand.`,
   };
 }
 

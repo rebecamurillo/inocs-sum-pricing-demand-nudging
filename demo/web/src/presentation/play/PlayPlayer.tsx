@@ -100,6 +100,7 @@ export function PlayPlayer({
         <button
           type="button"
           className={styles.playButton}
+          data-play-toggle=""
           aria-label={playing ? t.day.pause : t.day.play}
           disabled={held}
           onClick={clock.toggle}

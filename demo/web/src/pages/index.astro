@@ -3,7 +3,8 @@ import LabIsland from '../composition/LabIsland';
 import BaseLayout from '../presentation/layouts/BaseLayout.astro';
 ---
 
-<BaseLayout title="Dynamic pricing · Lab">
+<!-- One title for Home, Play and the Lab: the page is one document, whichever the hash shows. -->
+<BaseLayout title="Dynamic pricing · SUM">
   <!-- client:only: the island reads the hash and the browser's storage, which a build cannot. -->
   <LabIsland client:only="react" />
 </BaseLayout>

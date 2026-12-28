@@ -134,16 +134,40 @@ async function bundle(request: APIRequestContext) {
   const result: P3Answer = more === 0 ? 'nobody' : less === 0 ? 'everyone' : 'some';
   const anyMore = hubs !== null && Object.values(hubs).some((hub) => (hub.pay_more.value ?? 0) > 0);
 
-  // C-4 is seen when the D2 rows (others held at yours) give the most profit at CHF 0.50.
+  // C-4 is seen when the D2 rows (others held at yours) give the most profit at CHF 0.50 alone:
+  // a tie in whole francs crowns no option (fix list item 7; it took the first on ties).
   const d2 = manifest.board.decisions.find((item) => item.id === 'd2');
-  let best: { value: number; till: number } | null = null;
-  for (const option of d2?.options ?? []) {
+  const d2Rows = (d2?.options ?? []).flatMap((option) => {
     const cell = cellOf({ ...YOURS, d2: option.id });
-    const till = cell === null ? null : (days[cell.day_id]?.totals.till_chf.value ?? null);
-    if (till !== null && (best === null || till > best.till)) best = { value: option.value, till };
-  }
+    const totals = cell === null ? undefined : days[cell.day_id]?.totals;
+    const till = totals?.till_chf.value ?? null;
+    const riders = totals?.riders_of_100.value ?? null;
+    return till === null || riders === null
+      ? []
+      : [{ value: option.value, till: Math.round(till), riders }];
+  });
+  const mostTill = Math.max(...d2Rows.map((row) => row.till));
+  const richest = d2Rows.filter((row) => row.till === mostTill);
+  // C-3 is seen when no floor has more riders than the lowest and the highest floor has fewer.
+  const byFloor = [...d2Rows].sort((a, b) => a.value - b.value);
+  const lowest = byFloor[0];
+  const highest = byFloor.at(-1);
+  const c3Seen =
+    lowest !== undefined &&
+    highest !== undefined &&
+    d2Rows.length > 1 &&
+    d2Rows.every((row) => row.riders <= lowest.riders) &&
+    highest.riders < lowest.riders;
+  // C-1 is seen when the visitor's day has more riders of 100 than its flat day.
+  const m = days[dayId]?.totals.riders_of_100.value ?? 0;
+  const f1 = days[flatDayId]?.totals.riders_of_100.value ?? 0;
+  const riders: 'more' | 'same' | 'fewer' = m > f1 ? 'more' : m < f1 ? 'fewer' : 'same';
 
   return {
+    m,
+    f1,
+    riders,
+    c3Seen,
     manifest,
     days,
     dayId,
@@ -155,7 +179,7 @@ async function bundle(request: APIRequestContext) {
     less,
     result,
     anyMore,
-    c4Seen: best?.value === 0.5,
+    c4Seen: richest.length === 1 && richest[0]?.value === 0.5,
   };
 }
 type Bundle = Awaited<ReturnType<typeof bundle>>;
@@ -193,8 +217,16 @@ async function answerP3(page: Page, answer: P3Answer, see = 'See what the simula
 }
 
 function question(data: Bundle): string {
+  // Second pass (fix list item 15): the day ends where its last step ends, as S-5's clock does
+  // (the question named the last step's start: 18:00 against the clock's 19:00).
   const steps = [...data.manifest.steps].sort();
-  return `Over the day, ${hhmm(steps[0] ?? '')}–${hhmm(steps.at(-1) ?? '')}, under your decisions, who pays more for the bike than at the flat CHF 2?`;
+  const first = steps[0] ?? '0000';
+  const endMinutes =
+    Number(first.slice(0, 2)) * 60 +
+    Number(first.slice(2)) +
+    steps.length * data.manifest.step_minutes;
+  const end = `${String(Math.floor(endMinutes / 60) % 24).padStart(2, '0')}${String(endMinutes % 60).padStart(2, '0')}`;
+  return `Over the day, ${hhmm(first)}–${hhmm(end)}, under your decisions, who pays more for the bike than at the flat CHF 2?`;
 }
 
 /** The text of each item of a list by its `data-{key}`, in page order. */
@@ -260,7 +292,16 @@ test.describe('S-7 What it means', () => {
       const [r = 0, g = 0, b = 0] = (colour.match(/\d+/g) ?? []).map(Number);
       expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThan(40);
     }
-    await expect(who).toContainText("Read in the model's code");
+    // Fix list item 8: the why of those who pay more ("Read in the model's code") shows only on
+    // a day where somebody pays more (it was shown on every day).
+    const why = who.getByTestId('play-who-pays-why');
+    if (data.anyMore) {
+      await expect(why).toContainText('Those who pay more make the trips');
+      await expect(why).toContainText("Read in the model's code");
+    } else {
+      await expect(why).toHaveCount(0);
+      await expect(who).not.toContainText('Those who pay more');
+    }
     await expect(who).toContainText('Sample data · SIMULATION · rule balanced-score, provisional');
   });
 
@@ -295,7 +336,14 @@ test.describe('S-7 What it means', () => {
     const shown = await lines.evaluateAll((items) =>
       items.map((item) => `${item.dataset.group ?? ''}:${item.dataset.claim ?? ''}`),
     );
-    expect(shown.slice(0, 3)).toEqual(['seen:c1', 'seen:c6', 'seen:c3']);
+    // Fix list item 4: C-1, C-6 and C-3 stood under "seen" whatever the play gave; each now
+    // stands there only when the stored days show it.
+    expect(shown).toContain(data.riders === 'more' ? 'seen:c1' : 'not-shown:c1');
+    expect(shown).toContain(data.c3Seen ? 'seen:c3' : 'not-shown:c3');
+    expect(shown.filter((item) => item.endsWith(':c6'))).toHaveLength(1);
+    const c1Play = research.getByTestId('play-c1-play');
+    await expect(c1Play).toHaveAttribute('data-riders', data.riders);
+    await expect(c1Play).toContainText(`${String(data.m)} of 100`);
     expect(shown).toContain(data.c4Seen ? 'seen:c4' : 'not-shown:c4');
     expect(shown.filter((item) => item.endsWith(':menu'))).toHaveLength(1);
     expect(shown.filter((item) => item.startsWith('not-shown:'))).toEqual(
@@ -394,21 +442,38 @@ test.describe('S-7 What it means', () => {
     await expect(poll).toContainText(
       'If you ran the bikes, what would one more rider be worth to you?',
     );
-    await expect(poll.getByRole('button')).toHaveText(['CHF 0', 'CHF 1', 'CHF 8']);
+    // Second pass (play-qa G10): the poll offered CHF 0, 1, 8 while the board offers 0, 0.50
+    // and 8; it now offers the board's own worths of a rider.
+    await expect(poll.getByRole('button')).toHaveText(['CHF 0', 'CHF 0.50', 'CHF 8']);
     await expect(poll).not.toContainText('There is no right answer.');
-    await poll.getByRole('button', { name: 'CHF 1' }).click();
-    await expect(poll.getByRole('button', { name: 'CHF 1' })).toHaveAttribute(
+    await poll.getByRole('button', { name: 'CHF 0.50' }).click();
+    await expect(poll.getByRole('button', { name: 'CHF 0.50' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
     await expect(poll).toContainText('There is no right answer.');
     await expect(poll).not.toContainText('Close to');
 
-    await expect(
-      page.getByText(
-        'Here, prices set trip by trip by a model that expects how travellers choose put more travellers on bike + public transport than a flat CHF 2, and every decision had a cost.',
-      ),
-    ).toBeVisible();
+    // Fix list item 4: T-S7 is chosen from the stored result (it always said "more travellers …
+    // and every decision had a cost"), with the till beside it.
+    const take = page.getByTestId('play-take-s7');
+    await expect(take).toHaveAttribute('data-riders', data.riders);
+    const claim = {
+      more: `put more travellers on bike + public transport than a flat CHF 2: ${String(data.m)} of 100 against ${String(data.f1)}.`,
+      // Second pass: an equal count of 100 is said as a count of 100, not as "as many".
+      same: `put ${String(data.m)} of 100 travellers on bike + public transport, the same count of 100 as a flat CHF 2.`,
+      fewer: `put fewer travellers on bike + public transport than a flat CHF 2: ${String(data.m)} of 100 against ${String(data.f1)}.`,
+    }[data.riders];
+    await expect(take).toContainText(
+      `Here, prices set trip by trip by a model that expects how travellers choose ${claim}`,
+    );
+    await expect(take).toContainText("The operator's till ends");
+    await expect(take).toContainText("Play's own result, not in the report");
+    await expect(take).toContainText('PhD committee report, August 2025, p. 22–23');
+    // The S-7 map area shows the city, without station states (fix list item 2).
+    const map = page.getByTestId('play-map');
+    await expect(map).toHaveAttribute('data-view', 'city');
+    await expect(map.getByTestId('play-map-caption')).toContainText('The centre of');
     const deeper = page.getByTestId('play-debrief-deeper');
     await expect(deeper).not.toHaveAttribute('open');
     await deeper.getByText('Go deeper').click();

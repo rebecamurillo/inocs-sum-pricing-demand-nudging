@@ -48,6 +48,18 @@ export function isD1Greyed(
 }
 
 /**
+ * The decisions that do not change the visitor's day (a greyed D1): S-6 leaves them out of P-2,
+ * of "Compare by" and of Go deeper, as S-4 said they have no effect.
+ */
+export function greyedDecisions(
+  board: Board,
+  decisions: Readonly<Record<string, string>>,
+  rideCost: number | null,
+): string[] {
+  return isD1Greyed(board, decisions, rideCost) ? [D1] : [];
+}
+
+/**
  * The option of every decision of the board, or `null` while one that is not greyed has none.
  * A greyed D1 takes `GREYED_D1_OPTION`; a D1 choice kept in the progress is not used then.
  */

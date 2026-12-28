@@ -13,28 +13,32 @@ import { usePlay } from './usePlay';
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 const FADE_MS = 300;
 const PADDING = 40;
+/** S-7: the city without a day. */
+const PLAIN_STEP = 5;
 
 /**
  * The map of S-3 and S-4: the city's hubs and lines and each station empty, full or other at the
  * end of the traveller stop's step on the flat day (`day-flat.json`). A picture on the HomeMap
  * pattern: created through the injected factory, grey ground, never interactive. Its container
  * names the empty and full stations for the e2e (`data-empty-stations`, `data-full-stations`).
+ * On S-7 no day is on the map: the same city, every station drawn alike, no state named.
  */
-export function PlayMap({ core, step }: { core: PlayCore; step: 1 | 2 }) {
+export function PlayMap({ core, step }: { core: PlayCore; step: 1 | 2 | 5 }) {
   const factory = useMapFactory();
   const { t, money } = usePlay();
   const canvasRef = useRef<HTMLDivElement>(null);
   const { manifest, city, dayFlat, days } = core;
+  const plain = step === PLAIN_STEP;
   const stop = travellerStop(manifest);
   const at = stop === null ? null : stepIndex(manifest, stop.time);
-  const states = stationStates(city, dayFlat, at);
+  const states = plain ? null : stationStates(city, dayFlat, at);
 
   useEffect(() => {
     const container = canvasRef.current;
     if (container === null) return undefined;
     const reduced = window.matchMedia(REDUCED_MOTION).matches;
     // Read here from the core's files, which never change: the map is made once per bundle.
-    const declaration = playLayers(city, stationStates(city, dayFlat, at));
+    const declaration = playLayers(city, plain ? null : stationStates(city, dayFlat, at));
     const bounds = playBounds(city);
     const handle = factory(container, {
       style: basemapStyle({ pmtilesUrl: null }),
@@ -54,7 +58,35 @@ export function PlayMap({ core, step }: { core: PlayCore; step: 1 | 2 }) {
       stopListening();
       handle.remove();
     };
-  }, [factory, city, dayFlat, at]);
+  }, [factory, city, dayFlat, at, plain]);
+
+  if (plain) {
+    return (
+      <section
+        className={styles.map}
+        aria-label={fill(t.map.label, { city: manifest.city.cityName })}
+        data-testid="play-map"
+        data-view="city"
+      >
+        <div ref={canvasRef} className={styles.mapCanvas} />
+        <div className={styles.mapCaption} data-testid="play-map-caption">
+          <b>{fill(t.map.cityCaption, { city: manifest.city.cityName })}</b>
+          <span>
+            {fill(t.map.cityCount, {
+              h: String(city.hubs.length),
+              s: String(city.stations.length),
+            })}
+          </span>
+        </div>
+        <ul className={styles.legend}>
+          <li>
+            <i className={styles.swatch} data-state="other" />
+            {t.map.legendStation}
+          </li>
+        </ul>
+      </section>
+    );
+  }
 
   const time = stop === null ? '—' : clockTime(stop.time);
   const f = chfOrGap(manifest.flatPrice.value, money);

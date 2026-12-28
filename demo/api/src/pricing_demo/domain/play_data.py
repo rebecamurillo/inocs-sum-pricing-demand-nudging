@@ -21,12 +21,29 @@ from pricing_demo.domain.runs import Run, StepState
 
 # Seconds between two reads of the runs the command waits for.
 PLAY_DATA_POLL_S = 5.0
+# Seconds without a new report of any worker and without a run ending, after which the command
+# says that no worker seems to be running. A worker reports every 5 s, also during a step.
+NO_WORKER_AFTER_S = 60.0
 TUESDAY = 1
 INPUTS_HASH_LENGTH = 12
 EXIT_SUCCEEDED = 0
 EXIT_SLOT_FAILED = 3
+EXIT_NO_WORKER = 4
 
 PlayDayState = Literal["succeeded", "failed"]
+
+
+class NoWorkerRunning(DomainError):
+    """The command was asked to stop when no worker seems to be running, and none reported
+    while runs waited. The runs stay queued: the same command resumes them."""
+
+    def __init__(self, silent_s: float, pending_runs: int) -> None:
+        self.silent_s = silent_s
+        self.pending_runs = pending_runs
+        super().__init__(
+            f"No worker has reported for {silent_s:.0f} s while {pending_runs} "
+            f"{'run waits' if pending_runs == 1 else 'runs wait'}."
+        )
 
 
 class NoTuesdayOffered(DomainError):
@@ -131,6 +148,62 @@ def failed_slots(
             )
         )
     return tuple(found)
+
+
+@dataclass(frozen=True)
+class BuildAwaited:
+    """The command waits for the build of the set's city instance version."""
+
+    version_id: str
+    run_id: str
+
+
+@dataclass(frozen=True)
+class DaysStored:
+    """Every day of the set has its version: `finished` ended before this call with every slot
+    priced and are not computed again, `to_rerun` ended before it with unpriced slots, which
+    are run again, and `awaited` have a run queued or running."""
+
+    total: int
+    finished: int
+    to_rerun: int
+    awaited: int
+
+
+@dataclass(frozen=True)
+class DayEnded:
+    """A day has ended in this call (`done` of `total` have, the finished ones included);
+    `failed_slots` are its unpriced slots and `failed_days` every failed day so far."""
+
+    done: int
+    total: int
+    day_id: str
+    failed_slots: tuple[FailedSlot, ...]
+    failed_days: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class SlotRerun:
+    """An unpriced slot (`HHMM`) of a day that ended before this call is run again."""
+
+    day_id: str
+    slot: str
+
+
+@dataclass(frozen=True)
+class NoWorkerSeen:
+    """No worker reported and no run ended for `silent_s` seconds; the command goes on waiting."""
+
+    silent_s: float
+    pending_runs: int
+
+
+@dataclass(frozen=True)
+class WorkerSeenAgain:
+    """A worker reported, or a run ended, after `NoWorkerSeen`."""
+
+
+PlayDataEvent = BuildAwaited | DaysStored | DayEnded | SlotRerun | NoWorkerSeen | WorkerSeenAgain
 
 
 @dataclass(frozen=True)

@@ -47,7 +47,7 @@ const board: Board = {
   cells: [],
 };
 
-const BUNDLE = 'sample-0aa26a806c3f';
+const BUNDLE = 'sample-9266f0eb36a5';
 const KEY = `play.v1.${BUNDLE}`;
 const progress: PlayProgress = {
   decisions: { d1: '8' },

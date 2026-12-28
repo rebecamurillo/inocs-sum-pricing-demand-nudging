@@ -904,7 +904,7 @@ def test_play_data_writes_the_report_and_returns_its_exit_code(
         def __init__(self, sets_dir: Path) -> None:
             self.sets_dir = sets_dir
 
-        def execute(self, set_id: str) -> PlayDataReport:
+        def execute(self, set_id: str, watch: object = None) -> PlayDataReport:
             asked.append((self.sets_dir, set_id))
             return a_play_report(*failed)
 
@@ -976,7 +976,7 @@ def test_a_play_data_refusal_goes_to_stderr_with_exit_one_and_no_report(
     error: Exception,
 ) -> None:
     class Refusing:
-        def execute(self, set_id: str) -> PlayDataReport:
+        def execute(self, set_id: str, watch: object = None) -> PlayDataReport:
             raise error
 
     monkeypatch.setattr(worker_main, "build_run_play_set", lambda s, e, d: Refusing())
@@ -999,7 +999,7 @@ def test_a_day_whose_slot_could_not_run_again_prints_why_on_stderr(
     refused = replace(report, days=(replace(report.days[0], refusal="The graph changed."),))
 
     class Reporting:
-        def execute(self, set_id: str) -> PlayDataReport:
+        def execute(self, set_id: str, watch: object = None) -> PlayDataReport:
             return refused
 
     monkeypatch.setattr(worker_main, "build_run_play_set", lambda s, e, d: Reporting())
@@ -1012,7 +1012,16 @@ def test_a_day_whose_slot_could_not_run_again_prints_why_on_stderr(
 
     captured = capsys.readouterr()
     assert code == 3
-    assert captured.err == "d1-0: The graph changed.\n"
+    # The day's refusal first, then the list of the failed days and how to run them again.
+    assert captured.err == (
+        "d1-0: The graph changed.\n"
+        "1 of 1 days failed:\n"
+        "  d1-0: 0900 pricing_model solver_no_solution\n"
+        "The other days are stored and are not computed again. To run only the unpriced slots "
+        "of the failed days again, run the same command again (make play-data SET=fixture): "
+        "it runs them one at a time in time order, and writes the bundle once every day has "
+        "succeeded.\n"
+    )
     assert captured.out == f"d1-0 failed play-fixture.v1.A\n{out / 'fixture' / 'runs.json'}\n"
 
 
@@ -1020,7 +1029,7 @@ def test_a_refused_export_after_play_data_goes_to_stderr_with_exit_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     class Reporting:
-        def execute(self, set_id: str) -> PlayDataReport:
+        def execute(self, set_id: str, watch: object = None) -> PlayDataReport:
             return a_play_report()
 
     class Refusing:

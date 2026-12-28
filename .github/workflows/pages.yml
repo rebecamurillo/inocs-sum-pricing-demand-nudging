@@ -1,16 +1,26 @@
-# Publishes the static demos in site/ to GitHub Pages:
-#   https://rebecamurillo.github.io/inocs-sum-pricing-demand-nudging/
-# Only site/ is served. site/index.html is the landing page that links every demo;
-# each demo lives in its own folder, site/<demo>/index.html.
+# Publishes one GitHub Pages site:
+#   https://<owner>.github.io/<repository>/        site/ as it is: the landing page and the
+#                                                  static demos, each in site/<demo>/
+#   https://<owner>.github.io/<repository>/demo/   the demonstrator's web app (demo/web), built
+#                                                  here as a static site: Home and Play, no API
 #
-# *.json and *.geojson are Git LFS files in this repo. The checkout pulls LFS objects
-# for site/ only, so a demo can ship data files without downloading the whole dataset.
+# The app is built with the base path /<repository>/demo/ and PUBLIC_STATIC_SITE=1
+# (demo/web/astro.config.mjs, demo/web/src/composition/site.ts). Play's data is the bundle
+# committed under demo/web/public/play/ (demo/docs/run-live.md, "Publishing Play on GitHub Pages").
+#
+# *.json and *.geojson are Git LFS files in this repo, except under demo/ (demo/.gitattributes).
+# The checkout pulls LFS objects for site/ only, so a demo can ship data files without
+# downloading the whole dataset. A published .json that is still an LFS pointer fails the job.
 name: pages
 
 on:
   push:
     branches: [main]
-    paths: ['site/**', '.github/workflows/pages.yml']
+    paths:
+      - 'site/**'
+      - 'demo/web/**'
+      - 'demo/contracts/**'
+      - '.github/workflows/pages.yml'
   workflow_dispatch:
 
 permissions:
@@ -32,14 +42,49 @@ jobs:
       - uses: actions/checkout@v4
       - name: Pull LFS files under site/
         run: git lfs pull --include "site/**"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: demo/web/package-lock.json
+      - name: Install the web app's dependencies
+        working-directory: demo/web
+        run: npm ci
+      # The build inlines ../contracts/play-bundle.schema.json: demo/contracts must be beside it.
+      - name: Build the web app as a static site under /<repository>/demo/
+        working-directory: demo/web
+        env:
+          PUBLIC_STATIC_SITE: '1'
+          PUBLIC_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          test -f ../contracts/play-bundle.schema.json || {
+            echo "::error::demo/contracts/play-bundle.schema.json is missing: the build inlines it"; exit 1
+          }
+          export PUBLIC_BASE_PATH="/${GITHUB_REPOSITORY#*/}/demo/"
+          echo "Base path: ${PUBLIC_BASE_PATH}"
+          npm run build
+
+      - name: Assemble site/ and the built app in one folder
+        run: |
+          if [ -e site/demo ]; then
+            echo "::error::site/demo exists: that path is where the built web app is published"; exit 1
+          fi
+          mkdir _pages
+          cp -R site/. _pages/
+          cp -R demo/web/dist _pages/demo
+          for file in _pages/index.html _pages/demo/index.html _pages/demo/play/index.json; do
+            test -s "$file" || { echo "::error::$file is missing or empty"; exit 1; }
+          done
       - name: Check that no LFS pointer is published
         run: |
-          if grep -rlI --include='*.json' --include='*.geojson' '^version https://git-lfs' site; then
-            echo "::error::LFS pointer files found in site/ (listed above)"; exit 1
+          if grep -rlI --include='*.json' --include='*.geojson' '^version https://git-lfs' _pages; then
+            echo "::error::Git LFS pointer files would be published instead of their content (listed above). Under site/: check that the LFS objects exist on the server. Under demo/: demo/.gitattributes must keep *.json out of LFS."; exit 1
           fi
+
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: _pages
       - id: deployment
         uses: actions/deploy-pages@v4

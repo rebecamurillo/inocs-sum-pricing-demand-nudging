@@ -802,11 +802,16 @@ def test_stops_traveller_pair() -> None:
     # Only H1→H2 has a carried bike + PT trip among the pairs with all three modes.
     assert traveller_pair("0800", days, flat, city) == StopPair("H1", "H2", "Gare", "Plainpalais")
 
-    # H2→H3 carried in one day and more travellers on the flat day: it wins.
+    # H2→H3 carried on as many days of the board (both cells) and more travellers on the flat
+    # day: it wins.
     carried = a_step(
         "0800", (choice("a1b", 1, 1.0), choice("b1b", 2, 1.5)), (offer("a1b", 1), offer("b1b", 1.5))
     )
-    with_b = [replace(days[0], model={**days[0].model, "0800": carried}), *days[1:]]
+    assert [day.day.kind for day in days] == ["cell", "cell", "model_default", "city_card"]
+    with_b = [
+        *(replace(day, model={**day.model, "0800": carried}) for day in days[:2]),
+        *days[2:],
+    ]
     busy_flat = {"0800": a_step("0800", (choice("b2", 9), choice("a3", 1)), FLAT_OFFERS)}
     assert traveller_pair("0800", with_b, busy_flat, city) == StopPair(
         "H2", "H3", "Plainpalais", "Rive"
@@ -824,6 +829,86 @@ def test_stops_traveller_pair() -> None:
         traveller_pair("0800", lone, flat, city)
     assert caught.value.step == "0800"
     assert "0800" in str(caught.value)
+
+
+def test_traveller_pair_prefers_the_pair_carried_on_the_most_board_days() -> None:
+    play_set = a_set()
+    days = all_days(play_set)
+    city = a_city(["0800", "0900", "1000"])
+    both = a_step(
+        "0800", (choice("a1b", 1, 1.0), choice("b1b", 2, 1.5)), (offer("a1b", 1), offer("b1b", 1.5))
+    )
+    only_b = a_step("0800", (choice("b1b", 2, 1.5), choice("a3", 4)), (offer("b1b", 1.5),))
+    busy_flat = {"0800": a_step("0800", (choice("b2", 9), choice("a3", 1)), FLAT_OFFERS)}
+
+    def with_0800(steps: Sequence[StepRead]) -> list[DayRead]:
+        return [
+            replace(day, model={**day.model, "0800": step})
+            for day, step in zip(days, steps, strict=True)
+        ]
+
+    # H1→H2 carries a bike + PT trip at 0800 on both cells, H2→H3 on one: H1→H2 is the pair,
+    # though the flat day has more travellers on H2→H3.
+    default = model_step("0800")
+    one_cell = with_0800([both, default, default, default])
+    assert traveller_pair("0800", one_cell, busy_flat, city) == StopPair(
+        "H1", "H2", "Gare", "Plainpalais"
+    )
+
+    # H2→H3 on both cells, H1→H2 on one: H2→H3, though the flat day has more on H1→H2.
+    flat_on_a = {"0800": flat_step("0800")}
+    most = with_0800([both, only_b, default, default])
+    assert traveller_pair("0800", most, flat_on_a, city) == StopPair(
+        "H2", "H3", "Plainpalais", "Rive"
+    )
+
+    # The extra days are not days of the board: carried on both of them and on one cell is
+    # fewer than carried on both cells.
+    extras = with_0800([both, default, only_b, only_b])
+    assert traveller_pair("0800", extras, busy_flat, city).origin_hub == "H1"
+
+    # A pair carried on an extra day only still qualifies: no refusal while one pair does.
+    nobody = a_step("0800", (choice("a3", 4),), ())
+    extra_only = with_0800([nobody, nobody, only_b, nobody])
+    assert traveller_pair("0800", extra_only, busy_flat, city) == StopPair(
+        "H2", "H3", "Plainpalais", "Rive"
+    )
+    # The same days in another order give the same pair.
+    assert traveller_pair("0800", list(reversed(one_cell)), busy_flat, city).origin_hub == "H1"
+
+
+def test_traveller_pair_ties_end_on_the_hub_ids() -> None:
+    play_set = a_set()
+    days = all_days(play_set)
+    # Two pairs carried on the same days, with as many travellers on the flat day, between
+    # hubs of the same names: the hub ids decide, not the order the city lists the options in.
+    twins = (
+        option("y1b", ("H3", "H1"), "pt_bike", 1),
+        option("y2", ("H3", "H1"), "pt_only"),
+        option("y3", ("H3", "H1"), "car", car_cost_chf=1.4),
+        option("x1b", ("H2", "H1"), "pt_bike", 1),
+        option("x2", ("H2", "H1"), "pt_only"),
+        option("x3", ("H2", "H1"), "car", car_cost_chf=1.4),
+    )
+    same_names = replace(
+        a_city(["0800", "0900", "1000"], twins),
+        hubs=tuple(replace(hub, pt_station_ids=("S1",)) for hub in HUBS),
+    )
+
+    def bike(arc_id: str, origin: str) -> ChoiceRead:
+        return ChoiceRead(arc_id, origin, "H1", "pt_bike", 2, 3.0, 1)
+
+    step = a_step(
+        "0800",
+        (bike("y1b", "H3"), bike("x1b", "H2")),
+        (OfferRead("y1b", "H3", "H1", 1.0), OfferRead("x1b", "H2", "H1", 1.0)),
+    )
+    carried = [replace(day, model={**day.model, "0800": step}) for day in days]
+
+    found = traveller_pair("0800", carried, {"0800": None}, same_names)
+
+    assert (found.origin_name, found.destination_name) == ("Gare", "Gare")
+    assert (found.origin_hub, found.destination_hub) == ("H2", "H1")
 
 
 def test_city_facts() -> None:

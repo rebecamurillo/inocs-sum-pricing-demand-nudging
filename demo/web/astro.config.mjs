@@ -5,7 +5,16 @@ import { fileURLToPath } from 'node:url';
 
 // The site is static and calls the API on its own origin under /api: the dev server
 // proxies it, and in Docker nginx does. Nothing in the build knows the API's address.
+//
+// PUBLIC_BASE_PATH is the path the built site is served under: `/` (the default: the local
+// stack, nginx) or a sub-path such as `/<repository>/demo/` on GitHub Pages. Astro writes its
+// own asset addresses under it, and the app reads it back as `import.meta.env.BASE_URL`
+// (src/composition/site.ts). PUBLIC_STATIC_SITE=1, read there too, builds the site that is
+// served with no API: Home and Play only.
+const basePath = (process.env.PUBLIC_BASE_PATH ?? '').trim();
+
 export default defineConfig({
+  base: basePath === '' ? '/' : basePath,
   integrations: [react()],
   server: { port: 4400 },
   vite: {

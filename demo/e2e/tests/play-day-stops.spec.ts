@@ -47,6 +47,7 @@ interface Manifest {
 interface DayStep {
   readonly time: string;
   readonly demand_level: number;
+  readonly travellers: Readonly<Record<'pt_bike' | 'pt_only' | 'car', Figure>>;
   readonly till_chf: Figure;
   readonly stations_empty_end: Figure;
   readonly stations_full_end: Figure;
@@ -71,6 +72,7 @@ interface Offer {
   readonly best_other: 'pt_only' | 'car' | null;
   readonly bike_price_chf: Figure;
   readonly minutes: Figure;
+  readonly minutes_saved_vs_best_other: Figure;
   readonly tipping_price_chf: Figure;
   readonly legs: readonly { readonly mode: string }[];
 }
@@ -87,7 +89,7 @@ interface Pairs {
             string,
             {
               readonly offers: readonly Offer[];
-              readonly split: readonly { readonly travellers: Figure }[];
+              readonly split: readonly { readonly mode: string; readonly travellers: Figure }[];
             }
           >
         >
@@ -399,15 +401,30 @@ test.describe('S-5 stops and the end of the day', () => {
     const r1 = panel.getByTestId('play-r1');
     if (flatOffer?.status === 'offered_nobody') {
       await expect(r1).toContainText(`At a flat ${chf(flat)} this traveller takes`);
+      // Second pass (play-qa G3): "and won the trip" stood beside travellers who mostly took
+      // another way; the sentence now counts those of the pair who took a bike trip.
+      const bikers = split
+        .filter((item) => item.mode === 'pt_bike')
+        .reduce((total, item) => total + (item.travellers.value ?? 0), 0);
       await expect(r1).toContainText(
-        `The model priced it at ${chf(offer.bike_price_chf.value ?? 0, 2)} and won the trip.`,
+        `The model priced it at ${chf(offer.bike_price_chf.value ?? 0, 2)}: ${count(bikers)} of the ${count(travellers)} simulated travellers of this pair took a bike trip at ${hhmm(data.traveller.time)}.`,
       );
-    } else {
+      await expect(r1).not.toContainText('won the trip');
+    } else if (Math.round(offer.minutes_saved_vs_best_other.value ?? 0) > 0) {
       await expect(r1).toContainText('This trip saves its traveller');
+    } else {
+      // Fix list item 6: a trip that saves no whole minute states its price, not "0 minutes".
+      await expect(r1).toContainText('priced');
     }
+    await expect(panel).not.toContainText(/saves? (its traveller |lui fait gagner )?0 minutes/);
     const inputs = data.traveller.inputs[data.dayId] ?? {};
+    // Second pass: one price is said as one price (it read "run from CHF 0.60 to CHF 0.60").
+    const lowest = chf(inputs.bike_price_min_chf?.value ?? 0, 2);
+    const highest = chf(inputs.bike_price_max_chf?.value ?? 0, 2);
     await expect(r1).toContainText(
-      `At this hour the bike prices offered run from ${chf(inputs.bike_price_min_chf?.value ?? 0, 2)} to ${chf(inputs.bike_price_max_chf?.value ?? 0, 2)}`,
+      lowest === highest
+        ? `At this hour every bike price offered is ${lowest}.`
+        : `At this hour the bike prices offered run from ${lowest} to ${highest}.`,
     );
     // D-2: the same trip at another step where it is offered; departures are not moved.
     const other = data.manifest.steps.find(
@@ -431,6 +448,53 @@ test.describe('S-5 stops and the end of the day', () => {
     await page.getByRole('button', { name: 'Your ticket ▾' }).click();
     await expect(page.getByTestId('ticket')).toContainText(
       `Pick at ${time} ${tripName(offer)} · ${chf(offer.bike_price_chf.value ?? 0, 2)}, in all`,
+    );
+    await expect(panel.getByRole('button', { name: 'Continue the day ▶' })).toBeVisible();
+  });
+
+  // Fix list item 6 (GAME-DESIGN § 2 M-3): the tram and the car can be taken, so the traveller
+  // may decline the bike. Every figure is read from pairs.json and the manifest.
+  test('08:00: the traveller declines the bike for the car', async ({ page, request }) => {
+    const data = await bundle(request);
+    const modes = data.pairs.traveller.steps[data.traveller.time];
+    if (modes === undefined) throw new Error('no other options at the traveller stop');
+    const car = fastest(modes.car);
+    const fee = data.manifest.city.parking_fee_chf[data.dayId]?.value ?? 0;
+    const carCost = Math.round(((car.cost_chf.value ?? 0) + fee) * 100) / 100;
+    await openS5(page);
+    await startDay(page);
+    const panel = await playTo(page, data, data.traveller, 0);
+
+    const others = panel.getByTestId('play-menu-other');
+    await expect(others).toHaveCount(2);
+    expect(await others.evaluateAll((items) => items.map((item) => item.dataset.mode))).toEqual([
+      'pt_only',
+      'car',
+    ]);
+    await expect(others.nth(0)).toBeEnabled();
+    await expect(others.nth(1)).toBeEnabled();
+    await others.nth(1).click();
+    await expect(others.nth(1)).toHaveAttribute('aria-checked', 'true');
+    await panel.getByRole('button', { name: 'Take the car' }).click();
+
+    const stored = await page.evaluate((key) => localStorage.getItem(key), PROGRESS_KEY);
+    expect(JSON.parse(stored ?? 'null')).toMatchObject({ pick0800: 'mode:car' });
+    const consequence = panel.getByTestId('play-consequence');
+    await expect(consequence).toHaveAttribute('data-declined', 'car');
+    await expect(consequence).toContainText(
+      `You take the car: ${chf(carCost, 2)}, ${String(Math.round(car.minutes.value ?? 0))} min.`,
+    );
+    for (const offer of carried(data)) {
+      await expect(consequence).toContainText(`The bike trip you left, ${tripName(offer)}:`);
+    }
+    const split = data.pairs.traveller.days[data.dayId]?.[data.traveller.time]?.split ?? [];
+    const travellers = split.reduce((total, item) => total + (item.travellers.value ?? 0), 0);
+    await expect(panel.getByTestId('play-r1')).toContainText(
+      `Of the ${count(travellers)} simulated travellers of this pair at ${hhmm(data.traveller.time)},`,
+    );
+    await page.getByRole('button', { name: 'Your ticket ▾' }).click();
+    await expect(page.getByTestId('ticket')).toContainText(
+      `Pick at ${hhmm(data.traveller.time)} the car, no bike`,
     );
     await expect(panel.getByRole('button', { name: 'Continue the day ▶' })).toBeVisible();
   });
@@ -523,7 +587,8 @@ test.describe('S-5 stops and the end of the day', () => {
     } else if (ptBike === 0) {
       await expect(end).toContainText(`Your decisions brought as many riders as at ${f} today.`);
     } else {
-      await expect(end).toContainText('Your decisions did not bring more riders today.');
+      // Fix list item 4: fewer riders is said as fewer (it read "did not bring more riders").
+      await expect(end).toContainText(`Your decisions brought fewer riders than at ${f} today.`);
     }
     // The till equals the counters: the steps summed over the visitor's steps_present.
     const present = new Set(data.yours.totals.steps_present);
@@ -553,17 +618,55 @@ test.describe('S-5 stops and the end of the day', () => {
       `Stations empty or full stayed between ${String(yours.lo)} and ${String(yours.hi)} all day (${String(flatRange.lo)} to ${String(flatRange.hi)} at ${f}).`,
     );
     await expect(end).toContainText("Play's own result, not in the report");
+    // Fix list item 3: P-1 is said more, the same or fewer than the day's result, and close only
+    // within 5 of 100 (it was "close" whenever no further from the day than from the flat day).
+    const distance = Math.abs(P1 - Math.round(a));
+    const near = distance <= 5 ? ' That is close: within 5 of 100.' : '';
     const tone =
-      Math.abs(P1 - a) <= Math.abs(P1 - b)
-        ? 'Close to what the simulation gives.'
-        : 'The simulation gives something else.';
-    await expect(end.getByTestId('play-p1-answer')).toContainText(
+      distance === 0
+        ? 'Your answer is the same as the result.'
+        : `Your answer is ${String(distance)} ${P1 > a ? 'more' : 'fewer'} than the result.${near}`;
+    const answer = end.getByTestId('play-p1-answer');
+    await expect(answer).toContainText(
       `You said ${String(P1)}. Over the day the simulation gives ${count(a)} with your decisions and ${count(b)} at the flat price. ${tone}`,
     );
-    await expect(end).toContainText(
-      Math.round(a - b) > 0
-        ? 'Priced trip by trip, more travellers take bike + public transport'
-        : 'On some days a per-trip price changes little.',
+    if (distance > 5) await expect(answer).not.toContainText(/close/i);
+    // Fix list item 4: T-S5 follows the stored result, more, the same or fewer, with the till
+    // (it read "On some days a per-trip price changes little." for the same and for fewer).
+    const take = end.getByTestId('play-take-s5');
+    const sign = Math.sign(Math.round(a - b));
+    await expect(take).toHaveAttribute(
+      'data-riders',
+      sign > 0 ? 'more' : sign < 0 ? 'fewer' : 'same',
+    );
+    await expect(take).toContainText(
+      sign > 0
+        ? `Priced trip by trip, more travellers take bike + public transport than at a flat ${f}.`
+        : sign < 0
+          ? `Priced trip by trip, fewer travellers take bike + public transport than at a flat ${f} today: ${count(a)} of 100 against ${count(b)}.`
+          : // Second pass: an equal count of 100 is said as a count of 100 ("as many travellers"
+            // stood beside counters that differed by a few travellers).
+            `Priced trip by trip, ${count(a)} of 100 travellers take bike + public transport today, the same count of 100 as at a flat ${f}.`,
+    );
+    // The travellers behind the counts of 100 are stated, equal to the counters beside them.
+    const riders = (day: Day) =>
+      day.steps.reduce(
+        (total, step) =>
+          step !== null && present.has(step.time)
+            ? total + (step.travellers.pt_bike.value ?? 0)
+            : total,
+        0,
+      );
+    await expect(end).toContainText(`In travellers: ${count(riders(data.yours))} of `);
+    await expect(end).toContainText(`, against ${count(riders(data.flat))} at ${f}.`);
+    const yoursTill = Math.round(till(data.yours));
+    const flatTill = Math.round(till(data.flat));
+    await expect(take).toContainText(
+      yoursTill > flatTill
+        ? `The operator's till ends higher: ${chf(yoursTill, 0)} against ${chf(flatTill, 0)}.`
+        : yoursTill < flatTill
+          ? `The operator's till ends lower: ${chf(yoursTill, 0)} against ${chf(flatTill, 0)}.`
+          : `The operator's till ends the same: ${chf(yoursTill, 0)}.`,
     );
     await expect(end).toContainText('PhD committee report, August 2025, p. 22-23');
     await expect(end.getByRole('link', { name: 'Compare →' })).toHaveAttribute('href', '#/play/4');
@@ -704,7 +807,8 @@ test.describe('S-5 stops checks', () => {
     await expect(panel.getByTestId('play-consequence')).toContainText('Vous payez');
     await expect(
       panel.getByText(
-        'Le modèle tarife les trajets de chaque étape ; il ne déplace pas les départs.',
+        // Second pass (French pairs): a step of the day is a "pas", not an "étape".
+        'Le modèle tarife les trajets de chaque pas ; il ne déplace pas les départs.',
       ),
     ).toBeVisible();
     await continueDay(page, panel, 'Continuer la journée ▶');

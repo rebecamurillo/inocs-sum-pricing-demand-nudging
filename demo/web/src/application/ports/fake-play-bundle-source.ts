@@ -56,6 +56,7 @@ export const sampleManifest: PlayManifestRecord = {
   cityFigures: {
     rideCost: lab(0.6),
     ptFare: lab(2),
+    ptFareIntermodal: null,
     docks: lab(20),
     bikesAtStart: lab(12),
     hubCount: lab(2),

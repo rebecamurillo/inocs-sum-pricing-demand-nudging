@@ -160,7 +160,15 @@ worker: ## The worker on the host (real adapters unless ADAPTERS says otherwise)
 	uv --directory api run alembic upgrade head; \
 	exec env $(WORKER_ENV) uv --directory api run pricing-demo-worker
 
-play-data: ## Create and run every day of a Play set through the running worker (SET=<set>; make worker beside it); writes play/out/<set>/runs.json and, when every day succeeded, the Play bundle under web/public/play/ (pricing-demo-worker play-export <set> writes it again)
+# Progress goes to stderr, one line per day that ends, with the time since the start. With no
+# worker reporting for NO_WORKER_AFTER seconds (default 60) it says so and waits on;
+# NO_WORKER=stop makes it exit 4 instead. Stopped (that way, or by Ctrl-C) or ended with failed
+# days (exit 3), the same command resumes: the queued runs stay queued, a finished day is not
+# computed again, and only the unpriced slots of a failed day are run again.
+# OUT_DIR and BUNDLE_DIR (paths from demo/) move runs.json and the bundle elsewhere: a probe is
+# exported outside web/public/play/, e.g. BUNDLE_DIR=play/out/probe-bundle. The command reads
+# the database only, so it takes none of the worker's settings (WORKER_ENV).
+play-data: ## Create and run every day of a Play set through the running worker (SET=<set>; make worker beside it; NO_WORKER=stop exits when no worker reports for NO_WORKER_AFTER seconds; run it again to resume or to retry the failed days); writes play/out/<set>/runs.json (OUT_DIR=<folder> for another) and, when every day succeeded, the Play bundle under web/public/play/ (BUNDLE_DIR=<folder> for another; pricing-demo-worker play-export <set> writes it again)
 	@set -e; \
 	if [ -z "$(SET)" ]; then \
 		echo "SET is not given: make play-data SET=<set>, a file name of play/sets/ without .yaml." >&2; exit 1; \
@@ -168,7 +176,11 @@ play-data: ## Create and run every day of a Play set through the running worker 
 	docker compose up --detach --wait db; \
 	export PRICING_DEMO_DATABASE_URL=$(DB_URL) PRICING_DEMO_ADAPTERS=$(ADAPTERS); \
 	uv --directory api run alembic upgrade head; \
-	uv --directory api run pricing-demo-worker play-data $(SET)
+	uv --directory api run pricing-demo-worker play-data $(SET) \
+		$(if $(OUT_DIR),--out-dir "$(abspath $(OUT_DIR))") \
+		$(if $(BUNDLE_DIR),--bundle-dir "$(abspath $(BUNDLE_DIR))") \
+		$(if $(NO_WORKER_AFTER),--no-worker-after $(NO_WORKER_AFTER)) \
+		$(if $(filter stop,$(NO_WORKER)),--stop-without-worker)
 
 city-data: ## Import the Geneva timetable, the bus legs drawn on the streets and the first bike-station snapshot as a city data set (Docker, internet)
 	@set -e; \

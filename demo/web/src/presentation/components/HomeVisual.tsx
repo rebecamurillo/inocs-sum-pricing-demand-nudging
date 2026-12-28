@@ -7,7 +7,6 @@ import {
 } from '../../domain/home-text';
 import type { Showcase } from '../../domain/showcase';
 import { slotLabel } from '../../domain/slot-text';
-import { useShowcase } from '../hooks/useShowcase';
 import styles from './Home.module.css';
 import { HomeMap } from './HomeMap';
 import { SourceTag } from './SourceTag';
@@ -44,47 +43,40 @@ export function ShowcaseTile({ showcase }: { readonly showcase: Showcase }) {
 
 /** The visual's words, in the language of Home. */
 export interface HomeVisualText {
-  readonly noShowcase: string;
   readonly error: string;
   readonly legend: string;
 }
 
 /**
- * Home's visual. With a showcase: the non-interactive map of the priced trips in the 5:4 box and
- * its legend under the box; the stat tile is hidden (D-4). Without one, or while it loads: a tile
- * on the map ground colour that says so.
+ * Home's visual, drawn only when there is something to show. With a showcase: the
+ * non-interactive map of the priced trips in its box and the legend under the box; the stat tile
+ * is hidden (D-4). With `null`, the showcase could not be read: a tile on the map ground colour
+ * says so. While the showcase loads and when none is set, Home draws no visual at all.
  */
-export function HomeVisual({ text }: { readonly text: HomeVisualText }) {
-  const showcase = useShowcase();
-  const data = showcase.data ?? null;
-  if (data !== null) {
+export function HomeVisual({
+  showcase,
+  text,
+}: {
+  readonly showcase: Showcase | null;
+  readonly text: HomeVisualText;
+}) {
+  if (showcase === null) {
     return (
-      <div className={styles.visualColumn}>
-        <div className={styles.visual} data-testid="home-visual">
-          <HomeMap showcase={data} />
+      <div className={styles.visual} data-testid="home-visual">
+        <div className={styles.tile}>
+          <p className={styles.tileText}>{text.error}</p>
         </div>
-        <p className={styles.legend} data-testid="home-legend">
-          {text.legend}
-        </p>
       </div>
     );
-  }
-  let content = null;
-  if (showcase.isPending) {
-    content = (
-      <div className={styles.skeleton} data-testid="home-skeleton" aria-busy="true">
-        <i />
-        <i />
-      </div>
-    );
-  } else if (showcase.isError) {
-    content = <p className={styles.tileText}>{text.error}</p>;
-  } else {
-    content = <p className={styles.tileText}>{text.noShowcase}</p>;
   }
   return (
-    <div className={styles.visual} data-testid="home-visual">
-      <div className={styles.tile}>{content}</div>
+    <div className={styles.visualColumn}>
+      <div className={styles.visual} data-testid="home-visual">
+        <HomeMap showcase={showcase} />
+      </div>
+      <p className={styles.legend} data-testid="home-legend">
+        {text.legend}
+      </p>
     </div>
   );
 }

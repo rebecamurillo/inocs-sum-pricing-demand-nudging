@@ -132,11 +132,21 @@ async function twoTravellerVersions(
   return version;
 }
 
-/** Sets the two points of the traveller view by typing their stop names. */
+/**
+ * Sets the two points of the traveller view by typing their stop names.
+ *
+ * Between the two, it waits until Point A shows the hub of its stop. The field is empty while
+ * the trip's day quote of the new point is read, and that quote redraws both fields when it
+ * arrives. A fill of Point B that starts before it is typed after the label the quote puts
+ * back in Point B (`hub H4 · Fake stop H4-1Fake stop H1-2`), and no name matches that text.
+ * Point A's hub label comes from the same answer: once it shows, Point B has its own.
+ */
 async function chooseTrip(page: Page, from: PlaceLine, to: PlaceLine): Promise<void> {
   const main = page.getByRole('main');
-  await main.getByRole('combobox', { name: 'Point A' }).fill(from.name);
+  const fieldA = main.getByRole('combobox', { name: 'Point A' });
+  await fieldA.fill(from.name);
   await main.getByRole('listbox').getByRole('option').first().click();
+  await expect(fieldA).toHaveValue(new RegExp(`^hub ${from.hub_id} · .+`));
   await main.getByRole('combobox', { name: 'Point B' }).fill(to.name);
   await main.getByRole('listbox').getByRole('option').first().click();
 }

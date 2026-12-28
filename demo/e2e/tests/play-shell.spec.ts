@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 // Play's shell and S-2 (story p3-1) on the committed sample bundle the e2e stack's nginx serves
 // under /play. Play reads no API, so these scenarios need none of the fakes' controls.
 
-const BUNDLE = 'sample-0aa26a806c3f';
+const BUNDLE = 'sample-9266f0eb36a5';
 const PROGRESS_KEY = `play.v1.${BUNDLE}`;
 const PREFS_KEY = 'play.v1.prefs';
 
@@ -11,10 +11,11 @@ const AT_1440 = { width: 1440, height: 900 };
 const AT_1024 = { width: 1024, height: 768 };
 const AT_390 = { width: 390, height: 844 };
 
+// Home's title was reworded as an aim (fix list item 21).
 const HOME_HEADING =
-  'Bike prices per trip, set to bring more travellers to bike and public transport.';
+  'Bike prices per trip: research on bringing more travellers to bike and public transport.';
 const HOME_HEADING_FR =
-  'Des prix de vélo par trajet, fixés pour amener plus de voyageurs au vélo et au transport public.';
+  'Des prix de vélo par trajet : une recherche pour amener plus de voyageurs au vélo et au transport public.';
 const S2_HEADING = 'You run the shared bikes of a city, with its public transport.';
 const S2_HEADING_FR = "Vous gérez les vélos partagés d'une ville, avec ses transports publics.";
 
@@ -57,11 +58,14 @@ const S2_TEXTS_FR = [
   "Voyez d'abord la ville telle qu'elle est aujourd'hui ; puis décidez ; puis regardez la journée.",
   'Cinq étapes, environ 10 minutes :',
   'Chaque heure est tarifée seule ; les stations commencent chaque heure comme la précédente les a laissées (simulation du démonstrateur).',
-  "Chaque nombre de Play dit d'où il vient : le modèle de tarification, une SIMULATION du démonstrateur, une valeur définie dans le Lab, le rapport au comité de thèse (août 2025), une lecture du code du modèle ou une source réelle.",
+  // Second pass (French pairs): the game is "Jouer" in French, as its title bar says.
+  "Chaque nombre de Jouer dit d'où il vient : le modèle de tarification, une SIMULATION du démonstrateur, une valeur définie dans le Lab, le rapport au comité de thèse (août 2025), une lecture du code du modèle ou une source réelle.",
   'Le centre de Geneva, 1 km autour de Fake stop H1-3',
   "Fondé sur le rapport au comité de thèse d'août 2025 ; à revoir avec le dernier article de la recherche.",
 ];
-const STEP_TIMES = ['1:00', '2:00', '1:30', '2:00', '3:00'];
+// Second pass (fix list item 15, durations on S-2): a step's time carries its unit; "1:00"
+// read as an hour.
+const STEP_TIMES = ['1 min', '2 min', '1 min 30 s', '2 min', '3 min'];
 
 function progressAt(furthest: number): string {
   return JSON.stringify({ decisions: {}, predictions: {}, pick0800: null, furthest });
@@ -400,7 +404,10 @@ test.describe('Play shell', () => {
 
     await page.unroute(`**/play/${BUNDLE}/city.json`);
     await page.getByRole('button', { name: 'FR' }).click();
-    await expect(page.getByText("Play n'a pas pu charger ses résultats. Réessayez.")).toBeVisible();
+    // Second pass (French pairs): "Jouer", the game's French name, in place of "Play".
+    await expect(
+      page.getByText("Jouer n'a pas pu charger ses résultats. Réessayez."),
+    ).toBeVisible();
     await page.getByRole('button', { name: 'Réessayer' }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(S2_HEADING_FR);
   });

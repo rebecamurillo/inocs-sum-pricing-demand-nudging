@@ -103,7 +103,7 @@ describe('fixture bundles', () => {
     const sampleDays = parseDocument(
       schema,
       'days.json',
-      files.get('sample-0aa26a806c3f/days.json') ?? '',
+      files.get('sample-9266f0eb36a5/days.json') ?? '',
     );
     const fixtures = Object.entries(fixtureFiles).map(([path, text]) => ({
       path: path.slice(FIXTURE_PREFIX.length),
@@ -145,7 +145,21 @@ describe('fixture bundles', () => {
       fixtureFiles[`${FIXTURE_PREFIX}scenario-2/index.json`] ?? '',
     );
     expect(index.bundles.map((entry) => entry.scenario)).toEqual([1, 2]);
-    expect(index.default).toBe('sample-0aa26a806c3f-scenario-2');
+    expect(index.default).toBe('sample-9266f0eb36a5-scenario-2');
+  });
+
+  // p5 retrospective B3: every Play test of scenario 2 ran with the fare unset.
+  test('the scenario-2 test bundle carries an integrated fare that is not the plain fare', () => {
+    const manifest = parseDocument(
+      schema,
+      'manifest.json',
+      fixtureFiles[`${FIXTURE_PREFIX}scenario-2/manifest.json`] ?? '',
+    );
+    const integrated = manifest.city.pt_fare_intermodal_chf?.value ?? null;
+
+    expect(manifest.scenario).toBe(2);
+    expect(integrated).not.toBeNull();
+    expect(integrated).not.toBe(manifest.city.pt_fare_chf.value);
   });
 });
 

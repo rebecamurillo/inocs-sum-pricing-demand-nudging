@@ -97,6 +97,30 @@ export function reach(progress: PlayProgress, n: number): PlayProgress {
   return furthest === progress.furthest ? progress : { ...progress, furthest };
 }
 
+/** S-5 "The day": a changed decision sends the visitor back there. */
+const DAY_STEP = 3;
+/** P-1 is asked on S-4, before the day: it is the one answer a changed decision keeps. */
+const KEPT_PREDICTION = 'p1';
+
+/**
+ * The progress once a decision of the board is changed. The day that was played, the 08:00 pick
+ * and every answer given after S-4 belong to the old decisions: the pick and those answers go,
+ * P-1 stays, and the furthest step is at most S-5, so that the new day is played before S-6 and
+ * S-7 open again. Choosing the option already chosen changes nothing.
+ */
+export function changeDecision(progress: PlayProgress, id: string, option: string): PlayProgress {
+  if (Object.hasOwn(progress.decisions, id) && progress.decisions[id] === option) return progress;
+  const kept = Object.hasOwn(progress.predictions, KEPT_PREDICTION)
+    ? progress.predictions[KEPT_PREDICTION]
+    : undefined;
+  return {
+    decisions: { ...progress.decisions, [id]: option },
+    predictions: kept === undefined ? {} : { [KEPT_PREDICTION]: kept },
+    pick0800: null,
+    furthest: Math.min(progress.furthest, DAY_STEP),
+  };
+}
+
 /**
  * The progress the scenario switch writes into the other bundle (PA-10): the decisions, the
  * predictions and the 08:00 pick as they are, the furthest step at least the step on screen.

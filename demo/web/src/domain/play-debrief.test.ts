@@ -5,6 +5,7 @@ import {
   POLL_CHF,
   REPORT_C4_FLOOR_CHF,
   TOP_PLACES,
+  c3Seen,
   c4Seen,
   limitB,
   menuSeen,
@@ -273,9 +274,49 @@ describe('menuSeen', () => {
   });
 });
 
+describe('c4Seen on a tie', () => {
+  it("does not hold when another option earns as much as the report's floor", () => {
+    const tied: PlayDays<CompareDay> = {
+      days: { ...days.days, 'd2-1_d4-3': day(22, 2150.4) },
+    };
+
+    expect(c4Seen(board, rowsOf({ d2: '0', d4: '3' }, 'd2', tied))).toBe(false);
+  });
+});
+
+describe('c3Seen', () => {
+  it('holds when the lowest floor has the most riders and the highest floor has fewer', () => {
+    expect(c3Seen(board, rowsOf({ d2: '0', d4: '3' }, 'd2'))).toBe(true);
+  });
+
+  it('does not hold when every floor gives as many riders, or a higher floor gives more', () => {
+    const level: PlayDays<CompareDay> = {
+      days: { ...days.days, 'd2-0p5_d4-3': day(30, 2150), 'd2-1_d4-3': day(30, 2050) },
+    };
+    const reversed: PlayDays<CompareDay> = {
+      days: { ...days.days, 'd2-0p5_d4-3': day(31, 2150) },
+    };
+
+    expect(c3Seen(board, rowsOf({ d2: '0', d4: '3' }, 'd2', level))).toBe(false);
+    expect(c3Seen(board, rowsOf({ d2: '0', d4: '3' }, 'd2', reversed))).toBe(false);
+  });
+
+  it('does not hold without D2 on the board or with fewer than two stored rows', () => {
+    const noD2: Board = { ...board, decisions: board.decisions.filter((item) => item.id !== 'd2') };
+    const one: PlayDays<CompareDay> = { days: { 'd2-0_d4-3': day(30, 1900) } };
+
+    expect(c3Seen(noD2, rowsOf({ d2: '0', d4: '3' }, 'd2'))).toBe(false);
+    expect(c3Seen(board, rowsOf({ d2: '0', d4: '3' }, 'd2', one))).toBe(false);
+  });
+});
+
+// Fix list item 4: C-1, C-6 and C-3 were fixed under "seen"; each now stands there only when the
+// stored days show it, so these cases name them (true keeps the groups these cases asserted).
 describe('researchGroups', () => {
+  const shown = { c1: true, c6: true, c3: true };
+
   it('puts C-4 and the menu line under "seen" when Play saw them', () => {
-    expect(researchGroups({ c4: true, menu: true })).toEqual({
+    expect(researchGroups({ ...shown, c4: true, menu: true })).toEqual({
       seen: ['c1', 'c6', 'c3', 'c4', 'menu'],
       notShown: ['c2', 'c7', 'c5'],
       open: ['c8'],
@@ -283,12 +324,28 @@ describe('researchGroups', () => {
   });
 
   it('moves them under "not shown" when it did not', () => {
-    expect(researchGroups({ c4: false, menu: false })).toEqual({
+    expect(researchGroups({ ...shown, c4: false, menu: false })).toEqual({
       seen: ['c1', 'c6', 'c3'],
       notShown: ['c2', 'c4', 'c7', 'c5', 'menu'],
       open: ['c8'],
     });
-    expect(researchGroups({ c4: true, menu: false }).notShown).toEqual(['c2', 'c7', 'c5', 'menu']);
+    expect(researchGroups({ ...shown, c4: true, menu: false }).notShown).toEqual([
+      'c2',
+      'c7',
+      'c5',
+      'menu',
+    ]);
+  });
+
+  it('keeps C-1, C-6 and C-3 out of "seen" on a play that does not show them', () => {
+    expect(researchGroups({ c1: false, c6: false, c3: false, c4: false, menu: false })).toEqual({
+      seen: [],
+      notShown: ['c1', 'c6', 'c3', 'c2', 'c4', 'c7', 'c5', 'menu'],
+      open: ['c8'],
+    });
+    expect(researchGroups({ c1: false, c6: true, c3: false, c4: false, menu: false }).seen).toEqual(
+      ['c6'],
+    );
   });
 });
 

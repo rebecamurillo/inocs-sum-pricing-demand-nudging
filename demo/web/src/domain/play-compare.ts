@@ -106,16 +106,19 @@ export interface Span {
 /**
  * How far each decision moved the riders of 100, the others held at the visitor's: max − min of
  * `totals.riders_of_100` over its rows but the flat day, gaps left out. A decision with fewer
- * than two stored rows has no span. Sorted by span, ties in board order (AC1, AC8).
+ * than two stored rows has no span. Sorted by span, ties in board order (AC1, AC8). A decision in
+ * `skipped` (a greyed D1, which does not change the visitor's day) is not compared.
  */
 export function spans(
   board: Board,
   options: Options,
   dayId: string,
   days: PlayDays<CompareDay>,
+  skipped: readonly string[] = [],
 ): Span[] {
   const found: Span[] = [];
   for (const decision of board.decisions) {
+    if (skipped.includes(decision.id)) continue;
     const values = leverRows(board, options, dayId, days, null, decision.id)
       .filter((item) => item.kind !== 'flat')
       .map((item) => item.day?.totals.ridersOf100.value ?? null)
@@ -141,6 +144,12 @@ export interface P2Answer {
   readonly x2: number;
   readonly tone: 'close' | 'else';
   readonly spans: readonly Span[];
+  /**
+   * Every decision whose span equals the widest, in board order (`winner` first); empty when the
+   * widest span is 0, that is when no decision moved riders. More than one is a tie: the screen
+   * names them all and crowns none.
+   */
+  readonly tied: readonly string[];
 }
 
 /** P-2's answer line values, or `null` when no decision has a span (no stored result). */
@@ -150,17 +159,21 @@ export function p2Answer(
   dayId: string,
   days: PlayDays<CompareDay>,
   answer: P2Choice,
+  skipped: readonly string[] = [],
 ): P2Answer | null {
-  const found = spans(board, options, dayId, days);
+  const found = spans(board, options, dayId, days, skipped);
   const best = found[0];
   if (best === undefined) return null;
-  const close = answer === best.id || (answer === P2_NONE && best.span === 0);
+  const tied =
+    best.span === 0 ? [] : found.filter((item) => item.span === best.span).map((item) => item.id);
+  const close = best.span === 0 ? answer === P2_NONE : tied.includes(answer);
   return {
     winner: best.id,
     x1: best.min,
     x2: best.max,
     tone: close ? 'close' : 'else',
     spans: found,
+    tied,
   };
 }
 
@@ -223,22 +236,20 @@ export function r2Variant(board: Board, leverId: string, rows: readonly CompareR
   return { kind: 'default' };
 }
 
-/** R-2 D2's Play clause: the option of the D2 row with the highest stored till, first on ties. */
-export function d2Research(
-  board: Board,
-  leverId: string,
-  rows: readonly CompareRow[],
-): string | null {
+/**
+ * R-2 D2's Play clause: the options of the D2 rows with the highest stored till, in board order.
+ * Tills are compared in whole francs, as shown: several options is a tie, none no stored row.
+ */
+export function d2Research(board: Board, leverId: string, rows: readonly CompareRow[]): string[] {
   const lever = board.decisions.find((decision) => decision.id === leverId);
-  if (lever === undefined) return null;
-  let best: { id: string; till: number } | null = null;
-  for (const option of lever.options) {
+  if (lever === undefined) return [];
+  const tills = lever.options.flatMap((option) => {
     const found = rows.find((item) => item.kind !== 'flat' && item.optionId === option.id);
     const till = found?.day?.totals.tillChf.value ?? null;
-    if (till === null) continue;
-    if (best === null || till > best.till) best = { id: option.id, till };
-  }
-  return best?.id ?? null;
+    return till === null ? [] : [{ id: option.id, till: Math.round(till) }];
+  });
+  const most = Math.max(...tills.map((item) => item.till));
+  return tills.filter((item) => item.till === most).map((item) => item.id);
 }
 
 /** The trips of the traveller stop's pair at its time in one day, `null` when not stored. */
@@ -327,7 +338,8 @@ export interface DeeperDay<D extends CompareDay = CompareDay> {
 
 /**
  * The days of the riders-against-profit picture: the flat day, the visitor's day and every
- * stored cell that differs from the visitor's in exactly one decision; one entry per day id.
+ * stored cell that differs from the visitor's in exactly one decision; one entry per day id. A
+ * decision in `skipped` (a greyed D1) gives no day.
  */
 export function deeperDots<D extends CompareDay>(
   board: Board,
@@ -335,6 +347,7 @@ export function deeperDots<D extends CompareDay>(
   dayId: string,
   days: PlayDays<D>,
   flatDayId: string | null,
+  skipped: readonly string[] = [],
 ): DeeperDay<D>[] {
   const found: DeeperDay<D>[] = [];
   const seen = new Set<string>();
@@ -354,6 +367,7 @@ export function deeperDots<D extends CompareDay>(
   }
   add({ kind: 'yours', decisionId: null, optionId: null, dayId, day: stored(days, dayId) });
   for (const decision of board.decisions) {
+    if (skipped.includes(decision.id)) continue;
     for (const item of leverRows(board, options, dayId, days, null, decision.id)) {
       if (item.kind !== 'option' || item.dayId === null) continue;
       add({
@@ -371,6 +385,10 @@ export function deeperDots<D extends CompareDay>(
 export interface Extremes<D extends CompareDay = CompareDay> {
   readonly riders: DeeperDay<D>;
   readonly profit: DeeperDay<D>;
+  /** Every day with as many riders of 100 as `riders`, itself first: more than one is a tie. */
+  readonly ridersTied: readonly DeeperDay<D>[];
+  /** Every day with the same profit as `profit` in whole francs, itself first. */
+  readonly profitTied: readonly DeeperDay<D>[];
 }
 
 /** The day with the most riders of 100 and the day with the most profit, first on ties. */
@@ -387,7 +405,47 @@ export function extremes<D extends CompareDay>(dots: readonly DeeperDay<D>[]): E
       profit = dot;
     }
   }
-  return riders === null || profit === null ? null : { riders, profit };
+  if (riders === null || profit === null) return null;
+  const mostRiders = riders.day.totals.ridersOf100.value;
+  const mostProfit = Math.round(profit.day.totals.tillChf.value ?? 0);
+  return {
+    riders,
+    profit,
+    ridersTied: dots.filter((dot) => dot.day.totals.ridersOf100.value === mostRiders),
+    profitTied: dots.filter((dot) => {
+      const till = dot.day.totals.tillChf.value;
+      return till !== null && Math.round(till) === mostProfit;
+    }),
+  };
+}
+
+/**
+ * Whether the picture shows riders against profit (C-6): no day is both among those with the
+ * most riders and among those with the most profit.
+ */
+export function ridersAgainstProfit(ends: Extremes | null): boolean {
+  if (ends === null) return false;
+  return !ends.ridersTied.some((day) => ends.profitTied.some((other) => other.dayId === day.dayId));
+}
+
+/**
+ * The days that have both the most riders of 100 and the most profit, ties included, in the
+ * picture's order; none when riders and profit are on different days (T-S6 is chosen from it).
+ */
+export function daysWithBoth<D extends CompareDay>(ends: Extremes<D> | null): DeeperDay<D>[] {
+  if (ends === null) return [];
+  return ends.ridersTied.filter((day) =>
+    ends.profitTied.some((other) => other.dayId === day.dayId),
+  );
+}
+
+/**
+ * Both days are stored and neither has a traveller of 100 in a car: a difference between them
+ * cannot be travellers leaving the car (the parking card, fix list item 16).
+ */
+export function nobodyDrives(a: CompareDay | null, b: CompareDay | null): boolean {
+  if (a === null || b === null) return false;
+  return a.totals.shareOf100.car.value === 0 && b.totals.shareOf100.car.value === 0;
 }
 
 /** A row of the Advanced view: a day of Go deeper, the reference day or a city card's day. */

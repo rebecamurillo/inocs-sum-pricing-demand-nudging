@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import cast
 
 from pricing_demo.domain.play_bundle import BundleIndex, PlayBundle, PlayBundleRefused
+from pricing_demo.domain.play_bundle_size import FileSize, file_size
 from pricing_demo.infrastructure.play_bundle.schema import dump_document, parse_document
 from pricing_demo.infrastructure.play_sets.runs_report import RUNS_REPORT
 
@@ -67,6 +68,17 @@ class FilePlayBundles:
             shutil.rmtree(staging, ignore_errors=True)
             raise
         return str(target)
+
+    def file_sizes(self, bundle_id: str) -> Mapping[str, FileSize]:
+        if not _BUNDLE_ID.fullmatch(bundle_id):
+            raise PlayBundleRefused("manifest.json", "bundle_id", bundle_id, "not a folder name")
+        folder = self._bundle_root / bundle_id
+        # One file in memory at a time: a real bundle may weigh hundreds of megabytes.
+        return {
+            path.name: file_size(path.read_bytes())
+            for path in sorted(folder.iterdir())
+            if path.is_file()
+        }
 
     def read_index(self) -> BundleIndex | None:
         path = self._bundle_root / INDEX

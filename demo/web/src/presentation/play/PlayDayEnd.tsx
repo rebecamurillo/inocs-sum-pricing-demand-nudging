@@ -1,7 +1,13 @@
 import type { Figure, PlayCore, PlayDayRecord } from '../../domain/play-bundle';
 import { clockLabel } from '../../domain/play-clock';
 import type { DayCounters } from '../../domain/play-counters';
-import { endOfDay, p1AnswerTone, takeAway } from '../../domain/play-end-of-day';
+import {
+  P1_CLOSE_POINTS,
+  endOfDay,
+  p1Feedback,
+  takeAway,
+  tillAgainstFlat,
+} from '../../domain/play-end-of-day';
 import { chfOrGap, countOrGap, fill, formatChf } from '../../domain/play-text';
 import { PlayPill } from './PlayPill';
 import styles from './PlayShell.module.css';
@@ -26,7 +32,7 @@ export function PlayDayEnd({
   flat: PlayDayRecord;
   counters: DayCounters;
 }) {
-  const { t, money, progress } = usePlay();
+  const { t, money, byCount, progress } = usePlay();
   const { manifest } = core;
   const data = manifest.data;
   const f = chfOrGap(manifest.flatPrice.value, money);
@@ -35,8 +41,15 @@ export function PlayDayEnd({
   const count = (value: number | null) => countOrGap(value, money);
   const pill: Figure = yours.totals.ridersOf100;
 
+  // The count of 100 first, then the travellers behind it: the two never read as one figure.
   const sentences: string[] = [
     fill(text.riders, { a: count(end.riders.yours), b: count(end.riders.flat), f }),
+    fill(text.headcount, {
+      y: count(end.headcount.yours),
+      total: count(end.headcount.total),
+      y0: count(end.headcount.flat),
+      f,
+    }),
   ];
   const riders = end.newRiders;
   if (riders?.kind === 'more') {
@@ -47,23 +60,27 @@ export function PlayDayEnd({
         car !== null && ptOnly !== null
           ? text.ridersBoth
           : car !== null
-            ? text.ridersCar
+            ? byCount(riders.n, text.ridersCar)
             : ptOnly !== null
-              ? text.ridersPt
-              : text.ridersNew,
+              ? byCount(riders.n, text.ridersPt)
+              : byCount(riders.n, text.ridersNew),
         values,
       ),
     );
     if (riders.more.car !== null) {
-      sentences.push(fill(text.moreCar, { k: count(riders.more.car), f }));
+      sentences.push(
+        fill(byCount(riders.more.car, text.moreCar), { k: count(riders.more.car), f }),
+      );
     }
     if (riders.more.ptOnly !== null) {
-      sentences.push(fill(text.morePt, { k: count(riders.more.ptOnly), f }));
+      sentences.push(
+        fill(byCount(riders.more.ptOnly, text.morePt), { k: count(riders.more.ptOnly), f }),
+      );
     }
   } else if (riders?.kind === 'same') {
     sentences.push(fill(text.same, { f }));
   } else if (riders?.kind === 'fewer') {
-    sentences.push(text.fewer);
+    sentences.push(fill(text.fewer, { f }));
   }
   sentences.push(
     fill(text.till, {
@@ -88,8 +105,36 @@ export function PlayDayEnd({
   }
 
   const answer = progress.predictions.p1;
-  const tone = p1AnswerTone(answer, end.riders.yours, end.riders.flat);
+  // P-1 against the day's result: more, the same or fewer, and close only within a fixed distance.
+  const feedback = p1Feedback(answer, end.riders.yours);
+  const feedbackText =
+    feedback === null
+      ? null
+      : feedback.direction === 'same'
+        ? text.answerSame
+        : `${fill(feedback.direction === 'more' ? text.answerMore : text.answerFewer, {
+            d: count(feedback.distance),
+          })}${feedback.close ? ` ${fill(text.answerClose, { k: P1_CLOSE_POINTS })}` : ''}`;
+  // T-S5 follows the stored result: more, the same or fewer riders, and the till beside it.
   const take = takeAway(end.riders.yours, end.riders.flat);
+  const takeText =
+    take === null
+      ? null
+      : fill(take === 'more' ? text.takeMore : take === 'same' ? text.takeSame : text.takeFewer, {
+          f,
+          m: count(end.riders.yours),
+          f1: count(end.riders.flat),
+        });
+  // An equal count of 100 can hide a few travellers: the take-away says how many.
+  const apart = Math.abs(end.headcount.yours - end.headcount.flat);
+  const sameCount =
+    take === 'same' && apart > 0
+      ? ` ${fill(text.takeSameCount, { n: count(apart), total: count(end.headcount.total) })}`
+      : '';
+  const tillText = fill(text.takeTill[tillAgainstFlat(end.till.yours, end.till.flat)], {
+    r: formatChf(Math.round(end.till.yours), money, 0),
+    r0: formatChf(Math.round(end.till.flat), money, 0),
+  });
 
   return (
     <section
@@ -106,7 +151,9 @@ export function PlayDayEnd({
           what: text.head,
         })}
       </h2>
-      <p className={styles.endSentences}>{sentences.join(' ')}</p>
+      <p className={styles.endSentences} data-testid="play-end-sentences">
+        {sentences.join(' ')}
+      </p>
       <PlayPill figure={pill} data={data} />
       <p className={styles.footnote}>
         {fill(text.footnote, { f })} <SourceTag kind="calc" text={text.ownResult} />
@@ -118,16 +165,34 @@ export function PlayDayEnd({
                 answer: count(answer),
                 m: count(end.riders.yours),
                 f1: count(end.riders.flat),
-              })}${tone === null ? '' : ` ${tone === 'close' ? text.close : text.other}`}`
+              })}${feedbackText === null ? '' : ` ${feedbackText}`}`
             : text.noAnswer}
         </p>
         <PlayPill figure={pill} data={data} />
       </div>
-      {take === null ? null : (
-        <section className={styles.take} aria-label={t.take.title}>
+      {take === null || takeText === null ? null : (
+        <section
+          className={styles.take}
+          aria-label={t.take.title}
+          data-testid="play-take-s5"
+          data-riders={take}
+        >
           <b>{t.take.title}</b>
-          <p>{take === 'more' ? fill(text.takeMore, { f }) : text.takeNotMore}</p>
-          <SourceTag kind="report" text={fill(t.source.report, { n: text.reportPages })} />
+          <p>
+            {takeText}
+            {sameCount} {tillText}
+          </p>
+          {take === 'more' ? (
+            <SourceTag kind="report" text={fill(t.source.report, { n: text.reportPages })} />
+          ) : (
+            <>
+              <SourceTag kind="calc" text={text.ownResult} />
+              <p>
+                {text.takeResearch}{' '}
+                <SourceTag kind="report" text={fill(t.source.report, { n: text.reportPages })} />
+              </p>
+            </>
+          )}
           <p className={styles.footnote}>{fill(text.takeNote, { f })}</p>
         </section>
       )}

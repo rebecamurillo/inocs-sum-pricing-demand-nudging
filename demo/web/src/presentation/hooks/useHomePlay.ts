@@ -15,6 +15,8 @@ export interface HomePlay {
   readonly setLang: (lang: PlayLang) => void;
   /** The default bundle holds sample data; `false` while the index loads and when it fails. */
   readonly sample: boolean;
+  /** How the read of the index stands, so that "no chip" can be told from "not read yet". */
+  readonly index: 'loading' | 'loaded' | 'failed';
 }
 
 /** Home's view of Play: the shared language preference and the default bundle's data kind. */
@@ -50,5 +52,6 @@ export function useHomePlay(): HomePlay {
       progress.savePrefs(next);
     },
     sample: data.data === 'sample',
+    index: data.isPending ? 'loading' : data.isError ? 'failed' : 'loaded',
   };
 }

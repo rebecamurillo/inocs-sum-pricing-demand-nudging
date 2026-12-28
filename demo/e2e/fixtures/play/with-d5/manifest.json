@@ -1180,7 +1180,7 @@
       }
     ]
   },
-  "bundle_id": "sample-0aa26a806c3f",
+  "bundle_id": "sample-9266f0eb36a5",
   "city": {
     "bikes_at_start": {
       "producer": "lab_input",
@@ -2283,10 +2283,10 @@
       },
       "kind": "traveller",
       "pair": {
-        "destination_hub": "H2",
-        "destination_name": "Fake stop H2-3",
-        "origin_hub": "H1",
-        "origin_name": "Fake stop H1-3"
+        "destination_hub": "H1",
+        "destination_name": "Fake stop H1-3",
+        "origin_hub": "H4",
+        "origin_name": "Fake stop H4-3"
       },
       "time": "0800"
     },
@@ -2701,10 +2701,10 @@
       },
       "kind": "quiet",
       "pair": {
-        "destination_hub": "H2",
-        "destination_name": "Fake stop H2-3",
-        "origin_hub": "H1",
-        "origin_name": "Fake stop H1-3"
+        "destination_hub": "H1",
+        "destination_name": "Fake stop H1-3",
+        "origin_hub": "H4",
+        "origin_name": "Fake stop H4-3"
       },
       "time": "1100"
     },

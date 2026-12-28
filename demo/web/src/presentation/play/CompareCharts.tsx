@@ -13,6 +13,7 @@ import {
   stackedSegments,
   stationSeries,
 } from '../../domain/play-charts';
+import { dayPeriod } from '../../domain/play-clock';
 import { clockTime } from '../../domain/play-states';
 import {
   chfOrGap,
@@ -46,9 +47,14 @@ export interface ChartCauses {
   readonly price: string;
   readonly earn: string;
   readonly stations: string;
+  /**
+   * The "who" cause is Play's own reading of the stored days, not a why read in the model's
+   * code (the parking card when nobody drives): it carries Play's own tag.
+   */
+  readonly whoIsOwn?: boolean;
 }
 
-type Chart = keyof ChartCauses;
+type Chart = 'who' | 'price' | 'earn' | 'stations';
 
 const W = 200;
 const H = 26;
@@ -96,6 +102,7 @@ function ChartFigure({
   caption,
   answer,
   cause,
+  causeIsOwn = false,
   pill,
   data,
   foot,
@@ -106,6 +113,7 @@ function ChartFigure({
   caption: string;
   answer: string;
   cause: string;
+  causeIsOwn?: boolean;
   pill: Figure | null;
   data: BundleData;
   foot?: ReactNode;
@@ -129,8 +137,13 @@ function ChartFigure({
       </p>
       <p className={styles.chartCaption}>{caption}</p>
       <ul className={styles.compareRows}>{children}</ul>
-      <p className={styles.cause}>
-        {cause} <SourceTag kind="code" text={t.source.code} />
+      <p className={styles.cause} data-testid="play-chart-cause">
+        {cause}{' '}
+        {causeIsOwn ? (
+          <SourceTag kind="calc" text={t.day.end.ownResult} />
+        ) : (
+          <SourceTag kind="code" text={t.source.code} />
+        )}
       </p>
       {foot === undefined ? null : <p className={styles.footnote}>{foot}</p>}
     </section>
@@ -176,12 +189,8 @@ export function CompareCharts({
   const f = chfOrGap(manifest.flatPrice.value, money);
   const flatPrice = manifest.flatPrice.value;
   const cost = chfOrGap(manifest.cityFigures.rideCost.value, money);
-  const first = manifest.steps[0];
-  const last = manifest.steps[manifest.steps.length - 1];
-  const span = {
-    first: first === undefined ? '—' : clockTime(first),
-    last: last === undefined ? '—' : clockTime(last),
-  };
+  // The day as S-5's clock runs it: to the end of its last step.
+  const span = dayPeriod(manifest);
   const flat = rows.find((row) => row.kind === 'flat') ?? null;
   const shown = rows.filter((row) => row.kind !== 'flat' && row.day !== null);
   const join = (items: readonly string[]) => items.join(text.answerSeparator);
@@ -282,6 +291,7 @@ export function CompareCharts({
         caption={text.who.caption}
         answer={endWith(whoAnswer)}
         cause={causes.who}
+        causeIsOwn={causes.whoIsOwn === true}
         pill={firstFigure(rows, (day) => day.totals.shareOf100.ptBike)}
         data={data}
       >

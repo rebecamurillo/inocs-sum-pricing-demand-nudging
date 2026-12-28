@@ -518,9 +518,14 @@ test.describe('S-5 The day', () => {
     await gauge.focus();
     await page.keyboard.press('Enter');
     const popover = page.getByTestId('play-popover');
+    // Second pass (fix list item 15): the heading named the station by its bundle id
+    // ("bss_fake_H1_0: …"); it now names it by the hub nearest to it, and never shows the id.
     await expect(popover.getByRole('heading')).toContainText(
-      `${station?.id ?? ''}: ${String(bikes?.bikes.value)} bikes, ${String(station?.capacity.value)} docks`,
+      new RegExp(
+        `^Station( \\d+)? near .+: ${String(bikes?.bikes.value)} bikes, ${String(station?.capacity.value)} docks`,
+      ),
     );
+    await expect(popover).not.toContainText(station?.id ?? 'no station');
     await expect(
       popover.getByText('Stock at the end of each step so far', { exact: false }),
     ).toBeVisible();
@@ -711,10 +716,13 @@ test.describe('S-5 checks', () => {
       ),
     ).toBeVisible();
     await expect(page.getByText('Depuis le début de la journée')).toBeVisible();
-    await expect(page.getByText('voyageurs à vélo + transport public')).toBeVisible();
+    // Second pass (fix list item 15, French pairs): "transports publics" as on S-3, S-4 and
+    // S-7, and a step of the day is a "pas", as the hour sentence says ("étape" is one of the
+    // five steps of Play).
+    await expect(page.getByText('voyageurs à vélo + transports publics')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Graphiques de la journée' })).toBeVisible();
     await expect(page.getByTestId('play-now')).toContainText(
-      `Cette étape · ${clock(manifest, 0)}–${clock(manifest, manifest.step_minutes)}`,
+      `Ce pas · ${clock(manifest, 0)}–${clock(manifest, manifest.step_minutes)}`,
     );
   });
 });

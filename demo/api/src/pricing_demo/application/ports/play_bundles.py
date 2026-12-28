@@ -2,6 +2,7 @@ from collections.abc import Mapping
 from typing import Protocol
 
 from pricing_demo.domain.play_bundle import BundleIndex, PlayBundle
+from pricing_demo.domain.play_bundle_size import FileSize
 
 
 class PlayBundles(Protocol):
@@ -16,6 +17,11 @@ class PlayBundles(Protocol):
         """Write the bundle's `manifest.json`, `city.json`, `days.json` and one
         `day-{id}.json` per day into its folder `{bundle_id}/`, all at once (a folder of the
         same id is replaced: same content by construction); returns the folder's path."""
+        ...
+
+    def file_sizes(self, bundle_id: str) -> Mapping[str, FileSize]:
+        """Each file of the written bundle's folder by name, with its size as written and at
+        gzip level 6."""
         ...
 
     def read_index(self) -> BundleIndex | None:

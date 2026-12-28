@@ -25,6 +25,7 @@ import type {
   StopInputs,
   WhoPaysDay,
 } from '../../domain/play-bundle';
+import { sitePath } from '../../domain/site';
 import { DocumentRefused, parseDocument, type Roots } from './bundle-schema';
 import type { components } from './generated/play-bundle';
 
@@ -136,6 +137,8 @@ function manifest(wire: Wire['Manifest']): PlayManifestRecord {
     cityFigures: {
       rideCost: figure(wire.city.ride_cost_chf),
       ptFare: figure(wire.city.pt_fare_chf),
+      ptFareIntermodal:
+        wire.city.pt_fare_intermodal_chf == null ? null : figure(wire.city.pt_fare_intermodal_chf),
       docks: figure(wire.city.docks),
       bikesAtStart: figure(wire.city.bikes_at_start),
       hubCount: figure(wire.city.hubs),
@@ -373,8 +376,12 @@ function whoPays(wire: Wire['WhoPays']): PlayWhoPays {
 export class HttpPlayBundleSource implements PlayBundleSource {
   private readonly fetch: typeof fetch;
 
-  constructor(fetchImpl: typeof fetch) {
+  private readonly root: string;
+
+  /** `base` is the path the site is served under (`/` at a domain root); the bundles sit below it. */
+  constructor(fetchImpl: typeof fetch, base = '/') {
     this.fetch = fetchImpl;
+    this.root = sitePath(base, PLAY_ROOT);
   }
 
   private async read<K extends keyof Roots>(
@@ -405,11 +412,11 @@ export class HttpPlayBundleSource implements PlayBundleSource {
   }
 
   private file<K extends keyof Roots>(bundleId: string, file: string, kind: K): Promise<Roots[K]> {
-    return this.read(`${PLAY_ROOT}/${encodeURIComponent(bundleId)}/${file}`, file, kind);
+    return this.read(`${this.root}/${encodeURIComponent(bundleId)}/${file}`, file, kind);
   }
 
   async loadIndex(): Promise<PlayIndex> {
-    const wire = await this.read(`${PLAY_ROOT}/index.json`, 'index.json', 'index.json');
+    const wire = await this.read(`${this.root}/index.json`, 'index.json', 'index.json');
     return {
       bundles: wire.bundles.map((entry) => ({
         id: entry.id,

@@ -4,6 +4,7 @@ import { leverRows, p2Answer, P2_NONE, storedDay, travellerTrips } from '../../d
 import { isP3Answer, p3DayResult, p3Tone, places, ticketDayCells } from '../../domain/play-debrief';
 import {
   consequence,
+  integratedFare,
   modesAt,
   pickLabel,
   simulatedTravellers,
@@ -13,7 +14,7 @@ import {
 import { clockTime } from '../../domain/play-states';
 import { chfOrGap, countOrGap, fill } from '../../domain/play-text';
 import { optionWords, shortLabel } from './board-words';
-import { decisionName, type CompareSetup } from './PlayCompare';
+import { decisionName, nameList, type CompareSetup } from './PlayCompare';
 import { travellerMenu } from './PlayDayStop';
 import { PlayPill } from './PlayPill';
 import styles from './PlayShell.module.css';
@@ -65,8 +66,11 @@ export function DebriefTicket({
       : entry.option === null
         ? none
         : shortLabel(t, decision, entry.option);
+    // A greyed decision does not change the visitor's day: its other options are not compared.
     const cells = ticketDayCells(
-      leverRows(board, setup.options, setup.dayId, core.days, setup.flatDayId, entry.id),
+      entry.greyed
+        ? []
+        : leverRows(board, setup.options, setup.dayId, core.days, setup.flatDayId, entry.id),
     );
     const parts = cells.options.map((cell) => {
       const option = optionWords(t, decision, cell.optionId)?.short ?? cell.optionId;
@@ -99,8 +103,16 @@ export function DebriefTicket({
       ? manifest.cityFigures.parkingFee[setup.dayId]
       : manifest.cityFigures.parkingFee.flat;
     const modes = modesAt(pairs, stop.time);
-    if (label?.kind === 'picked') {
-      const result = consequence(label.offer, modes, parkingFee, manifest.flatPrice.value);
+    if (label?.kind === 'declined') {
+      pickYou = t.ticket.pickOther[label.mode];
+    } else if (label?.kind === 'picked') {
+      const result = consequence(
+        label.offer,
+        modes,
+        parkingFee,
+        manifest.flatPrice.value,
+        integratedFare(manifest.cityFigures),
+      );
       pickYou = fill(text.pickYou, {
         trip: tripName(label.offer.legs, t.day.stop.legs),
         q: chfOrGap(label.offer.bikePrice.value, money, PRICE_DIGITS),
@@ -147,7 +159,14 @@ export function DebriefTicket({
   });
 
   const p2 = progress.predictions.p2;
-  const played = p2Answer(board, setup.options, setup.dayId, core.days, String(p2 ?? P2_NONE));
+  const played = p2Answer(
+    board,
+    setup.options,
+    setup.dayId,
+    core.days,
+    String(p2 ?? P2_NONE),
+    setup.skipped,
+  );
   rows.push({
     id: 'p2',
     label: text.p2,
@@ -160,11 +179,20 @@ export function DebriefTicket({
     day:
       played === null
         ? text.noResult
-        : fill(text.p2Day, {
-            dStar: decisionName(t, board, played.winner).name,
-            x1: count(played.x1),
-            x2: count(played.x2),
-          }),
+        : played.tied.length === 0
+          ? text.p2DayNone
+          : played.tied.length > 1
+            ? fill(text.p2DayTie, {
+                dStar: nameList(
+                  played.tied.map((id) => decisionName(t, board, id).name),
+                  t,
+                ),
+              })
+            : fill(text.p2Day, {
+                dStar: decisionName(t, board, played.winner).name,
+                x1: count(played.x1),
+                x2: count(played.x2),
+              }),
   });
 
   const stored = progress.predictions.p3;

@@ -6,11 +6,51 @@ import type {
   ByMode,
   DayOffer,
   DayPair,
+  PlayCity,
   PlayCityRecord,
   PlayDayFileRecord,
   PlayDayFileStepRecord,
   PlayHub,
 } from './play-bundle';
+
+export interface StationPlace {
+  /** The name of the hub nearest to the station. */
+  readonly hub: string;
+  /** The station's rank among the stations nearest to that hub, in the city's order, from 1. */
+  readonly n: number;
+  /** How many stations are nearest to that hub. */
+  readonly of: number;
+}
+
+const RADIANS = Math.PI / 180;
+
+function nearestHub(city: PlayCity, point: { lat: number; lon: number }): PlayHub | null {
+  let best: PlayHub | null = null;
+  let least = Infinity;
+  for (const hub of city.hubs) {
+    const dx = (hub.lon - point.lon) * Math.cos(point.lat * RADIANS);
+    const dy = hub.lat - point.lat;
+    const distance = dx * dx + dy * dy;
+    if (distance < least) {
+      least = distance;
+      best = hub;
+    }
+  }
+  return best;
+}
+
+/**
+ * Where a station is, in words a visitor can read: the bundle gives a station an id and a
+ * position, no name, so the demonstrator names it by the hub nearest to it. `null` for an
+ * unknown station or a city without hubs.
+ */
+export function stationPlace(city: PlayCity, stationId: string): StationPlace | null {
+  const station = city.stations.find((item) => item.id === stationId);
+  const hub = station === undefined ? null : nearestHub(city, station);
+  if (station === undefined || hub === null) return null;
+  const sameHub = city.stations.filter((item) => nearestHub(city, item)?.id === hub.id);
+  return { hub: hub.name, n: sameHub.indexOf(station) + 1, of: sameHub.length };
+}
 
 export type Mode = keyof ByMode;
 

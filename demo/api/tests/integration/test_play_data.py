@@ -33,7 +33,7 @@ from pricing_demo.application.use_cases.list_service_dates import ListServiceDat
 from pricing_demo.application.use_cases.process_next_run import ProcessNextRun
 from pricing_demo.application.use_cases.record_pair_constants import RecordPairConstants
 from pricing_demo.application.use_cases.run_build_step import BuildStepExecutor
-from pricing_demo.application.use_cases.run_play_set import RunPlaySet
+from pricing_demo.application.use_cases.run_play_set import PlayDataWatch, RunPlaySet
 from pricing_demo.application.use_cases.run_pricing_slot import RunPricingSlot
 from pricing_demo.application.use_cases.run_pricing_step import PricingModelStepExecutor
 from pricing_demo.application.use_cases.run_pricing_version import RunPricingVersion
@@ -47,7 +47,15 @@ from pricing_demo.domain.failure_codes import (
     SOLVER_NO_SOLUTION,
     failure_reason,
 )
-from pricing_demo.domain.play_data import PlayDataReport, play_data_exit_code
+from pricing_demo.domain.play_data import (
+    BuildAwaited,
+    DayEnded,
+    DaysStored,
+    NoWorkerRunning,
+    PlayDataEvent,
+    PlayDataReport,
+    play_data_exit_code,
+)
 from pricing_demo.domain.runs import Run, RunScope, RunState, StepName
 from pricing_demo.domain.system_status import ComponentName, ComponentStatus
 from pricing_demo.infrastructure.artifact_store.local import LocalArtifactStore
@@ -350,7 +358,12 @@ def test_fixture_end_to_end(
     carry_bikes(rig)
     bundle_dir = rig.sets_dir.parent / "play"
     args = argparse.Namespace(
-        set="fixture", sets_dir=rig.sets_dir, out_dir=rig.out_dir, bundle_dir=bundle_dir
+        set="fixture",
+        sets_dir=rig.sets_dir,
+        out_dir=rig.out_dir,
+        bundle_dir=bundle_dir,
+        no_worker_after=60.0,
+        stop_without_worker=False,
     )
 
     code = worker_main.run_play_data(args, Settings(), rig.engine)
@@ -384,6 +397,62 @@ def test_fixture_end_to_end(
     assert Path(out[-1]).parent == bundle_dir
     assert (Path(out[-1]) / "manifest.json").is_file()
     assert len(out) == 5
+
+
+@dataclass
+class IdleWaiter:
+    """No worker: time passes and nothing is processed."""
+
+    clock: FixedClock
+    calls: int = 0
+
+    def wait(self, seconds: float, wake: threading.Event) -> bool:
+        self.calls += 1
+        self.clock.advance(timedelta(seconds=seconds))
+        return False
+
+
+def test_stop_without_worker_then_resume(rig: Rig) -> None:
+    told: list[PlayDataEvent] = []
+    idle = IdleWaiter(rig.clock)
+    # The worker registered at the rig's start reports nothing more: the command sees no report.
+    rig.use_case._waiter = idle
+
+    with pytest.raises(NoWorkerRunning) as caught:
+        rig.use_case.execute("fixture", PlayDataWatch(stop_without_worker=True, notify=told.append))
+
+    assert (caught.value.silent_s, caught.value.pending_runs, idle.calls) == (60.0, 1, 12)
+    (build,) = rig.rows("SELECT id, kind, state FROM runs")
+    assert build[1:] == ("build", "queued")
+    assert [type(event) for event in told] == [BuildAwaited]
+    assert rig.rows("SELECT id FROM pricing_versions") == []
+
+    # The worker is started and the same command is run again: the queued build is waited
+    # for, no second one is queued, and the days follow.
+    rig.use_case._waiter = rig.waiter
+    resumed: list[PlayDataEvent] = []
+    report = rig.use_case.execute("fixture", PlayDataWatch(notify=resumed.append))
+
+    assert play_data_exit_code(report) == 0
+    assert rig.rows("SELECT id, state FROM runs WHERE kind = 'build'") == [(build[0], "succeeded")]
+    assert resumed[:2] == [
+        BuildAwaited(report.instance_version_id, build[0]),
+        DaysStored(total=3, finished=0, to_rerun=0, awaited=3),
+    ]
+    ended = [event for event in resumed[2:] if isinstance(event, DayEnded)]
+    assert [(event.done, event.day_id, event.failed_days) for event in ended] == [
+        (1, CELL_0, ()),
+        (2, "d1-8_d2-0p5_d3-yes_d4-3", ()),
+        (3, "model-default", ()),
+    ]
+    assert len(resumed) == 5
+
+    # A third call computes nothing: every day is found finished.
+    runs = rig.rows("SELECT id, state FROM runs ORDER BY id")
+    again: list[PlayDataEvent] = []
+    rig.use_case.execute("fixture", PlayDataWatch(notify=again.append))
+    assert again == [DaysStored(total=3, finished=3, to_rerun=0, awaited=0)]
+    assert rig.rows("SELECT id, state FROM runs ORDER BY id") == runs
 
 
 def test_failed_slot_reported(rig: Rig) -> None:

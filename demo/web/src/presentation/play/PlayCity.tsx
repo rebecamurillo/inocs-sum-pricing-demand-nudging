@@ -7,6 +7,7 @@ import {
   type FlatDayFacts,
   type WorkedExample,
 } from '../../domain/play-city';
+import { integratedFare } from '../../domain/play-menu';
 import { serialisePlayRoute } from '../../domain/play-route';
 import { clockTime } from '../../domain/play-states';
 import {
@@ -458,6 +459,8 @@ function Worked({ core, example }: { core: PlayCore; example: WorkedExample | nu
     );
   }
   const fare = value(example.ptOnly?.costChf) ?? value(manifest.cityFigures.ptFare);
+  // A tram + bike trip pays the integrated fare when the bundle has one (scenario 2).
+  const bikeFare = integratedFare(manifest.cityFigures) ?? fare;
   const bike = example.bike;
   const tipping = reckoningPrice(bike);
   const max = flat * 2;
@@ -495,19 +498,19 @@ function Worked({ core, example }: { core: PlayCore; example: WorkedExample | nu
         <span>{minutes(example.ptOnly?.minutes)}</span>
         <span>{chfOrGap(fare, money, 2)}</span>
       </div>
-      <div className={styles.optionRow} data-mode="ptBike">
+      <div className={styles.optionRow} data-mode="ptBike" data-testid="play-worked-bike">
         <span>{t.city.tramBike}</span>
         <span>{minutes(bike?.minutes)}</span>
         <span>
-          {price === null || fare === null ? (
-            fill(t.city.plusBike, { fare: chfOrGap(fare, money, 2) })
+          {price === null || bikeFare === null ? (
+            fill(t.city.plusBike, { fare: chfOrGap(bikeFare, money, 2) })
           ) : (
             <>
-              <b>{formatChf(fare + price, money, 2)}</b>
+              <b>{formatChf(bikeFare + price, money, 2)}</b>
               <br />
               <small>
                 {fill(t.city.withBike, {
-                  fare: formatChf(fare, money, 2),
+                  fare: formatChf(bikeFare, money, 2),
                   bike: formatChf(price, money, 2),
                 })}
               </small>

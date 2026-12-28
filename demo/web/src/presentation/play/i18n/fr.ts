@@ -16,26 +16,26 @@ export const fr: PlayText = {
   step: {
     '1': {
       name: "La ville aujourd'hui",
-      time: '1:00',
+      time: '1 min',
       rhythm: 'Lire → Essayer',
       heading: "Étape 1 · La ville aujourd'hui",
     },
     '2': {
       name: 'Vos décisions',
-      time: '2:00',
+      time: '2 min',
       rhythm: 'Décider → Prédire',
       heading: "Vos décisions, en tant qu'opérateur",
     },
-    '3': { name: 'La journée', time: '1:30', rhythm: 'Regarder', heading: 'La journée' },
+    '3': { name: 'La journée', time: '1 min 30 s', rhythm: 'Regarder', heading: 'La journée' },
     '4': {
       name: 'Comparer',
-      time: '2:00',
+      time: '2 min',
       rhythm: 'Prédire → Comparer',
       heading: 'Comparer : votre journée face aux autres choix',
     },
     '5': {
       name: 'Ce que cela veut dire',
-      time: '3:00',
+      time: '3 min',
       rhythm: 'Prédire → Réfléchir',
       heading: 'Ce que cela veut dire',
     },
@@ -53,7 +53,7 @@ export const fr: PlayText = {
       "Voyez d'abord la ville telle qu'elle est aujourd'hui ; puis décidez ; puis regardez la journée.",
     stepsIntro: 'Cinq étapes, environ 10 minutes :',
     sources:
-      "Chaque nombre de Play dit d'où il vient : le modèle de tarification, une SIMULATION du démonstrateur, une valeur définie dans le Lab, le rapport au comité de thèse (août 2025), une lecture du code du modèle ou une source réelle.",
+      "Chaque nombre de Jouer dit d'où il vient : le modèle de tarification, une SIMULATION du démonstrateur, une valeur définie dans le Lab, le rapport au comité de thèse (août 2025), une lecture du code du modèle ou une source réelle.",
     note: "Fondé sur le rapport au comité de thèse d'août 2025 ; à revoir avec le dernier article de la recherche.",
     start: 'Commencer',
     continueAt: "Continuer à l'étape {n} · {name}",
@@ -77,7 +77,7 @@ export const fr: PlayText = {
     tramDetail: 'par voyage',
     carLabel: 'La voiture',
     carValue: '≈ {c}',
-    carDetail: "pour le trajet de l'exemple : essence {fuel} + parking {parking}",
+    carDetail: "pour le trajet de l'exemple : essence {fuel} + stationnement {parking}",
     rideLabel: "Un trajet coûte à l'opérateur",
     rideDetail: "sous ce prix, un trajet perd de l'argent",
     networkLabel: 'Le réseau',
@@ -90,7 +90,7 @@ export const fr: PlayText = {
     travellers: '{n} voyageurs dans la journée.',
     collapsedFacts:
       'vélo {f} jusqu’à 30 min · tram {pt} · voiture ≈ {c} · un trajet coûte {cost} · {h} pôles, {b} vélos',
-    dayTitle: "La journée aujourd'hui, au tarif unique de {f}",
+    dayTitle: "La journée aujourd'hui, au prix fixe de {f}",
     problem:
       "À {f} pour tout le monde, {x} voyageurs sur 100 prennent un vélo avec les transports publics, {y} prennent la voiture. L'opérateur gagne {till} sur la journée. À la fin de {time}, {e} des {n} stations sont vides ou pleines.",
     collapsedDay:
@@ -117,7 +117,7 @@ export const fr: PlayText = {
     skip: 'Passer à vos décisions →',
     takeDecisions: 'Prendre vos décisions →',
     car: 'Voiture',
-    carNote: 'essence + parking',
+    carNote: 'essence + stationnement',
     tramAlone: 'Tram seul',
     tramBike: 'Tram + vélo',
     plusBike: '{fare} + le prix du vélo',
@@ -143,8 +143,8 @@ export const fr: PlayText = {
     minutesSame:
       "Les minutes comptent comme de l'argent : tram + vélo prend à peu près autant de temps que {other}.",
     takeAway:
-      'Chaque trajet a un prix de bascule : au-dessus, son voyageur préfère le tram ou la voiture. Au tarif unique de {f}, tous les trajets paient la même chose.',
-    mapEnd: 'Fin de {time}, tarif unique de {f}',
+      'Chaque trajet a un prix de bascule : au-dessus, son voyageur préfère le tram ou la voiture. Au prix fixe de {f}, tous les trajets paient la même chose.',
+    mapEnd: 'Fin de {time}, prix fixe de {f}',
     mapCount: '{e} des {n} stations sont vides ou pleines.',
     legendStation: 'station : vélos sur ses places',
     legendEmpty: 'vide à la fin de {time}',
@@ -179,8 +179,8 @@ export const fr: PlayText = {
     noEffect: 'sans effet',
     p1Ask: 'Votre prédiction, avant la journée',
     p1Question:
-      "Sur 100 voyageurs aujourd'hui, combien prendront un vélo avec les transports publics avec vos décisions ? Aujourd'hui, au tarif unique de {f} : {x}.",
-    p1Today: "{x} · aujourd'hui, tarif unique {f}",
+      "Sur 100 voyageurs aujourd'hui, combien prendront un vélo avec les transports publics avec vos décisions ? Aujourd'hui, au prix fixe de {f} : {x}.",
+    p1Today: "{x} · aujourd'hui, prix fixe {f}",
     p1Label: 'Votre prédiction : voyageurs sur 100 à vélo + transports publics',
     notAnswered: 'Pas encore répondu',
     notAnsweredValue: 'pas encore répondu',
@@ -196,7 +196,7 @@ export const fr: PlayText = {
       "Avec un prix le plus bas de {floor}, aucun trajet n'est vendu sous son coût : cette question ne change pas votre journée.",
     takeAway:
       "L'opérateur ne fixe pas chaque prix. Il décide ce que vaut un voyageur, jusqu'où un prix peut descendre, s'il récompense les vélos ramenés et combien de trajets montrer ; le modèle fixe alors le prix de chaque trajet en prévoyant comment les voyageurs choisiront.",
-    mapAsked: 'Posée en D3 : stations vides ou pleines à la fin de {time}, au tarif unique de {f}',
+    mapAsked: 'Posée en D3 : stations vides ou pleines à la fin de {time}, au prix fixe de {f}',
     mapCount: '{e} sur {n}',
     legendEmpty: 'vide : aucun vélo',
     legendFull: 'pleine : aucune place libre',
@@ -206,13 +206,13 @@ export const fr: PlayText = {
     d1: {
       name: "La valeur d'un voyageur",
       the: "la valeur d'un voyageur",
-      held: "valeur d'un voyageur {short}",
+      held: "valeur d'un voyageur : {short}",
       role: 'Le service de la mobilité de la ville',
-      why: 'Il demande plus de voyageurs à vélo + transport public.',
+      why: 'Il demande plus de voyageurs à vélo + transports publics.',
       question:
-        'Si des trajets peuvent être vendus sous leur coût, combien pouvons-nous perdre pour gagner un voyageur de plus à vélo + transport public ?',
+        'Si des trajets peuvent être vendus sous leur coût, combien pouvons-nous perdre pour gagner un voyageur de plus à vélo + transports publics ?',
       note: "Ne s'applique que si le prix le plus bas est sous {cost}, le coût d'un trajet.",
-      factCar: "Le trajet en voiture de l'exemple : {min} min, {c} (essence + parking).",
+      factCar: "Le trajet en voiture de l'exemple : {min} min, {c} (essence + stationnement).",
       factDrive: 'À {f}, {y} voyageurs sur 100 prennent la voiture.',
       options: {
         '0': {
@@ -245,7 +245,7 @@ export const fr: PlayText = {
     d2: {
       name: 'Le prix le plus bas',
       the: 'le prix le plus bas',
-      held: 'prix le plus bas {short}',
+      held: 'prix le plus bas : {short}',
       role: 'Le responsable financier',
       why: "Chaque trajet vendu sous son coût est payé par la caisse de l'opérateur.",
       question: "Chaque trajet nous coûte {cost}. Jusqu'où le prix d'un trajet peut-il descendre ?",
@@ -294,7 +294,7 @@ export const fr: PlayText = {
         'À {f}, les stations vides ou pleines passent de {a} à {t0} à {b} à {t1} (simulation du démonstrateur).',
       factBusiestHourly: "{time} est l'heure la plus chargée : demande {d} %.",
       factBusiestEveryStep: '{time} est le pas de {m} minutes le plus chargé : demande {d} %.',
-      yesTag: 'taille fixée avec le chercheur (A-10)',
+      yesTag: 'taille fixée avec le chercheur',
       options: {
         no: {
           label: 'Non',
@@ -325,7 +325,10 @@ export const fr: PlayText = {
       role: "Le responsable produit de l'application",
       why: "Ce que l'application montre est tout ce qu'un voyageur peut choisir.",
       question: 'Combien de trajets vélo montrons-nous à un voyageur ?',
-      factTrips: "Le trajet de l'exemple, {origin} → {destination}, a {k} trajets vélo.",
+      factTrips: {
+        one: "Le trajet de l'exemple, {origin} → {destination}, a {k} trajet à vélo.",
+        other: "Le trajet de l'exemple, {origin} → {destination}, a {k} trajets à vélo.",
+      },
       options: {
         '1': {
           label: 'Un',
@@ -392,6 +395,7 @@ export const fr: PlayText = {
   pill: {
     model: 'Résultat du modèle de tarification',
     simulation: 'SIMULATION · règle {rule}, provisoire',
+    simulationRounded: 'SIMULATION · parts arrondies pour totaliser 100',
     simulationNoRule: 'SIMULATION',
     demonstrator: 'Calculé par le démonstrateur',
     flatPrice: 'Prix fixe défini dans le Lab : CHF {f} par trajet',
@@ -402,17 +406,17 @@ export const fr: PlayText = {
     decimal: ',',
   },
   state: {
-    loading: 'Chargement des résultats de Play.',
-    loadFailed: "Play n'a pas pu charger ses résultats. Réessayez.",
+    loading: 'Chargement des résultats de Jouer.',
+    loadFailed: "Jouer n'a pas pu charger ses résultats. Réessayez.",
     retry: 'Réessayer',
     missingStep: 'Aucun résultat enregistré pour {time}.',
   },
   day: {
     intro:
-      'Vos décisions font tourner la ville une journée, de {from} à {to}, en {n} étapes de {m} minutes.',
+      'Vos décisions font tourner la ville une journée, de {from} à {to}, en {n} pas de {m} minutes.',
     seeTitle: 'Ce que vous allez voir',
     seeMoves:
-      'Les voyageurs se déplacent entre les quartiers : vert vélo + transport public, violet transport public seul, orange voiture.',
+      'Les voyageurs se déplacent entre les pôles : vert vélo + transports publics, violet transports publics seuls, orange voiture.',
     seeGauges:
       'Chaque station est une petite jauge de vélos ; un triangle quand elle est vide, un carré quand elle est pleine.',
     seeCounters:
@@ -426,14 +430,14 @@ export const fr: PlayText = {
       listSeparator: ', ',
       lastSeparator: ' et ',
     },
-    keys: 'Touchez une station ou une ligne pour la lire. Espace : lecture / pause ; ← → : étape.',
+    keys: 'Touchez une station ou une ligne pour la lire. Espace : lecture / pause ; ← → : pas.',
     start: '▶ Lancer la journée',
     loading: 'Chargement des résultats de la journée.',
     missingCell: 'Aucun résultat enregistré pour ces décisions.',
     soFar: 'Depuis le début de la journée',
     soFarSpan: '{from} → {to}',
-    counterPtBike: 'voyageurs à vélo + transport public',
-    counterPtOnly: 'en transport public seul',
+    counterPtBike: 'voyageurs à vélo + transports publics',
+    counterPtOnly: 'en transports publics seuls',
     counterCar: 'en voiture',
     counterTill: "caisse de l'opérateur (recettes − coûts)",
     badgePtBike: 'V+T',
@@ -441,20 +445,20 @@ export const fr: PlayText = {
     badgeCar: 'Auto',
     badgeTill: 'CHF',
     atFlat: 'à {f}',
-    nowTitle: 'Cette étape · {from}–{to}',
+    nowTitle: 'Ce pas · {from}–{to}',
     demand: 'Demande {d} %',
-    stationsNow: 'Stations vides ou pleines maintenant : {y} les vôtres · {flat} à {f}',
+    stationsNow: 'Stations vides ou pleines maintenant : {y} avec vos décisions · {flat} à {f}',
     legend: 'Légende',
-    legendPtBike: 'vélo + transport public',
-    legendPtOnly: 'transport public seul',
+    legendPtBike: 'vélo + transports publics',
+    legendPtOnly: 'transports publics seuls',
     legendCar: 'voiture',
-    legendStation: 'station : vélos / bornes',
+    legendStation: 'station : vélos / places',
     legendEmpty: 'vide',
     legendFull: 'pleine',
     legendText:
-      'Chaque marque représente 10 voyageurs. Leur mouvement dans une étape est tiré des totaux de cette étape : ni voyageurs suivis, ni minutes mesurées.',
+      'Chaque marque représente 10 voyageurs. Leur mouvement dans un pas est tiré des totaux de ce pas : ni voyageurs suivis, ni minutes mesurées.',
     legendPill: 'SIMULATION · simulation du démonstrateur',
-    mapYours: 'Carte de {city} : voyageurs entre les quartiers, stations en jauges',
+    mapYours: 'Carte de {city} : voyageurs entre les pôles, stations en jauges',
     mapFlat: 'Carte de {city} au prix fixe de {f}',
     view: 'La carte montre',
     viewYours: 'Vos décisions',
@@ -463,27 +467,29 @@ export const fr: PlayText = {
     play: 'Lecture',
     pause: 'Pause',
     speed: 'Vitesse',
-    previous: 'Étape précédente',
-    next: 'Étape suivante',
+    previous: 'Pas précédent',
+    next: 'Pas suivant',
     timeline: 'Heure de la journée',
     drawer: 'Graphiques de la journée',
-    chartRiders: 'Vélo + transport public, sur 100 voyageurs, à chaque étape',
-    chartStations: 'Stations vides ou pleines à la fin de chaque étape',
-    chartKey: 'les vôtres, encre · prix fixe {f}, gris · chaque étape seule, jamais additionnée',
-    station: '{id} : {b} vélos, {c} bornes',
+    chartRiders: 'Vélo + transports publics, sur 100 voyageurs, à chaque pas',
+    chartStations: 'Stations vides ou pleines à la fin de chaque pas',
+    chartKey: 'vos décisions, encre · prix fixe {f}, gris · chaque pas seul, jamais additionné',
+    station: 'Station : {b} vélos, {c} places',
+    stationNear: 'Station près de {hub} : {b} vélos, {c} places',
+    stationNearN: 'Station {n} près de {hub} : {b} vélos, {c} places',
     stationEmpty: 'vide',
     stationFull: 'pleine',
-    stationHistory: 'Vélos à la fin de chaque étape jusqu’ici ; 0 vide, {c} pleine.',
+    stationHistory: 'Vélos à la fin de chaque pas jusqu’ici ; 0 vide, {c} pleine.',
     line: '{origin} → {destination}',
-    lineTitle: '{origin} → {destination} · étape de {time}',
+    lineTitle: '{origin} → {destination} · pas de {time}',
     travellers: 'Voyageurs',
-    yours: 'les vôtres',
+    yours: 'vos décisions',
     flat: 'prix fixe {f}',
     modePtBike: 'vélo + TP',
     modePtOnly: 'TP seul',
     modeCar: 'voiture',
     offers: 'Trajets à vélo proposés',
-    noOffer: 'Aucun trajet à vélo proposé à cette étape.',
+    noOffer: 'Aucun trajet à vélo proposé à ce pas.',
     bikePrice: 'prix du vélo {p}',
     close: 'Fermer',
     stop: {
@@ -509,18 +515,28 @@ export const fr: PlayText = {
       same: 'pareil',
       beats: "Jusqu'à {p}, ce trajet bat encore {other}.",
       other: { pt_only: 'le tram', car: 'la voiture' },
-      ptAlone: 'Transport public seul',
+      ptAlone: 'Transports publics seuls',
       ptAloneNote: 'billet, non touché par les prix du vélo',
       car: 'La voiture',
-      carNote: 'carburant + stationnement',
+      carNote: 'essence + stationnement',
       take: 'Prendre ce trajet',
+      takeOther: { pt_only: 'Prendre les transports publics seuls', car: 'Prendre la voiture' },
       pickFirst: "Choisissez d'abord un trajet",
       noOffer: "Aucun trajet à vélo n'a transporté de voyageur de cette paire à {time}.",
       consequence:
         'Vous payez {total} en tout (vélo {q} + billet {fare} ; {diff}, face au prix fixe) et mettez {t} min.',
       consequenceBike: 'Le vélo coûte {q} ; le trajet prend {t} min.',
-      consequencePt: 'Transport public seul : {pt}, {t2} min.',
+      consequencePt: 'Transports publics seuls : {pt}, {t2} min.',
       consequenceCar: 'La voiture : {c}, {t3} min.',
+      declined: {
+        pt_only: 'Vous prenez les transports publics seuls : {pt}, {t2} min.',
+        car: 'Vous prenez la voiture : {c}, {t3} min.',
+      },
+      declinedBike:
+        'Le trajet à vélo que vous avez laissé, {trip} : {total} en tout (vélo {q} + billet {fare}), {t} min.',
+      declinedBikeOnly: 'Le trajet à vélo que vous avez laissé, {trip} : vélo {q}, {t} min.',
+      r1Declined:
+        'Sur les {n} voyageurs simulés de cette paire à {time}, {b} ont pris un trajet à vélo, {p} les transports publics seuls et {c} la voiture.',
       simulated:
         "Votre trajet n'est pas dans la simulation ; les {n} voyageurs simulés de cette paire y sont.",
       think: 'À méditer',
@@ -529,22 +545,32 @@ export const fr: PlayText = {
       r1DefaultNoWorth:
         "Ce trajet fait gagner {t} minutes à son voyageur sur {other} ; le modèle l'a tarifé {q}.",
       r1Price: 'Le modèle a tarifé ce trajet {q}.',
+      r1Worth: "Le modèle estime que ce trajet vaut jusqu'à {p} pour le vélo, et l'a tarifé {q}.",
+      r1FlatLossOther: 'Au prix fixe de {f}, ce voyageur prend {other}.',
       r1FlatLoss:
         'Au prix fixe de {f}, ce voyageur prend {other} : le vélo lui fait gagner {t} minutes, qui valent environ {p} pour lui.',
       r1FlatLossNoWorth:
         'Au prix fixe de {f}, ce voyageur prend {other} : le vélo lui fait gagner {t} minutes.',
-      r1Won: "Le modèle l'a tarifé {q} et a gagné le trajet.",
+      r1Took:
+        "Le modèle l'a tarifé {q} : {b} des {n} voyageurs simulés de cette paire ont pris un trajet à vélo à {time}.",
+      r1Priced: "Le modèle l'a tarifé {q}.",
       r1Range: {
-        hourly:
-          "À cette heure, les prix proposés vont de {lo} à {hi} : chacun suit ce que son trajet fait gagner, pas l'affluence de l'heure.",
-        everyStep:
-          "À ce pas de {m} minutes, les prix proposés vont de {lo} à {hi} : chacun suit ce que son trajet fait gagner, pas l'affluence du pas.",
+        hourly: 'À cette heure, les prix du vélo proposés vont de {lo} à {hi}.',
+        everyStep: 'À ce pas de {m} minutes, les prix du vélo proposés vont de {lo} à {hi}.',
+      },
+      r1RangeOne: {
+        hourly: 'À cette heure, chaque prix du vélo proposé est de {lo}.',
+        everyStep: 'À ce pas de {m} minutes, chaque prix du vélo proposé est de {lo}.',
+      },
+      r1Follows: {
+        hourly: "Chacun suit ce que son trajet fait gagner, pas l'affluence de l'heure.",
+        everyStep: "Chacun suit ce que son trajet fait gagner, pas l'affluence du pas.",
       },
       r1Skipped:
         "Aucun trajet choisi à {time} : aucun trajet à vélo n'a transporté de voyageur de cette paire.",
-      sameTrip: 'Le même trajet aux autres étapes :',
+      sameTrip: 'Le même trajet aux autres pas :',
       sameTripAt: '{time} {q}',
-      noMove: 'Le modèle tarife les trajets de chaque étape ; il ne déplace pas les départs.',
+      noMove: 'Le modèle tarife les trajets de chaque pas ; il ne déplace pas les départs.',
       quietTitle: {
         hourly: '{time}, une heure creuse',
         everyStep: '{time}, un pas de {m} minutes creux',
@@ -560,32 +586,62 @@ export const fr: PlayText = {
       r3SameAs: 'Ce trajet coûte {q}, comme à {time}.',
       r3SameWhy: "Ce que le trajet fait gagner n'a pas changé, son prix non plus.",
       r3Different: 'Ce trajet coûte {now} maintenant, {then} à {time}.',
-      r3Short:
-        'À {time}, {k} stations manquaient de vélos, et le modèle a tarifé les vélos disponibles pour les voyageurs prêts à payer le plus.',
-      r3ShortOnly: 'À {time}, {k} stations manquaient de vélos.',
+      r3Short: {
+        one: 'À {time}, {k} station manquait de vélos, et le modèle a tarifé les vélos disponibles pour les voyageurs prêts à payer le plus.',
+        other:
+          'À {time}, {k} stations manquaient de vélos, et le modèle a tarifé les vélos disponibles pour les voyageurs prêts à payer le plus.',
+      },
+      r3ShortOnly: {
+        one: 'À {time}, {k} station manquait de vélos.',
+        other: 'À {time}, {k} stations manquaient de vélos.',
+      },
       eveningTitle: '{time}, le soir',
       eveningDemand: "Demande {d} % de l'habituel.",
-      r4: 'À {time}, les stations gardent ce que la journée leur a laissé : {k} ont commencé cette étape à court de vélos ({k0} le jour au prix fixe).',
-      r4NoFlat:
-        'À {time}, les stations gardent ce que la journée leur a laissé : {k} ont commencé cette étape à court de vélos.',
+      r4: {
+        one: 'À {time}, les stations gardent ce que la journée leur a laissé : {k} a commencé ce pas à court de vélos ({k0} le jour au prix fixe).',
+        other:
+          'À {time}, les stations gardent ce que la journée leur a laissé : {k} ont commencé ce pas à court de vélos ({k0} le jour au prix fixe).',
+      },
+      r4NoFlat: {
+        one: 'À {time}, les stations gardent ce que la journée leur a laissé : {k} a commencé ce pas à court de vélos.',
+        other:
+          'À {time}, les stations gardent ce que la journée leur a laissé : {k} ont commencé ce pas à court de vélos.',
+      },
       r4Reward:
         'Les trajets qui ont amené un vélo vers une station plus vide ont touché la récompense toute la journée.',
-      ringed: 'Les {n} stations sont entourées sur la carte.',
+      ringed: {
+        one: 'La station est entourée sur la carte.',
+        other: 'Les {n} stations sont entourées sur la carte.',
+      },
       continue: 'Continuer la journée ▶',
     },
     end: {
       head: 'Fin de la journée',
       riders:
         "Sur 100 voyageurs aujourd'hui, {a} ont pris un vélo avec les transports publics ({b} à {f}).",
+      headcount: 'En voyageurs : {y} sur {total}, contre {y0} à {f}.',
       ridersBoth:
-        'Sur les {n} nouveaux, {c} ont laissé une voiture et {p} les transports publics seuls.',
-      ridersCar: 'Sur les {n} nouveaux, {c} ont laissé une voiture.',
-      ridersPt: 'Sur les {n} nouveaux, {p} ont laissé les transports publics seuls.',
-      ridersNew: '{n} nouveaux voyageurs.',
-      moreCar: "{k} voyageurs de plus qu'à {f} ont pris la voiture.",
-      morePt: "{k} voyageurs de plus qu'à {f} ont pris les transports publics seuls.",
-      same: "Vos décisions ont amené autant de voyageurs qu'à {f} aujourd'hui.",
-      fewer: "Vos décisions n'ont pas amené plus de voyageurs aujourd'hui.",
+        'Sur les {n} nouveaux voyageurs à vélo, {c} ont laissé une voiture et {p} les transports publics seuls.',
+      ridersCar: {
+        one: 'Le nouveau voyageur à vélo a laissé une voiture.',
+        other: 'Sur les {n} nouveaux voyageurs à vélo, {c} ont laissé une voiture.',
+      },
+      ridersPt: {
+        one: 'Le nouveau voyageur à vélo a laissé les transports publics seuls.',
+        other:
+          'Sur les {n} nouveaux voyageurs à vélo, {p} ont laissé les transports publics seuls.',
+      },
+      ridersNew: { one: '{n} nouveau voyageur à vélo.', other: '{n} nouveaux voyageurs à vélo.' },
+      moreCar: {
+        one: "{k} voyageur de plus qu'à {f} a pris la voiture.",
+        other: "{k} voyageurs de plus qu'à {f} ont pris la voiture.",
+      },
+      morePt: {
+        one: "{k} voyageur de plus qu'à {f} a pris les transports publics seuls.",
+        other: "{k} voyageurs de plus qu'à {f} ont pris les transports publics seuls.",
+      },
+      same: "Vos décisions ont amené autant de voyageurs à vélo qu'à {f} aujourd'hui.",
+      fewer: "Vos décisions ont amené moins de voyageurs à vélo qu'à {f} aujourd'hui.",
       till: "L'opérateur a obtenu {r} ({r0} à {f}).",
       stations:
         'Les stations vides ou pleines sont restées entre {lo} et {hi} toute la journée ({lo0} à {hi0} à {f}).',
@@ -596,15 +652,27 @@ export const fr: PlayText = {
       ownResult: 'Résultat propre à Jouer, absent du rapport',
       answer:
         'Vous avez dit {answer}. Sur la journée, la simulation donne {m} avec vos décisions et {f1} avec le prix fixe.',
-      close: 'Proche de ce que donne la simulation.',
-      other: 'La simulation donne autre chose.',
+      answerSame: 'Votre réponse est égale au résultat.',
+      answerMore: 'Votre réponse dépasse le résultat de {d}.',
+      answerFewer: 'Votre réponse est inférieure au résultat de {d}.',
+      answerClose: "C'est proche : à {k} près sur 100.",
       noAnswer: "Vous n'avez pas répondu à P-1.",
       takeMore:
-        "Avec un prix par trajet, plus de voyageurs prennent vélo + transports publics qu'au tarif unique de {f}.",
-      takeNotMore:
-        'Certains jours, un prix par trajet change peu. Les résultats de la recherche portent sur tout le réseau étudié, pas sur chaque réglage.',
+        "Avec un prix par trajet, plus de voyageurs prennent vélo + transports publics qu'au prix fixe de {f}.",
+      takeSame:
+        "Avec un prix par trajet, {m} voyageurs sur 100 prennent vélo + transports publics aujourd'hui, le même compte sur 100 qu'au prix fixe de {f}.",
+      takeSameCount: 'En voyageurs, les deux journées diffèrent de {n} sur {total}.',
+      takeFewer:
+        "Avec un prix par trajet, moins de voyageurs prennent vélo + transports publics qu'au prix fixe de {f} aujourd'hui : {m} sur 100 contre {f1}.",
+      takeTill: {
+        more: "La caisse de l'opérateur finit plus haut : {r} contre {r0}.",
+        same: "La caisse de l'opérateur finit au même niveau : {r}.",
+        fewer: "La caisse de l'opérateur finit plus bas : {r} contre {r0}.",
+      },
+      takeResearch:
+        'Le résultat de la recherche, plus de voyageurs, porte sur tout le réseau étudié, pas sur chaque réglage.',
       takeNote:
-        'La recherche a comparé ses prix à un tarif unique de {f} avec son propre modèle de choix ; Jouer utilise la règle simplifiée du démonstrateur des deux côtés. Les chiffres de Genève de la recherche portent sur une matinée, sur une demande générée.',
+        'La recherche a comparé ses prix à un prix fixe de {f} avec son propre modèle de choix ; Jouer utilise la règle simplifiée du démonstrateur des deux côtés. Les chiffres de Genève de la recherche portent sur une matinée, sur une demande générée.',
       reportPages: '22-23',
       compare: 'Comparer →',
     },
@@ -619,7 +687,11 @@ export const fr: PlayText = {
     p2See: 'Voir ce que donne la simulation',
     p2Pick: "Choisissez d'abord une réponse",
     p2Answer:
-      'Vous avez dit {d}. Dans Play aujourd’hui, {dStar} a le plus changé le nombre de voyageurs : de {x1} à {x2} sur 100.',
+      'Vous avez dit {d}. Dans Jouer aujourd’hui, {dStar} a le plus changé le nombre de voyageurs : de {x1} à {x2} sur 100.',
+    p2AnswerTie:
+      'Vous avez dit {d}. Dans Jouer aujourd’hui, {dStar} ont autant changé le nombre de voyageurs, plus que les autres.',
+    p2AnswerNone:
+      "Vous avez dit {d}. Dans Jouer aujourd’hui, aucune décision n'a changé le nombre de voyageurs.",
     p2NoneSaid: "qu'aucune ne l'a beaucoup changé",
     p2NoResult: 'Aucun résultat enregistré pour cette journée.',
     close: 'Proche de ce que donne la simulation.',
@@ -674,7 +746,7 @@ export const fr: PlayText = {
         who: 'À {lowest} le modèle ne vend aucun trajet sous son coût ; au-dessus, il en vend certains à perte pour gagner le trajet.',
         price:
           'Le modèle fixe chaque trajet gagné au prix de bascule de son voyageur, jamais sous le prix le plus bas.',
-        earn: "Le score du modèle vaut valeur d'un voyageur × voyageurs + recettes − {cost} par étape à vélo (+ la récompense) : ce qu'il ajoute en voyageurs, il peut le payer en recettes.",
+        earn: "Le score du modèle vaut valeur d'un voyageur × voyageurs + recettes − {cost} par trajet à vélo (+ la récompense) : ce qu'il ajoute en voyageurs, il peut le payer en recettes.",
         stations:
           'Les stations ne comptent dans le score du modèle que par la récompense pour les vélos ramenés ; sinon leur nombre suit les voyageurs ajoutés.',
       },
@@ -698,7 +770,7 @@ export const fr: PlayText = {
         who: 'Le modèle choisit les trajets à montrer ; un voyageur ne choisit que parmi les trajets montrés.',
         price:
           'Le modèle fixe chaque trajet gagné au prix de bascule de son voyageur, jamais sous le prix le plus bas.',
-        earn: "Le score du modèle vaut valeur d'un voyageur × voyageurs + recettes − {cost} par étape à vélo (+ la récompense) : ce qu'il ajoute en voyageurs, il peut le payer en recettes.",
+        earn: "Le score du modèle vaut valeur d'un voyageur × voyageurs + recettes − {cost} par trajet à vélo (+ la récompense) : ce qu'il ajoute en voyageurs, il peut le payer en recettes.",
         stations:
           'Les stations ne comptent dans le score du modèle que par la récompense pour les vélos ramenés ; sinon leur nombre suit les voyageurs ajoutés.',
       },
@@ -706,15 +778,17 @@ export const fr: PlayText = {
         who: 'Seuls les vélos du début de journée diffèrent ; les vélos ajoutés sont placés comme aujourd’hui.',
         price:
           'Le modèle fixe chaque trajet gagné au prix de bascule de son voyageur, jamais sous le prix le plus bas.',
-        earn: "Le score du modèle vaut valeur d'un voyageur × voyageurs + recettes − {cost} par étape à vélo (+ la récompense) : ce qu'il ajoute en voyageurs, il peut le payer en recettes.",
+        earn: "Le score du modèle vaut valeur d'un voyageur × voyageurs + recettes − {cost} par trajet à vélo (+ la récompense) : ce qu'il ajoute en voyageurs, il peut le payer en recettes.",
         stations:
           'Plus de vélos au départ remplissent les stations qui se videraient, là où elles sont aujourd’hui.',
       },
       city: {
         who: 'La voiture coûte plus, donc plus de trajets valent la peine à vélo + transports publics.',
+        whoNoCar:
+          "Personne ne prend la voiture, ni l'une ni l'autre journée : aucun voyageur n'a donc quitté une voiture. L'écart vient de la règle simplifiée du démonstrateur : elle mesure chaque prix face au moyen le plus cher dont dispose un voyageur, la voiture ; une voiture plus chère fait donc peser moins le prix du vélo face aux transports publics seuls. C'est une propriété de cette règle, pas un résultat de la recherche.",
         price:
           'Le modèle fixe chaque trajet gagné au prix de bascule de son voyageur, jamais sous le prix le plus bas.',
-        earn: "Le score du modèle vaut valeur d'un voyageur × voyageurs + recettes − {cost} par étape à vélo (+ la récompense) : ce qu'il ajoute en voyageurs, il peut le payer en recettes.",
+        earn: "Le score du modèle vaut valeur d'un voyageur × voyageurs + recettes − {cost} par trajet à vélo (+ la récompense) : ce qu'il ajoute en voyageurs, il peut le payer en recettes.",
         stations:
           'Les stations ne comptent dans le score du modèle que par la récompense pour les vélos ramenés ; sinon leur nombre suit les voyageurs ajoutés.',
       },
@@ -733,6 +807,8 @@ export const fr: PlayText = {
         research:
           "Dans la recherche, le plus grand profit est venu d'un prix le plus bas sous le coût d'un trajet.",
         play: 'Ici, le plus grand profit est venu à {option}.',
+        playTie: 'Ici, {options} ont rapporté autant, plus que toute autre option.',
+        playAllTie: 'Ici, {options} ont rapporté autant.',
       },
       d3: {
         default:
@@ -755,7 +831,17 @@ export const fr: PlayText = {
     },
     takeAway:
       'Aucune décision ne gagne sur tout : ce qui amène des voyageurs coûte du profit, et inversement.',
+    takeBoth: {
+      one: 'Ici, le plus de voyageurs à vélo et le plus de profit sont sur la même journée : {a}.',
+      other:
+        'Ici, le plus de voyageurs à vélo et le plus de profit sont sur les mêmes journées : {a}.',
+    },
+    takeBothMany:
+      'Ici, {n} des {total} journées ont à la fois le plus de voyageurs à vélo et le plus de profit.',
+    takeResearch: 'Dans la recherche, ce qui amène des voyageurs coûte du profit, et inversement.',
     takePlay: 'Ici, {d} a le plus changé le nombre de voyageurs.',
+    takePlayTie: 'Ici, {d} ont autant changé le nombre de voyageurs, plus que les autres.',
+    takePlayNone: "Ici, aucune décision n'a changé le nombre de voyageurs.",
     reportPage: '28',
     city: {
       title: 'Et si la ville…',
@@ -766,17 +852,24 @@ export const fr: PlayText = {
       answer:
         '{card} : {n} sur 100 à vélo + transports publics, contre {n0} sur le réglage de référence.',
       integratedTitle: 'Un billet combiné',
-      integratedSub: 'Un seul billet pour le vélo et les transports publics (scénario 2).',
+      integratedSub: 'Un seul billet pour le vélo et les transports publics.',
     },
     deeper: {
       summary: 'Aller plus loin : voyageurs face au profit, et tous les chiffres',
       picture: "Voyageurs face au résultat de l'opérateur, un point par journée",
       pictureSub: 'Chaque journée des lignes ci-dessus, vos décisions tenues sauf une.',
+      dotMany: '{a} +{n}',
       axisRiders: 'vélo + TP, sur 100',
       axisResult: "résultat de l'opérateur",
       apart:
         "Aucune journée n'a à la fois le plus de voyageurs et le plus de profit : {a} a le plus de voyageurs ({r} sur 100), {b} le plus de profit ({p}).",
       both: '{a} a à la fois le plus de voyageurs et le plus de profit.',
+      mostRiders: 'Le plus de voyageurs : {a} ({r} sur 100).',
+      mostRidersTie: 'Le plus de voyageurs, à égalité sur {a} : {r} sur 100.',
+      mostProfit: 'Le plus de profit : {b} ({p}).',
+      mostProfitTie: 'Le plus de profit, à égalité sur {b} : {p}.',
+      mostRidersMany: 'Le plus de voyageurs : {r} sur 100, à égalité sur {n} des {total} journées.',
+      mostProfitMany: 'Le plus de profit : {p}, à égalité sur {n} des {total} journées.',
       table: 'Tous les chiffres (vue avancée)',
       day: 'Journée',
       differs: 'Ce qui diffère de la vôtre',
@@ -818,7 +911,7 @@ export const fr: PlayText = {
   },
   ticket: {
     title: 'Votre billet :',
-    flat: "Aujourd'hui, tarif unique de {f} :",
+    flat: "Aujourd'hui, prix fixe de {f} :",
     flatBike: '{x} sur 100 à vélo + TP',
     flatDrive: '{y} en voiture',
     flatStations: '{e} stations à {time}',
@@ -832,8 +925,14 @@ export const fr: PlayText = {
     button: 'Votre billet ▾',
     pickTrip: '{trip} · {q}, en tout {total} (fixe : {flatTotal})',
     pickSkipped: "aucun trajet à vélo n'a transporté de voyageur",
+    pickOther: {
+      pt_only: 'les transports publics seuls, sans vélo',
+      car: 'la voiture, sans vélo',
+    },
     p1Simulation: ' · simulation {m} ; fixe {f1}',
     p2Value: '{d} · Jouer : {dStar}',
+    p2Tie: '{d} · Jouer : {dStar}, à égalité',
+    p2NoneMoved: "{d} · Jouer : aucune décision n'a changé le nombre de voyageurs",
   },
   footer: {
     statement: "Cofinancé par l'Union européenne. Projet SUM.",
@@ -841,12 +940,15 @@ export const fr: PlayText = {
     data: "Données simulées pour {city} · aucun chiffre ici n'est mesuré",
   },
   map: {
-    label: 'Carte de la ville de Play, {city}',
+    label: 'Carte de la ville de Jouer, {city}',
+    cityCaption: 'Le centre de {city}',
+    cityCount: '{h} pôles · {s} stations',
+    legendStation: 'station de vélos',
   },
   debrief: {
     p3Ask: 'Votre prédiction, avant qui paie',
     p3Question:
-      "Sur la journée, {first}–{last}, avec vos décisions, qui paie le vélo plus cher qu'au tarif unique de {f} ?",
+      "Sur la journée, {first}–{last}, avec vos décisions, qui paie le vélo plus cher qu'au prix fixe de {f} ?",
     p3: {
       nobody: 'Personne : tout le monde paie moins',
       some: "Les voyageurs de certains lieux paient plus, d'autres moins",
@@ -871,8 +973,8 @@ export const fr: PlayText = {
       from: 'Départ',
       more: "Plus qu'à {f}",
       less: "Moins qu'à {f}",
-      rowMore: '{n} paient plus',
-      rowLess: '{n} paient moins',
+      rowMore: { one: '{n} paie plus', other: '{n} paient plus' },
+      rowLess: { one: '{n} paie moins', other: '{n} paient moins' },
       sum: 'Ces {k} lieux',
       signsBoth:
         "Depuis {more}, les voyageurs paient en moyenne plus qu'à {f} ; depuis {less}, ils paient en moyenne moins.",
@@ -887,7 +989,7 @@ export const fr: PlayText = {
           "Ceux qui paient plus font les trajets qui font gagner le plus de minutes face au tram ou à la voiture : chaque prix suit ce que son trajet fait gagner à son voyageur, pas l'affluence du pas.",
       },
       context:
-        '{first}–{last} · vos décisions ({decisions}) · voyageurs à vélo + transports publics seulement · les {k} lieux de départ avec le plus de cyclistes · les mêmes trajets à {f} par course.',
+        '{first}–{last} · vos décisions ({decisions}) · voyageurs à vélo + transports publics seulement · les {k} lieux de départ avec le plus de voyageurs à vélo · les mêmes trajets à {f} par trajet à vélo.',
       contextSeparator: ', ',
       absent:
         'Qui paie plus et qui paie moins ne se distinguent pas par lieu de départ ce jour-là ; cette partie est donc laissée de côté.',
@@ -913,12 +1015,20 @@ export const fr: PlayText = {
       c8: '29',
     },
     claim: {
-      c1: 'Face à un tarif unique de CHF 2 par course sur les mêmes voyageurs, des prix fixés trajet par trajet mettent plus de voyageurs sur vélo + transports publics.',
-      c6: "Le même modèle sert des buts différents en changeant ce qu'il compte le plus ; le profit et les usagers tirent en sens contraire.",
-      c3: "Les courses gratuites amènent le plus d'usagers ; un prix le plus bas plus élevé en amène moins.",
-      c4: "Dans la recherche, le plus de profit est venu avec un prix le plus bas de CHF 0.50, sous le coût d'une course.",
+      c1: 'Face à un prix fixe de CHF 2 par trajet à vélo sur les mêmes voyageurs, des prix fixés trajet par trajet mettent plus de voyageurs sur vélo + transports publics.',
+      c6: "Le même modèle sert des buts différents en changeant ce qu'il compte le plus ; le profit et le nombre de voyageurs à vélo tirent en sens contraire.",
+      c3: 'Les trajets gratuits amènent le plus de voyageurs à vélo ; un prix le plus bas plus élevé en amène moins.',
+      c4: "Dans la recherche, le plus de profit est venu avec un prix le plus bas de CHF 0,50, sous le coût d'un trajet.",
       c4Play: 'Jouer trouve la même chose.',
       c4Here: 'Ici, le plus de profit est venu avec {option}.',
+      c4Tie: 'Ici, {options} ont rapporté autant, plus que toute autre option.',
+      c4AllTie: 'Ici, {options} ont rapporté autant.',
+      c1Play: {
+        more: 'Votre journée : {m} sur 100 à vélo + transports publics, {f1} au prix fixe de {f}.',
+        same: 'Votre journée a donné le même compte que le prix fixe de {f} : {m} sur 100 à vélo + transports publics.',
+        fewer:
+          'Votre journée a donné moins : {m} sur 100 à vélo + transports publics, {f1} au prix fixe de {f}.',
+      },
       menu: 'Le modèle choisit aussi quels trajets proposer, et cela oriente les voyageurs.',
       c2: 'Des prix fixés sans prévoir le choix des voyageurs montent en haut de la fourchette de prix ; proposés à des voyageurs qui choisissent, ils en laissent très peu sur vélo + transports publics.',
       c7: "Les résultats dépendent fortement de la façon dont on suppose que les voyageurs choisissent : la recherche a utilisé un modèle de choix estimé en Allemagne et en demande un local ; les plus grands réseaux testés n'ont pas été résolus en deux heures.",
@@ -928,32 +1038,32 @@ export const fr: PlayText = {
         'La journée de Jouer porte les vélos {across} selon sa propre règle ; elle ne répond pas à cette question.',
     },
     why: {
-      c1: "Le modèle fixe le prix de chaque trajet juste sous le prix auquel son voyageur prendrait plutôt le tram ou la voiture. Un tarif unique de {f} perd tout trajet dont le prix de bascule est sous {f} ; le modèle peut gagner ces trajets avec un prix plus bas, jusqu'au plancher.",
-      c6: "Le score du modèle est : valeur d'un usager × usagers + recettes − {cost} par trajet à vélo + un bonus d'équilibre de θ × (remplissage de la station de départ − remplissage de la station d'arrivée) par trajet à vélo. La valeur d'un usager est en francs : elle dit combien de profit l'opérateur cède pour un usager de plus. Elle change les trajets gagnés et montrés, pas le prix d'un trajet gagné : un trajet gagné garde son prix de bascule.",
+      c1: "Le modèle fixe le prix de chaque trajet juste sous le prix auquel son voyageur prendrait plutôt le tram ou la voiture. Un prix fixe de {f} perd tout trajet dont le prix de bascule est sous {f} ; le modèle peut gagner ces trajets avec un prix plus bas, jusqu'au plancher.",
+      c6: "Le score du modèle est : valeur d'un voyageur × voyageurs + recettes − {cost} par trajet à vélo + un bonus d'équilibre de θ × (remplissage de la station de départ − remplissage de la station d'arrivée) par trajet à vélo. La valeur d'un voyageur est en francs : elle dit combien de profit l'opérateur cède pour un voyageur de plus. Elle change les trajets gagnés et montrés, pas le prix d'un trajet gagné : un trajet gagné garde son prix de bascule.",
       c3: 'Un trajet ne peut être gagné que si son prix de bascule est égal ou supérieur au prix le plus bas permis : chaque marche du plancher perd tout trajet dont le prix de bascule est en dessous.',
-      c4: "Chaque usager ajoute sa valeur au score du modèle. Avec un plancher de CHF 0.50, les trajets qui paient 0.50–{costNumber} sont vendus à une petite perte que la valeur de l'usager rembourse ; à CHF 1.00, les trajets qui paieraient {costNumber}–1.00 sont perdus ; à CHF 0, le modèle gagne des trajets à des prix proches de zéro, chacun coûtant {cost} par course.",
+      c4: 'Chaque voyageur à vélo ajoute sa valeur au score du modèle. Avec un plancher de CHF 0,50, les trajets qui paient 0,50–{costNumber} sont vendus à une petite perte que la valeur du voyageur rembourse ; à CHF 1,00, les trajets qui paieraient {costNumber}–1,00 sont perdus ; à CHF 0, le modèle gagne des trajets à des prix proches de zéro, chacun coûtant {cost} par trajet.',
       c2: 'Dans le modèle, seule la réponse des voyageurs garde un prix sous le haut de sa fourchette ; retirez cette réponse et un prix qui cherche la recette monte en haut, au-dessus de la plupart des prix de bascule.',
     },
     across: { hourly: "d'heure en heure", everyStep: "d'un pas de {m} minutes à l'autre" },
     stepWord: { hourly: 'heure', everyStep: 'pas de {m} minutes' },
     own: {
       newRiders:
-        "Nouveaux usagers : {n} voyageurs ; {car} d'entre eux ont quitté la voiture, {pt} les seuls transports publics (comptés paire par paire face à la journée au tarif unique, en net).",
+        'Nouveaux voyageurs à vélo, en voyageurs : {n} ; {car} venus de la voiture, {pt} des transports publics seuls (comptés paire par paire face à la journée au prix fixe, en net).',
       newRidersCar:
-        "Nouveaux usagers : {n} voyageurs ; {car} d'entre eux ont quitté la voiture (comptés paire par paire face à la journée au tarif unique, en net).",
+        'Nouveaux voyageurs à vélo, en voyageurs : {n} ; {car} venus de la voiture (comptés paire par paire face à la journée au prix fixe, en net).',
       newRidersPt:
-        "Nouveaux usagers : {n} voyageurs ; {pt} d'entre eux ont quitté les seuls transports publics (comptés paire par paire face à la journée au tarif unique, en net).",
+        'Nouveaux voyageurs à vélo, en voyageurs : {n} ; {pt} venus des transports publics seuls (comptés paire par paire face à la journée au prix fixe, en net).',
       newRidersOnly:
-        'Nouveaux usagers : {n} voyageurs (comptés paire par paire face à la journée au tarif unique, en net).',
-      noNewRiders: 'Aucun nouvel usager face à la journée au tarif unique.',
+        'Nouveaux voyageurs à vélo, en voyageurs : {n} (comptés paire par paire face à la journée au prix fixe, en net).',
+      noNewRiders: 'Aucun nouveau voyageur à vélo face à la journée au prix fixe.',
       stations:
-        "Les stations vides ou pleines à la fin de chaque {step} sont restées entre {lo} et {hi} sur {s} toute la journée ({lo0} à {hi0} au tarif unique de {f}) ; jamais additionnées. La recherche n'en compte aucune : dans les flux de son modèle, aucune station ne passe sous vide ni au-dessus de plein.",
+        "Les stations vides ou pleines à la fin de chaque {step} sont restées entre {lo} et {hi} sur {s} toute la journée ({lo0} à {hi0} au prix fixe de {f}) ; jamais additionnées. La recherche n'en compte aucune : dans les flux de son modèle, aucune station ne passe sous vide ni au-dessus de plein.",
       stationsYours:
         "Les stations vides ou pleines à la fin de chaque {step} sont restées entre {lo} et {hi} sur {s} toute la journée ; jamais additionnées. La recherche n'en compte aucune : dans les flux de son modèle, aucune station ne passe sous vide ni au-dessus de plein.",
       totals: 'Sur la journée, sur 100 voyageurs : {m} à vélo + transports publics ({f1} à {f}).',
       period: '{n} pas de {minutes} minutes, chacun tarifé seul, additionnés.',
     },
-    t3: 'La recherche a comparé ses prix au tarif unique de CHF 2 avec son propre modèle du choix des voyageurs ; Jouer utilise la règle simplifiée du démonstrateur des deux côtés. Les chiffres de Genève de la recherche portent sur une période, {from}–{to}, sur une demande générée.',
+    t3: 'La recherche a comparé ses prix au prix fixe de CHF 2 avec son propre modèle du choix des voyageurs ; Jouer utilise la règle simplifiée du démonstrateur des deux côtés. Les chiffres de Genève de la recherche portent sur une période, {from}–{to}, sur une demande générée.',
     r4: "Fondé sur le rapport au comité de thèse d'août 2025. À revoir avec le dernier article de la recherche.",
     hal: "Notre résumé du résumé HAL, pas une citation : un travail ultérieur de la recherche propose, à chaque station de départ, un menu de destinations, de départs différés et de prix, qu'un voyageur peut prendre ou refuser. Jouer ne montre pas ce modèle.",
     halLink: 'Résumé HAL hal-05882920',
@@ -986,14 +1096,15 @@ export const fr: PlayText = {
       yours: '(la vôtre : {r}, {till})',
       separator: ' · ',
       pick: 'Choix de {time}',
-      pickYou:
-        '{trip} : vélo {q} (tarif unique : {f}) ; en tout {total} (tarif unique : {flatTotal})',
+      pickYou: '{trip} : vélo {q} (prix fixe : {f}) ; en tout {total} (prix fixe : {flatTotal})',
       pickDay:
         '{n} voyageurs simulés de cette paire ; transports publics seuls {pt}, {t2} min ; voiture {c}, {t3} min',
-      p1: 'P-1 usagers sur 100',
-      p1Day: '{m} ({f1} au tarif unique de {f})',
-      p2: 'P-2 a le plus changé les usagers',
+      p1: 'P-1 voyageurs à vélo sur 100',
+      p1Day: '{m} ({f1} au prix fixe de {f})',
+      p2: 'P-2 a le plus changé le nombre de voyageurs',
       p2Day: '{dStar} : de {x1} à {x2} sur 100',
+      p2DayTie: '{dStar}, à égalité',
+      p2DayNone: "aucune décision n'a changé le nombre de voyageurs",
       p3: 'P-3 qui paie plus',
       p3Day: '{tone} : {more} plus, {less} moins, depuis {k} lieux',
       p3Same: 'la même chose',
@@ -1003,16 +1114,22 @@ export const fr: PlayText = {
       prices: 'Prix :',
       totals: 'Totaux :',
       carCost: 'Coût de la voiture :',
-      riders: 'Usagers, stations, résultats :',
+      riders: 'Voyageurs, stations, résultats :',
     },
     poll: {
       question: 'Si vous gériez les vélos, combien vaudrait pour vous un voyageur de plus ?',
       answer:
-        "Il n'y a pas de bonne réponse. Le modèle pèse les usagers contre le profit à la valeur que vous lui donnez ; le prix de chaque trajet en découle.",
+        "Il n'y a pas de bonne réponse. Le modèle pèse les voyageurs à vélo contre le profit à la valeur que vous lui donnez : cela change les trajets gagnés et montrés, pas le prix d'un trajet gagné.",
     },
-    takeAway:
-      "Ici, des prix fixés trajet par trajet par un modèle qui prévoit le choix des voyageurs ont mis plus de voyageurs sur vélo + transports publics qu'un tarif unique de CHF 2, et chaque décision avait un coût.",
-    takePages: '22–23, 28',
+    take: {
+      more: "Ici, des prix fixés trajet par trajet par un modèle qui prévoit le choix des voyageurs ont mis plus de voyageurs sur vélo + transports publics qu'un prix fixe de {f} : {m} sur 100 contre {f1}.",
+      same: "Ici, des prix fixés trajet par trajet par un modèle qui prévoit le choix des voyageurs ont mis {m} voyageurs sur 100 sur vélo + transports publics, le même compte sur 100 qu'un prix fixe de {f}.",
+      fewer:
+        "Ici, des prix fixés trajet par trajet par un modèle qui prévoit le choix des voyageurs ont mis moins de voyageurs sur vélo + transports publics qu'un prix fixe de {f} : {m} sur 100 contre {f1}.",
+    },
+    takeResearch:
+      "Dans la recherche, sur son propre réseau et avec son propre modèle du choix des voyageurs, des prix fixés trajet par trajet ont mis plus de voyageurs sur vélo + transports publics qu'un prix fixe de CHF 2.",
+    takePages: '22–23',
     playAgain: 'Rejouer',
     home: 'Accueil',
     integrated: 'Rejouer avec un billet combiné',
@@ -1024,11 +1141,13 @@ export const fr: PlayText = {
       modelText:
         '(projet SUM, livré le 2026-12-15) : pour un pas de {m} minutes, chaque paire de pôles reçoit un menu de trajets vélo + transports publics à des prix fixés trajet par trajet ; les voyageurs choisissent entre le menu, les seuls transports publics et la voiture.',
       defaults:
-        "Valeur d'un usager CHF 8, jusqu'à 10 trajets montrés, prix le plus bas CHF 0.60 et récompense d'équilibre 0.5 sont les valeurs du paquet.",
-      values: "Tarif {fare}, coût de la voiture, coût d'une course {cost} :",
+        "Valeur d'un voyageur CHF 8, jusqu'à 10 trajets montrés, prix le plus bas CHF 0,60 et récompense d'équilibre 0,5 sont les valeurs du paquet.",
+      values: "Tarif {fare}, coût de la voiture, coût d'un trajet {cost} :",
+      valuesIntegrated:
+        "Tarif {fare}, tarif combiné d'un trajet vélo + transports publics {integrated}, coût de la voiture, coût d'un trajet {cost} :",
       chained: "C'est une règle du démonstrateur ; le modèle est inchangé.",
       ruleTitle: 'La règle des deux côtés.',
-      rule: 'Chaque compte de Jouer, votre journée comme celle au tarif unique, utilise la règle simplifiée du démonstrateur {rule}, pas le modèle de choix du chercheur. La recherche a fait sa comparaison avec un tarif unique de CHF 2 avec son propre modèle de choix.',
+      rule: 'Chaque compte de Jouer, votre journée comme celle au prix fixe, utilise la règle simplifiée du démonstrateur {rule}, pas le modèle de choix du chercheur. La recherche a fait sa comparaison avec un prix fixe de CHF 2 avec son propre modèle de choix.',
       ruleUnknown: 'la simulation',
       codeTitle: 'Les pourquoi, lus dans le code du modèle',
       codeNote: "(chacun retiré, non reformulé, si l'auteur du modèle dit qu'il est faux) :",
@@ -1041,7 +1160,7 @@ export const fr: PlayText = {
       },
       ledgerTitle: 'Registre de fidélité :',
       ledger:
-        "25 lignes, en attente auprès de l'auteur du modèle (GAME-DESIGN.md § 9) : chaque pas tarifé seul ; les vélos au début de chaque pas ; la règle simplifiée ; les seuils vide/plein ; la journée au tarif unique simulée ; les trajets sans voyageur laissés de côté ; pas de « ne voyage pas » ; pas de camions ; les niveaux de demande fixés dans le Lab ; le modèle de choix de la recherche venu d'Allemagne ; une demande aléatoire ; la seule période {from}–{to} de la recherche ; le profit calculé par le démonstrateur ; vide ou plein est le compte de Jouer ; le rapport précède le modèle livré ; les valeurs par défaut du prix le plus bas ; la valeur d'un usager en francs ; les trajets montrés ; la taille de la récompense ; la journée enchaînée (b) ; les lectures du code ; le prix de bascule ; quitté la voiture / quitté les transports publics comptés en net ; les totaux de la journée.",
+        "25 lignes, en attente auprès de l'auteur du modèle : chaque pas tarifé seul ; les vélos au début de chaque pas ; la règle simplifiée ; les seuils vide/plein ; la journée au prix fixe simulée ; les trajets sans voyageur laissés de côté ; pas de « ne voyage pas » ; pas de camions ; les niveaux de demande fixés dans le Lab ; le modèle de choix de la recherche venu d'Allemagne ; une demande aléatoire ; la seule période {from}–{to} de la recherche ; le profit calculé par le démonstrateur ; vide ou plein est le compte de Jouer ; le rapport précède le modèle livré ; les valeurs par défaut du prix le plus bas ; la valeur d'un voyageur en francs ; les trajets montrés ; la taille de la récompense ; les stations reportées d'un pas au suivant ; les lectures du code ; le prix de bascule ; quitté la voiture / quitté les transports publics comptés en net ; les totaux de la journée.",
       lab: 'Ouvrir le Lab (en anglais) →',
     },
   },
@@ -1054,22 +1173,26 @@ export const fr: PlayText = {
       label: 'Comprendre',
       eyebrow: 'Pour les villes et les opérateurs de transport public',
       title:
-        'Des prix de vélo par trajet, fixés pour amener plus de voyageurs au vélo et au transport public.',
+        'Des prix de vélo par trajet : une recherche pour amener plus de voyageurs au vélo et au transport public.',
       lead: "Un modèle de recherche du projet SUM propose à chaque trajet un prix vélo + transport public, selon ce que l'opérateur veut le plus. Les voyageurs l'acceptent ou non. Leurs choix décident combien prennent le vélo avec les transports publics.",
       points: [
         {
           title: 'Le problème',
-          text: 'Pour chaque trajet, on compare le temps, le prix et les changements. Trop souvent la voiture gagne, et un tarif unique du vélo est le même sur chaque trajet.',
+          text: 'Pour chaque trajet, un voyageur compare le temps et le prix de chaque option, et peut prendre la voiture. Un tarif unique du vélo est le même sur chaque trajet.',
         },
         {
           title: "L'idée",
-          text: "Vous dites ce qui compte : plus d'usagers, le profit de l'opérateur, des vélos là où il en faut. Le modèle choisit un prix pour chaque trajet, plus bas là où un vélo peut remplacer une voiture. Personne n'est forcé : les voyageurs choisissent toujours.",
+          text: "Vous dites ce qui compte : plus d'usagers, le profit de l'opérateur, des vélos là où il en faut. Le modèle fixe un prix pour chaque trajet, en prévoyant comment les voyageurs choisiront. Personne n'est forcé : les voyageurs choisissent toujours.",
         },
         {
           title: 'Un levier connu, un autre but',
-          text: "Les billets d'avion suivent la demande pour remplir l'avion. Ici, le prix suit le trajet, pour retirer des voitures de la rue.",
+          text: "Les billets d'avion suivent la demande pour remplir l'avion. Ici, le prix est fixé trajet par trajet, et la recherche teste si cela amène plus de voyageurs au vélo et au transport public.",
         },
       ],
+      source: {
+        note: 'Buts et questions de la recherche, pas des résultats mesurés.',
+        page: '3',
+      },
     },
     try: {
       title: 'Essayer',
@@ -1082,15 +1205,12 @@ export const fr: PlayText = {
     },
     limits: {
       before: 'Un modèle de recherche de ',
-      after:
-        ", Inria INOCS, {run} sur une zone de Genève avec une demande simulée. Le chiffre ci-dessus vient des prix du modèle et d'une simulation des voyageurs, pas d'un essai dans la rue.",
+      after: ', Inria INOCS, {run} sur une zone de Genève avec une demande simulée.',
       run: 'exécuté',
       runUnmodified: 'exécuté sans modification',
       placeholder: "Le nom de l'auteur n'est pas encore fourni",
     },
     visual: {
-      noShowcase:
-        "Pas encore de résultat sur cette page. Dans le Lab, ouvrez le résultat d'une version de tarification et choisissez « Use on the home page ».",
       error: "Le résultat n'a pas pu être chargé : l'API du démonstrateur n'a pas répondu.",
       legend:
         'Chaque ligne : un trajet entre deux pôles en transport public + vélo partagé, les seuls trajets que le modèle de tarification tarife. Couleur : prix moyen du vélo, du plus bas au plus haut · épaisseur : trajets à vélo. Calculé à partir des flux du modèle.',

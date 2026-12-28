@@ -1,22 +1,24 @@
 import { useState } from 'react';
 import { planEntries } from '../../domain/play-board';
 import type { Figure, PlayCore, PlayWhoPays, WhoPaysDay } from '../../domain/play-bundle';
-import { integratedTicketBundle } from '../../domain/play-compare';
+import { integratedTicketBundle, storedDay } from '../../domain/play-compare';
+import { dayCounters, playedIndices } from '../../domain/play-counters';
+import { endOfDay, takeAway, tillAgainstFlat } from '../../domain/play-end-of-day';
 import {
   P3_ANSWERS,
-  POLL_CHF,
   isP3Answer,
   limitB,
   p3DayResult,
   p3Tone,
   placeSigns,
   places,
+  pollChoices,
   whoPaysDay,
   type HubsDay,
   type P3Answer,
   type Place,
 } from '../../domain/play-debrief';
-import { clockTime } from '../../domain/play-states';
+import { dayPeriod } from '../../domain/play-clock';
 import { chfOrGap, countOrGap, fill, formatChf, hourSentence } from '../../domain/play-text';
 import { usePlayRoute } from '../hooks/useHashRoute';
 import { decisionWords, shortLabel } from './board-words';
@@ -31,17 +33,6 @@ import { usePartnerCore, usePlay, usePlayFile } from './usePlay';
 
 const DECISIONS_HREF = '#/play/2';
 const HOME_HREF = '#/';
-
-/** The first and last step of the day, as clock times (PI-6). */
-export function dayPeriod(steps: readonly string[]): { first: string; last: string } {
-  const sorted = [...steps].sort();
-  const first = sorted[0];
-  const last = sorted[sorted.length - 1];
-  return {
-    first: first === undefined ? '—' : clockTime(first),
-    last: last === undefined ? '—' : clockTime(last),
-  };
-}
 
 /** A list of names joined as a sentence: "A, B and C". */
 function sentenceList(names: readonly string[], text: PlayText['debrief']['who']): string {
@@ -112,12 +103,8 @@ function Debrief({
           {separable ? <RealCities /> : null}
           <Limits core={core} day={day} />
           <DebriefTicket core={core} setup={setup} day={day} />
-          <Poll />
-          <section className={styles.take} aria-label={t.take.title}>
-            <b>{t.take.title}</b>
-            <p>{t.debrief.takeAway}</p>
-            <SourceTag kind="report" text={fill(t.source.report, { n: t.debrief.takePages })} />
-          </section>
+          <Poll core={core} />
+          <TakeAway core={core} setup={setup} />
           <Leave core={core} />
           <DebriefDeeper core={core} />
         </>
@@ -128,10 +115,82 @@ function Debrief({
   );
 }
 
+/**
+ * T-S7: what this play gave, chosen from the stored result (more, the same or fewer riders of
+ * 100 than the flat day, and the till beside it), then the research's own finding with its page.
+ * The day's values are the end of S-5's: the till is the counters' end value.
+ */
+function TakeAway({ core, setup }: { core: PlayCore; setup: CompareSetup }) {
+  const { t, money } = usePlay();
+  const { manifest } = core;
+  const yours = storedDay(core.days, setup.dayId);
+  const flat = storedDay(core.days, setup.flatDayId);
+  const research = (
+    <p>
+      {t.debrief.takeResearch}{' '}
+      <SourceTag kind="report" text={fill(t.source.report, { n: t.debrief.takePages })} />
+    </p>
+  );
+  const end =
+    yours === null || flat === null
+      ? null
+      : endOfDay(
+          yours,
+          flat,
+          dayCounters(
+            yours,
+            flat,
+            yours.totals.stepsPresent,
+            playedIndices(manifest.steps.length - 1),
+          ),
+        );
+  const riders = end === null ? null : takeAway(end.riders.yours, end.riders.flat);
+  if (yours === null || end === null || riders === null) {
+    return (
+      <section className={styles.take} aria-label={t.take.title} data-testid="play-take-s7">
+        <b>{t.take.title}</b>
+        {research}
+      </section>
+    );
+  }
+  const till = tillAgainstFlat(end.till.yours, end.till.flat);
+  return (
+    <section
+      className={styles.take}
+      aria-label={t.take.title}
+      data-testid="play-take-s7"
+      data-riders={riders}
+      data-till={till}
+    >
+      <b>{t.take.title}</b>
+      <p>
+        {fill(t.debrief.take[riders], {
+          f: chfOrGap(manifest.flatPrice.value, money),
+          m: countOrGap(end.riders.yours, money),
+          f1: countOrGap(end.riders.flat, money),
+        })}{' '}
+        {riders === 'same' && end.headcount.yours !== end.headcount.flat
+          ? `${fill(t.day.end.takeSameCount, {
+              n: countOrGap(Math.abs(end.headcount.yours - end.headcount.flat), money),
+              total: countOrGap(end.headcount.total, money),
+            })} `
+          : null}
+        {fill(t.day.end.takeTill[till], {
+          r: formatChf(Math.round(end.till.yours), money, 0),
+          r0: formatChf(Math.round(end.till.flat), money, 0),
+        })}{' '}
+        <SourceTag kind="calc" text={t.day.end.ownResult} />{' '}
+        <PlayPill figure={yours.totals.ridersOf100} data={manifest.data} />
+      </p>
+      {research}
+    </section>
+  );
+}
+
 function P3({ core, answered }: { core: PlayCore; answered: P3Answer | null }) {
   const { t, money, setPrediction } = usePlay();
   const [draft, setDraft] = useState<P3Answer | null>(answered);
-  const { first, last } = dayPeriod(core.manifest.steps);
+  const { first, last } = dayPeriod(core.manifest);
   const question = fill(t.debrief.p3Question, {
     first,
     last,
@@ -178,7 +237,7 @@ function P3({ core, answered }: { core: PlayCore; answered: P3Answer | null }) {
 }
 
 function WhoPays({ core, day, answer }: { core: PlayCore; day: HubsDay; answer: P3Answer }) {
-  const { t, money, progress } = usePlay();
+  const { t, money, byCount, progress } = usePlay();
   const { manifest } = core;
   const text = t.debrief.who;
   const f = chfOrGap(manifest.flatPrice.value, money);
@@ -188,7 +247,7 @@ function WhoPays({ core, day, answer }: { core: PlayCore; day: HubsDay; answer: 
   const signs = placeSigns(found);
   const count = (value: number | null) => countOrGap(value, money);
   const k = found.rows.length;
-  const { first, last } = dayPeriod(manifest.steps);
+  const { first, last } = dayPeriod(manifest);
   const shown = found.rows[0]?.hub.payMore ?? null;
   const sums: Figure = { value: found.riders, producer: 'demonstrator', rule: null };
   const names = (rows: readonly Place[]) =>
@@ -256,7 +315,7 @@ function WhoPays({ core, day, answer }: { core: PlayCore; day: HubsDay; answer: 
                   >
                     ▲
                   </span>{' '}
-                  {fill(text.rowMore, { n: count(row.more) })}
+                  {fill(byCount(row.more, text.rowMore), { n: count(row.more) })}
                 </td>
                 <td>
                   <span
@@ -266,7 +325,7 @@ function WhoPays({ core, day, answer }: { core: PlayCore; day: HubsDay; answer: 
                   >
                     ▼
                   </span>{' '}
-                  {fill(text.rowLess, { n: count(row.less) })}
+                  {fill(byCount(row.less, text.rowLess), { n: count(row.less) })}
                 </td>
               </tr>
             ))}
@@ -281,11 +340,14 @@ function WhoPays({ core, day, answer }: { core: PlayCore; day: HubsDay; answer: 
         </table>
       </div>
       {signsText === null ? null : <p>{signsText}</p>}
-      <div className={styles.whyBlock}>
-        <i>{t.debrief.whyTitle}</i>
-        <span>{hourSentence(manifest.stepMinutes, text.why)}</span>
-        <SourceTag kind="code" text={t.source.code} />
-      </div>
+      {/* "Those who pay more …" is said only on a day where somebody does. */}
+      {limitB(day) ? (
+        <div className={styles.whyBlock} data-testid="play-who-pays-why">
+          <i>{t.debrief.whyTitle}</i>
+          <span>{hourSentence(manifest.stepMinutes, text.why)}</span>
+          <SourceTag kind="code" text={t.source.code} />
+        </div>
+      ) : null}
       <p className={styles.note}>
         {fill(text.context, {
           first,
@@ -373,7 +435,7 @@ function Limits({ core, day }: { core: PlayCore; day: WhoPaysDay }) {
   );
 }
 
-function Poll() {
+function Poll({ core }: { core: PlayCore }) {
   const { t, money, progress, setPrediction } = usePlay();
   const stored = progress.predictions.poll;
   const chosen = typeof stored === 'number' ? stored : null;
@@ -381,7 +443,7 @@ function Poll() {
     <section className={styles.prediction} data-testid="play-poll" aria-labelledby="play-poll-q">
       <h3 id="play-poll-q">{t.debrief.poll.question}</h3>
       <div className={styles.pollChoices}>
-        {POLL_CHF.map((value) => (
+        {pollChoices(core.manifest.board).map((value) => (
           <button
             key={value}
             type="button"
@@ -403,9 +465,11 @@ function Poll() {
 function Leave({ core }: { core: PlayCore }) {
   const { t, playAgain, playAgainIn } = usePlay();
   // Read ahead, so that the integrated-ticket bundle opens without a loading step.
-  usePartnerCore();
+  // Offered only once it has loaded: a bundle the loader refuses is offered nowhere.
+  const partnerCore = usePartnerCore();
   const { navigate } = usePlayRoute();
-  const integrated = integratedTicketBundle(core.bundles, core.indexEntry.id);
+  const integrated =
+    partnerCore === null ? null : integratedTicketBundle(core.bundles, core.indexEntry.id);
   return (
     <div className={styles.actions}>
       <button

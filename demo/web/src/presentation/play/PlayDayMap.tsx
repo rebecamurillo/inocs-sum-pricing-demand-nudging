@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import type { GeoBounds } from '../../domain/map';
 import type {
   Figure,
   PlayCore,
@@ -13,6 +14,7 @@ import {
   linePopover,
   marksFor,
   stationHistory,
+  stationPlace,
   stockAt,
   type Mode,
 } from '../../domain/play-marks';
@@ -33,6 +35,27 @@ const PADDING = 40;
 const SIDE_PX = 6;
 const MODE_GAP_PX = 4;
 const TARGET_PX = 14;
+
+/** The room a hub's name takes under its hub, px: two hubs closer than this are side by side. */
+const NAME_WIDTH_PX = 120;
+const NAME_HEIGHT_PX = 20;
+
+/** The least share of the map's height the city keeps when room is left free under it. */
+const LEAST_CITY_SHARE = 0.4;
+
+/**
+ * The bounds to fit so that the city lies above `insetPx` at the foot of a map `heightPx` high:
+ * the box is stretched to the south by the share the inset takes of the fitted height, so the
+ * city fills the rest. The map is fitted with one padding on every side, so the room is made in
+ * the bounds, not in the canvas, which keeps filling its region.
+ */
+function clearOf(bounds: GeoBounds, heightPx: number, insetPx: number): GeoBounds {
+  const room = heightPx - 2 * PADDING;
+  if (insetPx <= 0 || room <= 0) return bounds;
+  const share = Math.max(LEAST_CITY_SHARE, 1 - insetPx / room);
+  const [west, south, east, north] = bounds;
+  return [west, north - (north - south) / share, east, north];
+}
 
 export type DayView = 'yours' | 'flat';
 
@@ -136,6 +159,7 @@ export function PlayDayMap({
   stop = null,
   dayId = null,
   pickedRoute = null,
+  bottomInset = 0,
 }: {
   core: PlayCore;
   view: DayView;
@@ -151,12 +175,16 @@ export function PlayDayMap({
   dayId?: string | null;
   /** The route of the trip picked at the traveller stop. */
   pickedRoute?: PlayRoute | null;
+  /** The height, px, kept free along the map's lower edge: the legend lies there. */
+  bottomInset?: number;
 }) {
   const factory = useMapFactory();
   const { t, money } = usePlay();
   const canvasRef = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const popoverHeading = useId();
+  const inset = useRef(bottomInset);
+  const refit = useRef<(() => void) | null>(null);
   const [placed, setPlaced] = useState<{ handle: MapHandle; version: number } | null>(null);
   const [target, setTarget] = useState<Target | null>(null);
   const { manifest, city } = core;
@@ -173,9 +201,15 @@ export function PlayDayMap({
       interactive: false,
     });
     const fit = () => {
-      if (bounds !== null) handle.fitBounds(bounds, { animate: false, padding: PADDING });
+      if (bounds !== null) {
+        handle.fitBounds(clearOf(bounds, container.clientHeight, inset.current), {
+          animate: false,
+          padding: PADDING,
+        });
+      }
       setPlaced((current) => ({ handle, version: (current?.version ?? 0) + 1 }));
     };
+    refit.current = fit;
     const stopListening = handle.onStyleReady(() => {
       for (const [id, source] of Object.entries(declaration.sources)) {
         if (!handle.hasSource(id)) handle.addSource(id, source);
@@ -192,11 +226,18 @@ export function PlayDayMap({
     });
     observer.observe(container);
     return () => {
+      refit.current = null;
       observer.disconnect();
       stopListening();
       handle.remove();
     };
   }, [factory, city, reduced]);
+
+  // The legend opened, closed or wrapped: the city is fitted again above it.
+  useEffect(() => {
+    inset.current = bottomInset;
+    refit.current?.();
+  }, [bottomInset]);
 
   useEffect(() => {
     if (target === null) return undefined;
@@ -218,6 +259,17 @@ export function PlayDayMap({
   const time = index === null ? null : (manifest.steps[index] ?? null);
   const stock = stockAt(dayFile ?? { steps: [] }, city, dayFile === null ? null : index);
   const f = chfOrGap(manifest.flatPrice.value, money);
+  // A station is named by the hub nearest to it: its id is the bundle's, not a visitor's word.
+  const stationLabel = (id: string, bikes: number | null, capacity: number | null) => {
+    const place = stationPlace(city, id);
+    const values = { b: countOrGap(bikes, money), c: countOrGap(capacity, money) };
+    if (place === null) return fill(t.day.station, values);
+    return fill(place.of > 1 ? t.day.stationNearN : t.day.stationNear, {
+      ...values,
+      hub: place.hub,
+      n: place.n,
+    });
+  };
   const pair = stop?.pair ?? null;
   const ringed = new Set(
     stop?.kind === 'evening' && dayId !== null && Object.hasOwn(stop.stations, dayId)
@@ -307,11 +359,7 @@ export function PlayDayMap({
       popover = (
         <>
           <h3 id={popoverHeading}>
-            {fill(t.day.station, {
-              id: station.id,
-              b: countOrGap(now.bikes, money),
-              c: countOrGap(now.capacity, money),
-            })}
+            {stationLabel(station.id, now.bikes, now.capacity)}
             {now.state === 'empty'
               ? ` · ${t.day.stationEmpty}`
               : now.state === 'full'
@@ -428,6 +476,37 @@ export function PlayDayMap({
           />
         )}
       </svg>
+      {city.hubs.map((hub) => {
+        const at = project(hub);
+        // Two hubs side by side would write their names over each other: the left one's name
+        // then ends at its hub and the right one's starts at its hub.
+        const beside =
+          at === null
+            ? null
+            : (city.hubs
+                .filter((other) => other.id !== hub.id)
+                .map((other) => project(other))
+                .find(
+                  (other) =>
+                    other !== null &&
+                    Math.abs(other.y - at.y) < NAME_HEIGHT_PX &&
+                    Math.abs(other.x - at.x) < NAME_WIDTH_PX,
+                ) ?? null);
+        return (
+          <span
+            key={hub.id}
+            className={styles.hubName}
+            style={position(at)}
+            data-testid="play-hub-name"
+            data-hub={hub.id}
+            data-side={
+              beside === null || at === null ? 'under' : at.x < beside.x ? 'left' : 'right'
+            }
+          >
+            {hub.name}
+          </span>
+        );
+      })}
       {pair === null
         ? null
         : [pair.originHub, pair.destinationHub].map((id) => {
@@ -491,11 +570,7 @@ export function PlayDayMap({
             data-bikes={station.bikes ?? ''}
             data-state={station.state}
             data-ringed={ringed.has(station.id)}
-            aria-label={fill(t.day.station, {
-              id: station.id,
-              b: countOrGap(station.bikes, money),
-              c: countOrGap(station.capacity, money),
-            })}
+            aria-label={stationLabel(station.id, station.bikes, station.capacity)}
             onClick={(event) => {
               open({ kind: 'station', id: station.id }, event.currentTarget);
             }}
