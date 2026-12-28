@@ -64,12 +64,25 @@ describe('parseRoute and serialiseRoute', () => {
     expect(parseRoute(hash)).toEqual({ kind: 'unparsable' });
   });
 
-  it.each(['', '#', '#/', '#/play', 'lab', '#/labx', '#/lab-x', '#/unknown/link'])(
+  it.each(['', '#', '#/', 'lab', '#/labx', '#/lab-x', '#/unknown/link'])(
     'reads %j as Home',
     (hash) => {
       expect(parseRoute(hash)).toEqual({ kind: 'home' });
     },
   );
+
+  it.each([
+    ['#/play', 0],
+    ['#/play/3', 3],
+  ] as const)('reads %j as Play step %i and writes it back', (hash, step) => {
+    const route = parseRoute(hash);
+    expect(route).toEqual({ kind: 'play', step });
+    if (route.kind === 'play') expect(serialiseAppRoute(route)).toBe(hash);
+  });
+
+  it.each(['#/play/6', '#/play/later'])('reads %j as Home, not Play', (hash) => {
+    expect(parseRoute(hash)).toEqual({ kind: 'home' });
+  });
 
   it('writes Home as #/ and a Lab route as its Lab hash', () => {
     expect(serialiseAppRoute({ kind: 'home' })).toBe('#/');

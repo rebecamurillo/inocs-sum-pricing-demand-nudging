@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import { PlayLoadFailed } from '../errors';
+import {
+  SAMPLE_BUNDLE_ID,
+  fakePlayBundleSource,
+  sampleManifest,
+} from '../ports/fake-play-bundle-source';
+import { loadPlayBundle, loadPlayFile } from './load-play-bundle';
+
+describe('loadPlayBundle', () => {
+  it('reads the index, then the default bundle’s manifest, city, days and flat day', async () => {
+    const { source, calls } = fakePlayBundleSource();
+    const core = await loadPlayBundle(source);
+
+    expect(calls).toEqual([
+      'index.json',
+      'manifest.json',
+      'city.json',
+      'days.json',
+      'day-flat.json',
+    ]);
+    expect(core.indexEntry.id).toBe(SAMPLE_BUNDLE_ID);
+    expect(core.manifest).toBe(sampleManifest);
+  });
+
+  it('loads the core once per source: a second read asks for nothing', async () => {
+    const { source, calls } = fakePlayBundleSource();
+    const first = await loadPlayBundle(source);
+    const second = await loadPlayBundle(source);
+
+    expect(second).toBe(first);
+    expect(calls).toHaveLength(5);
+    // Another source (another visit) loads again.
+    const other = fakePlayBundleSource();
+    await loadPlayBundle(other.source);
+    expect(other.calls).toHaveLength(5);
+  });
+
+  it('fails with the index when its default names no listed bundle', async () => {
+    const { source, calls } = fakePlayBundleSource({
+      bundles: [{ id: SAMPLE_BUNDLE_ID, data: 'sample', exportedAt: '2026-12-28T05:21:56Z' }],
+      defaultId: 'missing-folder',
+    });
+
+    const failure = loadPlayBundle(source);
+    await expect(failure).rejects.toThrow(PlayLoadFailed);
+    await expect(failure).rejects.toMatchObject({ file: 'index.json' });
+    expect(calls).toEqual(['index.json']);
+  });
+
+  it('forgets a failure, so that Try again loads the files again', async () => {
+    const fake = fakePlayBundleSource();
+    fake.fail('days.json');
+
+    await expect(loadPlayBundle(fake.source)).rejects.toMatchObject({ file: 'days.json' });
+    fake.release('days.json');
+    const core = await loadPlayBundle(fake.source);
+
+    expect(core.manifest.bundleId).toBe(SAMPLE_BUNDLE_ID);
+    expect(fake.calls.filter((file) => file === 'index.json')).toHaveLength(2);
+    // Loaded now: kept.
+    await loadPlayBundle(fake.source);
+    expect(fake.calls.filter((file) => file === 'index.json')).toHaveLength(2);
+  });
+});
+
+describe('loadPlayFile', () => {
+  it('reads a lazy file of the bundle through the source', async () => {
+    const { source, calls } = fakePlayBundleSource();
+
+    expect(await loadPlayFile(source, SAMPLE_BUNDLE_ID, 'who-pays.json')).toEqual({
+      name: 'who-pays.json',
+    });
+    expect(calls).toEqual(['who-pays.json']);
+  });
+
+  it('fails with the file it could not read', async () => {
+    const fake = fakePlayBundleSource();
+    fake.fail('day-d1-0_d3-no.json');
+
+    await expect(
+      loadPlayFile(fake.source, SAMPLE_BUNDLE_ID, 'day-d1-0_d3-no.json'),
+    ).rejects.toMatchObject({ file: 'day-d1-0_d3-no.json' });
+  });
+});

@@ -1,0 +1,196 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import { PlayLoadFailed } from '../../application/errors';
+import { loadPlayBundle, loadPlayFile } from '../../application/use-cases/load-play-bundle';
+import type { PlayCore, PlayFileName, PlayLazyFile } from '../../domain/play-bundle';
+import {
+  EMPTY_PROGRESS,
+  reach as reachStep,
+  type PlayLang,
+  type PlayPrefs,
+  type PlayProgress,
+} from '../../domain/play-progress';
+import type { PlayLoadState } from '../../domain/play-states';
+import { en, type PlayText } from './i18n/en';
+import { fr } from './i18n/fr';
+import { usePlayGateways } from './PlayGateways';
+
+const DICTIONARIES: Readonly<Record<PlayLang, PlayText>> = { en, fr };
+
+// The bundle never changes during a visit: read once, never again on focus or reconnect.
+const ONCE = {
+  staleTime: Infinity,
+  retry: false,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+} as const;
+
+const CORE_KEY = ['play', 'core'] as const;
+const fileKey = (bundleId: string, name: PlayFileName) => ['play', 'file', bundleId, name] as const;
+
+function fileOf(error: unknown, fallback: string): string {
+  return error instanceof PlayLoadFailed ? error.file : fallback;
+}
+
+export interface PlayContextValue {
+  /** The four first-paint files of the default bundle. */
+  readonly core: PlayLoadState<PlayCore>;
+  /** The lazy files that failed since the last Try again. */
+  readonly fileFailures: readonly string[];
+  /** Loads again every file that failed. */
+  readonly retry: () => void;
+  readonly reportFileFailure: (name: PlayFileName) => void;
+  readonly t: PlayText;
+  readonly lang: PlayLang;
+  readonly setLang: (lang: PlayLang) => void;
+  readonly largeText: boolean;
+  readonly toggleLargeText: () => void;
+  /** The progress in the default bundle (empty until the core is loaded). */
+  readonly progress: PlayProgress;
+  readonly reach: (step: number) => void;
+  /** "Play again" (S-7) and "Start again" (S-2): the progress goes, the language and Aa stay. */
+  readonly playAgain: () => void;
+}
+
+const PlayContext = createContext<PlayContextValue | null>(null);
+
+/** Play's state for the screens below: the bundle, the progress, the language and Aa. */
+export function PlayProvider({ children }: { children: ReactNode }) {
+  const { bundle, progress: store } = usePlayGateways();
+  const client = useQueryClient();
+
+  const coreQuery = useQuery({
+    queryKey: CORE_KEY,
+    queryFn: () => loadPlayBundle(bundle),
+    ...ONCE,
+  });
+  const core: PlayLoadState<PlayCore> = coreQuery.isSuccess
+    ? { kind: 'ready', value: coreQuery.data }
+    : coreQuery.isError
+      ? { kind: 'failed', files: [fileOf(coreQuery.error, 'index.json')] }
+      : { kind: 'loading' };
+  const loaded = coreQuery.data;
+  const bundleId = loaded?.indexEntry.id ?? null;
+
+  // Read once per bundle; unreadable or foreign progress is removed by the store (AC11).
+  const storedProgress = useMemo(
+    () =>
+      loaded === undefined ? null : store.loadProgress(loaded.indexEntry.id, loaded.manifest.board),
+    [loaded, store],
+  );
+  const [changed, setChanged] = useState<{ bundleId: string; progress: PlayProgress } | null>(null);
+  const progress =
+    changed !== null && changed.bundleId === bundleId
+      ? changed.progress
+      : (storedProgress ?? EMPTY_PROGRESS);
+
+  const [prefs, setPrefs] = useState<PlayPrefs>(() => store.loadPrefs());
+  const [fileFailures, setFileFailures] = useState<readonly string[]>([]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.lang = prefs.lang;
+    return () => {
+      // The Lab and Home are in English.
+      root.lang = 'en';
+    };
+  }, [prefs.lang]);
+
+  const changePrefs = useCallback(
+    (next: PlayPrefs) => {
+      setPrefs(next);
+      store.savePrefs(next);
+    },
+    [store],
+  );
+
+  const changeProgress = useCallback(
+    (next: PlayProgress) => {
+      if (bundleId === null) return;
+      setChanged({ bundleId, progress: next });
+      store.saveProgress(bundleId, next);
+    },
+    [bundleId, store],
+  );
+
+  const reportFileFailure = useCallback((name: PlayFileName) => {
+    setFileFailures((current) => (current.includes(name) ? current : [...current, name]));
+  }, []);
+
+  const retry = useCallback(() => {
+    if (coreQuery.isError) void coreQuery.refetch();
+    if (bundleId !== null) {
+      for (const name of fileFailures) {
+        void client.resetQueries({ queryKey: fileKey(bundleId, name as PlayFileName) });
+      }
+    }
+    setFileFailures([]);
+  }, [bundleId, client, coreQuery, fileFailures]);
+
+  const value: PlayContextValue = {
+    core,
+    fileFailures,
+    retry,
+    reportFileFailure,
+    t: DICTIONARIES[prefs.lang],
+    lang: prefs.lang,
+    setLang: (lang) => {
+      changePrefs({ ...prefs, lang });
+    },
+    largeText: prefs.largeText,
+    toggleLargeText: () => {
+      changePrefs({ ...prefs, largeText: !prefs.largeText });
+    },
+    progress,
+    reach: (step) => {
+      const next = reachStep(progress, step);
+      if (next !== progress) changeProgress(next);
+    },
+    playAgain: () => {
+      if (bundleId === null) return;
+      store.clearProgress(bundleId);
+      setChanged({ bundleId, progress: EMPTY_PROGRESS });
+    },
+  };
+
+  return <PlayContext.Provider value={value}>{children}</PlayContext.Provider>;
+}
+
+export function usePlay(): PlayContextValue {
+  const play = useContext(PlayContext);
+  if (play === null) throw new Error('usePlay must be called below a PlayProvider.');
+  return play;
+}
+
+/**
+ * A file of the default bundle a screen reads after first paint, loaded once. A failure shows
+ * the shell's load-failure card; the progress is not touched (AC10).
+ */
+export function usePlayFile(name: PlayFileName, enabled = true): PlayLoadState<PlayLazyFile> {
+  const { bundle } = usePlayGateways();
+  const { core, reportFileFailure } = usePlay();
+  const bundleId = core.kind === 'ready' ? core.value.indexEntry.id : null;
+  const query = useQuery({
+    queryKey: fileKey(bundleId ?? '', name),
+    queryFn: () => loadPlayFile(bundle, bundleId ?? '', name),
+    enabled: enabled && bundleId !== null,
+    ...ONCE,
+  });
+  const failed = query.isError;
+
+  useEffect(() => {
+    if (failed) reportFileFailure(name);
+  }, [failed, name, reportFileFailure]);
+
+  if (query.isSuccess) return { kind: 'ready', value: query.data };
+  if (failed) return { kind: 'failed', files: [fileOf(query.error, name)] };
+  return { kind: 'loading' };
+}

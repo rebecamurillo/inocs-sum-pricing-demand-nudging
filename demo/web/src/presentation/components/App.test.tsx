@@ -3,6 +3,8 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { emptyCityInstances } from '../../application/ports/fake-city-instance-gateway';
+import { fakePlayBundleSource } from '../../application/ports/fake-play-bundle-source';
+import { fakePlayProgressStore } from '../../application/ports/fake-play-progress-store';
 import { fakePricingGateway } from '../../application/ports/fake-pricing-gateway';
 import { fakeRunGateway } from '../../application/ports/fake-run-gateway';
 import { emptyTrips } from '../../application/ports/fake-trip-gateway';
@@ -11,6 +13,7 @@ import { DEFAULT_LAYOUT } from '../../domain/layout';
 import { GatewaysProvider } from '../hooks/gateways';
 import { fakeMapFactory, installBrowserStubs } from '../map/fake-map';
 import { MapFactoryProvider } from '../map/MapContext';
+import { PlayGatewaysProvider } from '../play/PlayGateways';
 import { App } from './App';
 
 let stubs: ReturnType<typeof installBrowserStubs>;
@@ -40,9 +43,16 @@ function renderApp() {
   render(
     <QueryClientProvider client={client}>
       <GatewaysProvider gateways={gateways}>
-        <MapFactoryProvider factory={factory}>
-          <App />
-        </MapFactoryProvider>
+        <PlayGatewaysProvider
+          gateways={{
+            bundle: fakePlayBundleSource().source,
+            progress: fakePlayProgressStore().store,
+          }}
+        >
+          <MapFactoryProvider factory={factory}>
+            <App />
+          </MapFactoryProvider>
+        </PlayGatewaysProvider>
       </GatewaysProvider>
     </QueryClientProvider>,
   );
@@ -60,7 +70,7 @@ afterEach(() => {
 });
 
 describe('App', () => {
-  it.each(['', '#/', '#/play', '#/labx'])('renders Home for %j and keeps the hash', (hash) => {
+  it.each(['', '#/', '#/labx'])('renders Home for %j and keeps the hash', (hash) => {
     window.location.hash = hash;
     renderApp();
 
@@ -68,6 +78,20 @@ describe('App', () => {
       'Price shared bikes by the trip',
     );
     expect(window.location.hash).toBe(hash);
+  });
+
+  it('renders Play S-2 on #/play and keeps the hash', async () => {
+    window.location.hash = '#/play';
+    renderApp();
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'You run the shared bikes of a city, with its public transport.',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Play · Prices per trip')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/play');
   });
 
   it('renders the Lab on #/lab, and Home when "← Home" is clicked', async () => {

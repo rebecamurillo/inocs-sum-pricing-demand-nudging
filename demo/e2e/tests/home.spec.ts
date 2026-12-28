@@ -204,9 +204,6 @@ test.describe('Home', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page).toHaveURL(/\/$/);
-    await page.goto('/#/play');
-    await expectHomeTexts(page);
-    await expect(page).toHaveURL(/#\/play$/);
 
     await page.goto('/#/');
     await expectHomeTexts(page);

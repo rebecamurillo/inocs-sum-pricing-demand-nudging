@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ApiProblemError } from './errors';
+import { ApiProblemError, PlayLoadFailed } from './errors';
 
 describe('ApiProblemError', () => {
   it('carries the code, title and detail of the problem', () => {
@@ -15,5 +15,16 @@ describe('ApiProblemError', () => {
     expect(error.title).toBe('The trip planner is not reachable');
     expect(error.detail).toBe('No answer within 2 s.');
     expect(error.message).toBe('The trip planner is not reachable: No answer within 2 s.');
+  });
+});
+
+describe('PlayLoadFailed', () => {
+  it('names the file that did not load, with its reason when known', () => {
+    const plain = new PlayLoadFailed('city.json');
+    expect(plain).toBeInstanceOf(Error);
+    expect(plain.name).toBe('PlayLoadFailed');
+    expect(plain.file).toBe('city.json');
+    expect(plain.message).toBe('city.json could not be loaded');
+    expect(new PlayLoadFailed('days.json', 'HTTP 404').message).toBe('days.json: HTTP 404');
   });
 });

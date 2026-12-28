@@ -7,7 +7,10 @@ import { HttpPricingGateway } from '../infrastructure/api/http-pricing-gateway';
 import { HttpRunGateway } from '../infrastructure/api/http-run-gateway';
 import { HttpTripGateway } from '../infrastructure/api/http-trip-gateway';
 import { HttpSystemStatusGateway } from '../infrastructure/api/http-system-status-gateway';
+import { HttpPlayBundleSource } from '../infrastructure/play/http-play-bundle-source';
 import { LocalStorageLayoutPreferences } from '../infrastructure/storage/local-storage-layout-preferences';
+import { LocalStoragePlayProgress } from '../infrastructure/storage/play-progress';
+import type { PlayGateways } from '../presentation/play/PlayGateways';
 
 /** Reading `window.localStorage` itself throws when the browser blocks site storage. */
 function browserStorage(): Storage | null {
@@ -29,5 +32,13 @@ export function createGateways(): Gateways {
     runs: new HttpRunGateway(browserFetch),
     pricing: new HttpPricingGateway(browserFetch),
     trips: new HttpTripGateway(browserFetch),
+  };
+}
+
+/** Play's gateways: the static bundle under /play and the device's storage, never the API. */
+export function createPlayGateways(): PlayGateways {
+  return {
+    bundle: new HttpPlayBundleSource(browserFetch),
+    progress: new LocalStoragePlayProgress(browserStorage()),
   };
 }

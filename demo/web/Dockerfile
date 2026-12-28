@@ -3,6 +3,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+# The Play bundle's schema, read from ../contracts by the build (infrastructure/play/).
+COPY --from=contracts play-bundle.schema.json /contracts/play-bundle.schema.json
 RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:stable-alpine

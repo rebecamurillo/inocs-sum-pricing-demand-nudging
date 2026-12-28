@@ -1,3 +1,5 @@
+import { parsePlayHash, serialisePlayRoute, type PlayRoute } from './play-route';
+
 /** An instance version as a link writes it: `geneva-3km.v2`. */
 export interface InstanceVersionRef {
   readonly instanceId: string;
@@ -27,7 +29,7 @@ export interface HomeRoute {
   readonly kind: 'home';
 }
 
-export type AppRoute = LabRoute | HomeRoute;
+export type AppRoute = LabRoute | HomeRoute | PlayRoute;
 
 export type ParsedRoute = AppRoute | { readonly kind: 'unparsable' };
 
@@ -94,8 +96,13 @@ function isLabHash(hash: string): boolean {
   return hash === '#/lab' || hash.startsWith('#/lab?') || hash.startsWith('#/lab/');
 }
 
-/** Home for every hash that is not a Lab link; `unparsable` only for a malformed Lab link. */
+/**
+ * Play for `#/play` and `#/play/1` … `#/play/5`; Home for every other hash that is not a Lab link;
+ * `unparsable` only for a malformed Lab link.
+ */
 export function parseRoute(hash: string): ParsedRoute {
+  const play = parsePlayHash(hash);
+  if (play !== null) return play;
   if (!isLabHash(hash)) return home;
   const [path = '', query, ...extra] = hash.slice('#/lab'.length).split('?');
   if (extra.length > 0) return unparsable;
@@ -169,5 +176,7 @@ export function serialiseRoute(route: LabRoute): string {
 }
 
 export function serialiseAppRoute(route: AppRoute): string {
-  return route.kind === 'home' ? '#/' : serialiseRoute(route);
+  if (route.kind === 'home') return '#/';
+  if (route.kind === 'play') return serialisePlayRoute(route);
+  return serialiseRoute(route);
 }

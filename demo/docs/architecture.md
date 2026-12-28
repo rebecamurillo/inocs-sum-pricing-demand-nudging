@@ -1014,10 +1014,12 @@ web/
       use-cases/               plain functions that take their ports as arguments
     infrastructure/
       api/                     HTTP adapters; generated/ holds the types from the contract
+      play/                    http-play-bundle-source.ts, the schema check (bundle-schema.ts)
       play/generated/          the Play bundle's types, from contracts/play-bundle.schema.json's definition
-      storage/                 the browser-storage adapter of the layout preferences
+      storage/                 the browser-storage adapters: layout preferences, play-progress.ts
     presentation/
       assets/  components/  hooks/  layouts/  map/  styles/
+      play/                    Play's shell and screens; i18n/ holds en.ts and fr.ts
     composition/               builds the adapters once; one island per page wraps its components in the provider
     pages/                     Astro routes: a layout and one island each
 ```
@@ -1056,13 +1058,40 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   goes through TanStack Query hooks in `presentation/hooks/` that call the use cases.
 - The router is the URL hash: `domain/route.ts` parses and serialises `#/lab…` routes
   (`#/lab/{instance version}/pricing|day|result/{letter}`, `compare/{letters}`,
-  `traveller/{instance version}/{letter}`, each with an optional `?period=`), and
-  `presentation/hooks/useHashRoute.ts` follows `hashchange`. A hash that is not a Lab link (none,
-  `#/`, `#/play`, `#/labx`) parses to Home and is kept; only a malformed `#/lab…` link is replaced
+  `traveller/{instance version}/{letter}`, each with an optional `?period=`) and, through
+  `domain/play-route.ts`, exactly `#/play` and `#/play/1` … `#/play/5` as Play; and
+  `presentation/hooks/useHashRoute.ts` follows `hashchange` (`useLabRoute` reads Home and Play as
+  `#/lab`, `usePlayRoute` any other route as S-2). A hash that is neither (none, `#/`,
+  `#/play/later`, `#/labx`) parses to Home and is kept; only a malformed `#/lab…` link is replaced
   by `#/lab`. Home reads `GET /api/v1/showcase` through `getShowcase` (the pricing gateway),
   `loadShowcase` and `useShowcase`. With a showcase Home draws the stat tile and its own
   non-interactive map (`HomeMap`, created through the injected map factory, `homeLayers`);
   it is the one view that creates a map besides the Lab's pane.
+- Play (`presentation/play/`, story p3-1). `App` renders `PlayShell` on a Play route: one shell
+  (top bar with "← Home", the guarded tracker, EN | FR, Aa and the "Sample data" chip; the stage;
+  the footer) around S-2 (`PlayEntry`) or the step card of S-3 … S-7 (`PlayStepCard`, the slot the
+  screen stories fill, ending with `TicketStrip` on S-3 … S-6) beside the map region. Play reads only
+  its bundle, never `/api` (PI-1): the `PlayBundleSource` port (`HttpPlayBundleSource` reads
+  `/play/index.json` and `/play/{bundle id}/{file}` and checks every document with `parseDocument`
+  against `contracts/play-bundle.schema.json`, which it imports as raw text through
+  `import.meta.glob` so that Vite inlines it at build — the web image gets `contracts/` as an
+  additional build context — and maps it to `domain/play-bundle.ts`; no generated type leaves
+  `infrastructure/play/`) feeds `loadPlayBundle` (the index's default bundle, then `manifest.json`,
+  `city.json`, `days.json` and `day-flat.json`, once per source), and `usePlayFile` reads the lazy
+  files (`pairs.json` and `geometry.json` on steps 1 … 5, `who-pays.json` on step 5, `day-{id}.json`
+  when a screen asks). A failed file shows "Play could not load its results. Try again." and its
+  Try again reads the failed files again; the progress is not touched. The `PlayProgressStore` port
+  (`LocalStoragePlayProgress` in `infrastructure/storage/play-progress.ts`) keeps the progress
+  under `play.v1.{bundle_id}` and the language and Aa under `play.v1.prefs`; progress it cannot read,
+  or whose decisions and options are not on `manifest.board`, is removed, and without storage it
+  keeps both in memory for the visit. A deep link above `max(1, furthest)` is replaced (no history
+  entry) by that step. `PlayGatewaysProvider` hands both ports to Play (`composition/gateways.ts`,
+  `createPlayGateways`; the Lab's `Gateways` is not extended). Every string comes from
+  `presentation/play/i18n/en.ts` (the key type) or `fr.ts` (typed by it, so a missing key fails
+  `astro check`), with the fixed claims under `claim.*`; the language sets `<html lang>` (`en` again
+  when Play is left), and Play's Aa sets its own root to 20 px instead of 15 px, apart from the
+  Lab's Aa. Text rules (hour sentence, city sentence, pills from producer ids with the "Sample data
+  ·" prefix, missing step) are pure functions of `domain/play-text.ts` and `domain/play-states.ts`.
 - The layout the visitor chooses (menu, map, share per view, Advanced view, Aa) goes through the
   `LayoutPreferences` port; `infrastructure/storage/` holds the one `localStorage` adapter and
   `composition/gateways.ts` hands it `window.localStorage`.

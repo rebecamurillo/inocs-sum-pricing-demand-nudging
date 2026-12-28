@@ -1,9 +1,11 @@
+import { PlayShell } from '../play/PlayShell';
 import { useHashRoute } from '../hooks/useHashRoute';
 import { Home } from './Home';
 import { LabShell } from './LabShell';
 
-/** Home at every hash that is not a Lab link; the Lab at `#/lab…`. */
+/** Play at `#/play` and `#/play/1` … `#/play/5`; the Lab at `#/lab…`; Home at every other hash. */
 export function App() {
   const { route } = useHashRoute();
+  if (route.kind === 'play') return <PlayShell />;
   return route.kind === 'home' ? <Home /> : <LabShell />;
 }

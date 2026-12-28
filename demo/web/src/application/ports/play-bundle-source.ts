@@ -1,0 +1,29 @@
+import type {
+  PlayCity,
+  PlayDayFile,
+  PlayDays,
+  PlayFileName,
+  PlayIndex,
+  PlayLazyFile,
+  PlayManifest,
+} from '../../domain/play-bundle';
+
+/** The four files of a bundle that first paint reads. */
+export interface PlayCoreFiles {
+  readonly manifest: PlayManifest;
+  readonly city: PlayCity;
+  readonly days: PlayDays;
+  readonly dayFlat: PlayDayFile;
+}
+
+/**
+ * The Play bundle, read as static files (PI-1: never the API). Every method rejects with
+ * `PlayLoadFailed` naming the file that did not load or that the schema refused.
+ */
+export interface PlayBundleSource {
+  loadIndex(): Promise<PlayIndex>;
+  /** `manifest.json`, `city.json`, `days.json` and `day-flat.json` of one bundle. */
+  loadCore(bundleId: string): Promise<PlayCoreFiles>;
+  /** A file a step reads after first paint. */
+  loadFile(bundleId: string, name: PlayFileName): Promise<PlayLazyFile>;
+}

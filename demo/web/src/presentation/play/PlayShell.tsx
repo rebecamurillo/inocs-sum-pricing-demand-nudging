@@ -1,0 +1,82 @@
+import { useEffect } from 'react';
+import { landingStep } from '../../domain/play-route';
+import { fill } from '../../domain/play-text';
+import { usePlayRoute } from '../hooks/useHashRoute';
+import { PlayEntry } from './PlayEntry';
+import { PlayFooter } from './PlayFooter';
+import { PlayLoadFailure } from './PlayLoadFailure';
+import styles from './PlayShell.module.css';
+import { PlayStepCard } from './PlayStepCard';
+import { PlayTopBar } from './PlayTopBar';
+import { PlayProvider, usePlay, usePlayFile } from './usePlay';
+
+const COMPARE_STEP = 4;
+
+/** Play at `#/play` (S-2) and `#/play/1` … `#/play/5` (S-3 … S-7), in one persistent shell. */
+export function PlayShell() {
+  return (
+    <PlayProvider>
+      <PlayFrame />
+    </PlayProvider>
+  );
+}
+
+function PlayFrame() {
+  const { route, replace } = usePlayRoute();
+  const { core, fileFailures, progress, t, largeText } = usePlay();
+  const ready = core.kind === 'ready';
+  // Until the progress is read, the link is shown as asked; then it lands on an allowed step.
+  const step = ready ? landingStep(route.step, progress.furthest) : route.step;
+
+  useEffect(() => {
+    // replace: a guarded deep link leaves no history entry.
+    if (ready && step !== route.step) replace({ kind: 'play', step });
+  }, [ready, step, route.step, replace]);
+
+  // Read by steps 1 … 5 and step 5 (ARCHITECTURE.md § 5.1); a failure shows the failure card.
+  usePlayFile('pairs.json', step >= 1);
+  usePlayFile('geometry.json', step >= 1);
+  usePlayFile('who-pays.json', step > COMPARE_STEP);
+
+  const failed = core.kind === 'failed' || (step >= 1 && fileFailures.length > 0);
+
+  let stage;
+  if (failed || core.kind === 'loading') {
+    stage = (
+      <div className={styles.entryStage}>
+        <section className={styles.entry} aria-live="polite">
+          {failed ? <PlayLoadFailure /> : <p>{t.state.loading}</p>}
+        </section>
+      </div>
+    );
+  } else if (step === 0) {
+    stage = (
+      <div className={styles.entryStage}>
+        <PlayEntry core={core.value} />
+      </div>
+    );
+  } else {
+    stage = (
+      <div className={styles.stage}>
+        <PlayStepCard step={step} core={core.value} />
+        <section
+          className={styles.map}
+          aria-label={fill(t.map.label, { city: core.value.manifest.city.cityName })}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={styles.root}
+      data-testid="play-root"
+      data-large={largeText}
+      data-screen={step === 0 ? 'entry' : 'step'}
+    >
+      <PlayTopBar current={step} />
+      {stage}
+      <PlayFooter />
+    </div>
+  );
+}

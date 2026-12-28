@@ -1,0 +1,442 @@
+/* Play's shell on the SUM tokens. Sizes are in em from the root: 15 px, 20 px with Aa
+   (constraint 10). The Lab's Aa (the html font size) is not read here. */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+.root[data-large='true'] {
+  font-size: 20px;
+}
+
+.root h1 {
+  margin: 0;
+  line-height: 1.15;
+}
+
+.root p {
+  margin: 0.4em 0;
+}
+
+.root button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.root :focus-visible {
+  outline: 3px solid var(--green);
+  outline-offset: 2px;
+}
+
+/* Top bar */
+
+.top {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line-2);
+}
+
+.home {
+  font-size: 0.9em;
+  color: var(--blue);
+  text-decoration: none;
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  color: var(--blue);
+}
+
+.logo i {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: linear-gradient(90deg, var(--green), var(--blue));
+}
+
+.title {
+  font-weight: 700;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.tracker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  font-size: 0.85em;
+  list-style: none;
+}
+
+.step > a,
+.step > span {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  color: var(--ink-2);
+  text-decoration: none;
+  border: 1px solid transparent;
+  border-radius: 99px;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.step > a:hover {
+  background: var(--tint-2);
+}
+
+.stepNumber {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  font-size: 0.85em;
+  color: var(--ink);
+  background: var(--tint);
+  border-radius: 50%;
+}
+
+.step[data-state='done'] .stepNumber {
+  color: #fff;
+  background: var(--green);
+}
+
+.step[data-state='current'] > a {
+  font-weight: 700;
+  color: var(--ink);
+  border-color: var(--blue);
+}
+
+.step[data-state='current'] .stepNumber {
+  color: #fff;
+  background: var(--blue);
+}
+
+.step[data-state='locked'] > span {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* The reason a step is locked, under its name on hover and focus (revision 4). */
+.reason {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 2;
+  display: none;
+  width: max-content;
+  max-width: 260px;
+  padding: 4px 8px;
+  font-size: 0.9em;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.step[data-state='locked'] > span:hover .reason,
+.step[data-state='locked'] > span:focus .reason {
+  display: block;
+}
+
+.short {
+  display: none;
+  font-size: 0.85em;
+  font-weight: 700;
+}
+
+.segment {
+  display: inline-flex;
+  overflow: hidden;
+  font-size: 0.85em;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+}
+
+.segment button {
+  padding: 3px 10px;
+  background: none;
+  border: 0;
+  transition: background-color 0.15s ease;
+}
+
+.segment button[aria-pressed='true'] {
+  font-weight: 700;
+  color: #fff;
+  background: var(--blue);
+}
+
+.aa {
+  padding: 2px 9px;
+  font-weight: 700;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  transition: background-color 0.15s ease;
+}
+
+.aa[aria-pressed='true'] {
+  color: #fff;
+  background: var(--ink);
+}
+
+.chip {
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: #6b5600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  background: #fff8d6;
+  border-radius: 99px;
+}
+
+/* S-2: the map ground behind the centred entry card, as drawn. Auto margins keep the top of a
+   card taller than the stage reachable. */
+
+.entryStage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--map-ground);
+}
+
+.entry {
+  max-width: 640px;
+  margin: auto;
+  padding: 24px 28px;
+  background: var(--surface);
+  border-radius: 14px;
+  box-shadow:
+    0 1px 2px rgb(46 45 41 / 5%),
+    0 6px 18px rgb(46 45 41 / 7%);
+}
+
+.entryHeading {
+  margin: 0.2em 0;
+  font-size: 1.7em;
+}
+
+.stake {
+  font-size: 1.1em;
+}
+
+.entrySteps {
+  margin: 0.6em 0;
+  padding-left: 1.2em;
+}
+
+.rhythm {
+  font-size: 0.72em;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--green-ink);
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+}
+
+.sub {
+  font-size: 0.92em;
+  color: var(--ink-2);
+}
+
+.note {
+  font-size: 0.85em;
+}
+
+.info {
+  padding: 8px 10px;
+  font-size: 0.9em;
+  color: var(--blue-d);
+  background: var(--blue-tint);
+  border-radius: 10px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.button {
+  display: inline-block;
+  padding: 9px 16px;
+  font-weight: 700;
+  color: #fff;
+  text-align: center;
+  text-decoration: none;
+  background: var(--blue);
+  border: 0;
+  border-radius: 10px;
+  transition: background-color 0.15s ease;
+}
+
+.button:hover {
+  background: var(--blue-d);
+}
+
+.root .button {
+  color: #fff;
+}
+
+.linkButton {
+  padding: 0;
+  color: var(--blue);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  transition: color 0.15s ease;
+}
+
+.failure {
+  padding: 10px 12px;
+  color: var(--ink-2);
+  background: var(--tint-2);
+  border-radius: 10px;
+}
+
+/* S-3 … S-7: the step card, 440 px, beside the map region. */
+
+.stage {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 440px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 18px 20px 12px;
+  overflow: auto;
+  background: var(--surface);
+  border-right: 1px solid var(--line-2);
+}
+
+.stepHeading {
+  font-size: 1.45em;
+}
+
+.map {
+  min-width: 0;
+  min-height: 0;
+  background: var(--map-ground);
+}
+
+.ticket {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: auto;
+  padding-top: 8px;
+  font-size: 0.8em;
+  color: var(--ink-2);
+  border-top: 2px dashed var(--line);
+}
+
+.ticket b {
+  color: var(--ink);
+}
+
+.pill {
+  display: inline-block;
+  padding: 3px 8px;
+  font-size: 0.85em;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+  background: var(--tint);
+  border-radius: 99px;
+}
+
+.pill[data-producer='model'] {
+  color: var(--blue);
+  background: var(--blue-tint);
+}
+
+/* Footer */
+
+.foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 16px;
+  font-size: 0.75em;
+  color: var(--ink-2);
+  background: var(--surface);
+  border-top: 1px solid var(--line-2);
+}
+
+.mark {
+  width: auto;
+  height: 17px;
+}
+
+/* Below 980 px down to 390 px (constraint 9): the map on top at 35 %, the card below with its
+   own scroll; the tracker of S-3 … S-7 is "Step n of 5 · {name}". */
+@media (max-width: 979px) {
+  .stage {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .map {
+    flex: none;
+    order: -1;
+    height: 35%;
+  }
+
+  .card {
+    flex: 1;
+    border-right: 0;
+  }
+
+  .root[data-screen='step'] .tracker {
+    display: none;
+  }
+
+  .root[data-screen='step'] .short {
+    display: block;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root *,
+  .root *::before,
+  .root *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

@@ -1,0 +1,193 @@
+import { PlayLoadFailed } from '../../application/errors';
+import type { PlayBundleSource, PlayCoreFiles } from '../../application/ports/play-bundle-source';
+import type {
+  Board,
+  Figure,
+  PlayCity,
+  PlayDay,
+  PlayDayFile,
+  PlayDays,
+  PlayFileName,
+  PlayIndex,
+  PlayLazyFile,
+  PlayManifest,
+} from '../../domain/play-bundle';
+import { DocumentRefused, documentKind, parseDocument, type Roots } from './bundle-schema';
+import type { components } from './generated/play-bundle';
+
+type Wire = components['schemas'];
+
+// The schema the bundle is checked against, inlined by Vite at build as raw text: the same file
+// `make check` keeps fresh against the API's definition (story p2-4).
+const schemaFiles = import.meta.glob<string>('../../../../contracts/play-bundle.schema.json', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
+
+let parsedSchema: unknown;
+
+function schema(): unknown {
+  if (parsedSchema === undefined) {
+    const text = Object.values(schemaFiles)[0];
+    if (text === undefined) {
+      throw new Error('contracts/play-bundle.schema.json is not part of the build');
+    }
+    parsedSchema = JSON.parse(text);
+  }
+  return parsedSchema;
+}
+
+const PLAY_ROOT = '/play';
+
+function figure(wire: Wire['Figure']): Figure {
+  return { value: wire.value, producer: wire.producer, rule: wire.rule ?? null };
+}
+
+function board(wire: Wire['Board']): Board {
+  return {
+    decisions: wire.decisions.map((decision) => ({
+      id: decision.id,
+      labelKey: decision.label_key,
+      options: decision.options.map((option) => ({ id: option.id, value: option.value })),
+    })),
+    cells: wire.cells.map((cell) => ({ dayId: cell.day_id, options: cell.options })),
+  };
+}
+
+function manifest(wire: Wire['Manifest']): PlayManifest {
+  return {
+    bundleId: wire.bundle_id,
+    data: wire.data,
+    steps: wire.steps,
+    stepMinutes: wire.step_minutes,
+    city: {
+      cityName: wire.city.city_name,
+      centreName: wire.city.centre_name,
+      radiusKm: figure(wire.city.radius_km),
+    },
+    board: board(wire.board),
+    flatPrice: figure(wire.flat_price_chf),
+    referenceDayId: wire.reference_day_id,
+  };
+}
+
+function city(wire: Wire['City']): PlayCity {
+  return {
+    hubs: wire.hubs.map((hub) => ({ id: hub.id, name: hub.name, lat: hub.lat, lon: hub.lon })),
+    stations: wire.stations.map((station) => ({
+      id: station.id,
+      lat: station.lat,
+      lon: station.lon,
+      capacity: figure(station.capacity),
+    })),
+  };
+}
+
+function day(wire: Wire['Day']): PlayDay {
+  return {
+    kind: wire.kind,
+    flatDayId: wire.flat_day_id ?? null,
+    steps: wire.steps.map((step) =>
+      step === null ? null : { time: step.time, ridersOf100: figure(step.riders_of_100) },
+    ),
+  };
+}
+
+function days(wire: Wire['Days']): PlayDays {
+  return {
+    days: Object.fromEntries(Object.entries(wire.days).map(([id, item]) => [id, day(item)])),
+  };
+}
+
+function dayFile(wire: Wire['DayFile']): PlayDayFile {
+  return {
+    steps: wire.steps.map((step) =>
+      step === null
+        ? null
+        : {
+            stationsEnd: step.stations_end.map((item) => ({
+              id: item.id,
+              bikes: figure(item.bikes),
+            })),
+          },
+    ),
+  };
+}
+
+/**
+ * The Play bundle as static files on the site's own origin (PI-1: never `/api`). Every document
+ * is checked against `contracts/play-bundle.schema.json` before it is mapped; an HTTP error, a
+ * network error or a refused document is a `PlayLoadFailed` naming the file.
+ */
+export class HttpPlayBundleSource implements PlayBundleSource {
+  private readonly fetch: typeof fetch;
+
+  constructor(fetchImpl: typeof fetch) {
+    this.fetch = fetchImpl;
+  }
+
+  private async read<K extends keyof Roots>(
+    path: string,
+    file: string,
+    kind: K,
+  ): Promise<Roots[K]> {
+    let response: Response;
+    try {
+      response = await this.fetch(path);
+    } catch (error) {
+      throw new PlayLoadFailed(file, error instanceof Error ? error.message : String(error));
+    }
+    if (!response.ok) {
+      throw new PlayLoadFailed(file, `HTTP ${String(response.status)}`);
+    }
+    const text = await response.text().catch((error: unknown) => {
+      throw new PlayLoadFailed(file, error instanceof Error ? error.message : String(error));
+    });
+    try {
+      return parseDocument(schema(), kind, text);
+    } catch (error) {
+      if (error instanceof DocumentRefused || error instanceof SyntaxError) {
+        throw new PlayLoadFailed(file, error.message);
+      }
+      throw error;
+    }
+  }
+
+  private file<K extends keyof Roots>(bundleId: string, file: string, kind: K): Promise<Roots[K]> {
+    return this.read(`${PLAY_ROOT}/${encodeURIComponent(bundleId)}/${file}`, file, kind);
+  }
+
+  async loadIndex(): Promise<PlayIndex> {
+    const wire = await this.read(`${PLAY_ROOT}/index.json`, 'index.json', 'index.json');
+    return {
+      bundles: wire.bundles.map((entry) => ({
+        id: entry.id,
+        data: entry.data,
+        exportedAt: entry.exported_at,
+      })),
+      defaultId: wire.default,
+    };
+  }
+
+  async loadCore(bundleId: string): Promise<PlayCoreFiles> {
+    // Started in this order, read side by side.
+    const [manifestWire, cityWire, daysWire, flatWire] = await Promise.all([
+      this.file(bundleId, 'manifest.json', 'manifest.json'),
+      this.file(bundleId, 'city.json', 'city.json'),
+      this.file(bundleId, 'days.json', 'days.json'),
+      this.file(bundleId, 'day-flat.json', 'day.json'),
+    ]);
+    return {
+      manifest: manifest(manifestWire),
+      city: city(cityWire),
+      days: days(daysWire),
+      dayFlat: dayFile(flatWire),
+    };
+  }
+
+  async loadFile(bundleId: string, name: PlayFileName): Promise<PlayLazyFile> {
+    await this.file(bundleId, name, documentKind(name));
+    return { name };
+  }
+}
