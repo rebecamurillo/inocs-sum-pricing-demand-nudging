@@ -1,5 +1,5 @@
 """The Play bundles as files: `{bundle root}/{bundle_id}/` and `{bundle root}/index.json`, and
-the `runs.json` of a `play-data` call under the play-data root (story p2-2).
+the `runs.json` of a `play-data` call under the play-data root (stories p2-2 and p2-3).
 
 Nothing is written outside the bundle root. A bundle is written into a temporary sibling folder
 and renamed into place, so a reader never sees half a bundle.
@@ -46,6 +46,9 @@ class FilePlayBundles:
             "manifest.json": dump_document(bundle.manifest),
             "city.json": dump_document(bundle.city),
             "days.json": dump_document(bundle.days),
+            "pairs.json": dump_document(bundle.pairs),
+            "geometry.json": dump_document(bundle.geometry),
+            "who-pays.json": dump_document(bundle.who_pays),
         }
         for day_id, day_file in bundle.day_files.items():
             if not _DAY_ID.fullmatch(day_id):

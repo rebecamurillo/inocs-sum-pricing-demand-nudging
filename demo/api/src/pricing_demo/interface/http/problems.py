@@ -58,10 +58,12 @@ from pricing_demo.domain.play_bundle import PlayBundleRefused
 from pricing_demo.domain.play_data import NoTuesdayOffered, PlayBuildFailed
 from pricing_demo.domain.play_export import (
     FlatKeysDiffer,
+    InstanceKeysDiffer,
     NoTravellerPair,
     PlayDayNotStored,
     PlayInstanceNotBuilt,
     PlayRunsReportMissing,
+    TripKeyNotUnique,
 )
 from pricing_demo.domain.play_sets import PlaySetNotFound, PlaySetRefused
 from pricing_demo.domain.pricing_rules import PricingRuleBroken
@@ -280,6 +282,12 @@ DOMAIN_PROBLEMS: Mapping[type[DomainError], Problem] = {
     ),
     PlayInstanceNotBuilt: Problem(
         422, "play_instance_not_built", "The Play set has no built instance version"
+    ),
+    InstanceKeysDiffer: Problem(
+        422, "play_instance_keys_differ", "Days of the Play set were priced on different instances"
+    ),
+    TripKeyNotUnique: Problem(
+        422, "play_trip_key_not_unique", "Two bike + PT options of a pair make the same trip"
     ),
     # Only after every retry of the use case found the draft edited again meanwhile.
     DraftChanged: INTERNAL_ERROR,

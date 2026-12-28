@@ -35,6 +35,7 @@ from pricing_demo.domain.play_export import (
     ProvenanceRead,
     StationEndRead,
     StepRead,
+    TippingRead,
     build_bundle,
     index_entry,
     updated_index,
@@ -81,7 +82,7 @@ class _StoredDay:
 
 
 class ExportPlaySet:
-    """Write the bundle's core files of a Play set from its stored days (story p2-2, PA-6).
+    """Write the Play bundle of a Play set from its stored days (stories p2-2 and p2-3, PA-6).
 
     It reads only what `play-data` stored for the set as it is now: the data set id of its
     `runs.json` (never `latest`), the built instance version of that data set with the set's
@@ -123,6 +124,7 @@ class ExportPlaySet:
         self._clock = clock
         self._options: dict[str, tuple[RouteOptionRow, ...]] = {}
         self._station_bikes: dict[str, tuple[StationBikesRow, ...]] = {}
+        self._tipping: dict[str, tuple[TippingRead, ...]] = {}
 
     def execute(self, set_id: str) -> ExportResult:
         play_set = self._play_sets.load(set_id)
@@ -357,12 +359,23 @@ class ExportPlaySet:
             flat_key=flat_key,
             more_bikes=more if link.price_scheme == MODEL_PRICES else None,
             start_stock=None if stock is None else dict(stock.bikes),
+            tipping=self._tipping_of(solve_key),
+            instance_key=instance_key,
         )
 
     def _options_of(self, instance_key: str) -> tuple[RouteOptionRow, ...]:
         if instance_key not in self._options:
             self._options[instance_key] = tuple(self._read_model.route_options(instance_key))
         return self._options[instance_key]
+
+    def _tipping_of(self, solve_key: str) -> tuple[TippingRead, ...]:
+        """The solve's stored tipping prices (rule `tipping-price v1`), read once per solve."""
+        if solve_key not in self._tipping:
+            self._tipping[solve_key] = tuple(
+                TippingRead(item.arc_id, item.tipping_price_chf, item.best_other)
+                for item in self._solves.tipping_prices_of(solve_key)
+            )
+        return self._tipping[solve_key]
 
     def _bikes_of(self, instance_key: str) -> tuple[StationBikesRow, ...]:
         if instance_key not in self._station_bikes:

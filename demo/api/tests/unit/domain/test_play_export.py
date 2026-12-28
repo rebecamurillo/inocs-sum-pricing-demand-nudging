@@ -110,6 +110,7 @@ def option(
     bike_legs: int | None = None,
     distance_m: float = 2000,
     car_cost_chf: float | None = None,
+    legs: tuple[RouteLeg, ...] | None = None,
 ) -> RouteOptionRow:
     return RouteOptionRow(
         arc_id,
@@ -119,7 +120,9 @@ def option(
         900,
         60,
         distance_m,
-        (leg("BICYCLE" if mode == "pt_bike" else "BUS", "Gare", "Plainpalais"),),
+        legs
+        if legs is not None
+        else (leg("BICYCLE" if mode == "pt_bike" else "BUS", "Gare", "Plainpalais"),),
         None,
         bike_legs,
         car_cost_chf,
@@ -129,7 +132,18 @@ def option(
 
 OPTIONS = (
     option("a1b", ("H1", "H2"), "pt_bike", 1),
-    option("a2b", ("H1", "H2"), "pt_bike", 2),
+    # Its own two-bike-leg trip: two trips with identical legs are refused (p2-3 criterion 10).
+    option(
+        "a2b",
+        ("H1", "H2"),
+        "pt_bike",
+        2,
+        legs=(
+            leg("BICYCLE", "Gare", "Gare Est"),
+            leg("BUS", "Gare Est", "Rive"),
+            leg("BICYCLE", "Rive", "Plainpalais"),
+        ),
+    ),
     option("a3", ("H1", "H2"), "pt_only"),
     option("c1", ("H1", "H2"), "car", distance_m=2000, car_cost_chf=1.4),
     option("b1b", ("H2", "H3"), "pt_bike", 1),

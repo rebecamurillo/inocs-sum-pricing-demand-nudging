@@ -19,7 +19,6 @@ from pricing_demo.domain.play_bundle import (
     Days,
     Geometry,
     Manifest,
-    PairBlock,
     Pairs,
     PlayBundle,
     TravellerStop,
@@ -98,21 +97,28 @@ def test_files_written(rig: Rig, tmp_path: Path) -> None:
     assert result.bundle_id.startswith("fixture-")
     names = sorted(path.name for path in folder.iterdir())
     assert names == sorted(
-        ["manifest.json", "city.json", "days.json", *(f"day-{day}.json" for day in DAY_IDS)]
+        [
+            "manifest.json",
+            "city.json",
+            "days.json",
+            *(f"day-{day}.json" for day in DAY_IDS),
+            "pairs.json",
+            "geometry.json",
+            "who-pays.json",
+        ]
     )
     manifest = cast(Manifest, read(folder, "manifest.json"))
     days = cast(Days, read(folder, "days.json"))
     day_files = {day: cast(DayFile, read(folder, f"day-{day}.json", "day.json")) for day in DAY_IDS}
-    empty = PairBlock("", "", {day: {} for day in DAY_IDS}, {})
     check_bundle(
         PlayBundle(
             manifest,
             cast(City, read(folder, "city.json")),
             days,
             day_files,
-            Pairs(empty, empty),
-            Geometry({}),
-            WhoPays({}),
+            cast(Pairs, read(folder, "pairs.json")),
+            cast(Geometry, read(folder, "geometry.json")),
+            cast(WhoPays, read(folder, "who-pays.json")),
         )
     )
     assert manifest.bundle_id == result.bundle_id

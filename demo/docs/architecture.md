@@ -324,6 +324,33 @@ included) into a temporary folder, renames it to `{bundle root}/{bundle_id}/` an
 `web/public/play/`, `--bundle-dir`; the play-data root is `--play-data-dir`, default `play/out/`).
 Exit status: 0 with the bundle's folder printed, 1 a refusal on stderr (nothing written).
 
+The export also writes `pairs.json`, `geometry.json` and `who-pays.json` (story p2-3); their
+content enters the `bundle_id` hash. `pairs.json.traveller` and `.worked_example` are both the
+pair `traveller_pair` returns for the traveller stop. For every day id (every flat day included)
+and step, each bike + PT option of the pair is listed with a status (G-27): `carried` when the
+step offers it and travellers take it, `offered_nobody` when offered with no traveller,
+`not_offered` when the step's offers do not hold it. An offer whose option the city does not hold
+appears in the day file but not in `pairs.json`, which lists the city's options. The tipping price
+and the best other option are read from the solve's stored `tipping-price v1` (p1-4);
+`minutes_saved_vs_best_other` is a demonstrator figure (rule `minutes-saved v1`: the fastest
+option of the best other mode minus the offer's minutes, the time rule of
+`option_prices.option_travel_time_s`). `trip_key` is the offer's legs (mode and from/to stop
+names), so the same trip has one key at every step. `split` counts the pair's simulated
+travellers per option on the day and on its flat day (a flat day is compared with itself; a
+missing flat step is a gap). PT alone costs the fare; a car option costs its stored car cost,
+without the parking fee, which is per day (`manifest.city.parking_fee_chf`). `geometry.json` holds,
+under `{HHMM}/{arc_id}`, the stored `route_options.geometry` of every option the day files and
+`pairs.json` name and of every PT alone and car option, simplified to at most 10 m of deviation
+(Douglas-Peucker, `domain/polyline.py`), rounded to 5 decimals and kept `[lat, lon]` as stored;
+an option with no stored line has an empty polyline, so the key exists. `who-pays.json` gives per
+day and origin hub the traveller-weighted mean of the price against flat (the per-trip
+difference of `price_vs_flat_same_trips_chf`) over the day's `steps_present`, and the travellers
+paying more and less (simulation figures); a flat day, a day with no carried trip and a day whose
+hubs are all within CHF 0.05 of zero is `{"not_separable": true}`. The export refuses when two
+days were priced on different instances at a step (`InstanceKeysDiffer`,
+`play_instance_keys_differ`), and when two bike + PT options of the pair at one step have the
+same `trip_key`, or both have no legs (`TripKeyNotUnique`, `play_trip_key_not_unique`).
+
 The GTFS copy is shaped: after copying, the import hands the copy and the `.osm.pbf` to the
 `BusShapeMatcher` port, and `ZipTimetableShapes` writes the tool's `shapes.txt` and the
 `shape_id` of the bus trips (route types 3 and 700-799) into the copy; every other entry stays

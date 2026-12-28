@@ -43,7 +43,15 @@ def test_a_bundle_is_written_into_its_folder_and_replaced(tmp_path: Path) -> Non
     assert path == root / bundle.manifest.bundle_id
     names = sorted(item.name for item in path.iterdir())
     assert names == sorted(
-        ["manifest.json", "city.json", "days.json", *(f"day-{d}.json" for d in bundle.day_files)]
+        [
+            "manifest.json",
+            "city.json",
+            "days.json",
+            *(f"day-{d}.json" for d in bundle.day_files),
+            "pairs.json",
+            "geometry.json",
+            "who-pays.json",
+        ]
     )
     (path / "stale.json").write_text("{}", encoding="utf-8")
     assert Path(files.write_bundle(bundle)) == path

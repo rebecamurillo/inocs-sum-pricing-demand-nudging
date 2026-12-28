@@ -1,5 +1,5 @@
-"""`play-export`: every figure of the Play bundle's core files, computed once from a set's stored
-days (CAP-2, PA-6, PA-14, PA-16, story p2-2).
+"""`play-export`: every figure of the Play bundle, computed once from a set's stored days (CAP-2,
+CAP-3, PA-6, PA-7, PA-14, PA-16, stories p2-2 and p2-3).
 
 The use case reads the stored days and fills the input values below; this module turns them into
 p2-1's documents (`domain/play_bundle.py`), never JSON. The SPEC's conventions bind every formula:
@@ -20,6 +20,25 @@ p2-1's documents (`domain/play_bundle.py`), never JSON. The SPEC's conventions b
 
 The flat days: `flat` is the flat simulation of the reference day's version; a day whose flat
 simulation key differs from the reference day's is compared with its own flat day `flat-{id}`.
+
+`pairs.json`, `geometry.json` and `who-pays.json` (story p2-3):
+
+- The traveller's pair is `traveller_pair`'s, the one implementation; the worked example is the
+  same pair. Its block lists, per day id and present step, every bike + PT option of the pair
+  with its status (`carried`, `offered_nobody`, `not_offered`: not among the step's offers), its
+  tipping price (the solve's stored `tipping-price v1`), `minutes-saved v1` and its `trip_key`
+  (its legs, so the same trip has one key at every step); `split` counts the pair's travellers
+  per option on the day and on its flat day. An offer whose option the city does not hold is in
+  the day file but not in `pairs.json`, which lists the city's options.
+- PT alone costs the fare; a car option costs its stored car cost, without the parking fee,
+  which is per day (`manifest.city.parking_fee_chf`).
+- `geometry.json` holds a 10 m simplified polyline per `{HHMM}/{arc_id}` of every option named in
+  the day files and `pairs.json` and of every PT alone and car option (`domain/polyline.py`).
+- `who-pays.json` groups the carried bike + PT trips of a day's `steps_present` by origin hub,
+  with the per-trip difference of the price against flat.
+- Every day shares one instance per step (`InstanceKeysDiffer`), and within one step and pair two
+  offers never share a `trip_key` (`TripKeyNotUnique`).
+
 Pure: no I/O, no clock.
 """
 
@@ -28,10 +47,12 @@ import json
 import math
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, fields, is_dataclass, replace
+from typing import Literal
 
 from pricing_demo.domain.city_datasets import city_name
 from pricing_demo.domain.city_instances import Number
 from pricing_demo.domain.errors import DomainError
+from pricing_demo.domain.option_prices import option_travel_time_s
 from pricing_demo.domain.play_bundle import (
     Board,
     BoardCell,
@@ -55,20 +76,28 @@ from pricing_demo.domain.play_bundle import (
     Figure,
     Geometry,
     Hub,
+    HubPays,
     IndexEntry,
     Leg,
     Line,
     Manifest,
     Mode,
     MoreBikes,
+    NotSeparable,
+    OtherOption,
     PairBlock,
+    PairDayStep,
+    PairModes,
+    PairOffer,
     Pairs,
     PlayBundle,
     Producer,
     Provenance,
     QuietInputs,
     QuietStop,
+    Route,
     Source,
+    SplitOption,
     Station,
     StationBikes,
     StationState,
@@ -81,15 +110,18 @@ from pricing_demo.domain.play_bundle import (
     check_index,
 )
 from pricing_demo.domain.play_sets import PlayDay, PlaySet, days_of
+from pricing_demo.domain.polyline import route_polyline
 from pricing_demo.domain.pricing_versions import CHAINED, DEFAULT_STOCK_SCALE
 from pricing_demo.domain.read_model import (
     HubPairRow,
     HubRow,
+    RouteLeg,
     RouteOptionRow,
     StationBikesRow,
     StationRow,
 )
 from pricing_demo.domain.start_stock import CHAINED_STOCK_RULE, MORE_BIKES_RULE
+from pricing_demo.domain.tipping_prices import TIPPING_PRICE_RULE
 from pricing_demo.domain.trip_quotes import hub_name, nearest_stop_name, quoted_leg
 
 MODES: tuple[Mode, ...] = ("pt_bike", "pt_only", "car")
@@ -99,6 +131,12 @@ EVENING_FROM = "1500"
 LARGEST_REMAINDER_RULE = "largest-remainder"
 CAR_COST_PER_KM_RULE = "car-cost-per-km v1"
 BUNDLE_HASH_LENGTH = 12
+MINUTES_SAVED_RULE = "minutes-saved v1"
+# A hub whose mean difference to the flat price is within this of zero pays as under flat.
+WHO_PAYS_WITHIN_CHF = 0.05
+# So that a mean of exactly CHF 0.05, as floats compute it, counts as within, and a trip at the
+# flat price counts as paying neither more nor less.
+WHO_PAYS_MARGIN_CHF = 1e-9
 # The sources of S-3's city facts (UX-SPEC.md § Screens S-3).
 SOURCES: tuple[Source, ...] = (
     Source(
@@ -138,6 +176,38 @@ class NoTravellerPair(DomainError):
         super().__init__(
             f"At {step} no hub pair offers bike + PT, PT alone and the car with a carried "
             "bike + PT trip."
+        )
+
+
+class InstanceKeysDiffer(DomainError):
+    """Two days of the set have stored steps of different instances at one step, so an
+    `{HHMM}/{arc_id}` would name two options."""
+
+    def __init__(self, day_a: str, day_b: str, step: str) -> None:
+        self.day_a = day_a
+        self.day_b = day_b
+        self.step = step
+        super().__init__(
+            f"The days {day_a} and {day_b} were priced on different instances at {step}."
+        )
+
+
+class TripKeyNotUnique(DomainError):
+    """Two bike + PT options of one pair at one step have the same legs, so their `trip_key`
+    would name two trips."""
+
+    def __init__(self, step: str, origin_hub: str, destination_hub: str, trip_key: str) -> None:
+        self.step = step
+        self.origin_hub = origin_hub
+        self.destination_hub = destination_hub
+        self.trip_key = trip_key
+        if trip_key:
+            reason = f"have the same trip key {trip_key}"
+        else:
+            reason = "have no legs, so their trip key cannot tell them apart"
+        super().__init__(
+            f"At {step} two bike + PT options of the pair {origin_hub} to {destination_hub} "
+            f"{reason}."
         )
 
 
@@ -217,6 +287,15 @@ class MoreBikesRead:
 
 
 @dataclass(frozen=True)
+class TippingRead:
+    """The solve's stored tipping price of one offered bike + PT option (`tipping-price v1`)."""
+
+    arc_id: str
+    tipping_price_chf: float | None
+    best_other: Literal["pt_only", "car"] | None
+
+
+@dataclass(frozen=True)
 class StepRead:
     """One stored step of one day under one scheme."""
 
@@ -237,6 +316,10 @@ class StepRead:
     more_bikes: MoreBikesRead | None = None
     # The step's own start stock by station; None for the instance's seeded stock.
     start_stock: Mapping[str, float] | None = None
+    # The tipping prices of the step's solve.
+    tipping: tuple[TippingRead, ...] = ()
+    # The key of the step's instance; "" when unknown (not compared).
+    instance_key: str = ""
 
 
 @dataclass(frozen=True)
@@ -381,6 +464,12 @@ def step_mean_bike_price(step: StepRead) -> float | None:
     return sum(item.travellers * prices[item.arc_id] for item in carried) / total
 
 
+def choice_price_vs_flat(item: ChoiceRead, flat_price_chf: float, pt_fare_chf: float) -> float:
+    """G-11 for one traveller of a bike + PT choice: price paid - bike legs x flat price - the
+    PT fare charged."""
+    return item.price_paid_chf - item.bike_legs * flat_price_chf - pt_fare_chf
+
+
 def step_price_vs_flat(step: StepRead, flat_price_chf: float) -> float | None:
     """G-11 on the step's own carried bike + PT trips; None without one."""
     carried = _carried_bike(step)
@@ -389,8 +478,7 @@ def step_price_vs_flat(step: StepRead, flat_price_chf: float) -> float | None:
         return None
     return (
         sum(
-            item.travellers
-            * (item.price_paid_chf - item.bike_legs * flat_price_chf - step.pt_fare_chf)
+            item.travellers * choice_price_vs_flat(item, flat_price_chf, step.pt_fare_chf)
             for item in carried
         )
         / total
@@ -761,6 +849,15 @@ def provenance_of(
 # -- the day files --------------------------------------------------------------------------
 
 
+def named_legs(legs: Iterable[RouteLeg]) -> tuple[Leg, ...]:
+    """An option's legs as the bundle names them: mode and from/to stop names."""
+    named = []
+    for leg in legs:
+        quoted = quoted_leg(leg)
+        named.append(Leg(quoted.mode, quoted.from_name or "", quoted.to_name or ""))
+    return tuple(named)
+
+
 def _day_file_step(
     step: StepRead, options: Sequence[RouteOptionRow], is_flat_day: bool, rule: str
 ) -> DayFileStep:
@@ -777,15 +874,11 @@ def _day_file_step(
         key = (offer.origin_hub, offer.destination_hub)
         pairs.setdefault(key, dict.fromkeys(MODES, 0))
         taken = carried.get(offer.arc_id, 0)
-        named = []
-        for leg in legs.get(offer.arc_id, ()):
-            quoted = quoted_leg(leg)
-            named.append(Leg(quoted.mode, quoted.from_name or "", quoted.to_name or ""))
         offers.setdefault(key, []).append(
             DayOffer(
                 offer.arc_id,
                 Figure(offer.bike_price_chf, producer, None),
-                tuple(named),
+                named_legs(legs.get(offer.arc_id, ())),
                 _figure(taken, rule),
                 "carried" if taken > 0 else "offered_nobody",
             )
@@ -806,6 +899,267 @@ def _day_file_step(
             for item in sorted(step.stations_end, key=lambda row: row.station_id)
         ),
     )
+
+
+# -- pairs.json, geometry.json, who-pays.json ------------------------------------------------
+
+
+def check_one_instance_per_step(days: Sequence[DayRead]) -> None:
+    """At each `HHMM`, every stored step (model and flat) that knows its instance key names the
+    same instance; else `InstanceKeysDiffer` naming the first day and the first that differs."""
+    first: dict[str, tuple[str, str]] = {}
+    for day in days:
+        for steps in (day.model, day.flat):
+            for time, step in steps.items():
+                if step is None or not step.instance_key:
+                    continue
+                seen = first.setdefault(time, (day.day.id, step.instance_key))
+                if seen[1] != step.instance_key:
+                    raise InstanceKeysDiffer(seen[0], day.day.id, time)
+
+
+def trip_key(legs: Sequence[Leg]) -> str:
+    """The trip an option makes, by its legs: the same legs give the same key at every step."""
+    return "|".join(f"{leg.mode}:{leg.from_name}>{leg.to_name}" for leg in legs)
+
+
+def option_minutes(option: RouteOptionRow) -> float:
+    """The option's time in minutes, by the one time rule of the simulation."""
+    return (
+        option_travel_time_s(
+            option.mode,
+            option.total_travel_time_s,
+            option.total_transfer_time_s,
+            option.parking_time_min,
+        )
+        / 60
+    )
+
+
+def _travellers_by_arc(step: StepRead) -> dict[str, int]:
+    found: dict[str, int] = {}
+    for item in step.choices:
+        found[item.arc_id] = found.get(item.arc_id, 0) + item.travellers
+    return found
+
+
+def _pair_offers(
+    time: str,
+    pair: StopPair,
+    options: Sequence[RouteOptionRow],
+    step: StepRead,
+    producer: Producer,
+) -> tuple[PairOffer, ...]:
+    offered = {item.arc_id: item for item in step.offers}
+    carried = _travellers_by_arc(step)
+    tipping = {item.arc_id: item for item in step.tipping}
+    fastest: dict[str, float] = {}
+    for item in options:
+        minutes = option_minutes(item)
+        fastest[item.mode] = min(fastest.get(item.mode, minutes), minutes)
+    found: list[PairOffer] = []
+    keys: set[str] = set()
+    for item in sorted(
+        (option for option in options if option.mode == "pt_bike"), key=lambda row: row.arc_id
+    ):
+        legs = named_legs(item.legs)
+        key = trip_key(legs)
+        if key in keys:
+            raise TripKeyNotUnique(time, pair.origin_hub, pair.destination_hub, key)
+        keys.add(key)
+        offer = offered.get(item.arc_id)
+        if offer is None:
+            status: Literal["carried", "offered_nobody", "not_offered"] = "not_offered"
+        else:
+            status = "carried" if carried.get(item.arc_id, 0) > 0 else "offered_nobody"
+        minutes = option_minutes(item)
+        tipped = tipping.get(item.arc_id)
+        best_other = tipped.best_other if tipped is not None else None
+        other = fastest.get(best_other) if best_other is not None else None
+        found.append(
+            PairOffer(
+                arc_id=item.arc_id,
+                trip_key=key,
+                legs=legs,
+                minutes=Figure(minutes, "lab_input"),
+                bike_price_chf=Figure(
+                    offer.bike_price_chf if offer is not None else None, producer
+                ),
+                tipping_price_chf=Figure(
+                    tipped.tipping_price_chf if tipped is not None else None,
+                    "model",
+                    TIPPING_PRICE_RULE,
+                ),
+                best_other=best_other,
+                minutes_saved_vs_best_other=Figure(
+                    other - minutes if other is not None else None,
+                    "demonstrator",
+                    MINUTES_SAVED_RULE,
+                ),
+                status=status,
+            )
+        )
+    return tuple(found)
+
+
+def _split(
+    options: Sequence[RouteOptionRow], step: StepRead, flat: StepRead | None, rule: str
+) -> tuple[SplitOption, ...]:
+    own = _travellers_by_arc(step)
+    against = _travellers_by_arc(flat) if flat is not None else None
+    ordered = sorted(options, key=lambda row: (MODES.index(row.mode), row.arc_id))
+    return tuple(
+        SplitOption(
+            item.arc_id,
+            item.mode,
+            _figure(own.get(item.arc_id, 0), rule),
+            _figure(against.get(item.arc_id, 0) if against is not None else None, rule),
+        )
+        for item in ordered
+    )
+
+
+def pair_block(
+    pair: StopPair,
+    day_steps: Mapping[str, Mapping[str, StepRead | None]],
+    flat_of: Mapping[str, str],
+    city: CityRead,
+    goals: Mapping[str, Number],
+    flat_ids: Collection[str],
+    rule: str,
+) -> PairBlock:
+    """The pair's block of `pairs.json`: for every day id of `day_steps` and each step present
+    in that day, its bike + PT offers and its split against the day's flat day (`flat_of`; a
+    flat day id is compared with itself); and per step the pair's PT alone and car options.
+    `goals` are the reference day's: PT alone costs its fare."""
+
+    def of_pair(time: str) -> list[RouteOptionRow]:
+        return [
+            item
+            for item in city.route_options.get(time, ())
+            if (item.origin_hub, item.destination_hub) == (pair.origin_hub, pair.destination_hub)
+        ]
+
+    days: dict[str, dict[str, PairDayStep]] = {}
+    for day_id, steps in day_steps.items():
+        is_flat_day = day_id in flat_ids
+        producer: Producer = "lab_input" if is_flat_day else "model"
+        flat_steps = steps if is_flat_day else day_steps[flat_of[day_id]]
+        found: dict[str, PairDayStep] = {}
+        for time, step in steps.items():
+            if step is None:
+                continue
+            options = of_pair(time)
+            found[time] = PairDayStep(
+                _pair_offers(time, pair, options, step, producer),
+                _split(options, step, flat_steps.get(time), rule),
+            )
+        days[day_id] = found
+    fare = Figure(goals["pt_fare_chf"], "lab_input")
+
+    def others(options: Sequence[RouteOptionRow], mode: Mode) -> tuple[OtherOption, ...]:
+        return tuple(
+            OtherOption(
+                item.arc_id,
+                Figure(option_minutes(item), "lab_input"),
+                fare if mode == "pt_only" else Figure(item.car_cost_chf, "lab_input"),
+            )
+            for item in sorted(options, key=lambda row: row.arc_id)
+            if item.mode == mode
+        )
+
+    modes = {
+        time: PairModes(others(of_pair(time), "pt_only"), others(of_pair(time), "car"))
+        for time, options in city.route_options.items()
+        if options
+    }
+    return PairBlock(pair.origin_hub, pair.destination_hub, days, modes)
+
+
+def geometry_document(day_files: Mapping[str, DayFile], pairs: Pairs, city: CityRead) -> Geometry:
+    """A route under `{HHMM}/{arc_id}` for every offer of the day files, every option of
+    `pairs.json` and every PT alone and car option of the city; the polyline is empty when the
+    city stores none (an offer whose option the city does not hold is a bike + PT route)."""
+    wanted: dict[str, tuple[str, str]] = {}
+
+    def want(time: str, arc_ids: Iterable[str]) -> None:
+        for arc_id in arc_ids:
+            wanted[f"{time}/{arc_id}"] = (time, arc_id)
+
+    for day_file in day_files.values():
+        for file_step in day_file.steps:
+            if file_step is not None:
+                for day_pair in file_step.pairs:
+                    want(file_step.time, (item.arc_id for item in day_pair.offers))
+    for block in (pairs.traveller, pairs.worked_example):
+        for steps in block.days.values():
+            for time, step in steps.items():
+                want(time, (item.arc_id for item in step.offers))
+                want(time, (item.arc_id for item in step.split))
+        for time, others in block.steps.items():
+            want(time, (item.arc_id for item in (*others.pt_only, *others.car)))
+    for time, options in city.route_options.items():
+        want(time, (item.arc_id for item in options if item.mode != "pt_bike"))
+    routes: dict[str, Route] = {}
+    for key in sorted(wanted):
+        time, arc_id = wanted[key]
+        option = next(
+            (item for item in city.route_options.get(time, ()) if item.arc_id == arc_id), None
+        )
+        routes[key] = (
+            Route("pt_bike", ())
+            if option is None
+            else Route(option.mode, route_polyline(option.geometry))
+        )
+    return Geometry(routes)
+
+
+def who_pays_document(
+    days: Sequence[DayRead],
+    computed: Mapping[str, Day],
+    flat_ids: Collection[str],
+    city: CityRead,
+    flat_price_chf: float,
+    rule: str,
+) -> WhoPays:
+    """Per day id of `computed`: per origin hub, the traveller-weighted mean of the price against
+    flat (`choice_price_vs_flat`) over the day's carried bike + PT trips at its `steps_present`,
+    and the travellers paying more and less. A flat day, a day without carried trips and a day
+    whose every hub is within CHF 0.05 of zero is not separable."""
+    by_id = {day.day.id: day for day in days}
+    names = _hub_names(city)
+    found: dict[str, Mapping[str, HubPays] | NotSeparable] = {}
+    for day_id, day in computed.items():
+        if day_id in flat_ids:
+            found[day_id] = NotSeparable(True)
+            continue
+        model = by_id[day_id].model
+        trips: dict[str, list[tuple[int, float]]] = {}
+        for time in day.totals.steps_present:
+            step = model.get(time)
+            if step is None:
+                continue
+            for item in _carried_bike(step):
+                diff = choice_price_vs_flat(item, flat_price_chf, step.pt_fare_chf)
+                trips.setdefault(item.origin_hub, []).append((item.travellers, diff))
+        hubs = {
+            hub_id: HubPays(
+                names.get(hub_id, hub_id),
+                _figure(
+                    sum(n * diff for n, diff in found_trips) / sum(n for n, _ in found_trips), rule
+                ),
+                # A trip at the flat price, give or take float noise, pays neither more nor less.
+                _figure(sum(n for n, diff in found_trips if diff > WHO_PAYS_MARGIN_CHF), rule),
+                _figure(sum(n for n, diff in found_trips if diff < -WHO_PAYS_MARGIN_CHF), rule),
+            )
+            for hub_id, found_trips in sorted(trips.items())
+        }
+        within = WHO_PAYS_WITHIN_CHF + WHO_PAYS_MARGIN_CHF
+        separable = any(
+            abs(item.mean_diff_vs_flat_chf.value or 0) > within for item in hubs.values()
+        )
+        found[day_id] = hubs if separable else NotSeparable(True)
+    return WhoPays(found)
 
 
 # -- the bundle -----------------------------------------------------------------------------
@@ -864,8 +1218,9 @@ def _more_bikes(day: DayRead, grid: Sequence[str]) -> MoreBikes | None:
 
 
 def build_bundle(inputs: ExportInputs) -> PlayBundle:
-    """Every document of the bundle; `pairs`, `geometry` and `who_pays` are empty here (story
-    p2-3 fills them). Checked with `check_bundle`."""
+    """Every document of the bundle, checked with `check_bundle`; `InstanceKeysDiffer` first when
+    two days were priced on different instances at a step."""
+    check_one_instance_per_step(inputs.days)
     play_set = inputs.play_set
     levels = play_set.day.levels
     grid = list(levels)
@@ -963,20 +1318,22 @@ def build_bundle(inputs: ExportInputs) -> PlayBundle:
         city=city_facts(play_set, days, groups, inputs.city),
         provenance=provenance_of(play_set, days, inputs.provenance, inputs.set_file_hash),
     )
-    empty_block = PairBlock(
-        pair.origin_hub if pair is not None else "",
-        pair.destination_hub if pair is not None else "",
-        {day_id: {} for day_id in computed},
-        {},
-    )
+    if pair is not None:
+        flat_of = {day.day.id: groups.flat_day_of(day.day.id) for day in days}
+        block = pair_block(
+            pair, ordered_steps, flat_of, inputs.city, reference.goals, flat_ids, rule
+        )
+    else:
+        block = PairBlock("", "", {day_id: {} for day_id in computed}, {})
+    pairs = Pairs(block, block)
     bundle = PlayBundle(
         manifest=manifest,
         city=city_document(inputs.city),
         days=Days(computed),
         day_files=day_files,
-        pairs=Pairs(empty_block, empty_block),
-        geometry=Geometry({}),
-        who_pays=WhoPays({}),
+        pairs=pairs,
+        geometry=geometry_document(day_files, pairs, inputs.city),
+        who_pays=who_pays_document(days, computed, flat_ids, inputs.city, flat_price, rule),
     )
     bundle = replace(bundle, manifest=replace(manifest, bundle_id=bundle_id_of(bundle)))
     check_bundle(bundle)
