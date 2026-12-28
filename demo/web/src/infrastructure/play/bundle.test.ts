@@ -161,6 +161,29 @@ describe('the checker refuses', () => {
     }).toThrow(/"pattern"/);
   });
 
+  test('a schema keyword it does not implement where no document reaches', () => {
+    const changed = structuredClone(schema) as {
+      $defs: Record<string, Record<string, unknown>>;
+    };
+    const unreached = changed.$defs.WhoPays;
+    expect(unreached).toBeDefined();
+    if (unreached !== undefined) {
+      unreached.minimum = 0;
+    }
+    expect(() => {
+      checkDocument(changed, 'city.json', city());
+    }).toThrow(/"minimum" at \$defs\.WhoPays/);
+  });
+
+  test('a key inherited from the object prototype', () => {
+    const document = JSON.parse(
+      '{"hubs":[],"stations":[],"lines":[],"__proto__":{"x":1}}',
+    ) as unknown;
+    expect(() => {
+      checkDocument(schema, 'city.json', document);
+    }).toThrow(new DocumentRefused('city.json: $.__proto__: the key is not allowed'));
+  });
+
   test('an unknown document', () => {
     expect(() => {
       checkDocument(schema, 'other.json', {});

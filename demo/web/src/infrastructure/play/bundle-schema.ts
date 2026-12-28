@@ -2,7 +2,8 @@
 // generated types of ./generated/play-bundle.d.ts are made from (story p2-4).
 //
 // The checker implements exactly the JSON Schema keywords the API's `render_schema` emits; any
-// other keyword throws, so a change of the schema cannot pass unchecked. The annotations
+// other keyword, anywhere in `$defs` or `x-documents` (reached by the document or not), throws,
+// so a change of the schema cannot pass unchecked. The annotations
 // `title`, `description` and `default` are read by nothing.
 import type { components } from './generated/play-bundle';
 
@@ -134,7 +135,11 @@ class Checker {
       throw new UnsupportedSchema(`the reference ${describe(reference)} at ${where}`);
     }
     const name = reference.slice(prefix.length);
-    return node(this.definitions[name], reference);
+    // Own keys only: a name such as `constructor` is not a definition.
+    return node(
+      Object.hasOwn(this.definitions, name) ? this.definitions[name] : undefined,
+      reference,
+    );
   }
 
   check(schema: Node, value: unknown, path: string): void {
@@ -205,13 +210,14 @@ class Checker {
     const properties = 'properties' in schema ? node(schema.properties, path) : {};
     const required = 'required' in schema ? strings(schema.required, path) : [];
     for (const key of required) {
-      if (!(key in value)) {
+      if (!Object.hasOwn(value, key)) {
         this.refuse(path, `the required key "${key}" is missing`);
       }
     }
     for (const [key, item] of Object.entries(value)) {
       const at = `${path}.${key}`;
-      if (key in properties) {
+      // Own keys only: `__proto__` or `constructor` in a document is not a declared property.
+      if (Object.hasOwn(properties, key)) {
         this.check(node(properties[key], at), item, at);
       } else if (schema.additionalProperties === false) {
         this.refuse(at, 'the key is not allowed');
@@ -250,11 +256,55 @@ function asList(value: unknown, where: string): unknown[] {
   return value;
 }
 
+function keywords(schema: unknown, where: string): void {
+  const current = node(schema, where);
+  for (const keyword of Object.keys(current)) {
+    if (!CHECKED.has(keyword) && !ANNOTATIONS.has(keyword)) {
+      throw new UnsupportedSchema(`the keyword "${keyword}" at ${where} is not implemented`);
+    }
+  }
+  if ('properties' in current) {
+    for (const [key, item] of Object.entries(node(current.properties, where))) {
+      keywords(item, `${where}.properties.${key}`);
+    }
+  }
+  if (isNode(current.additionalProperties)) {
+    keywords(current.additionalProperties, `${where}.additionalProperties`);
+  }
+  if ('items' in current) {
+    keywords(current.items, `${where}.items`);
+  }
+  for (const key of ['prefixItems', 'anyOf'] as const) {
+    if (key in current) {
+      for (const [index, item] of asList(current[key], where).entries()) {
+        keywords(item, `${where}.${key}[${String(index)}]`);
+      }
+    }
+  }
+}
+
+const walked = new WeakSet<object>();
+
+/** Throws unless every schema node under `$defs` and `x-documents` uses only implemented
+ * keywords, whether a document reaches it or not (each schema object walked once). */
+function onlyImplementedKeywords(top: Node): void {
+  if (walked.has(top)) {
+    return;
+  }
+  for (const part of ['$defs', 'x-documents'] as const) {
+    for (const [name, item] of Object.entries(node(top[part], part))) {
+      keywords(item, `${part}.${name}`);
+    }
+  }
+  walked.add(top);
+}
+
 /** Throws unless `value` matches the root of the bundle file `root` in `schema`. */
 export function checkDocument(schema: unknown, root: string, value: unknown): void {
   const top = node(schema, '(schema)');
+  onlyImplementedKeywords(top);
   const documents = node(top['x-documents'], 'x-documents');
-  if (!(root in documents)) {
+  if (!Object.hasOwn(documents, root)) {
     throw new UnsupportedSchema(`the schema has no document "${root}"`);
   }
   new Checker(top, root).check(node(documents[root], root), value, '$');

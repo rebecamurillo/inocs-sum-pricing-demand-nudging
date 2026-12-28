@@ -12,6 +12,7 @@ Regenerate the committed bundle after a change to the export or to `sample.yaml`
 replaces the committed `sample-*` folder and its `index.json` entry with what it exported.
 """
 
+import gzip
 import itertools
 import json
 import os
@@ -53,7 +54,15 @@ SET_ID = "sample"
 INDEX = "index.json"
 # A test switch of this module only, not application configuration.
 WRITE_SWITCH = "PLAY_SAMPLE_BUNDLE"
-SIZE_CAP_BYTES = 2_000_000
+# The lead session's decision 5 (story p2-4): what a visitor downloads counts. The bundle is
+# served gzip-compressed (`web/nginx.conf`, location `/play/`), so the caps are on gzip level 6,
+# with the raw size capped only against runaway growth (ARCHITECTURE.md § 5.3 expects about
+# 0.4 MB of JSON per stored day before compression; the sample has 58 days).
+RAW_CAP_BYTES = 16_000_000
+GZIP_CAP_BYTES = 1_000_000
+FIRST_PAINT = ("manifest.json", "city.json", "days.json")
+FIRST_PAINT_GZIP_CAP_BYTES = 100_000
+GZIP_LEVEL = 6
 # The lead session's decision (story p2-4): 54 cells and 2 extra days over 13 steps take 175 s
 # of play-data on the fake adapters before the export, so AC7's cap is 300 s, not 180 s.
 TIME_CAP_S = 300.0
@@ -286,8 +295,23 @@ def test_size() -> None:
         assert text == dump_document(parse_document(kind_of(path.name), text)) + "\n", (
             f"{path.relative_to(PUBLIC_PLAY)} is not compact, sorted JSON with one newline"
         )
-    total = sum(path.stat().st_size for path in folder.iterdir() if path.is_file())
-    assert total < SIZE_CAP_BYTES, f"{folder.name} is {total} bytes, the cap {SIZE_CAP_BYTES}"
+    files = files_of(folder)
+    raw = sum(len(data) for data in files.values())
+    zipped = {name: gzipped_size(data) for name, data in files.items()}
+    total = sum(zipped.values())
+    first_paint = sum(zipped[name] for name in FIRST_PAINT)
+    measured = f"{folder.name}: raw {raw} bytes, gzip {total}, first paint gzip {first_paint}"
+    assert raw < RAW_CAP_BYTES, f"{measured}; raw cap {RAW_CAP_BYTES}"
+    assert total < GZIP_CAP_BYTES, f"{measured}; gzip cap {GZIP_CAP_BYTES}"
+    assert first_paint < FIRST_PAINT_GZIP_CAP_BYTES, (
+        f"{measured}; first paint cap {FIRST_PAINT_GZIP_CAP_BYTES}"
+    )
+
+
+def gzipped_size(data: bytes) -> int:
+    """The bytes a visitor receives for a file served with gzip level 6
+    (`gzip_comp_level 6` in `web/nginx.conf`)."""
+    return len(gzip.compress(data, compresslevel=GZIP_LEVEL, mtime=0))
 
 
 def strings_of(value: Any) -> Iterator[str]:

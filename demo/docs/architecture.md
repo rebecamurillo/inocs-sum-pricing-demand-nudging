@@ -14,6 +14,8 @@ goes and what may import what. Decisions and their reasons are in
 
 - The web app is a static build. It reaches the API on the same origin under `/api`: the dev
   server proxies it, and in Docker the web container's nginx does. There is no CORS set-up.
+  That nginx also serves Play's bundle under `/play/` gzip-compressed (`web/nginx.conf`); another
+  host for Play must compress JSON too, or a visitor downloads the bundle raw (about 50 times more).
 - The API touches only the database. The worker is the process that runs the package and
   reaches the trip planner: it claims queued runs from PostgreSQL, one at a time, and executes
   their steps ([D-12](decisions.md)). The API and the worker share only PostgreSQL, so the API
