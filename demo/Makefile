@@ -50,7 +50,7 @@ install: ## Install the API, the web app, the e2e suite and the Playwright brows
 		set -x; npm --prefix e2e exec -- playwright install $(PLAYWRIGHT_ARGS); \
 	fi
 
-check: ## The quality gate: formats, lint, types, layers, tests, contract freshness, web build
+check: ## The quality gate: formats, lint, types, layers, tests, API contract and Play bundle schema freshness, web build
 	uv --directory api run ruff format --check
 	uv --directory api run ruff check
 	uv --directory api run mypy
@@ -67,6 +67,17 @@ check: ## The quality gate: formats, lint, types, layers, tests, contract freshn
 		exit 1; \
 	fi; \
 	echo "Contract is fresh."
+	@set -e; \
+	$(ON_SIGNAL); \
+	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	uv --directory api run python -m pricing_demo.infrastructure.play_bundle.schema "$$tmp/play-bundle.schema.json" "$$tmp/play-wrapper.json"; \
+	npm --prefix web exec -- openapi-typescript "$$tmp/play-wrapper.json" --default-non-nullable false -o "$$tmp/play-bundle.d.ts" > /dev/null; \
+	if ! cmp -s "$$tmp/play-bundle.schema.json" contracts/play-bundle.schema.json \
+	  || ! cmp -s "$$tmp/play-bundle.d.ts" web/src/infrastructure/play/generated/play-bundle.d.ts; then \
+		echo "The Play bundle schema is stale: contracts/play-bundle.schema.json or the web Play bundle types differ from what api/src/pricing_demo/domain/play_bundle.py generates. Run 'make contract'." >&2; \
+		exit 1; \
+	fi; \
+	echo "Play bundle schema is fresh."
 	npm --prefix web run check
 	npm --prefix web run lint
 	npm --prefix web run format:check
@@ -105,9 +116,15 @@ e2e: ## Build the e2e stack, run the Playwright scenarios, remove the stack (its
 	$(E2E) up --build --detach --wait --wait-timeout 300; \
 	E2E_BASE_URL=http://localhost:$(E2E_WEB_PORT) E2E_COMPOSE="docker compose -f $(CURDIR)/compose.e2e.yaml" npm --prefix e2e test
 
-contract: ## Regenerate contracts/openapi.json and the web API types
+contract: ## Regenerate contracts/openapi.json, contracts/play-bundle.schema.json and the web types of both
 	uv --directory api run python -m pricing_demo.export_openapi ../contracts/openapi.json
 	npm --prefix web run generate:api
+	@set -e; \
+	$(ON_SIGNAL); \
+	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	uv --directory api run python -m pricing_demo.infrastructure.play_bundle.schema ../contracts/play-bundle.schema.json "$$tmp/play-wrapper.json"; \
+	mkdir -p web/src/infrastructure/play/generated; \
+	npm --prefix web exec -- openapi-typescript "$$tmp/play-wrapper.json" --default-non-nullable false -o "$(CURDIR)/web/src/infrastructure/play/generated/play-bundle.d.ts"
 
 format: ## Rewrite files to the formatters' output (ruff format, prettier)
 	uv --directory api run ruff format

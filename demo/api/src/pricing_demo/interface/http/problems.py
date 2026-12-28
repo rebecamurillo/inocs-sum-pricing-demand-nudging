@@ -54,6 +54,7 @@ from pricing_demo.domain.comparison import DifferentInstances, VersionCountOutOf
 from pricing_demo.domain.day_grid import EveryNotAllowed, ToNotAfterFrom
 from pricing_demo.domain.errors import DomainError
 from pricing_demo.domain.failure_codes import UnknownFailureCode
+from pricing_demo.domain.play_bundle import PlayBundleRefused
 from pricing_demo.domain.play_data import NoTuesdayOffered, PlayBuildFailed
 from pricing_demo.domain.play_sets import PlaySetNotFound, PlaySetRefused
 from pricing_demo.domain.pricing_rules import PricingRuleBroken
@@ -253,6 +254,7 @@ DOMAIN_PROBLEMS: Mapping[type[DomainError], Problem] = {
     ),
     PlaySetRefused: Problem(422, "play_set_refused", "The Play set is refused"),
     PlaySetNotFound: Problem(404, "play_set_not_found", "There is no such Play set"),
+    PlayBundleRefused: Problem(422, "play_bundle_refused", "The Play bundle is refused"),
     NoTuesdayOffered: Problem(409, "no_tuesday_offered", "No Tuesday is among the dates offered"),
     PlayBuildFailed: Problem(
         409, "play_build_failed", "The build of the Play set's instance version failed"

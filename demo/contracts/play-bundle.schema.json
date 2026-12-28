@@ -1,0 +1,1653 @@
+{
+  "$defs": {
+    "Board": {
+      "additionalProperties": false,
+      "properties": {
+        "cells": {
+          "items": {
+            "$ref": "#/$defs/BoardCell"
+          },
+          "title": "Cells",
+          "type": "array"
+        },
+        "decisions": {
+          "items": {
+            "$ref": "#/$defs/BoardDecision"
+          },
+          "title": "Decisions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "decisions",
+        "cells"
+      ],
+      "title": "Board",
+      "type": "object"
+    },
+    "BoardCell": {
+      "additionalProperties": false,
+      "properties": {
+        "day_id": {
+          "title": "Day Id",
+          "type": "string"
+        },
+        "options": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Options",
+          "type": "object"
+        }
+      },
+      "required": [
+        "day_id",
+        "options"
+      ],
+      "title": "BoardCell",
+      "type": "object"
+    },
+    "BoardDecision": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "label_key": {
+          "title": "Label Key",
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/BoardOption"
+          },
+          "title": "Options",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "label_key",
+        "options"
+      ],
+      "title": "BoardDecision",
+      "type": "object"
+    },
+    "BoardOption": {
+      "additionalProperties": false,
+      "properties": {
+        "goal": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Goal"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "id",
+        "value",
+        "goal"
+      ],
+      "title": "BoardOption",
+      "type": "object"
+    },
+    "BundleIndex": {
+      "additionalProperties": false,
+      "properties": {
+        "bundles": {
+          "items": {
+            "$ref": "#/$defs/IndexEntry"
+          },
+          "title": "Bundles",
+          "type": "array"
+        },
+        "default": {
+          "title": "Default",
+          "type": "string"
+        }
+      },
+      "required": [
+        "default",
+        "bundles"
+      ],
+      "title": "BundleIndex",
+      "type": "object"
+    },
+    "ByMode": {
+      "additionalProperties": false,
+      "properties": {
+        "car": {
+          "$ref": "#/$defs/Figure"
+        },
+        "pt_bike": {
+          "$ref": "#/$defs/Figure"
+        },
+        "pt_only": {
+          "$ref": "#/$defs/Figure"
+        }
+      },
+      "required": [
+        "pt_bike",
+        "pt_only",
+        "car"
+      ],
+      "title": "ByMode",
+      "type": "object"
+    },
+    "City": {
+      "additionalProperties": false,
+      "properties": {
+        "hubs": {
+          "items": {
+            "$ref": "#/$defs/Hub"
+          },
+          "title": "Hubs",
+          "type": "array"
+        },
+        "lines": {
+          "items": {
+            "$ref": "#/$defs/Line"
+          },
+          "title": "Lines",
+          "type": "array"
+        },
+        "stations": {
+          "items": {
+            "$ref": "#/$defs/Station"
+          },
+          "title": "Stations",
+          "type": "array"
+        }
+      },
+      "required": [
+        "hubs",
+        "stations",
+        "lines"
+      ],
+      "title": "City",
+      "type": "object"
+    },
+    "CityFacts": {
+      "additionalProperties": false,
+      "properties": {
+        "bikes_at_start": {
+          "$ref": "#/$defs/Figure"
+        },
+        "car_cost_per_km_chf": {
+          "$ref": "#/$defs/Figure"
+        },
+        "centre_name": {
+          "title": "Centre Name",
+          "type": "string"
+        },
+        "city_name": {
+          "title": "City Name",
+          "type": "string"
+        },
+        "docks": {
+          "$ref": "#/$defs/Figure"
+        },
+        "hubs": {
+          "$ref": "#/$defs/Figure"
+        },
+        "parking_fee_chf": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Figure"
+          },
+          "title": "Parking Fee Chf",
+          "type": "object"
+        },
+        "pt_fare_chf": {
+          "$ref": "#/$defs/Figure"
+        },
+        "radius_km": {
+          "$ref": "#/$defs/Figure"
+        },
+        "ride_cost_chf": {
+          "$ref": "#/$defs/Figure"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/Source"
+          },
+          "title": "Sources",
+          "type": "array"
+        },
+        "stations": {
+          "$ref": "#/$defs/Figure"
+        }
+      },
+      "required": [
+        "city_name",
+        "centre_name",
+        "radius_km",
+        "hubs",
+        "stations",
+        "docks",
+        "bikes_at_start",
+        "pt_fare_chf",
+        "car_cost_per_km_chf",
+        "ride_cost_chf",
+        "parking_fee_chf",
+        "sources"
+      ],
+      "title": "CityFacts",
+      "type": "object"
+    },
+    "Day": {
+      "additionalProperties": false,
+      "properties": {
+        "flat_day_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Flat Day Id"
+        },
+        "kind": {
+          "enum": [
+            "flat",
+            "cell",
+            "extra"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "more_bikes": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MoreBikes"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "start_stock": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/StationBikes"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Stock"
+        },
+        "steps": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DayStep"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "totals": {
+          "$ref": "#/$defs/DayTotals"
+        }
+      },
+      "required": [
+        "kind",
+        "steps",
+        "totals"
+      ],
+      "title": "Day",
+      "type": "object"
+    },
+    "DayFile": {
+      "additionalProperties": false,
+      "properties": {
+        "steps": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DayFileStep"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Steps",
+          "type": "array"
+        }
+      },
+      "required": [
+        "steps"
+      ],
+      "title": "DayFile",
+      "type": "object"
+    },
+    "DayFileStep": {
+      "additionalProperties": false,
+      "properties": {
+        "pairs": {
+          "items": {
+            "$ref": "#/$defs/DayPair"
+          },
+          "title": "Pairs",
+          "type": "array"
+        },
+        "stations_end": {
+          "items": {
+            "$ref": "#/$defs/StationBikes"
+          },
+          "title": "Stations End",
+          "type": "array"
+        },
+        "time": {
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "pairs",
+        "stations_end"
+      ],
+      "title": "DayFileStep",
+      "type": "object"
+    },
+    "DayOffer": {
+      "additionalProperties": false,
+      "properties": {
+        "arc_id": {
+          "title": "Arc Id",
+          "type": "string"
+        },
+        "bike_price_chf": {
+          "$ref": "#/$defs/Figure"
+        },
+        "carried": {
+          "$ref": "#/$defs/Figure"
+        },
+        "legs": {
+          "items": {
+            "$ref": "#/$defs/Leg"
+          },
+          "title": "Legs",
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "carried",
+            "offered_nobody"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "arc_id",
+        "bike_price_chf",
+        "legs",
+        "carried",
+        "status"
+      ],
+      "title": "DayOffer",
+      "type": "object"
+    },
+    "DayPair": {
+      "additionalProperties": false,
+      "properties": {
+        "destination_hub": {
+          "title": "Destination Hub",
+          "type": "string"
+        },
+        "offers": {
+          "items": {
+            "$ref": "#/$defs/DayOffer"
+          },
+          "title": "Offers",
+          "type": "array"
+        },
+        "origin_hub": {
+          "title": "Origin Hub",
+          "type": "string"
+        },
+        "travellers": {
+          "$ref": "#/$defs/ByMode"
+        }
+      },
+      "required": [
+        "origin_hub",
+        "destination_hub",
+        "travellers",
+        "offers"
+      ],
+      "title": "DayPair",
+      "type": "object"
+    },
+    "DayStep": {
+      "additionalProperties": false,
+      "properties": {
+        "bike_rides": {
+          "$ref": "#/$defs/Figure"
+        },
+        "cost_chf": {
+          "$ref": "#/$defs/Figure"
+        },
+        "demand_level": {
+          "title": "Demand Level",
+          "type": "integer"
+        },
+        "mean_bike_price_chf": {
+          "$ref": "#/$defs/Figure"
+        },
+        "net_change_vs_flat": {
+          "$ref": "#/$defs/ByMode"
+        },
+        "price_vs_flat_same_trips_chf": {
+          "$ref": "#/$defs/Figure"
+        },
+        "revenue_chf": {
+          "$ref": "#/$defs/Figure"
+        },
+        "riders_of_100": {
+          "$ref": "#/$defs/Figure"
+        },
+        "stations_empty_end": {
+          "$ref": "#/$defs/Figure"
+        },
+        "stations_empty_start": {
+          "$ref": "#/$defs/Figure"
+        },
+        "stations_full_end": {
+          "$ref": "#/$defs/Figure"
+        },
+        "stations_full_start": {
+          "$ref": "#/$defs/Figure"
+        },
+        "till_chf": {
+          "$ref": "#/$defs/Figure"
+        },
+        "time": {
+          "title": "Time",
+          "type": "string"
+        },
+        "travellers": {
+          "$ref": "#/$defs/ByMode"
+        }
+      },
+      "required": [
+        "time",
+        "demand_level",
+        "travellers",
+        "riders_of_100",
+        "bike_rides",
+        "mean_bike_price_chf",
+        "price_vs_flat_same_trips_chf",
+        "revenue_chf",
+        "cost_chf",
+        "till_chf",
+        "net_change_vs_flat",
+        "stations_empty_start",
+        "stations_full_start",
+        "stations_empty_end",
+        "stations_full_end"
+      ],
+      "title": "DayStep",
+      "type": "object"
+    },
+    "DayTotals": {
+      "additionalProperties": false,
+      "description": "The day's values a screen states; never a stations figure.",
+      "properties": {
+        "bike_rides": {
+          "$ref": "#/$defs/Figure"
+        },
+        "mean_bike_price_chf": {
+          "$ref": "#/$defs/Figure"
+        },
+        "net_change_vs_flat": {
+          "$ref": "#/$defs/ByMode"
+        },
+        "price_vs_flat_same_trips_chf": {
+          "$ref": "#/$defs/Figure"
+        },
+        "riders_of_100": {
+          "$ref": "#/$defs/Figure"
+        },
+        "share_of_100": {
+          "$ref": "#/$defs/ByMode"
+        },
+        "steps_present": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Steps Present",
+          "type": "array"
+        },
+        "till_chf": {
+          "$ref": "#/$defs/Figure"
+        },
+        "travellers": {
+          "$ref": "#/$defs/ByMode"
+        }
+      },
+      "required": [
+        "travellers",
+        "till_chf",
+        "bike_rides",
+        "riders_of_100",
+        "share_of_100",
+        "mean_bike_price_chf",
+        "price_vs_flat_same_trips_chf",
+        "net_change_vs_flat",
+        "steps_present"
+      ],
+      "title": "DayTotals",
+      "type": "object"
+    },
+    "Days": {
+      "additionalProperties": false,
+      "properties": {
+        "days": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Day"
+          },
+          "title": "Days",
+          "type": "object"
+        }
+      },
+      "required": [
+        "days"
+      ],
+      "title": "Days",
+      "type": "object"
+    },
+    "EveningInputs": {
+      "additionalProperties": false,
+      "properties": {
+        "stations_short_start": {
+          "$ref": "#/$defs/Figure"
+        }
+      },
+      "required": [
+        "stations_short_start"
+      ],
+      "title": "EveningInputs",
+      "type": "object"
+    },
+    "EveningStop": {
+      "additionalProperties": false,
+      "properties": {
+        "inputs": {
+          "additionalProperties": {
+            "$ref": "#/$defs/EveningInputs"
+          },
+          "title": "Inputs",
+          "type": "object"
+        },
+        "kind": {
+          "const": "evening",
+          "title": "Kind",
+          "type": "string"
+        },
+        "stations": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/StationState"
+            },
+            "type": "array"
+          },
+          "title": "Stations",
+          "type": "object"
+        },
+        "time": {
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "kind",
+        "stations",
+        "inputs"
+      ],
+      "title": "EveningStop",
+      "type": "object"
+    },
+    "ExtraDay": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "model_default",
+            "city_card"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "label_key": {
+          "title": "Label Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "label_key"
+      ],
+      "title": "ExtraDay",
+      "type": "object"
+    },
+    "Figure": {
+      "additionalProperties": false,
+      "description": "A number a screen states, with what produced it; `value` `None` is a gap (PI-5).",
+      "properties": {
+        "producer": {
+          "enum": [
+            "model",
+            "simulation",
+            "demonstrator",
+            "lab_input",
+            "real_city"
+          ],
+          "title": "Producer",
+          "type": "string"
+        },
+        "rule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rule"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "value",
+        "producer"
+      ],
+      "title": "Figure",
+      "type": "object"
+    },
+    "Geometry": {
+      "additionalProperties": false,
+      "properties": {
+        "routes": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Route"
+          },
+          "title": "Routes",
+          "type": "object"
+        }
+      },
+      "required": [
+        "routes"
+      ],
+      "title": "Geometry",
+      "type": "object"
+    },
+    "Hub": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "lat": {
+          "title": "Lat",
+          "type": "number"
+        },
+        "lon": {
+          "title": "Lon",
+          "type": "number"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "lat",
+        "lon"
+      ],
+      "title": "Hub",
+      "type": "object"
+    },
+    "HubPays": {
+      "additionalProperties": false,
+      "properties": {
+        "mean_diff_vs_flat_chf": {
+          "$ref": "#/$defs/Figure"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "pay_less": {
+          "$ref": "#/$defs/Figure"
+        },
+        "pay_more": {
+          "$ref": "#/$defs/Figure"
+        }
+      },
+      "required": [
+        "name",
+        "mean_diff_vs_flat_chf",
+        "pay_more",
+        "pay_less"
+      ],
+      "title": "HubPays",
+      "type": "object"
+    },
+    "IndexEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "board_hash": {
+          "title": "Board Hash",
+          "type": "string"
+        },
+        "data": {
+          "enum": [
+            "sample",
+            "computed"
+          ],
+          "title": "Data",
+          "type": "string"
+        },
+        "exported_at": {
+          "title": "Exported At",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "pairs_with": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pairs With"
+        },
+        "scenario": {
+          "enum": [
+            1,
+            2
+          ],
+          "title": "Scenario",
+          "type": "integer"
+        },
+        "set": {
+          "title": "Set",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "set",
+        "scenario",
+        "data",
+        "exported_at",
+        "board_hash",
+        "pairs_with"
+      ],
+      "title": "IndexEntry",
+      "type": "object"
+    },
+    "Leg": {
+      "additionalProperties": false,
+      "properties": {
+        "from_name": {
+          "title": "From Name",
+          "type": "string"
+        },
+        "mode": {
+          "title": "Mode",
+          "type": "string"
+        },
+        "to_name": {
+          "title": "To Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "from_name",
+        "to_name"
+      ],
+      "title": "Leg",
+      "type": "object"
+    },
+    "Line": {
+      "additionalProperties": false,
+      "properties": {
+        "destination_hub": {
+          "title": "Destination Hub",
+          "type": "string"
+        },
+        "origin_hub": {
+          "title": "Origin Hub",
+          "type": "string"
+        }
+      },
+      "required": [
+        "origin_hub",
+        "destination_hub"
+      ],
+      "title": "Line",
+      "type": "object"
+    },
+    "Manifest": {
+      "additionalProperties": false,
+      "properties": {
+        "board": {
+          "$ref": "#/$defs/Board"
+        },
+        "bundle_id": {
+          "title": "Bundle Id",
+          "type": "string"
+        },
+        "city": {
+          "$ref": "#/$defs/CityFacts"
+        },
+        "data": {
+          "enum": [
+            "sample",
+            "computed"
+          ],
+          "title": "Data",
+          "type": "string"
+        },
+        "day_length_steps": {
+          "title": "Day Length Steps",
+          "type": "integer"
+        },
+        "exported_at": {
+          "title": "Exported At",
+          "type": "string"
+        },
+        "extra_days": {
+          "items": {
+            "$ref": "#/$defs/ExtraDay"
+          },
+          "title": "Extra Days",
+          "type": "array"
+        },
+        "flat_price_chf": {
+          "$ref": "#/$defs/Figure"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "reference_day_id": {
+          "title": "Reference Day Id",
+          "type": "string"
+        },
+        "scenario": {
+          "enum": [
+            1,
+            2
+          ],
+          "title": "Scenario",
+          "type": "integer"
+        },
+        "set": {
+          "title": "Set",
+          "type": "string"
+        },
+        "step_minutes": {
+          "title": "Step Minutes",
+          "type": "integer"
+        },
+        "steps": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "stops": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TravellerStop"
+              },
+              {
+                "$ref": "#/$defs/QuietStop"
+              },
+              {
+                "$ref": "#/$defs/EveningStop"
+              }
+            ]
+          },
+          "title": "Stops",
+          "type": "array"
+        }
+      },
+      "required": [
+        "bundle_id",
+        "set",
+        "scenario",
+        "data",
+        "exported_at",
+        "step_minutes",
+        "steps",
+        "day_length_steps",
+        "flat_price_chf",
+        "board",
+        "reference_day_id",
+        "extra_days",
+        "stops",
+        "city",
+        "provenance"
+      ],
+      "title": "Manifest",
+      "type": "object"
+    },
+    "MoreBikes": {
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "$ref": "#/$defs/Figure"
+        },
+        "not_fit": {
+          "$ref": "#/$defs/Figure"
+        }
+      },
+      "required": [
+        "added",
+        "not_fit"
+      ],
+      "title": "MoreBikes",
+      "type": "object"
+    },
+    "NotSeparable": {
+      "additionalProperties": false,
+      "properties": {
+        "not_separable": {
+          "const": true,
+          "title": "Not Separable",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "not_separable"
+      ],
+      "title": "NotSeparable",
+      "type": "object"
+    },
+    "OtherOption": {
+      "additionalProperties": false,
+      "properties": {
+        "arc_id": {
+          "title": "Arc Id",
+          "type": "string"
+        },
+        "cost_chf": {
+          "$ref": "#/$defs/Figure"
+        },
+        "minutes": {
+          "$ref": "#/$defs/Figure"
+        }
+      },
+      "required": [
+        "arc_id",
+        "minutes",
+        "cost_chf"
+      ],
+      "title": "OtherOption",
+      "type": "object"
+    },
+    "PairBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "days": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "$ref": "#/$defs/PairDayStep"
+            },
+            "type": "object"
+          },
+          "title": "Days",
+          "type": "object"
+        },
+        "destination_hub": {
+          "title": "Destination Hub",
+          "type": "string"
+        },
+        "origin_hub": {
+          "title": "Origin Hub",
+          "type": "string"
+        },
+        "steps": {
+          "additionalProperties": {
+            "$ref": "#/$defs/PairModes"
+          },
+          "title": "Steps",
+          "type": "object"
+        }
+      },
+      "required": [
+        "origin_hub",
+        "destination_hub",
+        "days",
+        "steps"
+      ],
+      "title": "PairBlock",
+      "type": "object"
+    },
+    "PairDayStep": {
+      "additionalProperties": false,
+      "properties": {
+        "offers": {
+          "items": {
+            "$ref": "#/$defs/PairOffer"
+          },
+          "title": "Offers",
+          "type": "array"
+        },
+        "split": {
+          "items": {
+            "$ref": "#/$defs/SplitOption"
+          },
+          "title": "Split",
+          "type": "array"
+        }
+      },
+      "required": [
+        "offers",
+        "split"
+      ],
+      "title": "PairDayStep",
+      "type": "object"
+    },
+    "PairModes": {
+      "additionalProperties": false,
+      "properties": {
+        "car": {
+          "items": {
+            "$ref": "#/$defs/OtherOption"
+          },
+          "title": "Car",
+          "type": "array"
+        },
+        "pt_only": {
+          "items": {
+            "$ref": "#/$defs/OtherOption"
+          },
+          "title": "Pt Only",
+          "type": "array"
+        }
+      },
+      "required": [
+        "pt_only",
+        "car"
+      ],
+      "title": "PairModes",
+      "type": "object"
+    },
+    "PairOffer": {
+      "additionalProperties": false,
+      "properties": {
+        "arc_id": {
+          "title": "Arc Id",
+          "type": "string"
+        },
+        "best_other": {
+          "anyOf": [
+            {
+              "enum": [
+                "pt_only",
+                "car"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Best Other"
+        },
+        "bike_price_chf": {
+          "$ref": "#/$defs/Figure"
+        },
+        "legs": {
+          "items": {
+            "$ref": "#/$defs/Leg"
+          },
+          "title": "Legs",
+          "type": "array"
+        },
+        "minutes": {
+          "$ref": "#/$defs/Figure"
+        },
+        "minutes_saved_vs_best_other": {
+          "$ref": "#/$defs/Figure"
+        },
+        "status": {
+          "enum": [
+            "carried",
+            "offered_nobody",
+            "not_offered"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "tipping_price_chf": {
+          "$ref": "#/$defs/Figure"
+        },
+        "trip_key": {
+          "title": "Trip Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "arc_id",
+        "trip_key",
+        "legs",
+        "minutes",
+        "bike_price_chf",
+        "tipping_price_chf",
+        "best_other",
+        "minutes_saved_vs_best_other",
+        "status"
+      ],
+      "title": "PairOffer",
+      "type": "object"
+    },
+    "Pairs": {
+      "additionalProperties": false,
+      "properties": {
+        "traveller": {
+          "$ref": "#/$defs/PairBlock"
+        },
+        "worked_example": {
+          "$ref": "#/$defs/PairBlock"
+        }
+      },
+      "required": [
+        "traveller",
+        "worked_example"
+      ],
+      "title": "Pairs",
+      "type": "object"
+    },
+    "Provenance": {
+      "additionalProperties": false,
+      "properties": {
+        "dataset_hashes": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Dataset Hashes",
+          "type": "object"
+        },
+        "instance_hash": {
+          "title": "Instance Hash",
+          "type": "string"
+        },
+        "package_fingerprint": {
+          "title": "Package Fingerprint",
+          "type": "string"
+        },
+        "rule_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Rule Ids",
+          "type": "array"
+        },
+        "set_file_hash": {
+          "title": "Set File Hash",
+          "type": "string"
+        },
+        "solver_version": {
+          "title": "Solver Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "package_fingerprint",
+        "solver_version",
+        "set_file_hash",
+        "instance_hash",
+        "dataset_hashes",
+        "rule_ids"
+      ],
+      "title": "Provenance",
+      "type": "object"
+    },
+    "QuietInputs": {
+      "additionalProperties": false,
+      "properties": {
+        "stations_short_at_traveller": {
+          "$ref": "#/$defs/Figure"
+        }
+      },
+      "required": [
+        "stations_short_at_traveller"
+      ],
+      "title": "QuietInputs",
+      "type": "object"
+    },
+    "QuietStop": {
+      "additionalProperties": false,
+      "properties": {
+        "inputs": {
+          "additionalProperties": {
+            "$ref": "#/$defs/QuietInputs"
+          },
+          "title": "Inputs",
+          "type": "object"
+        },
+        "kind": {
+          "const": "quiet",
+          "title": "Kind",
+          "type": "string"
+        },
+        "pair": {
+          "$ref": "#/$defs/StopPair"
+        },
+        "time": {
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "kind",
+        "pair",
+        "inputs"
+      ],
+      "title": "QuietStop",
+      "type": "object"
+    },
+    "Route": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "pt_bike",
+            "pt_only",
+            "car"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "polyline": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Polyline",
+          "type": "array"
+        }
+      },
+      "required": [
+        "mode",
+        "polyline"
+      ],
+      "title": "Route",
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Url"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "title": "Source",
+      "type": "object"
+    },
+    "SplitOption": {
+      "additionalProperties": false,
+      "properties": {
+        "arc_id": {
+          "title": "Arc Id",
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "pt_bike",
+            "pt_only",
+            "car"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "travellers": {
+          "$ref": "#/$defs/Figure"
+        },
+        "travellers_flat": {
+          "$ref": "#/$defs/Figure"
+        }
+      },
+      "required": [
+        "arc_id",
+        "mode",
+        "travellers",
+        "travellers_flat"
+      ],
+      "title": "SplitOption",
+      "type": "object"
+    },
+    "Station": {
+      "additionalProperties": false,
+      "properties": {
+        "capacity": {
+          "$ref": "#/$defs/Figure"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "lat": {
+          "title": "Lat",
+          "type": "number"
+        },
+        "lon": {
+          "title": "Lon",
+          "type": "number"
+        },
+        "seeded_stock": {
+          "$ref": "#/$defs/Figure"
+        }
+      },
+      "required": [
+        "id",
+        "lat",
+        "lon",
+        "capacity",
+        "seeded_stock"
+      ],
+      "title": "Station",
+      "type": "object"
+    },
+    "StationBikes": {
+      "additionalProperties": false,
+      "properties": {
+        "bikes": {
+          "$ref": "#/$defs/Figure"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "bikes"
+      ],
+      "title": "StationBikes",
+      "type": "object"
+    },
+    "StationState": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "empty",
+            "full"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "state"
+      ],
+      "title": "StationState",
+      "type": "object"
+    },
+    "StopPair": {
+      "additionalProperties": false,
+      "properties": {
+        "destination_hub": {
+          "title": "Destination Hub",
+          "type": "string"
+        },
+        "destination_name": {
+          "title": "Destination Name",
+          "type": "string"
+        },
+        "origin_hub": {
+          "title": "Origin Hub",
+          "type": "string"
+        },
+        "origin_name": {
+          "title": "Origin Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "origin_hub",
+        "destination_hub",
+        "origin_name",
+        "destination_name"
+      ],
+      "title": "StopPair",
+      "type": "object"
+    },
+    "TravellerInputs": {
+      "additionalProperties": false,
+      "properties": {
+        "bike_price_max_chf": {
+          "$ref": "#/$defs/Figure"
+        },
+        "bike_price_min_chf": {
+          "$ref": "#/$defs/Figure"
+        }
+      },
+      "required": [
+        "bike_price_min_chf",
+        "bike_price_max_chf"
+      ],
+      "title": "TravellerInputs",
+      "type": "object"
+    },
+    "TravellerStop": {
+      "additionalProperties": false,
+      "properties": {
+        "inputs": {
+          "additionalProperties": {
+            "$ref": "#/$defs/TravellerInputs"
+          },
+          "title": "Inputs",
+          "type": "object"
+        },
+        "kind": {
+          "const": "traveller",
+          "title": "Kind",
+          "type": "string"
+        },
+        "pair": {
+          "$ref": "#/$defs/StopPair"
+        },
+        "time": {
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "kind",
+        "pair",
+        "inputs"
+      ],
+      "title": "TravellerStop",
+      "type": "object"
+    },
+    "WhoPays": {
+      "additionalProperties": false,
+      "properties": {
+        "days": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/$defs/HubPays"
+                },
+                "type": "object"
+              },
+              {
+                "$ref": "#/$defs/NotSeparable"
+              }
+            ]
+          },
+          "title": "Days",
+          "type": "object"
+        }
+      },
+      "required": [
+        "days"
+      ],
+      "title": "WhoPays",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/City"
+    },
+    {
+      "$ref": "#/$defs/DayFile"
+    },
+    {
+      "$ref": "#/$defs/Days"
+    },
+    {
+      "$ref": "#/$defs/Geometry"
+    },
+    {
+      "$ref": "#/$defs/BundleIndex"
+    },
+    {
+      "$ref": "#/$defs/Manifest"
+    },
+    {
+      "$ref": "#/$defs/Pairs"
+    },
+    {
+      "$ref": "#/$defs/WhoPays"
+    }
+  ],
+  "description": "Every file of a Play bundle and index.json, generated from api/src/pricing_demo/domain/play_bundle.py by 'make contract'. x-documents names the root of each file; day.json is the shape of day-{id}.json.",
+  "title": "Play bundle",
+  "x-documents": {
+    "city.json": {
+      "$ref": "#/$defs/City"
+    },
+    "day.json": {
+      "$ref": "#/$defs/DayFile"
+    },
+    "days.json": {
+      "$ref": "#/$defs/Days"
+    },
+    "geometry.json": {
+      "$ref": "#/$defs/Geometry"
+    },
+    "index.json": {
+      "$ref": "#/$defs/BundleIndex"
+    },
+    "manifest.json": {
+      "$ref": "#/$defs/Manifest"
+    },
+    "pairs.json": {
+      "$ref": "#/$defs/Pairs"
+    },
+    "who-pays.json": {
+      "$ref": "#/$defs/WhoPays"
+    }
+  }
+}

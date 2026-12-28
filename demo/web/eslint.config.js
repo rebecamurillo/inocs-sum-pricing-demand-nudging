@@ -53,7 +53,16 @@ const notRunTests = [
 ];
 
 export default tseslint.config(
-  { ignores: ['dist', 'coverage', '.astro', 'node_modules', 'src/infrastructure/api/generated'] },
+  {
+    ignores: [
+      'dist',
+      'coverage',
+      '.astro',
+      'node_modules',
+      'src/infrastructure/api/generated',
+      'src/infrastructure/play/generated',
+    ],
+  },
 
   js.configs.recommended,
   {

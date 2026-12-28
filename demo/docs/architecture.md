@@ -67,6 +67,13 @@ goes and what may import what. Decisions and their reasons are in
   `graph_changed`. A simulation run makes no date check; builds keep the first-failure rule.
 - `contracts/openapi.json` is generated from the API and the web's API types are generated
   from it, so a mismatch between the two is a build failure, not a runtime surprise.
+- `contracts/play-bundle.schema.json`, the shape of every file of a Play bundle and of
+  `index.json`, has one definition: `api/src/pricing_demo/domain/play_bundle.py`. Its types
+  are standard-library frozen dataclasses, because the domain imports no third-party package;
+  `infrastructure/play_bundle/` validates JSON against them and renders their JSON Schema with
+  Pydantic, which reads such dataclasses natively. `make contract` writes the schema and the
+  web's types in `web/src/infrastructure/play/generated/`; `make check` fails when either
+  differs from what the definition generates. It is not part of the HTTP API.
 
 ## The four roles
 
@@ -948,6 +955,7 @@ web/
       use-cases/               plain functions that take their ports as arguments
     infrastructure/
       api/                     HTTP adapters; generated/ holds the types from the contract
+      play/generated/          the Play bundle's types, from contracts/play-bundle.schema.json's definition
       storage/                 the browser-storage adapter of the layout preferences
     presentation/
       assets/  components/  hooks/  layouts/  map/  styles/
