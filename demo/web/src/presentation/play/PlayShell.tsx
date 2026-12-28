@@ -65,9 +65,11 @@ function PlayFrame() {
     );
   } else if (step === 3) {
     // S-5: the map in about two thirds of the width, the step card as its side panel (p3-3).
-    stage = <PlayDayStage key={step} core={core.value} />;
+    // Keyed by bundle too: after the scenario switch the other bundle's day starts afresh.
+    stage = <PlayDayStage key={`${String(step)}:${core.value.indexEntry.id}`} core={core.value} />;
   } else if (step === COMPARE_STEP) {
-    stage = <CompareStage key={step} core={core.value} />;
+    // Keyed by bundle too (as S-5): the other bundle's compare and map are drawn afresh.
+    stage = <CompareStage key={`${String(step)}:${core.value.indexEntry.id}`} core={core.value} />;
   } else {
     const screen =
       step === 1 ? (

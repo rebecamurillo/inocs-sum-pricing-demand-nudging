@@ -384,6 +384,11 @@ export const fr: PlayText = {
       source: 'Lu dans le code du modèle',
     },
   },
+  scenario: {
+    label: 'Scénario',
+    working: 'Une journée de travail',
+    integrated: 'Un billet combiné',
+  },
   pill: {
     model: 'Résultat du modèle de tarification',
     simulation: 'SIMULATION · règle {rule}, provisoire',
@@ -762,7 +767,6 @@ export const fr: PlayText = {
         '{card} : {n} sur 100 à vélo + transports publics, contre {n0} sur le réglage de référence.',
       integratedTitle: 'Un billet combiné',
       integratedSub: 'Un seul billet pour le vélo et les transports publics (scénario 2).',
-      integratedComing: 'À venir quand ses résultats existeront.',
     },
     deeper: {
       summary: 'Aller plus loin : voyageurs face au profit, et tous les chiffres',

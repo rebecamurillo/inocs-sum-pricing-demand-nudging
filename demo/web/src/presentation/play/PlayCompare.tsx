@@ -40,6 +40,7 @@ import { CompareCharts, type ChartCauses, type ChartRow } from './CompareCharts'
 import type { PlayText } from './i18n/en';
 import { PlayPill } from './PlayPill';
 import styles from './PlayShell.module.css';
+import { ScenarioSwitch } from './ScenarioSwitch';
 import { SourceTag } from './SourceTag';
 import { usePlay, usePlayPairs } from './usePlay';
 
@@ -227,6 +228,7 @@ export function PlayCompare({
 
   return (
     <>
+      <ScenarioSwitch step={4} />
       <p className={styles.frame}>{t.compare.sub}</p>
       {setup === null ? (
         <p className={styles.guardLine} data-testid="play-compare-guard">
@@ -670,7 +672,6 @@ function CityCards({ core }: { core: PlayCore }) {
           <div className={styles.cityCard} data-testid="play-city-card" data-day="">
             <b>{t.compare.city.integratedTitle}</b>
             <small>{t.compare.city.integratedSub}</small>
-            <small>{t.compare.city.integratedComing}</small>
           </div>
         )}
       </div>

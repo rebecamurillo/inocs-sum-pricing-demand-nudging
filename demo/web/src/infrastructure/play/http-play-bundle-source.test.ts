@@ -47,6 +47,7 @@ describe('HttpPlayBundleSource', () => {
         exportedAt: '2026-12-28T05:21:56.843564+00:00',
         scenario: 1,
         pairsWith: null,
+        boardHash: '219e3f241e3d',
       },
     ]);
   });

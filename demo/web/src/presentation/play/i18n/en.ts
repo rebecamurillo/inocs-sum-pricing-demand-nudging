@@ -378,6 +378,11 @@ export const en = {
       source: "Read in the model's code",
     },
   },
+  scenario: {
+    label: 'Scenario',
+    working: 'A working day',
+    integrated: 'An integrated ticket',
+  },
   pill: {
     model: "Pricing model's result",
     simulation: 'SIMULATION · rule {rule}, provisional',
@@ -741,7 +746,6 @@ export const en = {
         '{card}: {n} of 100 on bike + public transport, against {n0} on the reference setting.',
       integratedTitle: 'An integrated ticket',
       integratedSub: 'One ticket for the bike and public transport (scenario 2).',
-      integratedComing: 'Coming when its results exist.',
     },
     deeper: {
       summary: 'Go deeper: riders against profit, and all the numbers',

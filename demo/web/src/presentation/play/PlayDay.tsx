@@ -37,6 +37,7 @@ import { PlayPill } from './PlayPill';
 import { PlayPlayer } from './PlayPlayer';
 import styles from './PlayShell.module.css';
 import { PlayStepCard } from './PlayStepCard';
+import { ScenarioSwitch } from './ScenarioSwitch';
 import { usePlay, usePlayFile, usePlayGeometry, usePlayPairs } from './usePlay';
 import { usePlayClock } from './usePlayClock';
 
@@ -225,6 +226,7 @@ export function PlayDayStage({ core }: { core: PlayCore }) {
   return (
     <div className={styles.dayStage}>
       <PlayStepCard step={3} core={core} ticket={{ travellerPassed, ended }}>
+        <ScenarioSwitch step={3} />
         {panel}
       </PlayStepCard>
       <section className={styles.dayMapColumn} aria-label={fill(t.map.label, { city: cityName })}>

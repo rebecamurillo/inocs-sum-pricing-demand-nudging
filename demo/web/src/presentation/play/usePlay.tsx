@@ -15,12 +15,15 @@ import type {
   PlayCore,
   PlayFileName,
   PlayGeometry,
+  PlayIndexEntry,
   PlayLazyFile,
   PlayPairsRecord,
 } from '../../domain/play-bundle';
+import { scenarioPartner } from '../../domain/play-compare';
 import {
   EMPTY_PROGRESS,
   reach as reachStep,
+  switchProgress,
   type PlayLang,
   type PlayPrefs,
   type PlayProgress,
@@ -44,7 +47,8 @@ const ONCE = {
   refetchOnReconnect: false,
 } as const;
 
-const CORE_KEY = ['play', 'core'] as const;
+// The core of the index default, or of one bundle by its id (the scenario switch).
+const coreKey = (bundleId: string | null) => ['play', 'core', bundleId ?? 'default'] as const;
 const fileKey = (bundleId: string, name: PlayFileName) => ['play', 'file', bundleId, name] as const;
 
 function fileOf(error: unknown, fallback: string): string {
@@ -52,7 +56,7 @@ function fileOf(error: unknown, fallback: string): string {
 }
 
 export interface PlayContextValue {
-  /** The four first-paint files of the default bundle. */
+  /** The four first-paint files of the bundle on screen (the index default on arrival). */
   readonly core: PlayLoadState<PlayCore>;
   /** The lazy files that failed since the last Try again. */
   readonly fileFailures: readonly string[];
@@ -66,7 +70,7 @@ export interface PlayContextValue {
   readonly setLang: (lang: PlayLang) => void;
   readonly largeText: boolean;
   readonly toggleLargeText: () => void;
-  /** The progress in the default bundle (empty until the core is loaded). */
+  /** The progress in the bundle on screen (empty until the core is loaded). */
   readonly progress: PlayProgress;
   readonly reach: (step: number) => void;
   /** Keeps the option chosen for a decision of the board. */
@@ -77,6 +81,15 @@ export interface PlayContextValue {
   readonly setPick: (tripKey: string) => void;
   /** "Play again" (S-7) and "Start again" (S-2): the progress goes, the language and Aa stay. */
   readonly playAgain: () => void;
+  /** The bundle of the other scenario that pairs with the one on screen, else `null` (AC-10). */
+  readonly partner: PlayIndexEntry | null;
+  /**
+   * The switch on S-5 and S-6: the progress is copied into the partner's key, the furthest step
+   * at least `step`, and the partner is put on screen once its core is loaded.
+   */
+  readonly switchScenario: (step: number) => void;
+  /** S-7's "Play again with an integrated ticket": that bundle's progress goes, it is put on screen. */
+  readonly playAgainIn: (bundleId: string) => void;
 }
 
 const PlayContext = createContext<PlayContextValue | null>(null);
@@ -86,9 +99,11 @@ export function PlayProvider({ children }: { children: ReactNode }) {
   const { bundle, progress: store } = usePlayGateways();
   const client = useQueryClient();
 
+  // The bundle on screen for this visit: `null` is the index default; a reload opens it again.
+  const [onScreen, setOnScreen] = useState<string | null>(null);
   const coreQuery = useQuery({
-    queryKey: CORE_KEY,
-    queryFn: () => loadPlayBundle(bundle),
+    queryKey: coreKey(onScreen),
+    queryFn: () => loadPlayBundle(bundle, onScreen ?? undefined),
     ...ONCE,
   });
   const core: PlayLoadState<PlayCore> = coreQuery.isSuccess
@@ -98,6 +113,7 @@ export function PlayProvider({ children }: { children: ReactNode }) {
       : { kind: 'loading' };
   const loaded = coreQuery.data;
   const bundleId = loaded?.indexEntry.id ?? null;
+  const partner = loaded === undefined ? null : scenarioPartner(loaded.bundles, loaded.indexEntry);
 
   // Read once per bundle; unreadable or foreign progress is removed by the store (AC11).
   const storedProgress = useMemo(
@@ -105,10 +121,11 @@ export function PlayProvider({ children }: { children: ReactNode }) {
       loaded === undefined ? null : store.loadProgress(loaded.indexEntry.id, loaded.manifest.board),
     [loaded, store],
   );
-  const [changed, setChanged] = useState<{ bundleId: string; progress: PlayProgress } | null>(null);
+  // The progress changed in this visit, per bundle: a switch back finds the bundle left as it was.
+  const [changed, setChanged] = useState<Readonly<Record<string, PlayProgress>>>({});
   const progress =
-    changed !== null && changed.bundleId === bundleId
-      ? changed.progress
+    bundleId !== null && Object.hasOwn(changed, bundleId)
+      ? (changed[bundleId] ?? EMPTY_PROGRESS)
       : (storedProgress ?? EMPTY_PROGRESS);
   // Several changes in one event (a choice, then reach) build on each other, not on the render's.
   const latest = useRef(progress);
@@ -143,10 +160,30 @@ export function PlayProvider({ children }: { children: ReactNode }) {
       const next = change(current);
       if (next === current) return;
       latest.current = next;
-      setChanged({ bundleId, progress: next });
+      setChanged((all) => ({ ...all, [bundleId]: next }));
       store.saveProgress(bundleId, next);
     },
     [bundleId, store],
+  );
+
+  // Puts a bundle on screen once its core is in the query cache, so the shell does not pass
+  // through "loading". Loaded or failed, the bundle goes on screen: a failed core is the query's
+  // error there, and the shell shows its failure card with Try again.
+  const show = useCallback(
+    (target: string, progressThere: PlayProgress) => {
+      const swap = () => {
+        latest.current = progressThere;
+        setOnScreen(target);
+      };
+      client
+        .query({
+          queryKey: coreKey(target),
+          queryFn: () => loadPlayBundle(bundle, target),
+          ...ONCE,
+        })
+        .then(swap, swap);
+    },
+    [bundle, client],
   );
 
   const reportFileFailure = useCallback((name: PlayFileName) => {
@@ -205,7 +242,22 @@ export function PlayProvider({ children }: { children: ReactNode }) {
       if (bundleId === null) return;
       store.clearProgress(bundleId);
       latest.current = EMPTY_PROGRESS;
-      setChanged({ bundleId, progress: EMPTY_PROGRESS });
+      setChanged((all) => ({ ...all, [bundleId]: EMPTY_PROGRESS }));
+    },
+    partner,
+    switchScenario: (step) => {
+      if (partner === null) return;
+      const target = partner.id;
+      // Written under the partner's key only; the bundle left keeps its own progress.
+      const next = switchProgress(latest.current, step);
+      store.saveProgress(target, next);
+      setChanged((all) => ({ ...all, [target]: next }));
+      show(target, next);
+    },
+    playAgainIn: (target) => {
+      store.clearProgress(target);
+      setChanged((all) => ({ ...all, [target]: EMPTY_PROGRESS }));
+      show(target, EMPTY_PROGRESS);
     },
   };
 
@@ -219,7 +271,25 @@ export function usePlay(): PlayContextValue {
 }
 
 /**
- * A file of the default bundle a screen reads after first paint, loaded once. A failure shows
+ * The core of the partner bundle (`partner`), loaded once while a screen that offers the switch
+ * is open, so that the switch can read its board; `null` until loaded, or when it fails (the
+ * switch is then not offered).
+ */
+export function usePartnerCore(): PlayCore | null {
+  const { bundle } = usePlayGateways();
+  const { partner } = usePlay();
+  const target = partner?.id ?? null;
+  const query = useQuery({
+    queryKey: coreKey(target),
+    queryFn: () => loadPlayBundle(bundle, target ?? undefined),
+    enabled: target !== null,
+    ...ONCE,
+  });
+  return target !== null && query.isSuccess ? query.data : null;
+}
+
+/**
+ * A file of the bundle on screen a screen reads after first paint, loaded once. A failure shows
  * the shell's load-failure card; the progress is not touched (AC10).
  */
 export function usePlayFile(name: PlayFileName, enabled = true): PlayLoadState<PlayLazyFile> {

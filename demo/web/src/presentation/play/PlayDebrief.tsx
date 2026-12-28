@@ -27,7 +27,7 @@ import { compareSetup, type CompareSetup } from './PlayCompare';
 import { PlayPill } from './PlayPill';
 import styles from './PlayShell.module.css';
 import { SourceTag } from './SourceTag';
-import { usePlay, usePlayFile } from './usePlay';
+import { usePartnerCore, usePlay, usePlayFile } from './usePlay';
 
 const DECISIONS_HREF = '#/play/2';
 const HOME_HREF = '#/';
@@ -401,7 +401,9 @@ function Poll() {
 }
 
 function Leave({ core }: { core: PlayCore }) {
-  const { t, playAgain } = usePlay();
+  const { t, playAgain, playAgainIn } = usePlay();
+  // Read ahead, so that the integrated-ticket bundle opens without a loading step.
+  usePartnerCore();
   const { navigate } = usePlayRoute();
   const integrated = integratedTicketBundle(core.bundles, core.indexEntry.id);
   return (
@@ -423,10 +425,24 @@ function Leave({ core }: { core: PlayCore }) {
       </a>
       {integrated === null ? null : (
         <span className={styles.integrated} data-testid="play-debrief-integrated">
-          <button type="button" className={styles.secondaryButton} aria-disabled="true">
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={() => {
+              // "Play again" in the integrated-ticket bundle, in the same order as above: its
+              // progress goes and it is put on screen once the hash names the entry.
+              window.addEventListener(
+                'hashchange',
+                () => {
+                  playAgainIn(integrated.id);
+                },
+                { once: true },
+              );
+              navigate({ kind: 'play', step: 0 });
+            }}
+          >
             {t.debrief.integrated}
           </button>
-          <small>{t.compare.city.integratedComing}</small>
         </span>
       )}
     </div>

@@ -1,3 +1,4 @@
+import { cellFor, resolveOptions } from './play-board';
 import type { Board } from './play-bundle';
 import { STEP_COUNT } from './play-route';
 
@@ -94,4 +95,30 @@ export function parsePrefs(value: unknown): PlayPrefs {
 export function reach(progress: PlayProgress, n: number): PlayProgress {
   const furthest = Math.min(STEP_COUNT, Math.max(progress.furthest, n));
   return furthest === progress.furthest ? progress : { ...progress, furthest };
+}
+
+/**
+ * The progress the scenario switch writes into the other bundle (PA-10): the decisions, the
+ * predictions and the 08:00 pick as they are, the furthest step at least the step on screen.
+ */
+export function switchProgress(current: PlayProgress, step: number): PlayProgress {
+  return {
+    decisions: current.decisions,
+    predictions: current.predictions,
+    pick0800: current.pick0800,
+    furthest: Math.min(STEP_COUNT, Math.max(current.furthest, step)),
+  };
+}
+
+/**
+ * Whether the visitor's decisions open a stored cell of the other bundle's board (its D1 greyed
+ * by the same rule as S-4): the switch is offered only then.
+ */
+export function canSwitch(
+  progress: PlayProgress,
+  targetBoard: Board,
+  rideCost: number | null,
+): boolean {
+  const resolved = resolveOptions(targetBoard, progress.decisions, rideCost);
+  return resolved !== null && cellFor(targetBoard, resolved) !== null;
 }

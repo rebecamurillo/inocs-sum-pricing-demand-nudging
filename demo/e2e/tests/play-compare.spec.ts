@@ -403,7 +403,7 @@ test.describe('S-6 Compare by one lever', () => {
     const cards = data.manifest.extra_days.filter((extra) => extra.kind === 'city_card');
     await expect(shown).toHaveCount(cards.length + 1);
     await expect(shown.last()).toContainText('An integrated ticket');
-    await expect(shown.last()).toContainText('Coming when its results exist.');
+    await expect(shown.last()).not.toContainText('Coming when its results exist.');
   });
 });
 

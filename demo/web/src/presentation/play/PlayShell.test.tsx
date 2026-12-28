@@ -4,10 +4,12 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  SAMPLE_BOARD_HASH,
   SAMPLE_BUNDLE_ID,
   fakePlayBundleSource,
   sampleManifest,
 } from '../../application/ports/fake-play-bundle-source';
+import type { PlayIndex, PlayManifestRecord } from '../../domain/play-bundle';
 import { fakePlayProgressStore } from '../../application/ports/fake-play-progress-store';
 import type { PlayPrefs } from '../../domain/play-progress';
 import { fakeMapFactory, installBrowserStubs } from '../map/fake-map';
@@ -927,7 +929,147 @@ describe('S-6 Compare by one lever', () => {
     const cards = screen.getAllByTestId('play-city-card');
     expect(cards).toHaveLength(2);
     expect(cards[1]).toHaveTextContent('An integrated ticket');
-    expect(cards[1]).toHaveTextContent('Coming when its results exist.');
+    expect(cards[1]).not.toHaveTextContent('Coming when its results exist.');
+  });
+
+  describe('the scenario switch (p5-2)', () => {
+    const PARTNER = 'sample-test-scenario-2';
+    const paired: PlayIndex = {
+      bundles: [
+        {
+          id: SAMPLE_BUNDLE_ID,
+          data: 'sample',
+          exportedAt: '2026-12-28T05:21:56Z',
+          scenario: 1,
+          pairsWith: PARTNER,
+          boardHash: SAMPLE_BOARD_HASH,
+        },
+        {
+          id: PARTNER,
+          data: 'sample',
+          exportedAt: '2026-12-28T05:21:56Z',
+          scenario: 2,
+          pairsWith: SAMPLE_BUNDLE_ID,
+          boardHash: SAMPLE_BOARD_HASH,
+        },
+      ],
+      defaultId: SAMPLE_BUNDLE_ID,
+    };
+    const pairedSource = (partner: PlayManifestRecord) =>
+      fakePlayBundleSource(paired, {
+        manifest: compareManifest,
+        others: { [PARTNER]: partner },
+      });
+
+    it("copies the progress into the partner's key and shows the compare from the partner", async () => {
+      const progress = at4({ p1: 25, p2: 'd1' });
+      const { user, store } = await openS6(
+        progress,
+        pairedSource({ ...compareManifest, bundleId: PARTNER }),
+      );
+
+      const group = await screen.findByRole('radiogroup', { name: 'Scenario' });
+      const working = within(group).getByRole('radio', { name: 'A working day' });
+      const integrated = within(group).getByRole('radio', { name: 'An integrated ticket' });
+      expect(working).toBeChecked();
+      expect(screen.getByTestId('play-scenario-switch')).toHaveAttribute(
+        'data-bundle',
+        SAMPLE_BUNDLE_ID,
+      );
+      await user.click(integrated);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('play-scenario-switch')).toHaveAttribute('data-bundle', PARTNER);
+      });
+      expect(store.progress.get(PARTNER)).toEqual({ ...progress, furthest: 4 });
+      expect(store.progress.get(SAMPLE_BUNDLE_ID)).toEqual(progress);
+      expect(screen.getByRole('radio', { name: 'An integrated ticket' })).toBeChecked();
+      expect(window.location.hash).toBe('#/play/4');
+      expect(
+        screen.getByRole('heading', {
+          level: 1,
+          name: 'Compare: your day against the other choices',
+        }),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId('play-p2-answer')).toBeInTheDocument();
+      // On the scenario-2 bundle the integrated card is not offered: it is the bundle on screen.
+      expect(screen.getAllByTestId('play-city-card').map((card) => card.dataset.day)).not.toContain(
+        '',
+      );
+
+      // And back: the sample is on screen again, its decisions in place.
+      await user.click(screen.getByRole('radio', { name: 'A working day' }));
+      await waitFor(() => {
+        expect(screen.getByTestId('play-scenario-switch')).toHaveAttribute(
+          'data-bundle',
+          SAMPLE_BUNDLE_ID,
+        );
+      });
+      expect(store.progress.get(SAMPLE_BUNDLE_ID)).toEqual({ ...progress, furthest: 4 });
+    });
+
+    it("is absent when the partner's board has no cell for the visitor's decisions", async () => {
+      const { source } = await openS6(
+        at4({ p1: 25, p2: 'd1' }),
+        pairedSource({
+          ...compareManifest,
+          bundleId: PARTNER,
+          board: { ...compareManifest.board, cells: [] },
+        }),
+      );
+
+      // The partner's core is read (to know its board), and the switch is still not offered.
+      await waitFor(() => {
+        expect(source.calls.filter((file) => file === 'manifest.json')).toHaveLength(2);
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.queryByTestId('play-scenario-switch')).toBeNull();
+      expect(screen.queryByRole('radiogroup', { name: 'Scenario' })).toBeNull();
+    });
+
+    it('is absent on the committed index, with no partner', async () => {
+      const { source } = await openS6(at4({ p1: 25, p2: 'd1' }));
+
+      expect(source.calls.filter((file) => file === 'manifest.json')).toHaveLength(1);
+      expect(screen.queryByTestId('play-scenario-switch')).toBeNull();
+    });
+
+    it('plays again with an integrated ticket from S-7: the partner starts empty, the sample is kept', async () => {
+      window.location.hash = '#/play/5';
+      const progress = { ...ready(5), predictions: { p1: 25, p2: 'd1', p3: 'some' } };
+      const set = setUp(
+        {
+          progress: {
+            [SAMPLE_BUNDLE_ID]: progress,
+            [PARTNER]: { ...ready(2), predictions: { p1: 30 } },
+          },
+        },
+        pairedSource({ ...compareManifest, bundleId: PARTNER }),
+      );
+      render(set.wrap(<PlayShell />));
+      await screen.findByRole('heading', { level: 1, name: 'What it means' });
+      const user = userEvent.setup();
+
+      const button = within(await screen.findByTestId('play-debrief-integrated')).getByRole(
+        'button',
+        { name: 'Play again with an integrated ticket' },
+      );
+      expect(button).not.toHaveAttribute('aria-disabled');
+      expect(screen.getByTestId('play-debrief-integrated')).not.toHaveTextContent(
+        'Coming when its results exist.',
+      );
+      await user.click(button);
+
+      await waitFor(() => {
+        expect(window.location.hash).toBe('#/play');
+      });
+      expect(set.store.progress.has(PARTNER)).toBe(false);
+      expect(set.store.progress.get(SAMPLE_BUNDLE_ID)).toEqual(progress);
+      await user.click(await screen.findByRole('link', { name: 'Start' }));
+      expect(set.store.progress.get(PARTNER)).toMatchObject({ furthest: 1, decisions: {} });
+    });
   });
 
   it("names P-2 on the ticket with Play's answer, and Next reaches step 5", async () => {

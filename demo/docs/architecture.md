@@ -1080,7 +1080,7 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   against `contracts/play-bundle.schema.json`, which it imports as raw text through
   `import.meta.glob` so that Vite inlines it at build — the web image gets `contracts/` as an
   additional build context — and maps it to `domain/play-bundle.ts`; no generated type leaves
-  `infrastructure/play/`) feeds `loadPlayBundle` (the index's default bundle, then `manifest.json`,
+  `infrastructure/play/`) feeds `loadPlayBundle` (the index's default bundle or the bundle on screen, then `manifest.json`,
   `city.json`, `days.json` and `day-flat.json`, once per source), and `usePlayFile` reads the lazy
   files (`pairs.json` and `geometry.json` on steps 1 … 5, `who-pays.json` on step 5, `day-{id}.json`
   when a screen asks). A failed file shows "Play could not load its results. Try again." and its
@@ -1148,7 +1148,7 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   entry as `core.bundles`. `PlayCompare` asks P-2 first, then shows one row per option of the
   chosen lever with the other decisions held at the visitor's, through `CompareCharts` (who
   rides, the bike price, the till, the stations per step, never summed), R-2, the city cards
-  (and an integrated-ticket card when a scenario-2 bundle pairs with this one) and Go deeper;
+  (and an integrated-ticket card when a scenario-2 bundle pairs with this one, below) and Go deeper;
   `CompareMap` shows one compared row's day on the map, its day file read lazily. The rules
   are pure functions of `domain/play-compare.ts` (rows, P-2's answer, R-2's variant, the added
   bikes, city cards, Go deeper's dots and table) and `domain/play-charts.ts` (stacked segments,
@@ -1166,6 +1166,24 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   The rules are pure functions of `domain/play-debrief.ts` (places and their sums, P-3's result
   and tone, the signs at CHF precision, limit (b), whether C-4 and the menu line were seen on the
   stored D2 and D4 rows, the research groups, the ticket's cells).
+- Scenario 2 in Play (story p5-2, AC-10). The adapter maps the index's `board_hash` as
+  `boardHash`. `scenarioPartner` (`domain/play-compare.ts`) is the pairing rule: from a scenario-1
+  bundle (or one without a scenario), the scenario-2 entry whose `pairs_with` names it; from a
+  scenario-2 bundle, the scenario-1 entry its `pairs_with` names; in both cases only with the same
+  `board_hash` and the same `data`. Without a partner (the committed index) no screen of Play or
+  Home names scenario 2. `PlayProvider` holds the bundle on screen for the visit (the index
+  default on arrival and after a reload): `loadPlayBundle(source, bundleId?)` loads the default
+  or that bundle of the index, once per source and per bundle, and the progress, the lazy files
+  and Play again follow `core.indexEntry.id`. `ScenarioSwitch` ("A working day | An integrated
+  ticket", two native radios) sits on S-5 and S-6; it reads the partner's core ahead
+  (`usePartnerCore`) and shows only when `canSwitch` (`domain/play-progress.ts`) finds the
+  visitor's cell on the partner's board. Choosing the other option writes `switchProgress` (the
+  decisions, predictions and 08:00 pick, the furthest step at least the one on screen) under
+  `play.v1.{partner id}` and puts the partner on screen at the same step; the bundle left keeps
+  its own progress. On a scenario-1 bundle with a partner, S-6's integrated-ticket card shows
+  (its title and line) and S-7's "Play again with an integrated ticket" clears the partner's
+  progress and opens its entry, in the order of Play again. The scenario-2 test bundle is the
+  `e2e/fixtures/play/scenario-2/` fixture; none is committed under `web/public/play/`.
 - The layout the visitor chooses (menu, map, share per view, Advanced view, Aa) goes through the
   `LayoutPreferences` port; `infrastructure/storage/` holds the one `localStorage` adapter and
   `composition/gateways.ts` hands it `window.localStorage`.

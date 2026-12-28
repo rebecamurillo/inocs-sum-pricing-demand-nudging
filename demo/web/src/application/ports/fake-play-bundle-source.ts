@@ -20,6 +20,8 @@ import { PlayLoadFailed } from '../errors';
 import type { PlayBundleSource, PlayCoreFiles } from './play-bundle-source';
 
 export const SAMPLE_BUNDLE_ID = 'sample-test';
+/** The committed sample's `board_hash`, which the fake's index entry carries. */
+export const SAMPLE_BOARD_HASH = '219e3f241e3d';
 
 const simulated = (value: number): Figure => ({
   value,
@@ -527,6 +529,8 @@ const CORE_FILES = ['manifest.json', 'city.json', 'days.json', 'day-flat.json'] 
 /**
  * An in-memory bundle: one default bundle with the sample files above. `fail(file)` makes that
  * file refuse to load until `release(file)`; `calls` lists every file asked for, in order.
+ * `others` holds more bundles by id, each with its own manifest and the sample's other files
+ * (a scenario-2 bundle paired with the sample).
  */
 export function fakePlayBundleSource(
   index: PlayIndex = defaultIndex(),
@@ -534,8 +538,12 @@ export function fakePlayBundleSource(
     readonly manifest?: PlayManifestRecord;
     readonly days?: PlayDays<PlayDayCompareRecord>;
     readonly whoPays?: PlayWhoPays;
+    readonly others?: Readonly<Record<string, PlayManifestRecord>>;
   } = {},
 ) {
+  const others = files.others ?? {};
+  const held = (bundleId: string) =>
+    bundleId === SAMPLE_BUNDLE_ID || Object.hasOwn(others, bundleId);
   const failing = new Set<string>();
   const calls: string[] = [];
 
@@ -552,11 +560,14 @@ export function fakePlayBundleSource(
         const refused = check(file);
         if (refused !== null) return refused;
       }
-      if (bundleId !== SAMPLE_BUNDLE_ID) {
+      if (!held(bundleId)) {
         return Promise.reject(new PlayLoadFailed('manifest.json', `no bundle ${bundleId}`));
       }
       const core: PlayCoreFiles = {
-        manifest: files.manifest ?? sampleManifest,
+        manifest:
+          bundleId === SAMPLE_BUNDLE_ID
+            ? (files.manifest ?? sampleManifest)
+            : (others[bundleId] ?? sampleManifest),
         city: sampleCity,
         days: files.days ?? sampleDays,
         dayFlat: sampleDayFlat,
@@ -566,7 +577,7 @@ export function fakePlayBundleSource(
     loadFile: (bundleId, name) => {
       const refused = check(name);
       if (refused !== null) return refused;
-      if (bundleId !== SAMPLE_BUNDLE_ID || !LAZY_FILES.includes(name)) {
+      if (!held(bundleId) || !LAZY_FILES.includes(name)) {
         return Promise.reject(new PlayLoadFailed(name, 'not in the bundle'));
       }
       return Promise.resolve(lazyFile(name, files.whoPays ?? sampleWhoPays));
@@ -594,6 +605,7 @@ function defaultIndex(): PlayIndex {
         exportedAt: '2026-12-28T05:21:56Z',
         scenario: 1,
         pairsWith: null,
+        boardHash: SAMPLE_BOARD_HASH,
       },
     ],
     defaultId: SAMPLE_BUNDLE_ID,

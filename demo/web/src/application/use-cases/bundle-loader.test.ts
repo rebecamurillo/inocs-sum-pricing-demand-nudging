@@ -86,6 +86,78 @@ describe('loadPlayBundle', () => {
   });
 });
 
+describe('loadPlayBundle by bundle id (the scenario switch)', () => {
+  const PARTNER = 'sample-test-scenario-2';
+  const pairedIndex = () => ({
+    bundles: [
+      {
+        id: SAMPLE_BUNDLE_ID,
+        data: 'sample' as const,
+        exportedAt: '2026-12-28T05:21:56Z',
+        scenario: 1 as const,
+        pairsWith: PARTNER,
+      },
+      {
+        id: PARTNER,
+        data: 'sample' as const,
+        exportedAt: '2026-12-28T05:21:56Z',
+        scenario: 2 as const,
+        pairsWith: SAMPLE_BUNDLE_ID,
+      },
+    ],
+    defaultId: SAMPLE_BUNDLE_ID,
+  });
+  const partnerManifest = { ...sampleManifest, bundleId: PARTNER };
+
+  it("loads that bundle's core with its own index entry", async () => {
+    const index = pairedIndex();
+    const { source, calls } = fakePlayBundleSource(index, {
+      others: { [PARTNER]: partnerManifest },
+    });
+    const core = await loadPlayBundle(source, PARTNER);
+
+    expect(core.indexEntry).toEqual(index.bundles[1]);
+    expect(core.manifest).toBe(partnerManifest);
+    expect(core.bundles).toEqual(index.bundles);
+    expect(calls).toEqual([
+      'index.json',
+      'manifest.json',
+      'city.json',
+      'days.json',
+      'day-flat.json',
+    ]);
+    // No id: still the index default.
+    expect((await loadPlayBundle(source)).indexEntry.id).toBe(SAMPLE_BUNDLE_ID);
+  });
+
+  it('reads each bundle once per source', async () => {
+    const { source, calls } = fakePlayBundleSource(pairedIndex(), {
+      others: { [PARTNER]: partnerManifest },
+    });
+    const first = await loadPlayBundle(source, PARTNER);
+    const second = await loadPlayBundle(source, PARTNER);
+
+    expect(second).toBe(first);
+    expect(calls).toHaveLength(5);
+    // The default is another bundle: read once too, and kept apart.
+    const sample = await loadPlayBundle(source);
+    expect(sample).not.toBe(first);
+    await loadPlayBundle(source);
+    // The default asked for by its id (the switch back) is the load already made.
+    expect(await loadPlayBundle(source, SAMPLE_BUNDLE_ID)).toBe(sample);
+    expect(calls).toHaveLength(10);
+  });
+
+  it('fails with the index when the id is not listed', async () => {
+    const { source, calls } = fakePlayBundleSource(pairedIndex());
+
+    const failure = loadPlayBundle(source, 'missing-folder');
+    await expect(failure).rejects.toThrow(PlayLoadFailed);
+    await expect(failure).rejects.toMatchObject({ file: 'index.json' });
+    expect(calls).toEqual(['index.json']);
+  });
+});
+
 describe('loadPlayFile', () => {
   it('reads a lazy file of the bundle through the source', async () => {
     const { source, calls } = fakePlayBundleSource();

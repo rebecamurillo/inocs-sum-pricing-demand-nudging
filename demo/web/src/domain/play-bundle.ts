@@ -96,6 +96,8 @@ export interface PlayIndexEntry {
   readonly scenario?: 1 | 2;
   /** The bundle of the other scenario this one pairs with, if any. */
   readonly pairsWith?: string | null;
+  /** The hash of the bundle's board: two bundles pair only on the same board (AC-10). */
+  readonly boardHash?: string;
 }
 
 export interface PlayIndex {
@@ -302,10 +304,13 @@ export interface PlayManifestRecord extends PlayManifest {
   readonly extraDays: readonly PlayExtraDay[];
 }
 
-/** What first paint reads: the index entry of the default bundle and its four core files. */
+/**
+ * What first paint reads: the index entry of the bundle on screen (the index default unless the
+ * visitor switched scenario) and its four core files.
+ */
 export interface PlayCore {
   readonly indexEntry: PlayIndexEntry;
-  /** Every bundle the index lists (S-6's integrated-ticket card looks for a scenario 2). */
+  /** Every bundle the index lists (the scenario switch and S-6's card look for a partner). */
   readonly bundles: readonly PlayIndexEntry[];
   readonly manifest: PlayManifestRecord;
   readonly city: PlayCityRecord;

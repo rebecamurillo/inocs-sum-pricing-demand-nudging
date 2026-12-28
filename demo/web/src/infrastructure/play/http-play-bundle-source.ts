@@ -417,6 +417,7 @@ export class HttpPlayBundleSource implements PlayBundleSource {
         exportedAt: entry.exported_at,
         scenario: entry.scenario,
         pairsWith: entry.pairs_with,
+        boardHash: entry.board_hash,
       })),
       defaultId: wire.default,
     };

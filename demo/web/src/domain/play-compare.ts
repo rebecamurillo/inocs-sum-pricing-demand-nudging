@@ -279,14 +279,40 @@ export function referenceExtra(
 }
 
 /**
- * The scenario-2 bundle that pairs with the bundle on screen, `null` when the index lists none:
- * the integrated-ticket card shows only then (AC-10).
+ * The bundle of the other scenario that pairs with the bundle on screen, `null` when the index
+ * lists none (AC-10). From scenario 1 (or no scenario): the scenario-2 entry whose `pairsWith`
+ * names it; from scenario 2: the scenario-1 entry its `pairsWith` names. Either way only on the
+ * same board (`boardHash`) and the same data.
+ */
+export function scenarioPartner(
+  bundles: readonly PlayIndexEntry[],
+  onScreen: PlayIndexEntry,
+): PlayIndexEntry | null {
+  const sameBoard = (entry: PlayIndexEntry) =>
+    entry.boardHash === onScreen.boardHash && entry.data === onScreen.data;
+  // The board is part of the match, so that an entry on another board does not hide the pair.
+  const found =
+    onScreen.scenario === 2
+      ? bundles.find(
+          (entry) => entry.id === onScreen.pairsWith && entry.scenario !== 2 && sameBoard(entry),
+        )
+      : bundles.find(
+          (entry) => entry.scenario === 2 && entry.pairsWith === onScreen.id && sameBoard(entry),
+        );
+  return found ?? null;
+}
+
+/**
+ * The scenario-2 bundle that pairs with the scenario-1 bundle on screen, `null` otherwise: the
+ * integrated-ticket card and S-7's "Play again with an integrated ticket" show only then.
  */
 export function integratedTicketBundle(
   bundles: readonly PlayIndexEntry[],
   bundleId: string,
 ): PlayIndexEntry | null {
-  return bundles.find((entry) => entry.scenario === 2 && entry.pairsWith === bundleId) ?? null;
+  const onScreen = bundles.find((entry) => entry.id === bundleId);
+  if (onScreen === undefined || onScreen.scenario === 2) return null;
+  return scenarioPartner(bundles, onScreen);
 }
 
 /** A day of Go deeper: the flat day, the visitor's day, or a cell one decision away. */

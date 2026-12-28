@@ -3,11 +3,13 @@ import type { Board } from './play-bundle';
 import {
   DEFAULT_PREFS,
   EMPTY_PROGRESS,
+  canSwitch,
   PREFS_KEY,
   parsePrefs,
   parseProgress,
   progressKey,
   reach,
+  switchProgress,
   type PlayProgress,
 } from './play-progress';
 
@@ -106,5 +108,56 @@ describe('reach', () => {
 
   it('keeps the furthest step within the five steps', () => {
     expect(reach(progress, 9).furthest).toBe(5);
+  });
+});
+
+describe('scenario switch', () => {
+  // A board whose cells are stored: the visitor's d1 8 · d3 yes is one of them.
+  const stored: Board = {
+    ...board,
+    cells: [
+      { dayId: 'd1-8_d3-yes', options: { d1: '8', d3: 'yes' } },
+      { dayId: 'd1-0_d3-yes', options: { d1: '0', d3: 'yes' } },
+    ],
+  };
+
+  it('scenario switch', () => {
+    const current: PlayProgress = Object.freeze({ ...progress, furthest: 3 });
+    const copy = JSON.parse(JSON.stringify(current)) as PlayProgress;
+
+    // On S-6 (step 4) of bundle A: B gets A's decisions, predictions and pick, furthest 4.
+    expect(switchProgress(current, 4)).toEqual({
+      decisions: { d1: '8', d3: 'yes' },
+      predictions: { p1: 25, p2: 'd1' },
+      pick0800: 'pt_bike',
+      furthest: 4,
+    });
+    // On S-5 (step 3) with A further ahead: the larger of the two is kept.
+    expect(switchProgress({ ...current, furthest: 5 }, 3).furthest).toBe(5);
+    expect(switchProgress(current, 9).furthest).toBe(5);
+    // A's progress is not changed.
+    expect(current).toEqual(copy);
+  });
+
+  it('scenario switch copies progress; missing cell hides switch', () => {
+    expect(canSwitch(progress, stored, null)).toBe(true);
+    // The target board has no cell for the visitor's decisions.
+    expect(
+      canSwitch(
+        progress,
+        { ...stored, cells: [stored.cells[1]].filter((c) => c !== undefined) },
+        null,
+      ),
+    ).toBe(false);
+    // A decision the target board does not offer.
+    expect(canSwitch({ ...progress, decisions: { d1: '8', d3: 'no' } }, stored, null)).toBe(false);
+    // Decisions not taken yet: no cell.
+    expect(canSwitch(EMPTY_PROGRESS, stored, null)).toBe(false);
+    // What the switch writes reads back on the target board, under the target's key.
+    const written = switchProgress(progress, 4);
+    expect(parseProgress(JSON.parse(JSON.stringify(written)), stored)).toEqual(written);
+    expect(progressKey('sample-0aa26a806c3f-scenario-2')).toBe(
+      'play.v1.sample-0aa26a806c3f-scenario-2',
+    );
   });
 });

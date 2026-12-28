@@ -1982,6 +1982,14 @@
   outline-offset: 2px;
 }
 
+/* The scenario switch of S-5 and S-6 (story p5-2): the two options as the other choice pills. */
+.scenarioSwitch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
 .button[aria-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.45;

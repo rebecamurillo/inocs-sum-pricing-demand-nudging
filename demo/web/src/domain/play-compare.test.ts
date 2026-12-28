@@ -21,6 +21,7 @@ import {
   r2Variant,
   referenceExtra,
   sameDay,
+  scenarioPartner,
   spans,
   travellerTrips,
   type CompareDay,
@@ -436,6 +437,68 @@ describe('city cards and Go deeper', () => {
     );
     // The scenario-2 bundle itself is not paired with itself.
     expect(integratedTicketBundle([entry('s2', 2, 's1')], 's2')).toBeNull();
+  });
+
+  describe('scenarioPartner', () => {
+    const paired = (
+      id: string,
+      scenario: 1 | 2 | undefined,
+      pairsWith: string | null,
+      boardHash = '219e3f241e3d',
+      data: 'sample' | 'computed' = 'sample',
+    ): PlayIndexEntry => ({
+      id,
+      data,
+      exportedAt: '2026-12-28T05:21:56Z',
+      ...(scenario === undefined ? {} : { scenario }),
+      pairsWith,
+      boardHash,
+    });
+    const s1 = paired('s1', 1, 's2');
+    const s2 = paired('s2', 2, 's1');
+
+    it('pairs a scenario-1 bundle with the scenario-2 bundle naming it, and back', () => {
+      expect(scenarioPartner([s1, s2], s1)?.id).toBe('s2');
+      expect(scenarioPartner([s1, s2], s2)?.id).toBe('s1');
+      // A scenario absent reads as 1.
+      const plain = paired('s1', undefined, null);
+      expect(scenarioPartner([plain, s2], plain)?.id).toBe('s2');
+      expect(scenarioPartner([plain, s2], s2)?.id).toBe('s1');
+    });
+
+    it('offers nothing for a scenario-2 bundle with pairs_with null', () => {
+      const lone = paired('s2', 2, null);
+      expect(scenarioPartner([s1, lone], s1)).toBeNull();
+      expect(scenarioPartner([s1, lone], lone)).toBeNull();
+    });
+
+    it('offers nothing for a scenario-2 bundle naming another bundle', () => {
+      const foreign = paired('s2', 2, 'other');
+      expect(scenarioPartner([s1, foreign], s1)).toBeNull();
+      expect(scenarioPartner([s1, foreign, paired('other', 1, null)], foreign)?.id).toBe('other');
+      // Its way back names a scenario-1 bundle only.
+      expect(scenarioPartner([paired('x', 2, 's2'), s2], paired('x', 2, 's2'))).toBeNull();
+    });
+
+    it('offers nothing when the board hash differs', () => {
+      const other = paired('s2', 2, 's1', 'ffffffffffff');
+      expect(scenarioPartner([s1, other], s1)).toBeNull();
+      expect(scenarioPartner([s1, other], other)).toBeNull();
+      // An entry on another board listed first does not hide the pair on the same board.
+      expect(scenarioPartner([s1, paired('s2x', 2, 's1', 'ffffffffffff'), s2], s1)?.id).toBe('s2');
+    });
+
+    it('offers nothing when the data differs', () => {
+      const computed = paired('s2', 2, 's1', '219e3f241e3d', 'computed');
+      expect(scenarioPartner([s1, computed], s1)).toBeNull();
+      expect(scenarioPartner([s1, computed], computed)).toBeNull();
+    });
+
+    it('names the integrated-ticket bundle only from the scenario-1 side', () => {
+      expect(integratedTicketBundle([s1, s2], 's1')?.id).toBe('s2');
+      expect(integratedTicketBundle([s1, s2], 's2')).toBeNull();
+      expect(integratedTicketBundle([s1, paired('s2', 2, 's1', 'other')], 's1')).toBeNull();
+    });
   });
 
   it('draws one dot per stored day one decision away, and names the extremes', () => {
