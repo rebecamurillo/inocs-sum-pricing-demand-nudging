@@ -425,6 +425,98 @@ test.describe('Play shell', () => {
     expect(await stored(page, PROGRESS_KEY)).toBe(progressAt(2));
   });
 
+  test('Play shell · lazy file load failure · geometry.json on S-3', async ({ page }) => {
+    await seed(page, { [PROGRESS_KEY]: progressAt(2) });
+    await page.route(`**/play/${BUNDLE}/geometry.json`, (route) => route.abort());
+    await page.goto('/#/play/1');
+    await expect(page.getByText(LOAD_FAILED)).toBeVisible();
+    expect(await stored(page, PROGRESS_KEY)).toBe(progressAt(2));
+
+    await page.unroute(`**/play/${BUNDLE}/geometry.json`);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(STEP_HEADINGS[0] ?? '');
+    expect(await stored(page, PROGRESS_KEY)).toBe(progressAt(2));
+  });
+
+  test("Play shell · lazy file load failure · the visitor's day file at Start the day", async ({
+    page,
+  }) => {
+    const atDay = JSON.stringify({
+      decisions: { d2: '0p5', d1: '8', d3: 'yes', d4: '3' },
+      predictions: { p1: 30 },
+      pick0800: null,
+      furthest: 3,
+    });
+    await seed(page, { [PROGRESS_KEY]: atDay });
+    // Every day-{id}.json but day-flat.json, which S-2 already read with the core files.
+    const dayFile = /\/play\/[^/]+\/day-(?!flat\.json)[^/]+\.json$/;
+    const requested: string[] = [];
+    await page.route(dayFile, async (route) => {
+      requested.push(new URL(route.request().url()).pathname);
+      await route.abort();
+    });
+    await page.goto('/#/play/3');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(STEP_HEADINGS[2] ?? '');
+    expect(requested).toEqual([]);
+
+    await page.getByRole('button', { name: '▶ Start the day' }).click();
+    await expect(page.getByText(LOAD_FAILED)).toBeVisible();
+    expect(requested.length).toBeGreaterThan(0);
+    expect(await stored(page, PROGRESS_KEY)).toBe(atDay);
+
+    await page.unroute(dayFile);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(STEP_HEADINGS[2] ?? '');
+    expect(await stored(page, PROGRESS_KEY)).toBe(atDay);
+  });
+
+  test('Play shell · lazy file load failure · who-pays.json on S-7', async ({ page }) => {
+    await seed(page, { [PROGRESS_KEY]: progressAt(5) });
+    await page.route(`**/play/${BUNDLE}/who-pays.json`, (route) => route.abort());
+    // Compare (step 4) does not read who-pays.json.
+    await page.goto('/#/play/4');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(STEP_HEADINGS[3] ?? '');
+
+    await page.goto('/#/play/5');
+    await expect(page.getByText(LOAD_FAILED)).toBeVisible();
+    expect(await stored(page, PROGRESS_KEY)).toBe(progressAt(5));
+
+    await page.unroute(`**/play/${BUNDLE}/who-pays.json`);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(STEP_HEADINGS[4] ?? '');
+    expect(await stored(page, PROGRESS_KEY)).toBe(progressAt(5));
+  });
+
+  test('Play shell · with no storage, progress lasts for the visit only', async ({ page }) => {
+    // The browser refuses site storage: reading window.localStorage throws.
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', {
+        configurable: true,
+        get() {
+          throw new DOMException('The operation is insecure.', 'SecurityError');
+        },
+      });
+    });
+    await openS2(page);
+    await page.getByRole('link', { name: 'Start' }).click();
+    await expect(page).toHaveURL(/#\/play\/1$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(STEP_HEADINGS[0] ?? '');
+    await page.getByRole('button', { name: 'FR' }).click();
+
+    // In the same visit, the progress and the language are kept in memory.
+    await page.evaluate(() => {
+      window.location.hash = '#/play';
+    });
+    await expect(
+      page.getByRole('link', { name: "Continuer à l'étape 1 · La ville aujourd'hui" }),
+    ).toBeVisible();
+
+    // A new visit starts afresh: nothing was stored.
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(S2_HEADING);
+    await expect(page.getByRole('link', { name: 'Start' })).toBeVisible();
+  });
+
   test('Play shell · reload keeps the step; Play again clears it', async ({ page }) => {
     await openS2(page);
     await page.getByRole('link', { name: 'Start' }).click();
