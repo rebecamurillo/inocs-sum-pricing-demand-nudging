@@ -458,6 +458,116 @@ export const en = {
     noOffer: 'No bike trip offered at this step.',
     bikePrice: 'bike price {p}',
     close: 'Close',
+    // The stops and the end of the day (story p3-4). Times, prices and step lengths are values.
+    stop: {
+      head: '{time} · {what}',
+      travellerHead: 'Stop: one traveller',
+      quietHead: { hourly: 'Stop: a quiet hour', everyStep: 'Stop: a quiet {m}-minute step' },
+      eveningHead: 'Stop: the evening',
+      travellerTitle: 'A traveller goes from {origin} to {destination}',
+      menuIntro:
+        'The menu your decisions wrote: the bike trips that carried travellers of this pair, each bike price beside the flat {f}.',
+      question: 'Which trip do you take?',
+      legs: { BICYCLE: 'Bike', BUS: 'Bus', TRAM: 'Tram', RAIL: 'Train' },
+      tripMinutes: '{n} min · bike + ticket {fare}',
+      minutes: '{n} min',
+      bike: 'bike',
+      flatDiff: 'flat: {f} · {diff}',
+      difference: '{x}, {word}',
+      less: 'less',
+      more: 'more',
+      same: 'same',
+      beats: 'Up to {p} this trip still beats {other}.',
+      other: { pt_only: 'the tram', car: 'the car' },
+      ptAlone: 'Public transport alone',
+      ptAloneNote: 'ticket, not moved by bike prices',
+      car: 'The car',
+      carNote: 'fuel + parking',
+      take: 'Take this trip',
+      pickFirst: 'Pick a trip first',
+      noOffer: 'No bike trip carried a traveller of this pair at {time}.',
+      consequence:
+        'You pay {total} in all (bike {q} + ticket {fare}; {diff}, against the flat price) and take {t} min.',
+      consequenceBike: 'The bike costs {q}; the trip takes {t} min.',
+      consequencePt: 'Public transport alone: {pt}, {t2} min.',
+      consequenceCar: 'The car: {c}, {t3} min.',
+      simulated:
+        'Your one trip is not in the simulation; the {n} simulated travellers of this pair are.',
+      think: 'To think about',
+      r1Default:
+        'This trip saves its traveller {t} minutes against {other}; the model reckons it worth up to {p} on the bike, and priced it at {q}.',
+      r1DefaultNoWorth:
+        'This trip saves its traveller {t} minutes against {other}; the model priced it at {q}.',
+      r1Price: 'The model priced this trip at {q}.',
+      r1FlatLoss:
+        'At a flat {f} this traveller takes {other}: the bike saves {t} minutes, worth about {p} to them.',
+      r1FlatLossNoWorth: 'At a flat {f} this traveller takes {other}: the bike saves {t} minutes.',
+      r1Won: 'The model priced it at {q} and won the trip.',
+      r1Range: {
+        hourly:
+          'At this hour the bike prices offered run from {lo} to {hi}: each follows what its trip saves, not how busy the hour is.',
+        everyStep:
+          'At this {m}-minute step the bike prices offered run from {lo} to {hi}: each follows what its trip saves, not how busy the step is.',
+      },
+      r1Skipped: 'No trip was picked at {time}: no bike trip carried a traveller of this pair.',
+      sameTrip: 'The same trip at the other steps:',
+      sameTripAt: '{time} {q}',
+      noMove: "The model prices each step's trips; it does not move departures.",
+      quietTitle: { hourly: '{time}, a quiet hour', everyStep: '{time}, a quiet {m}-minute step' },
+      quietDemand: 'Demand {d} % of the usual, against {d0} % at {time}.',
+      quietTrip: 'Your trip of {time}, at {now}',
+      quietPrice: '{trip} · bike {q} (flat: {f}) · at {time}: {then}',
+      r3Same: {
+        hourly: 'Fewer travellers this hour, and this trip costs {q}, as at {time}.',
+        everyStep: 'Fewer travellers this {m}-minute step, and this trip costs {q}, as at {time}.',
+      },
+      r3SameAs: 'This trip costs {q}, as at {time}.',
+      r3SameWhy: 'What the trip saves did not change, so neither did its price.',
+      r3Different: 'This trip costs {now} now, {then} at {time}.',
+      r3Short:
+        'At {time} {k} stations ran short, and the model priced the bikes it had for the travellers who would pay most.',
+      r3ShortOnly: 'At {time} {k} stations ran short.',
+      eveningTitle: '{time}, the evening',
+      eveningDemand: 'Demand {d} % of the usual.',
+      r4: 'By {time} the stations hold what the day left: {k} started this step short of bikes ({k0} on the flat day).',
+      r4NoFlat:
+        'By {time} the stations hold what the day left: {k} started this step short of bikes.',
+      r4Reward: 'Rides that took a bike to an emptier station earned the reward all day.',
+      ringed: 'The {n} stations are ringed on the map.',
+      continue: 'Continue the day ▶',
+    },
+    end: {
+      head: 'End of the day',
+      riders: 'Of 100 travellers today, {a} rode a bike with public transport ({b} at {f}).',
+      ridersBoth: 'Of the {n} new riders, {c} left a car and {p} left public transport alone.',
+      ridersCar: 'Of the {n} new riders, {c} left a car.',
+      ridersPt: 'Of the {n} new riders, {p} left public transport alone.',
+      ridersNew: '{n} new riders.',
+      moreCar: '{k} more travellers than at {f} took the car.',
+      morePt: '{k} more travellers than at {f} took public transport alone.',
+      same: 'Your decisions brought as many riders as at {f} today.',
+      fewer: 'Your decisions did not bring more riders today.',
+      till: 'The operator made {r} ({r0} at {f}).',
+      stations:
+        'Stations empty or full stayed between {lo} and {hi} all day ({lo0} to {hi0} at {f}).',
+      stationsYours: 'Stations empty or full stayed between {lo} and {hi} all day.',
+      footnote:
+        "New riders are counted pair by pair, as the difference with the flat day (net). The PhD committee report, August 2025 (p. 23) does not state fewer car trips than at {f}; this count is Play's own.",
+      ownResult: "Play's own result, not in the report",
+      answer:
+        'You said {answer}. Over the day the simulation gives {m} with your decisions and {f1} at the flat price.',
+      close: 'Close to what the simulation gives.',
+      other: 'The simulation gives something else.',
+      noAnswer: 'You did not answer P-1.',
+      takeMore:
+        'Priced trip by trip, more travellers take bike + public transport than at a flat {f}.',
+      takeNotMore:
+        "On some days a per-trip price changes little. The research's finding is about its whole network, not every setting.",
+      takeNote:
+        "The research compared its prices with a flat {f} using its own model of how travellers choose; Play uses the demonstrator's simplified rule on both sides. The research's Geneva numbers cover one morning, on generated demand.",
+      reportPages: '22-23',
+      compare: 'Compare →',
+    },
   },
   ticket: {
     title: 'Your ticket:',
@@ -473,6 +583,9 @@ export const en = {
     none: '—',
     noEffect: 'no effect',
     button: 'Your ticket ▾',
+    pickTrip: '{trip} · {q}, in all {total} (flat: {flatTotal})',
+    pickSkipped: 'no bike trip carried a traveller',
+    p1Simulation: ' · simulation {m}; flat {f1}',
   },
   footer: {
     statement: 'Co-funded by the European Union. SUM project.',

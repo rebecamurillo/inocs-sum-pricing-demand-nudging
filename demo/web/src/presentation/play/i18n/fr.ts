@@ -466,6 +466,128 @@ export const fr: PlayText = {
     noOffer: 'Aucun trajet à vélo proposé à cette étape.',
     bikePrice: 'prix du vélo {p}',
     close: 'Fermer',
+    stop: {
+      head: '{time} · {what}',
+      travellerHead: 'Arrêt : un voyageur',
+      quietHead: {
+        hourly: 'Arrêt : une heure creuse',
+        everyStep: 'Arrêt : un pas de {m} minutes creux',
+      },
+      eveningHead: 'Arrêt : le soir',
+      travellerTitle: 'Un voyageur va de {origin} à {destination}',
+      menuIntro:
+        'Le menu écrit par vos décisions : les trajets à vélo qui ont transporté des voyageurs de cette paire, chaque prix du vélo face au prix fixe de {f}.',
+      question: 'Quel trajet prenez-vous ?',
+      legs: { BICYCLE: 'Vélo', BUS: 'Bus', TRAM: 'Tram', RAIL: 'Train' },
+      tripMinutes: '{n} min · vélo + billet {fare}',
+      minutes: '{n} min',
+      bike: 'vélo',
+      flatDiff: 'fixe : {f} · {diff}',
+      difference: '{x}, {word}',
+      less: 'moins',
+      more: 'plus',
+      same: 'pareil',
+      beats: "Jusqu'à {p}, ce trajet bat encore {other}.",
+      other: { pt_only: 'le tram', car: 'la voiture' },
+      ptAlone: 'Transport public seul',
+      ptAloneNote: 'billet, non touché par les prix du vélo',
+      car: 'La voiture',
+      carNote: 'carburant + stationnement',
+      take: 'Prendre ce trajet',
+      pickFirst: "Choisissez d'abord un trajet",
+      noOffer: "Aucun trajet à vélo n'a transporté de voyageur de cette paire à {time}.",
+      consequence:
+        'Vous payez {total} en tout (vélo {q} + billet {fare} ; {diff}, face au prix fixe) et mettez {t} min.',
+      consequenceBike: 'Le vélo coûte {q} ; le trajet prend {t} min.',
+      consequencePt: 'Transport public seul : {pt}, {t2} min.',
+      consequenceCar: 'La voiture : {c}, {t3} min.',
+      simulated:
+        "Votre trajet n'est pas dans la simulation ; les {n} voyageurs simulés de cette paire y sont.",
+      think: 'À méditer',
+      r1Default:
+        "Ce trajet fait gagner {t} minutes à son voyageur sur {other} ; le modèle estime qu'il vaut jusqu'à {p} pour le vélo, et l'a tarifé {q}.",
+      r1DefaultNoWorth:
+        "Ce trajet fait gagner {t} minutes à son voyageur sur {other} ; le modèle l'a tarifé {q}.",
+      r1Price: 'Le modèle a tarifé ce trajet {q}.',
+      r1FlatLoss:
+        'Au prix fixe de {f}, ce voyageur prend {other} : le vélo lui fait gagner {t} minutes, qui valent environ {p} pour lui.',
+      r1FlatLossNoWorth:
+        'Au prix fixe de {f}, ce voyageur prend {other} : le vélo lui fait gagner {t} minutes.',
+      r1Won: "Le modèle l'a tarifé {q} et a gagné le trajet.",
+      r1Range: {
+        hourly:
+          "À cette heure, les prix proposés vont de {lo} à {hi} : chacun suit ce que son trajet fait gagner, pas l'affluence de l'heure.",
+        everyStep:
+          "À ce pas de {m} minutes, les prix proposés vont de {lo} à {hi} : chacun suit ce que son trajet fait gagner, pas l'affluence du pas.",
+      },
+      r1Skipped:
+        "Aucun trajet choisi à {time} : aucun trajet à vélo n'a transporté de voyageur de cette paire.",
+      sameTrip: 'Le même trajet aux autres étapes :',
+      sameTripAt: '{time} {q}',
+      noMove: 'Le modèle tarife les trajets de chaque étape ; il ne déplace pas les départs.',
+      quietTitle: {
+        hourly: '{time}, une heure creuse',
+        everyStep: '{time}, un pas de {m} minutes creux',
+      },
+      quietDemand: "Demande {d} % de l'habituel, contre {d0} % à {time}.",
+      quietTrip: 'Votre trajet de {time}, à {now}',
+      quietPrice: '{trip} · vélo {q} (fixe : {f}) · à {time} : {then}',
+      r3Same: {
+        hourly: 'Moins de voyageurs à cette heure, et ce trajet coûte {q}, comme à {time}.',
+        everyStep:
+          'Moins de voyageurs à ce pas de {m} minutes, et ce trajet coûte {q}, comme à {time}.',
+      },
+      r3SameAs: 'Ce trajet coûte {q}, comme à {time}.',
+      r3SameWhy: "Ce que le trajet fait gagner n'a pas changé, son prix non plus.",
+      r3Different: 'Ce trajet coûte {now} maintenant, {then} à {time}.',
+      r3Short:
+        'À {time}, {k} stations manquaient de vélos, et le modèle a tarifé les vélos disponibles pour les voyageurs prêts à payer le plus.',
+      r3ShortOnly: 'À {time}, {k} stations manquaient de vélos.',
+      eveningTitle: '{time}, le soir',
+      eveningDemand: "Demande {d} % de l'habituel.",
+      r4: 'À {time}, les stations gardent ce que la journée leur a laissé : {k} ont commencé cette étape à court de vélos ({k0} le jour au prix fixe).',
+      r4NoFlat:
+        'À {time}, les stations gardent ce que la journée leur a laissé : {k} ont commencé cette étape à court de vélos.',
+      r4Reward:
+        'Les trajets qui ont amené un vélo vers une station plus vide ont touché la récompense toute la journée.',
+      ringed: 'Les {n} stations sont entourées sur la carte.',
+      continue: 'Continuer la journée ▶',
+    },
+    end: {
+      head: 'Fin de la journée',
+      riders:
+        "Sur 100 voyageurs aujourd'hui, {a} ont pris un vélo avec les transports publics ({b} à {f}).",
+      ridersBoth:
+        'Sur les {n} nouveaux, {c} ont laissé une voiture et {p} les transports publics seuls.',
+      ridersCar: 'Sur les {n} nouveaux, {c} ont laissé une voiture.',
+      ridersPt: 'Sur les {n} nouveaux, {p} ont laissé les transports publics seuls.',
+      ridersNew: '{n} nouveaux voyageurs.',
+      moreCar: "{k} voyageurs de plus qu'à {f} ont pris la voiture.",
+      morePt: "{k} voyageurs de plus qu'à {f} ont pris les transports publics seuls.",
+      same: "Vos décisions ont amené autant de voyageurs qu'à {f} aujourd'hui.",
+      fewer: "Vos décisions n'ont pas amené plus de voyageurs aujourd'hui.",
+      till: "L'opérateur a obtenu {r} ({r0} à {f}).",
+      stations:
+        'Les stations vides ou pleines sont restées entre {lo} et {hi} toute la journée ({lo0} à {hi0} à {f}).',
+      stationsYours:
+        'Les stations vides ou pleines sont restées entre {lo} et {hi} toute la journée.',
+      footnote:
+        "Les nouveaux voyageurs sont comptés paire par paire, en différence avec la journée au prix fixe (net). Le rapport au comité de thèse (août 2025, p. 23) n'affirme pas moins de trajets en voiture qu'à {f} ; ce décompte est propre à Jouer.",
+      ownResult: 'Résultat propre à Jouer, absent du rapport',
+      answer:
+        'Vous avez dit {answer}. Sur la journée, la simulation donne {m} avec vos décisions et {f1} avec le prix fixe.',
+      close: 'Proche de ce que donne la simulation.',
+      other: 'La simulation donne autre chose.',
+      noAnswer: "Vous n'avez pas répondu à P-1.",
+      takeMore:
+        "Avec un prix par trajet, plus de voyageurs prennent vélo + transports publics qu'au tarif unique de {f}.",
+      takeNotMore:
+        'Certains jours, un prix par trajet change peu. Les résultats de la recherche portent sur tout le réseau étudié, pas sur chaque réglage.',
+      takeNote:
+        'La recherche a comparé ses prix à un tarif unique de {f} avec son propre modèle de choix ; Jouer utilise la règle simplifiée du démonstrateur des deux côtés. Les chiffres de Genève de la recherche portent sur une matinée, sur une demande générée.',
+      reportPages: '22-23',
+      compare: 'Comparer →',
+    },
   },
   ticket: {
     title: 'Votre billet :',
@@ -481,6 +603,9 @@ export const fr: PlayText = {
     none: '—',
     noEffect: 'sans effet',
     button: 'Votre billet ▾',
+    pickTrip: '{trip} · {q}, en tout {total} (fixe : {flatTotal})',
+    pickSkipped: "aucun trajet à vélo n'a transporté de voyageur",
+    p1Simulation: ' · simulation {m} ; fixe {f1}',
   },
   footer: {
     statement: "Cofinancé par l'Union européenne. Projet SUM.",

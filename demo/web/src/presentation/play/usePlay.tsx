@@ -11,7 +11,13 @@ import {
 } from 'react';
 import { PlayLoadFailed } from '../../application/errors';
 import { loadPlayBundle, loadPlayFile } from '../../application/use-cases/load-play-bundle';
-import type { PlayCore, PlayFileName, PlayLazyFile, PlayPairs } from '../../domain/play-bundle';
+import type {
+  PlayCore,
+  PlayFileName,
+  PlayGeometry,
+  PlayLazyFile,
+  PlayPairsRecord,
+} from '../../domain/play-bundle';
 import {
   EMPTY_PROGRESS,
   reach as reachStep,
@@ -67,6 +73,8 @@ export interface PlayContextValue {
   readonly setDecision: (id: string, option: string) => void;
   /** Keeps an answer to a prediction (`p1` …). */
   readonly setPrediction: (key: string, value: number | string) => void;
+  /** Keeps the trip the visitor took at the traveller stop, by its `trip_key` (S-5). */
+  readonly setPick: (tripKey: string) => void;
   /** "Play again" (S-7) and "Start again" (S-2): the progress goes, the language and Aa stay. */
   readonly playAgain: () => void;
 }
@@ -188,6 +196,11 @@ export function PlayProvider({ children }: { children: ReactNode }) {
           : { ...current, predictions: { ...current.predictions, [key]: answer } },
       );
     },
+    setPick: (tripKey) => {
+      changeProgress((current) =>
+        current.pick0800 === tripKey ? current : { ...current, pick0800: tripKey },
+      );
+    },
     playAgain: () => {
       if (bundleId === null) return;
       store.clearProgress(bundleId);
@@ -231,7 +244,15 @@ export function usePlayFile(name: PlayFileName, enabled = true): PlayLoadState<P
 }
 
 /** The mapped `pairs.json` once loaded (S-3's worked example and S-4's facts), else `null`. */
-export function usePlayPairs(): PlayPairs | null {
-  const state = usePlayFile('pairs.json');
+export function usePlayPairs(enabled = true): PlayPairsRecord | null {
+  const state = usePlayFile('pairs.json', enabled);
   return state.kind === 'ready' && state.value.name === 'pairs.json' ? state.value.pairs : null;
+}
+
+/** The mapped `geometry.json` once loaded (S-5's picked trip), else `null`. */
+export function usePlayGeometry(enabled = true): PlayGeometry | null {
+  const state = usePlayFile('geometry.json', enabled);
+  return state.kind === 'ready' && state.value.name === 'geometry.json'
+    ? state.value.geometry
+    : null;
 }

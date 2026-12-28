@@ -1,5 +1,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import type { Figure, PlayCore, PlayDayFileRecord, PlayHub } from '../../domain/play-bundle';
+import type {
+  Figure,
+  PlayCore,
+  PlayDayFileRecord,
+  PlayHub,
+  PlayRoute,
+  PlayStopRecord,
+} from '../../domain/play-bundle';
 import {
   MODES,
   lineFlows,
@@ -112,7 +119,9 @@ function History({ values, capacity }: { values: readonly (number | null)[]; cap
  * injected factory (grey ground, never interactive) and an overlay placed with
  * `MapHandle.project`: the marks (one per 10 travellers) or, under reduced motion, the flows as
  * line thickness; the station gauges and one target per directed line, each opening its popover.
- * The container names the step on screen (`data-step`) and the view (`data-view`).
+ * The container names the step on screen (`data-step`) and the view (`data-view`). At a stop
+ * (story p3-4) it names the stop (`data-stop`), marks the stop's pair and its hubs, rings the
+ * evening stop's stations, and draws the picked trip's route from `geometry.json`.
  */
 export function PlayDayMap({
   core,
@@ -124,6 +133,9 @@ export function PlayDayMap({
   reduced,
   label,
   caption,
+  stop = null,
+  dayId = null,
+  pickedRoute = null,
 }: {
   core: PlayCore;
   view: DayView;
@@ -134,6 +146,11 @@ export function PlayDayMap({
   reduced: boolean;
   label: string;
   caption: string;
+  /** The stop open now: the map is frozen behind it. */
+  stop?: PlayStopRecord | null;
+  dayId?: string | null;
+  /** The route of the trip picked at the traveller stop. */
+  pickedRoute?: PlayRoute | null;
 }) {
   const factory = useMapFactory();
   const { t, money } = usePlay();
@@ -201,6 +218,24 @@ export function PlayDayMap({
   const time = index === null ? null : (manifest.steps[index] ?? null);
   const stock = stockAt(dayFile ?? { steps: [] }, city, dayFile === null ? null : index);
   const f = chfOrGap(manifest.flatPrice.value, money);
+  const pair = stop?.pair ?? null;
+  const ringed = new Set(
+    stop?.kind === 'evening' && dayId !== null && Object.hasOwn(stop.stations, dayId)
+      ? (stop.stations[dayId] ?? []).map((station) => station.id)
+      : [],
+  );
+  const highlighted = (origin: string, destination: string) =>
+    pair !== null && pair.originHub === origin && pair.destinationHub === destination;
+  const pickedPoints =
+    pickedRoute === null ? null : pickedRoute.polyline.map(([lat, lon]) => project({ lat, lon }));
+  const pickedPath =
+    pickedPoints === null || pickedPoints.some((point) => point === null)
+      ? null
+      : pickedPoints
+          .flatMap((point) =>
+            point === null ? [] : [`${point.x.toFixed(1)},${point.y.toFixed(1)}`],
+          )
+          .join(' ');
 
   const along = (origin: PlayHub, destination: PlayHub, mode: Mode | null) => {
     const a = project(origin);
@@ -379,12 +414,35 @@ export function PlayDayMap({
       data-testid="play-day-map"
       data-step={time ?? ''}
       data-view={view}
+      data-stop={stop?.kind ?? ''}
     >
       <div ref={canvasRef} className={styles.mapCanvas} />
       <svg className={styles.dayOverlay} aria-hidden="true">
         {flows}
         {marks}
+        {pickedRoute === null ? null : (
+          <polyline
+            className={styles.pickedTrip}
+            data-testid="play-picked-trip"
+            points={pickedPath ?? ''}
+          />
+        )}
       </svg>
+      {pair === null
+        ? null
+        : [pair.originHub, pair.destinationHub].map((id) => {
+            const hub = hubs.get(id);
+            return hub === undefined ? null : (
+              <span
+                key={id}
+                className={styles.hubMark}
+                style={position(project(hub))}
+                data-testid={`play-hub-${id}`}
+                data-highlight="true"
+                aria-hidden="true"
+              />
+            );
+          })}
       {city.lines.map((line) => {
         const origin = hubs.get(line.originHub);
         const destination = hubs.get(line.destinationHub);
@@ -404,6 +462,7 @@ export function PlayDayMap({
             className={styles.lineTarget}
             style={{ ...position(at), width: TARGET_PX, height: TARGET_PX }}
             data-testid={`play-line-${line.originHub}-${line.destinationHub}`}
+            data-highlight={highlighted(line.originHub, line.destinationHub)}
             aria-label={fill(t.day.line, { origin: origin.name, destination: destination.name })}
             onClick={(event) => {
               open(
@@ -431,6 +490,7 @@ export function PlayDayMap({
             data-testid={`play-station-${station.id}`}
             data-bikes={station.bikes ?? ''}
             data-state={station.state}
+            data-ringed={ringed.has(station.id)}
             aria-label={fill(t.day.station, {
               id: station.id,
               b: countOrGap(station.bikes, money),

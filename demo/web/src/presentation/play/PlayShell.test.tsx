@@ -559,4 +559,161 @@ describe('S-5 The day', () => {
     expect(await screen.findByText('No stored result for these decisions.')).toBeVisible();
     expect(screen.queryByRole('button', { name: '▶ Start the day' })).toBeNull();
   });
+
+  describe('stops and the end of the day (p3-4)', () => {
+    // Under reduced motion the day moves only by the keys below: one step per → (3 s per step
+    // in real time is never reached by a test).
+    beforeEach(() => {
+      stubs.restore();
+      stubs = installBrowserStubs(true);
+    });
+
+    const right = () => {
+      act(() => {
+        fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+      });
+    };
+
+    async function startPaused() {
+      window.location.hash = '#/play/3';
+      const set = setUp({ progress: { [SAMPLE_BUNDLE_ID]: ready(3) } });
+      render(set.wrap(<PlayShell />));
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: '▶ Start the day' }));
+      await user.click(await screen.findByRole('button', { name: 'Pause' }));
+      return { ...set, user };
+    }
+
+    it('opens a stop from the clock beside a frozen map, and Continue resumes', async () => {
+      const { user } = await startPaused();
+      right();
+
+      const stop = await screen.findByTestId('play-stop');
+      expect(stop).toHaveAttribute('data-kind', 'quiet');
+      expect(within(stop).getByText('07:00 · Stop: a quiet hour')).toBeVisible();
+      expect(within(stop).getByRole('heading', { name: '07:00, a quiet hour' })).toHaveFocus();
+      expect(
+        within(stop).getByText('Demand 110 % of the usual, against 140 % at 08:00.'),
+      ).toBeVisible();
+      // No pick yet: the price clause goes, the {k} sentence stays.
+      expect(within(stop).getByText(/^At 08:00 3 stations ran short\.$/)).toBeVisible();
+      expect(screen.getByTestId('play-day-map')).toHaveAttribute('data-stop', 'quiet');
+      expect(screen.getByTestId('play-line-H1-H2')).toHaveAttribute('data-highlight', 'true');
+      expect(screen.queryByTestId('play-counter-ptBike')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
+      expect(screen.getAllByTestId('play-stop-mark')[0]).toHaveAttribute('data-done', 'true');
+      // Keys are inert while the stop is open.
+      right();
+      expect(screen.getByTestId('play-clock')).toHaveTextContent('07:00');
+
+      await user.click(within(stop).getByRole('button', { name: 'Continue the day ▶' }));
+      expect(screen.queryByTestId('play-stop')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled();
+      expect(screen.getByTestId('play-day-map')).toHaveAttribute('data-stop', '');
+    });
+
+    it('takes a trip from the menu: pick0800 is kept, the consequence and R-1 show, the ticket says it', async () => {
+      const { user, store } = await startPaused();
+      right();
+      await user.click(await screen.findByRole('button', { name: 'Continue the day ▶' }));
+      await user.click(screen.getByRole('button', { name: 'Pause' }));
+      right();
+
+      const stop = await screen.findByTestId('play-stop');
+      expect(stop).toHaveAttribute('data-kind', 'traveller');
+      expect(within(stop).getByText('08:00 · Stop: one traveller')).toBeVisible();
+      const options = within(stop).getAllByTestId('play-menu-option');
+      expect(options.map((item) => item.getAttribute('data-trip-key'))).toEqual([
+        'BICYCLE:H1>stop|TRAM:stop>H2',
+        'TRAM:H1>stop|BICYCLE:stop>H2',
+      ]);
+      expect(options[0]).toHaveTextContent('Bike → Tram');
+      expect(options[0]).toHaveTextContent('CHF 1.20');
+      expect(options[0]).toHaveTextContent('flat: CHF 2 · −CHF 0.80, less');
+      expect(options[0]).toHaveTextContent('Up to CHF 1.25 this trip still beats the tram.');
+      const take = within(stop).getByRole('button', { name: 'Take this trip' });
+      expect(take).toHaveAttribute('aria-disabled', 'true');
+      expect(within(stop).getByText('Pick a trip first')).toBeVisible();
+      expect(within(stop).queryByRole('button', { name: 'Continue the day ▶' })).toBeNull();
+
+      const second = options[1];
+      if (second === undefined) throw new Error('the menu has one trip');
+      await user.click(second);
+      expect(second).toHaveAttribute('aria-checked', 'true');
+      await user.click(take);
+
+      expect(store.progress.get(SAMPLE_BUNDLE_ID)).toMatchObject({
+        pick0800: 'TRAM:H1>stop|BICYCLE:stop>H2',
+      });
+      expect(within(stop).getByTestId('play-consequence')).toHaveTextContent(
+        'You pay CHF 2.60 in all (bike CHF 0.60 + ticket CHF 2.00; −CHF 1.40, less, against the flat price) and take 19 min. Public transport alone: CHF 2.00, 26 min. The car: CHF 3.30, 24 min.',
+      );
+      expect(
+        within(stop).getByText(
+          'Your one trip is not in the simulation; the 440 simulated travellers of this pair are.',
+        ),
+      ).toBeVisible();
+      expect(within(stop).getByTestId('play-r1')).toHaveTextContent(
+        'This trip saves its traveller 7 minutes against the tram; the model reckons it worth up to CHF 0.65 on the bike, and priced it at CHF 0.60.',
+      );
+      expect(within(stop).getByTestId('play-r1')).toHaveTextContent(
+        'At this hour the bike prices offered run from CHF 0.60 to CHF 1.20: each follows what its trip saves, not how busy the hour is.',
+      );
+      expect(
+        within(stop).getByText("The model prices each step's trips; it does not move departures."),
+      ).toBeVisible();
+      expect(screen.getByTestId('play-picked-trip')).toBeInTheDocument();
+      expect(screen.getByTestId('ticket')).toHaveTextContent(
+        'Pick at 08:00 Tram → Bike · CHF 0.60, in all CHF 2.60 (flat: CHF 4.00)',
+      );
+
+      // The evening stop sits at the same step: it opens once the traveller stop is closed.
+      await user.click(within(stop).getByRole('button', { name: 'Continue the day ▶' }));
+      const evening = await screen.findByTestId('play-stop');
+      expect(evening).toHaveAttribute('data-kind', 'evening');
+      expect(within(evening).getByTestId('play-r4')).toHaveTextContent(
+        'By 08:00 the stations hold what the day left: 4 started this step short of bikes (6 on the flat day). Rides that took a bike to an emptier station earned the reward all day.',
+      );
+      expect(within(evening).getByText('The 1 stations are ringed on the map.')).toBeVisible();
+      expect(screen.getByTestId('play-station-s-1')).toHaveAttribute('data-ringed', 'true');
+      expect(screen.getByTestId('play-station-s-2')).toHaveAttribute('data-ringed', 'false');
+    });
+
+    it('ends the day in sentences: riders, the till, the stations, P-1 and the take-away', async () => {
+      const { user } = await startPaused();
+      right();
+      await user.click(await screen.findByRole('button', { name: 'Continue the day ▶' }));
+      await user.click(screen.getByRole('button', { name: 'Pause' }));
+      right();
+      const [first] = await screen.findAllByTestId('play-menu-option');
+      if (first === undefined) throw new Error('the menu is empty');
+      await user.click(first);
+      await user.click(screen.getByRole('button', { name: 'Take this trip' }));
+      await user.click(screen.getByRole('button', { name: 'Continue the day ▶' }));
+      await user.click(await screen.findByRole('button', { name: 'Continue the day ▶' }));
+      await user.click(screen.getByRole('button', { name: 'Pause' }));
+      right();
+
+      const end = await screen.findByTestId('play-end-of-day');
+      expect(end).toHaveTextContent('09:00 · End of the day');
+      expect(end).toHaveTextContent(
+        'Of 100 travellers today, 25 rode a bike with public transport (18 at CHF 2). Of the 17 new riders, 10 left a car and 7 left public transport alone. The operator made CHF 980 (CHF 1,300 at CHF 2). Stations empty or full stayed between 0 and 0 all day (0 to 2 at CHF 2).',
+      );
+      expect(screen.getByTestId('play-counter-till')).toHaveTextContent('CHF 980');
+      expect(within(end).getByTestId('play-p1-answer')).toHaveTextContent(
+        'You said 25. Over the day the simulation gives 25 with your decisions and 18 at the flat price. Close to what the simulation gives.',
+      );
+      expect(end).toHaveTextContent(
+        'Priced trip by trip, more travellers take bike + public transport than at a flat CHF 2.',
+      );
+      expect(within(end).getByRole('link', { name: 'Compare →' })).toHaveAttribute(
+        'href',
+        '#/play/4',
+      );
+      expect(screen.queryByTestId('play-now')).toBeNull();
+      expect(screen.getByTestId('ticket')).toHaveTextContent(
+        'P-1 25 (today: 18) · simulation 25; flat 18',
+      );
+    });
+  });
 });

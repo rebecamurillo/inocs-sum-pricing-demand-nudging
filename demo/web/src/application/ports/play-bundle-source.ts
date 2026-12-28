@@ -6,12 +6,12 @@ import type {
   PlayFileName,
   PlayIndex,
   PlayLazyFile,
-  PlayManifest,
+  PlayManifestRecord,
 } from '../../domain/play-bundle';
 
 /** The four files of a bundle that first paint reads. */
 export interface PlayCoreFiles {
-  readonly manifest: PlayManifest;
+  readonly manifest: PlayManifestRecord;
   readonly city: PlayCityRecord;
   readonly days: PlayDays<PlayDayRecord>;
   readonly dayFlat: PlayDayFileRecord;

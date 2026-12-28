@@ -5,7 +5,7 @@ import { HttpPlayBundleSource } from './http-play-bundle-source';
 // The committed sample bundle, read through Vite as raw text (the lint gives tests no Node module).
 const PLAY_PREFIX = '../../../public';
 const committed = import.meta.glob<string>(
-  '../../../public/play/**/{index,manifest,city,days,day-flat,day-d1-0_d2-0_d3-no_d4-1,who-pays,pairs}.json',
+  '../../../public/play/**/{index,manifest,city,days,day-flat,day-d1-0_d2-0_d3-no_d4-1,who-pays,pairs,geometry}.json',
   {
     query: '?raw',
     import: 'default',
@@ -225,6 +225,74 @@ describe('HttpPlayBundleSource', () => {
       tippingPrice: { value: -0.553841, producer: 'model', rule: 'tipping-price v1' },
     });
     expect(Object.keys(example.days)).toHaveLength(58);
+  });
+
+  it("maps the stops' inputs per day and the evening stop's stations", async () => {
+    const { source } = served();
+    const { manifest } = await source.loadCore(SAMPLE);
+    const [traveller, quiet, evening] = manifest.stops;
+    const sim = (value: number) => ({ value, producer: 'simulation', rule: 'balanced-score v1' });
+
+    expect(traveller?.inputs['d1-0_d2-0_d3-no_d4-1']).toEqual({
+      bikePriceMin: { value: 0.6, producer: 'model', rule: null },
+      bikePriceMax: { value: 0.6, producer: 'model', rule: null },
+    });
+    expect(traveller?.inputs.flat?.bikePriceMin).toEqual({
+      value: 2,
+      producer: 'lab_input',
+      rule: null,
+    });
+    expect(Object.keys(traveller?.inputs ?? {})).toHaveLength(58);
+    expect(traveller?.stations).toEqual({});
+    expect(quiet?.inputs.flat).toEqual({ stationsShortAtTraveller: sim(5) });
+    expect(evening?.inputs.flat).toEqual({ stationsShortStart: sim(5) });
+    expect(evening?.stations['model-default']).toHaveLength(9);
+    expect(evening?.stations['model-default']?.[0]).toEqual({ id: 'bss_fake_H1_1', state: 'full' });
+  });
+
+  it("maps the traveller's block of pairs.json with the trips' legs and the split", async () => {
+    const { source } = served();
+    const file = await source.loadFile(SAMPLE, 'pairs.json');
+    if (file.name !== 'pairs.json') throw new Error('pairs.json is not mapped');
+    const block = file.pairs.traveller;
+    const sim = (value: number) => ({ value, producer: 'simulation', rule: 'balanced-score v1' });
+
+    expect(block.originHub).toBe('H1');
+    expect(block.destinationHub).toBe('H2');
+    expect(Object.keys(block.steps)).toHaveLength(13);
+    expect(block.steps['0800']?.ptOnly[0]?.costChf.value).toBe(2);
+    const offer = block.days['d1-0_d2-0_d3-no_d4-1']?.['0800']?.[0];
+    expect(offer).toMatchObject({
+      arcId: '1b',
+      tripKey: 'BICYCLE:H1>stop|BUS:stop>H2',
+      status: 'carried',
+      bikePrice: { value: 0.6, producer: 'model', rule: null },
+    });
+    expect(offer?.legs).toEqual([
+      { mode: 'BICYCLE', fromName: 'H1', toName: 'stop' },
+      { mode: 'BUS', fromName: 'stop', toName: 'H2' },
+    ]);
+    expect(block.split['d1-0_d2-0_d3-no_d4-1']?.['0800']).toEqual([
+      { arcId: '1b', mode: 'pt_bike', travellers: sim(25), travellersFlat: sim(0) },
+      { arcId: '1p', mode: 'pt_only', travellers: sim(62), travellersFlat: sim(87) },
+      { arcId: 'car_1', mode: 'car', travellers: sim(0), travellersFlat: sim(0) },
+    ]);
+  });
+
+  it('maps the routes of geometry.json by their key', async () => {
+    const { source, requested } = served();
+    const file = await source.loadFile(SAMPLE, 'geometry.json');
+    if (file.name !== 'geometry.json') throw new Error('geometry.json is not mapped');
+
+    expect(requested).toEqual([`/play/${SAMPLE}/geometry.json`]);
+    expect(Object.keys(file.geometry.routes)).toHaveLength(949);
+    expect(file.geometry.routes['0800/1b']).toEqual({
+      mode: 'pt_bike',
+      polyline: [
+        [46.20565, 6.1489],
+        [46.20565, 6.1528],
+      ],
+    });
   });
 
   it('reads a lazy file and checks it against the schema', async () => {

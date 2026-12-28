@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PlayManifest } from '../../domain/play-bundle';
+import type { PlayManifest, PlayStop } from '../../domain/play-bundle';
 import {
   START_POSITION,
   advance,
@@ -9,11 +9,14 @@ import {
   stepBy,
   stepIntervalMs,
   stepOnScreen,
+  stopReached,
   type DayPosition,
   type Speed,
 } from '../../domain/play-clock';
 
-type Clocked = Pick<PlayManifest, 'steps' | 'stepMinutes'>;
+type Clocked = Pick<PlayManifest, 'steps' | 'stepMinutes'> & {
+  readonly stops?: readonly PlayStop[];
+};
 
 // A frame advances the day by at most this much real time: a tab that was hidden resumes where
 // it was instead of jumping ahead.
@@ -24,6 +27,10 @@ interface ClockState {
   readonly playing: boolean;
   readonly position: DayPosition;
   readonly speed: Speed;
+  /** The index in `manifest.stops` of the stop open now, `null` when none is. */
+  readonly stopAt: number | null;
+  /** The stops opened in this visit: each opens once (never stored). */
+  readonly opened: ReadonlySet<number>;
 }
 
 const INITIAL: ClockState = {
@@ -31,9 +38,15 @@ const INITIAL: ClockState = {
   playing: false,
   position: START_POSITION,
   speed: 1,
+  stopAt: null,
+  opened: new Set(),
 };
 
-export interface PlayClock extends ClockState {
+export interface PlayClock extends Omit<ClockState, 'stopAt'> {
+  /** The stop open now: the day is paused there and its inputs are inert. */
+  readonly stop: PlayStop | null;
+  /** Closes the open stop and plays on. */
+  readonly resume: () => void;
   /** The step on screen, `null` before the start. */
   readonly index: number | null;
   /** The furthest step played, `null` before the start. */
@@ -50,6 +63,32 @@ export interface PlayClock extends ClockState {
 
 function stopsAtEnd(state: ClockState, position: DayPosition, span: number): ClockState {
   return { ...state, position, playing: state.playing && position.t < span };
+}
+
+/**
+ * The state after moving forward to `next`: held at the first stop not yet opened on the way
+ * (it opens, the day pauses), else at `next`, pausing at the end of the day.
+ */
+function moveForward(
+  state: ClockState,
+  next: DayPosition,
+  manifest: Clocked,
+  span: number,
+): ClockState {
+  const reached = stopReached(
+    state.position,
+    next,
+    { ...manifest, stops: manifest.stops ?? [] },
+    state.opened,
+  );
+  if (reached === null) return stopsAtEnd(state, next, span);
+  return {
+    ...state,
+    position: reached.position,
+    playing: false,
+    stopAt: reached.at,
+    opened: new Set([...state.opened, reached.at]),
+  };
 }
 
 /** Keys the page leaves to the element: typing, and the native activation of a control. */
@@ -86,7 +125,14 @@ export function usePlayClock(
       const elapsed = Math.min(MAX_FRAME_MS, now - last);
       last = now;
       setState((current) =>
-        stopsAtEnd(current, advance(current.position, elapsed, current.speed, manifest), span),
+        current.stopAt !== null
+          ? current
+          : moveForward(
+              current,
+              advance(current.position, elapsed, current.speed, manifest),
+              manifest,
+              span,
+            ),
       );
       frame = requestAnimationFrame(tick);
     };
@@ -99,7 +145,11 @@ export function usePlayClock(
   useEffect(() => {
     if (!started || !playing || !reduced) return undefined;
     const timer = setInterval(() => {
-      setState((current) => stopsAtEnd(current, stepBy(current.position, 1, manifest), span));
+      setState((current) =>
+        current.stopAt !== null
+          ? current
+          : moveForward(current, stepBy(current.position, 1, manifest), manifest, span),
+      );
     }, stepIntervalMs(speed));
     return () => {
       clearInterval(timer);
@@ -118,13 +168,21 @@ export function usePlayClock(
   }, [position.ended]);
 
   const start = useCallback(() => {
+    // A stop at the first step opens as the day starts, not on the first frame or interval tick.
     setState((current) =>
-      current.started ? current : { ...current, started: true, playing: true },
+      current.started
+        ? current
+        : moveForward(
+            { ...current, started: true, playing: true },
+            current.position,
+            manifest,
+            span,
+          ),
     );
-  }, []);
+  }, [manifest, span]);
   const toggle = useCallback(() => {
     setState((current) => {
-      if (!current.started) return current;
+      if (!current.started || current.stopAt !== null) return current;
       if (current.playing) return { ...current, playing: false };
       // Played again at the end of the day, the day starts over from its first step.
       const position =
@@ -134,19 +192,35 @@ export function usePlayClock(
   }, [span]);
   const step = useCallback(
     (direction: 1 | -1) => {
-      setState((current) =>
-        current.started
-          ? stopsAtEnd(current, stepBy(current.position, direction, manifest), span)
-          : current,
-      );
+      setState((current) => {
+        if (!current.started || current.stopAt !== null) return current;
+        const next = stepBy(current.position, direction, manifest);
+        return direction === 1
+          ? moveForward(current, next, manifest, span)
+          : stopsAtEnd(current, next, span);
+      });
     },
     [manifest, span],
   );
   const seekTo = useCallback((t: number) => {
     setState((current) =>
-      current.started ? { ...current, position: seek(current.position, t) } : current,
+      current.started && current.stopAt === null
+        ? { ...current, position: seek(current.position, t) }
+        : current,
     );
   }, []);
+  const resume = useCallback(() => {
+    setState((current) => {
+      if (current.stopAt === null) return current;
+      // A second stop at the same step opens at once, without moving the day.
+      return moveForward(
+        { ...current, stopAt: null, playing: true },
+        current.position,
+        manifest,
+        span,
+      );
+    });
+  }, [manifest, span]);
   const setSpeed = useCallback((next: Speed) => {
     setState((current) => ({ ...current, speed: next }));
   }, []);
@@ -171,8 +245,11 @@ export function usePlayClock(
     };
   }, [started, toggle, step]);
 
+  const { stopAt, ...rest } = state;
   return {
-    ...state,
+    ...rest,
+    stop: stopAt === null ? null : (manifest.stops?.[stopAt] ?? null),
+    resume,
     index: started ? stepOnScreen(position.t, manifest) : null,
     furthestIndex: started ? stepOnScreen(position.furthest, manifest) : null,
     fraction: started ? fractionInStep(position.t, manifest) : 0,

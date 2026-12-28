@@ -5,6 +5,7 @@ import {
   fakePlayBundleSource,
   sampleDayFiles,
   sampleDays,
+  sampleGeometry,
   sampleManifest,
   samplePairs,
 } from './fake-play-bundle-source';
@@ -17,6 +18,7 @@ describe('fakePlayBundleSource', () => {
     expect((await source.loadCore(SAMPLE_BUNDLE_ID)).manifest).toBe(sampleManifest);
     expect(await source.loadFile(SAMPLE_BUNDLE_ID, 'geometry.json')).toEqual({
       name: 'geometry.json',
+      geometry: sampleGeometry,
     });
     expect(await source.loadFile(SAMPLE_BUNDLE_ID, 'pairs.json')).toEqual({
       name: 'pairs.json',
@@ -40,6 +42,19 @@ describe('fakePlayBundleSource', () => {
     // The flat day of the cell day is the core's day-flat.json.
     expect(sampleDays.days['d1-8_d3-yes']?.flatDayId).toBe('flat');
     expect(sampleDays.days['d1-8_d3-yes']?.totals.stepsPresent).toEqual(['0600', '0800']);
+  });
+
+  it("serves the stops' inputs, the traveller's pair and the geometry S-5 reads", () => {
+    const [quiet, traveller, evening] = sampleManifest.stops;
+    expect(quiet?.inputs['d1-8_d3-yes']?.stationsShortAtTraveller?.value).toBe(3);
+    expect(traveller?.inputs['d1-8_d3-yes']?.bikePriceMax?.value).toBe(1.2);
+    expect(evening?.inputs.flat?.stationsShortStart?.value).toBe(6);
+    expect(evening?.stations['d1-8_d3-yes']).toEqual([{ id: 's-1', state: 'empty' }]);
+    const offers = samplePairs.traveller.days['d1-8_d3-yes']?.['0800'] ?? [];
+    expect(offers.filter((item) => item.status === 'carried')).toHaveLength(2);
+    expect(offers[0]?.legs.map((leg) => leg.mode)).toEqual(['BICYCLE', 'TRAM']);
+    expect(samplePairs.traveller.split['d1-8_d3-yes']?.['0800']).toHaveLength(4);
+    expect(sampleGeometry.routes['0800/A']?.polyline.length).toBeGreaterThan(1);
   });
 
   it('fails a named file until it is released', async () => {

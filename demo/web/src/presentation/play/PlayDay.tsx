@@ -7,6 +7,8 @@ import type {
   PlayDayRecord,
   PlayFileName,
   PlayLazyFile,
+  PlayRoute,
+  PlayStopRecord,
 } from '../../domain/play-bundle';
 import { clockLabel } from '../../domain/play-clock';
 import {
@@ -26,13 +28,16 @@ import {
   missingStepText,
   stopsSentence,
 } from '../../domain/play-text';
+import { pickedOffer } from '../../domain/play-menu';
 import { DayCharts } from './DayCharts';
+import { PlayDayEnd } from './PlayDayEnd';
 import { PlayDayMap, type DayView } from './PlayDayMap';
+import { PlayDayStop, travellerMenu } from './PlayDayStop';
 import { PlayPill } from './PlayPill';
 import { PlayPlayer } from './PlayPlayer';
 import styles from './PlayShell.module.css';
 import { PlayStepCard } from './PlayStepCard';
-import { usePlay, usePlayFile } from './usePlay';
+import { usePlay, usePlayFile, usePlayGeometry, usePlayPairs } from './usePlay';
 import { usePlayClock } from './usePlayClock';
 
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
@@ -107,14 +112,37 @@ export function PlayDayStage({ core }: { core: PlayCore }) {
     usePlayFile(flatName, requested && flat !== null && flatId !== CORE_FLAT_DAY),
   );
   const flatFile = flatId === CORE_FLAT_DAY ? core.dayFlat : loadedFlat;
-  const filesReady = yoursFile !== null && flatFile !== null;
+  // The stops read pairs.json and the picked trip's route geometry.json (the shell loads both).
+  const pairs = usePlayPairs(requested);
+  const geometry = usePlayGeometry(requested);
+  const filesReady = yoursFile !== null && flatFile !== null && pairs !== null && geometry !== null;
 
   const onEnd = useCallback(() => {
     reach(DAY_STEP);
     setDrawerOpen(true);
-  }, [reach]);
+  }, [reach, setDrawerOpen]);
   const clock = usePlayClock(manifest, { reduced, onEnd });
   const { start } = clock;
+  const stop: PlayStopRecord | null = manifest.stops.find((item) => item === clock.stop) ?? null;
+  const ended = clock.position.ended;
+
+  // The trip the visitor took at the traveller stop, drawn from its step's route for the rest of
+  // S-5 once it is picked.
+  const menu =
+    pairs === null || dayId === null || yours === null
+      ? null
+      : travellerMenu(core, pairs, dayId, yours);
+  const picked = menu === null ? null : pickedOffer(menu, progress.pick0800);
+  const pickedRoute: PlayRoute | null =
+    picked === null || menu === null || geometry === null
+      ? null
+      : (geometry.routes[`${menu.time}/${picked.arcId}`] ?? null);
+  const travellerTime = manifest.stops.find((item) => item.kind === 'traveller')?.time ?? null;
+  const travellerPassed =
+    clock.started &&
+    travellerTime !== null &&
+    manifest.steps.includes(travellerTime) &&
+    clock.position.furthest >= manifest.steps.indexOf(travellerTime) * manifest.stepMinutes;
 
   useEffect(() => {
     if (requested && filesReady) start();
@@ -133,7 +161,13 @@ export function PlayDayStage({ core }: { core: PlayCore }) {
       </p>
     ) : (
       <>
-        {clock.started ? (
+        {stop !== null && dayId !== null && pairs !== null ? (
+          <PlayDayStop
+            key={`${stop.kind}-${stop.time}`}
+            context={{ core, stop, dayId, yours, pairs }}
+            onContinue={clock.resume}
+          />
+        ) : clock.started ? (
           <DayPanel
             core={core}
             yours={yours}
@@ -141,6 +175,7 @@ export function PlayDayStage({ core }: { core: PlayCore }) {
             index={index}
             furthestIndex={clock.furthestIndex}
             now={clockLabel(clock.position.t, manifest)}
+            ended={ended}
           />
         ) : (
           <BeforeStart
@@ -173,8 +208,11 @@ export function PlayDayStage({ core }: { core: PlayCore }) {
       yoursFile={yoursFile}
       flatFile={flatFile}
       index={index}
-      fraction={clock.fraction}
+      fraction={stop === null ? clock.fraction : 0}
       reduced={reduced}
+      stop={stop}
+      dayId={dayId}
+      pickedRoute={pickedRoute}
       label={
         item === 'yours'
           ? fill(t.day.mapYours, { city: cityName })
@@ -186,7 +224,7 @@ export function PlayDayStage({ core }: { core: PlayCore }) {
 
   return (
     <div className={styles.dayStage}>
-      <PlayStepCard step={3} core={core}>
+      <PlayStepCard step={3} core={core} ticket={{ travellerPassed, ended }}>
         {panel}
       </PlayStepCard>
       <section className={styles.dayMapColumn} aria-label={fill(t.map.label, { city: cityName })}>
@@ -310,6 +348,7 @@ function DayPanel({
   index,
   furthestIndex,
   now,
+  ended,
 }: {
   core: PlayCore;
   yours: PlayDayRecord;
@@ -317,6 +356,7 @@ function DayPanel({
   index: number | null;
   furthestIndex: number | null;
   now: string;
+  ended: boolean;
 }) {
   const { t, money } = usePlay();
   const { manifest } = core;
@@ -375,34 +415,37 @@ function DayPanel({
           );
         })}
       </section>
-      <section className={styles.now} data-testid="play-now" aria-labelledby="play-now-title">
-        <h3 id="play-now-title">
-          {fill(t.day.nowTitle, {
-            from: clockLabel(from, manifest),
-            to: clockLabel(from + manifest.stepMinutes, manifest),
-          })}
-        </h3>
-        {step === null && line.time !== null ? (
-          <p data-testid="play-missing-step">{missingStepText(line.time, t.state)}</p>
-        ) : null}
-        <p>
-          {fill(t.day.demand, { d: countOrGap(line.demandLevel, money) })}{' '}
-          <PlayPill
-            figure={{ value: line.demandLevel, producer: 'lab_input', rule: null }}
-            data={manifest.data}
-          />
-        </p>
-        <p>
-          {fill(t.day.stationsNow, {
-            y: countOrGap(line.yours, money),
-            flat: countOrGap(line.flat, money),
-            f,
-          })}{' '}
-          {stationsFigure === null ? null : (
-            <PlayPill figure={stationsFigure} data={manifest.data} />
-          )}
-        </p>
-      </section>
+      {ended ? <PlayDayEnd core={core} yours={yours} flat={flat} counters={counters} /> : null}
+      {ended ? null : (
+        <section className={styles.now} data-testid="play-now" aria-labelledby="play-now-title">
+          <h3 id="play-now-title">
+            {fill(t.day.nowTitle, {
+              from: clockLabel(from, manifest),
+              to: clockLabel(from + manifest.stepMinutes, manifest),
+            })}
+          </h3>
+          {step === null && line.time !== null ? (
+            <p data-testid="play-missing-step">{missingStepText(line.time, t.state)}</p>
+          ) : null}
+          <p>
+            {fill(t.day.demand, { d: countOrGap(line.demandLevel, money) })}{' '}
+            <PlayPill
+              figure={{ value: line.demandLevel, producer: 'lab_input', rule: null }}
+              data={manifest.data}
+            />
+          </p>
+          <p>
+            {fill(t.day.stationsNow, {
+              y: countOrGap(line.yours, money),
+              flat: countOrGap(line.flat, money),
+              f,
+            })}{' '}
+            {stationsFigure === null ? null : (
+              <PlayPill figure={stationsFigure} data={manifest.data} />
+            )}
+          </p>
+        </section>
+      )}
     </>
   );
 }

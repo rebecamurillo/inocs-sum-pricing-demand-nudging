@@ -153,3 +153,52 @@ export function stopMarks(manifest: Clocked & Pick<PlayManifest, 'stops'>): Stop
     return [{ kind: stop.kind, time: stop.time, fraction: (index * manifest.stepMinutes) / span }];
   });
 }
+
+type Stopped = Clocked & { readonly stops: readonly Pick<PlayStop, 'time'>[] };
+
+/** A stop of `manifest.stops` (`at`, its index there) and its step start in minutes of day. */
+export interface StopAt {
+  readonly at: number;
+  readonly start: number;
+}
+
+/** The stops at a step of the day, by step start (then manifest order); others never open. */
+export function stopIndices(manifest: Stopped): StopAt[] {
+  return manifest.stops
+    .flatMap((stop, at) => {
+      const index = manifest.steps.indexOf(stop.time);
+      return index === -1 ? [] : [{ at, start: index * manifest.stepMinutes }];
+    })
+    .sort((a, b) => a.start - b.start || a.at - b.at);
+}
+
+export interface StopReached {
+  readonly at: number;
+  /** The position held at the stop's step start. */
+  readonly position: DayPosition;
+}
+
+/**
+ * The first stop not yet opened whose step start lies between `before` and `after` (both
+ * included, so a stop at the start of the day, or a second stop at the step just left, opens):
+ * the player halts there instead of at `after`, whether it moved by a frame or by →.
+ */
+export function stopReached(
+  before: DayPosition,
+  after: DayPosition,
+  manifest: Stopped,
+  opened: ReadonlySet<number>,
+): StopReached | null {
+  const next = stopIndices(manifest).find(
+    ({ at, start }) => !opened.has(at) && start >= before.t && start <= after.t,
+  );
+  if (next === undefined) return null;
+  return {
+    at: next.at,
+    position: {
+      t: next.start,
+      furthest: Math.max(before.furthest, next.start),
+      ended: before.ended,
+    },
+  };
+}

@@ -32,7 +32,8 @@ function demandPath(levels: readonly (number | null)[]): string {
 /**
  * The player on the map's lower edge (S-5): the clock, ▶ / ❚❚, the speed, ← →, the hour
  * sentence (b), and the timeline from the first step to the end of the day with a tick per step,
- * the stops marked and the faint demand line; drag or click to any moment already played.
+ * the stops marked (filled once opened) and the faint demand line; drag or click to any moment
+ * already played. While a stop is open the controls are disabled: the stop's panel resumes.
  */
 export function PlayPlayer({
   manifest,
@@ -47,6 +48,7 @@ export function PlayPlayer({
   const track = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
   const { started, playing, position, span } = clock;
+  const held = !started || clock.stop !== null;
   const now = clockLabel(position.t, manifest);
 
   const seekAt = (clientX: number) => {
@@ -55,7 +57,7 @@ export function PlayPlayer({
     clock.seekTo(((clientX - box.left) / box.width) * span);
   };
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (!started) return;
+    if (held) return;
     dragging.current = true;
     event.currentTarget.setPointerCapture(event.pointerId);
     seekAt(event.clientX);
@@ -67,7 +69,7 @@ export function PlayPlayer({
     dragging.current = false;
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!started) return;
+    if (held) return;
     const moves: Record<string, () => void> = {
       ArrowRight: () => {
         clock.step(1);
@@ -99,7 +101,7 @@ export function PlayPlayer({
           type="button"
           className={styles.playButton}
           aria-label={playing ? t.day.pause : t.day.play}
-          disabled={!started}
+          disabled={held}
           onClick={clock.toggle}
         >
           <span aria-hidden="true">{playing ? '❚❚' : '▶'}</span>
@@ -122,7 +124,7 @@ export function PlayPlayer({
           type="button"
           className={styles.stepButton}
           aria-label={t.day.previous}
-          disabled={!started}
+          disabled={held}
           onClick={() => {
             clock.step(-1);
           }}
@@ -133,7 +135,7 @@ export function PlayPlayer({
           type="button"
           className={styles.stepButton}
           aria-label={t.day.next}
-          disabled={!started}
+          disabled={held}
           onClick={() => {
             clock.step(1);
           }}
@@ -152,7 +154,7 @@ export function PlayPlayer({
         aria-valuemax={span}
         aria-valuenow={Math.round(position.t)}
         aria-valuetext={now}
-        aria-disabled={!started}
+        aria-disabled={held}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -188,7 +190,13 @@ export function PlayPlayer({
             data-testid="play-stop-mark"
             data-kind={stop.kind}
             title={clockLabel(stop.fraction * span, manifest)}
-            data-done={position.furthest >= stop.fraction * span && started}
+            data-done={
+              started &&
+              manifest.stops.some(
+                (item, at) =>
+                  item.kind === stop.kind && item.time === stop.time && clock.opened.has(at),
+              )
+            }
             style={{ left: `${String(stop.fraction * 100)}%` }}
           />
         ))}

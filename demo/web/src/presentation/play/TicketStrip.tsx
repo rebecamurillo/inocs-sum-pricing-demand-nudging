@@ -1,13 +1,24 @@
 import { useId, useState } from 'react';
-import { planEntries } from '../../domain/play-board';
+import { boardState, planEntries } from '../../domain/play-board';
 import type { PlayCore } from '../../domain/play-bundle';
 import { flatDayFacts, travellerStop } from '../../domain/play-city';
 import { clockTime, flatDaySimulation } from '../../domain/play-states';
+import { pickLabel, consequence, modesAt, tripName } from '../../domain/play-menu';
 import { chfOrGap, countOrGap, fill } from '../../domain/play-text';
 import { shortLabel } from './board-words';
 import styles from './PlayShell.module.css';
+import { travellerMenu } from './PlayDayStop';
 import { PlayPill } from './PlayPill';
-import { usePlay } from './usePlay';
+import { usePlay, usePlayPairs } from './usePlay';
+
+/** Where S-5's day is, for the ticket: past the traveller stop, at its end. */
+export interface TicketDay {
+  readonly travellerPassed: boolean;
+  readonly ended: boolean;
+}
+
+/** The step reached once the day has ended (S-6). */
+const ENDED_STEP = 4;
 
 /**
  * "Your ticket", ending with the simulation pill (G-14). On S-3 it is the flat day in one line;
@@ -15,13 +26,25 @@ import { usePlay } from './usePlay';
  * chosen, "no effect" for a greyed D1), P-1 with today's value, the pick and P-2. On S-5 the
  * ticket is one button that opens the strip; the strip stays in the DOM, last in its wrapper.
  */
-export function TicketStrip({ core, step }: { core: PlayCore; step: 1 | 2 | 3 | 4 }) {
-  return step === DAY_STEP ? <TicketButton core={core} /> : <TicketLine core={core} step={step} />;
+export function TicketStrip({
+  core,
+  step,
+  day,
+}: {
+  core: PlayCore;
+  step: 1 | 2 | 3 | 4;
+  day?: TicketDay;
+}) {
+  return step === DAY_STEP ? (
+    <TicketButton core={core} day={day} />
+  ) : (
+    <TicketLine core={core} step={step} day={day} />
+  );
 }
 
 const DAY_STEP = 3;
 
-function TicketButton({ core }: { core: PlayCore }) {
+function TicketButton({ core, day }: { core: PlayCore; day: TicketDay | undefined }) {
   const { t } = usePlay();
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -38,7 +61,7 @@ function TicketButton({ core }: { core: PlayCore }) {
       >
         {t.ticket.button}
       </button>
-      <TicketLine core={core} step={DAY_STEP} id={id} hidden={!open} />
+      <TicketLine core={core} step={DAY_STEP} id={id} hidden={!open} day={day} />
     </div>
   );
 }
@@ -48,13 +71,17 @@ function TicketLine({
   step,
   id,
   hidden = false,
+  day,
 }: {
   core: PlayCore;
   step: 1 | 2 | 3 | 4;
   id?: string;
   hidden?: boolean;
+  day?: TicketDay;
 }) {
   const { t, money, progress } = usePlay();
+  // The shell reads pairs.json from step 1 on; the pick line names the picked trip from it.
+  const pairs = usePlayPairs(step > 1);
   const { manifest } = core;
   const none = t.ticket.none;
   const simulation = flatDaySimulation(core.days, manifest.referenceDayId);
@@ -99,6 +126,52 @@ function TicketLine({
         : String(p1);
   const answer = (value: number | string | undefined) =>
     value === undefined ? none : String(value);
+  const passed = day ?? {
+    travellerPassed: progress.furthest >= ENDED_STEP,
+    ended: progress.furthest >= ENDED_STEP,
+  };
+  const board = boardState(
+    manifest.board,
+    progress.decisions,
+    progress.predictions.p1,
+    manifest.cityFigures.rideCost.value,
+  );
+  const dayId = board.kind === 'ready' ? board.dayId : null;
+  const yours =
+    dayId !== null && Object.hasOwn(core.days.days, dayId) ? core.days.days[dayId] : undefined;
+  const flatId = yours?.flatDayId ?? null;
+  const flat =
+    flatId !== null && Object.hasOwn(core.days.days, flatId) ? core.days.days[flatId] : undefined;
+  // The same menu the stop shows: a step with no stored result in the visitor's day is skipped.
+  const menu =
+    pairs === null || dayId === null || yours === undefined
+      ? null
+      : travellerMenu(core, pairs, dayId, yours);
+  const label = menu === null || stop === null ? null : pickLabel(menu, progress.pick0800);
+  let pickText = none;
+  if (label?.kind === 'picked' && stop !== null && pairs !== null) {
+    const result = consequence(
+      label.offer,
+      modesAt(pairs, stop.time),
+      undefined,
+      manifest.flatPrice.value,
+    );
+    pickText = fill(t.ticket.pickTrip, {
+      trip: tripName(label.offer.legs, t.day.stop.legs),
+      q: chfOrGap(label.offer.bikePrice.value, money, 2),
+      total: chfOrGap(result.total, money, 2),
+      flatTotal: chfOrGap(result.flatTotal, money, 2),
+    });
+  } else if (label?.kind === 'skipped' && passed.travellerPassed) {
+    pickText = t.ticket.pickSkipped;
+  }
+  const simulated =
+    passed.ended && typeof p1 === 'number'
+      ? fill(t.ticket.p1Simulation, {
+          m: countOrGap(yours?.totals.ridersOf100.value ?? null, money),
+          f1: countOrGap(flat?.totals.ridersOf100.value ?? null, money),
+        })
+      : '';
 
   return (
     <div className={styles.ticket} data-testid="ticket" id={id} hidden={hidden}>
@@ -119,10 +192,10 @@ function TicketLine({
         },
       )}
       <span>
-        {t.ticket.p1} <b>{p1Text}</b>
+        {t.ticket.p1} <b>{`${p1Text}${simulated}`}</b>
       </span>
       <span>
-        {fill(t.ticket.pick, { time })} <b>{progress.pick0800 ?? none}</b>
+        {fill(t.ticket.pick, { time })} <b>{pickText}</b>
       </span>
       <span>
         {t.ticket.p2} <b>{answer(progress.predictions.p2)}</b>

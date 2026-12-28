@@ -12,7 +12,9 @@ import {
   stepDurationMs,
   stepIntervalMs,
   stepOnScreen,
+  stopIndices,
   stopMarks,
+  stopReached,
   timelineTicks,
   type DayPosition,
 } from './play-clock';
@@ -138,5 +140,94 @@ describe('play-clock', () => {
       { kind: 'quiet', time: '1100', fraction: 300 / 780 },
     ]);
     expect(stopMarks({ ...halfHourly, stops })[0]?.fraction).toBe(120 / 780);
+  });
+
+  describe('the stops', () => {
+    const stops: PlayStop[] = [
+      { kind: 'traveller', time: '0800', pair: null },
+      { kind: 'quiet', time: '1100', pair: null },
+      { kind: 'evening', time: '2300', pair: null },
+    ];
+    const day = { ...hourly, stops };
+    const none = new Set<number>();
+
+    it('places each stop at its step start, in time order, leaving out a stop at no step', () => {
+      expect(stopIndices(day)).toEqual([
+        { at: 0, start: 120 },
+        { at: 1, start: 300 },
+      ]);
+      const late: PlayStop[] = [
+        { kind: 'evening', time: '0800', pair: null },
+        { kind: 'traveller', time: '0700', pair: null },
+      ];
+      expect(stopIndices({ ...hourly, stops: late })).toEqual([
+        { at: 1, start: 60 },
+        { at: 0, start: 120 },
+      ]);
+    });
+
+    it('stops one frame crossing a stop exactly at its step start', () => {
+      const before = at(110);
+      const after = advance(before, 1000, 1, day);
+      expect(after.t).toBeCloseTo(130);
+      expect(stopReached(before, after, day, none)).toEqual({ at: 0, position: at(120) });
+      // A frame that ends exactly on the start stops there too.
+      expect(stopReached(at(100), at(120), day, none)).toEqual({ at: 0, position: at(120) });
+      // A frame before the stop goes on.
+      expect(stopReached(at(100), at(119.9), day, none)).toBeNull();
+    });
+
+    it('opens a stop that → steps onto, and keeps the furthest already played', () => {
+      const before = at(60, 400);
+      expect(stopReached(before, stepBy(before, 1, day), day, none)).toEqual({
+        at: 0,
+        position: at(120, 400),
+      });
+      // A jump over two stops opens the first.
+      expect(stopReached(at(60), at(400), day, none)?.at).toBe(0);
+    });
+
+    it('never opens a stop already opened', () => {
+      expect(stopReached(at(110), at(130), day, new Set([0]))).toBeNull();
+      expect(stopReached(at(110), at(320), day, new Set([0]))).toEqual({
+        at: 1,
+        position: at(300),
+      });
+    });
+
+    it('opens a stop at the start of the day, and a second stop at the same step after the first', () => {
+      const early: PlayStop[] = [
+        { kind: 'traveller', time: '0600', pair: null },
+        { kind: 'evening', time: '0600', pair: null },
+      ];
+      const first = { ...hourly, stops: early };
+      expect(stopReached(START_POSITION, START_POSITION, first, none)).toEqual({
+        at: 0,
+        position: START_POSITION,
+      });
+      expect(stopReached(START_POSITION, at(10), first, new Set([0]))?.at).toBe(1);
+      expect(stopReached(START_POSITION, at(10), first, new Set([0, 1]))).toBeNull();
+    });
+
+    it('reads 30-minute steps from the manifest', () => {
+      const half = {
+        ...halfHourly,
+        stops: [{ kind: 'traveller' as const, time: '0730', pair: null }],
+      };
+      expect(stopIndices(half)).toEqual([{ at: 0, start: 90 }]);
+      expect(stopReached(at(80), at(100), half, none)).toEqual({
+        at: 0,
+        position: at(90),
+      });
+    });
+
+    it('keeps the day not ended when a stop holds a frame that would reach the end', () => {
+      const lastStop: PlayStop[] = [{ kind: 'evening', time: '1800', pair: null }];
+      const end = { ...hourly, stops: lastStop };
+      expect(stopReached(at(700), at(780, 780, true), end, none)).toEqual({
+        at: 0,
+        position: at(720),
+      });
+    });
   });
 });

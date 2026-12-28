@@ -244,10 +244,39 @@ export interface PlayDayFileRecord extends PlayDayFile {
   readonly steps: readonly (PlayDayFileStepRecord | null)[];
 }
 
+/** The stored inputs of a stop's sentences for one day; a field the stop does not hold is absent. */
+export interface StopInputs {
+  /** The traveller stop: the lowest and highest bike price offered at its step. */
+  readonly bikePriceMin?: Figure;
+  readonly bikePriceMax?: Figure;
+  /** The quiet stop: stations short of bikes at the traveller stop's step. */
+  readonly stationsShortAtTraveller?: Figure;
+  /** The evening stop: stations that started its step short of bikes. */
+  readonly stationsShortStart?: Figure;
+}
+
+/** A station the evening stop rings on the map. */
+export interface StopStation {
+  readonly id: string;
+  readonly state: 'empty' | 'full';
+}
+
+/** A stop of the manifest with its inputs per day id, and (evening) the stations it rings. */
+export interface PlayStopRecord extends PlayStop {
+  readonly inputs: Readonly<Record<string, StopInputs>>;
+  /** Empty except on the evening stop. */
+  readonly stations: Readonly<Record<string, readonly StopStation[]>>;
+}
+
+/** The manifest as the loaded core holds it, its stops with their inputs (S-5). */
+export interface PlayManifestRecord extends PlayManifest {
+  readonly stops: readonly PlayStopRecord[];
+}
+
 /** What first paint reads: the index entry of the default bundle and its four core files. */
 export interface PlayCore {
   readonly indexEntry: PlayIndexEntry;
-  readonly manifest: PlayManifest;
+  readonly manifest: PlayManifestRecord;
   readonly city: PlayCityRecord;
   readonly days: PlayDays<PlayDayRecord>;
   readonly dayFlat: PlayDayFileRecord;
@@ -293,8 +322,55 @@ export interface PlayPairs {
   readonly workedExample: PlayPairBlock;
 }
 
+/** One leg of a bike + public transport trip, as the trip planner named it. */
+export interface OfferLeg {
+  /** `BICYCLE`, `BUS`, `TRAM`, `RAIL` … */
+  readonly mode: string;
+  readonly fromName: string;
+  readonly toName: string;
+}
+
+/** A trip of a pair as S-5 reads it: with its legs. */
+export interface PairOfferRecord extends PairOffer {
+  readonly legs: readonly OfferLeg[];
+}
+
+/** How the simulated travellers of a pair split over its options at one step of one day. */
+export interface SplitOption {
+  readonly arcId: string;
+  readonly mode: 'pt_bike' | 'pt_only' | 'car';
+  readonly travellers: Figure;
+  readonly travellersFlat: Figure;
+}
+
+/** A pair through the day with its trips' legs and the split per day and step. */
+export interface PlayPairBlockRecord extends PlayPairBlock {
+  readonly days: Readonly<Record<string, Readonly<Record<string, readonly PairOfferRecord[]>>>>;
+  readonly split: Readonly<Record<string, Readonly<Record<string, readonly SplitOption[]>>>>;
+}
+
+/** `pairs.json` as S-5 reads it: the worked example and the traveller stop's pair. */
+export interface PlayPairsRecord extends PlayPairs {
+  readonly traveller: PlayPairBlockRecord;
+}
+
+/** A drawn route of `geometry.json`. */
+export interface PlayRoute {
+  readonly mode: 'pt_bike' | 'pt_only' | 'car';
+  /** `[lat, lon]` points. */
+  readonly polyline: readonly (readonly [number, number])[];
+}
+
+/** `geometry.json`: the routes by `{HHMM}/{arc_id}`. */
+export interface PlayGeometry {
+  readonly routes: Readonly<Record<string, PlayRoute>>;
+}
+
 /** A lazy file, loaded and checked against the schema; screens add the fields they read. */
 export type PlayLazyFile =
-  | { readonly name: 'pairs.json'; readonly pairs: PlayPairs }
+  | { readonly name: 'pairs.json'; readonly pairs: PlayPairsRecord }
+  | { readonly name: 'geometry.json'; readonly geometry: PlayGeometry }
   | { readonly name: `day-${string}.json`; readonly day: PlayDayFileRecord }
-  | { readonly name: Exclude<PlayFileName, 'pairs.json' | `day-${string}.json`> };
+  | {
+      readonly name: Exclude<PlayFileName, 'pairs.json' | 'geometry.json' | `day-${string}.json`>;
+    };

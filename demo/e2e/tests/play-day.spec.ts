@@ -211,9 +211,48 @@ async function play(page: Page, ms: number): Promise<void> {
   }
 }
 
+/** Waits until no stop of `kind` is open (the next stop at the same step may open at once). */
+async function expectStopClosed(page: Page, kind: string): Promise<void> {
+  const stop = page.getByTestId('play-stop');
+  await expect
+    .poll(async () => (await stop.count()) === 0 || (await stop.getAttribute('data-kind')) !== kind)
+    .toBe(true);
+}
+
+/**
+ * Closes the stop open now (story p3-4): a trip on the traveller's menu is taken first, then
+ * "Continue the day ▶"; it returns once that stop's panel is gone.
+ */
+async function continuePast(page: Page): Promise<void> {
+  const stop = page.getByTestId('play-stop');
+  await expect(stop).toBeVisible();
+  const kind = (await stop.getAttribute('data-kind')) ?? '';
+  const take = stop.getByRole('button', { name: 'Take this trip' });
+  if ((await take.count()) > 0) {
+    await stop.getByTestId('play-menu-option').first().click();
+    await take.click();
+  }
+  await stop.getByRole('button', { name: 'Continue the day ▶' }).click();
+  await expectStopClosed(page, kind);
+}
+
+/** Plays the day to its end, continuing past each stop of `manifest.stops` as it opens. */
 async function playToEnd(page: Page, manifest: Manifest): Promise<void> {
-  const dayMs = (manifest.steps.length * manifest.step_minutes * MS_PER_60_MINUTES) / 60;
-  await play(page, dayMs + 2 * FRAME_MS);
+  const msPerMinute = MS_PER_60_MINUTES / 60;
+  const dayMs = manifest.steps.length * manifest.step_minutes * msPerMinute;
+  const starts = manifest.stops
+    .map((stop) => manifest.steps.indexOf(stop.time))
+    .filter((index) => index !== -1)
+    .map((index) => index * manifest.step_minutes)
+    .sort((a, b) => a - b);
+  let played = 0;
+  for (const start of starts) {
+    // The day holds at the stop: the frames past it are not played.
+    await play(page, (start - played) * msPerMinute + FRAME_MS);
+    played = start;
+    await continuePast(page);
+  }
+  await play(page, dayMs - played * msPerMinute + 2 * FRAME_MS);
   await expect(page.getByTestId('play-clock')).toHaveText(
     clock(manifest, manifest.steps.length * manifest.step_minutes),
   );

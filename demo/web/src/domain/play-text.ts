@@ -202,6 +202,30 @@ export function countOrGap(value: number | null, text: MoneyText): string {
   return value === null ? NO_VALUE : formatCount(Math.round(value), text);
 }
 
+export interface DifferenceText extends MoneyText {
+  /** "{x}, {word}" */
+  readonly difference: string;
+  readonly less: string;
+  readonly more: string;
+  readonly same: string;
+}
+
+const MINUS = '\u2212';
+
+/**
+ * A price difference with its sign and direction word, "−CHF 0.80, less"; a difference that
+ * rounds to 0 at display precision takes the "same" word (AC9).
+ */
+export function signedDifference(difference: number, text: DifferenceText): string {
+  const amount = formatChf(Math.abs(difference), text, PRICE_DIGITS);
+  const zero = Math.round(Math.abs(difference) * 100) === 0;
+  if (zero) return fill(text.difference, { x: amount, word: text.same });
+  return fill(text.difference, {
+    x: `${difference < 0 ? MINUS : '+'}${amount}`,
+    word: difference < 0 ? text.less : text.more,
+  });
+}
+
 export interface ProblemValues {
   readonly flatPrice: number | null;
   readonly ptBike: number | null;

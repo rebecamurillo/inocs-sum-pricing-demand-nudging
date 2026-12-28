@@ -2,16 +2,18 @@ import type {
   DayPair,
   Figure,
   PairOffer,
+  PairOfferRecord,
   PlayCityRecord,
   PlayDayFileRecord,
   PlayDayRecord,
   PlayDays,
-  PlayPairs,
+  PlayGeometry,
+  PlayPairsRecord,
   PlayStepRecord,
   PlayFileName,
   PlayIndex,
   PlayLazyFile,
-  PlayManifest,
+  PlayManifestRecord,
 } from '../../domain/play-bundle';
 import { PlayLoadFailed } from '../errors';
 import type { PlayBundleSource, PlayCoreFiles } from './play-bundle-source';
@@ -24,6 +26,7 @@ const simulated = (value: number): Figure => ({
   rule: 'balanced-score v1',
 });
 const lab = (value: number): Figure => ({ value, producer: 'lab_input', rule: null });
+const priced = (value: number): Figure => ({ value, producer: 'model', rule: null });
 const shares = (value: number): Figure => ({
   value,
   producer: 'simulation',
@@ -37,7 +40,7 @@ const PAIR = {
   destinationName: 'Plainpalais',
 };
 
-export const sampleManifest: PlayManifest = {
+export const sampleManifest: PlayManifestRecord = {
   bundleId: SAMPLE_BUNDLE_ID,
   data: 'sample',
   steps: ['0600', '0700', '0800'],
@@ -57,9 +60,33 @@ export const sampleManifest: PlayManifest = {
     parkingFee: { flat: lab(2.8) },
   },
   stops: [
-    { kind: 'quiet', time: '0700', pair: PAIR },
-    { kind: 'traveller', time: '0800', pair: PAIR },
-    { kind: 'evening', time: '0800', pair: null },
+    {
+      kind: 'quiet',
+      time: '0700',
+      pair: PAIR,
+      inputs: { 'd1-8_d3-yes': { stationsShortAtTraveller: simulated(3) } },
+      stations: {},
+    },
+    {
+      kind: 'traveller',
+      time: '0800',
+      pair: PAIR,
+      inputs: {
+        'd1-8_d3-yes': { bikePriceMin: priced(0.6), bikePriceMax: priced(1.2) },
+        flat: { bikePriceMin: lab(2), bikePriceMax: lab(2) },
+      },
+      stations: {},
+    },
+    {
+      kind: 'evening',
+      time: '0800',
+      pair: null,
+      inputs: {
+        'd1-8_d3-yes': { stationsShortStart: simulated(4) },
+        flat: { stationsShortStart: simulated(6) },
+      },
+      stations: { 'd1-8_d3-yes': [{ id: 's-1', state: 'empty' }] },
+    },
   ],
   board: {
     decisions: [
@@ -205,7 +232,48 @@ const offer = (status: PairOffer['status'], tipping: number): PairOffer => ({
   tippingPrice: { value: tipping, producer: 'model', rule: 'tipping-price v1' },
 });
 
-export const samplePairs: PlayPairs = {
+const TRAVELLER_MODES = {
+  car: [{ arcId: 'car_1', minutes: lab(24), costChf: lab(0.5) }],
+  ptOnly: [
+    { arcId: '2p', minutes: lab(30), costChf: lab(2.2) },
+    { arcId: '1p', minutes: lab(26), costChf: lab(2) },
+  ],
+};
+
+/** A trip of the traveller stop's pair, by its arc id. */
+function trip(
+  arcId: 'A' | 'B',
+  status: PairOffer['status'],
+  price: number,
+  tipping: number | null,
+): PairOfferRecord {
+  const bikeFirst = arcId === 'A';
+  return {
+    arcId,
+    tripKey: bikeFirst ? 'BICYCLE:H1>stop|TRAM:stop>H2' : 'TRAM:H1>stop|BICYCLE:stop>H2',
+    status,
+    bestOther: 'pt_only',
+    bikePrice: status === 'offered_nobody' && price === 2 ? lab(2) : priced(price),
+    minutes: lab(bikeFirst ? 15 : 19),
+    minutesSaved: {
+      value: bikeFirst ? 11 : 7,
+      producer: 'demonstrator',
+      rule: 'minutes-saved v1',
+    },
+    tippingPrice: { value: tipping, producer: 'model', rule: 'tipping-price v1' },
+    legs: bikeFirst
+      ? [
+          { mode: 'BICYCLE', fromName: 'Cornavin', toName: 'stop' },
+          { mode: 'TRAM', fromName: 'stop', toName: 'Plainpalais' },
+        ]
+      : [
+          { mode: 'TRAM', fromName: 'Cornavin', toName: 'stop' },
+          { mode: 'BICYCLE', fromName: 'stop', toName: 'Plainpalais' },
+        ],
+  };
+}
+
+export const samplePairs: PlayPairsRecord = {
   workedExample: {
     originHub: 'H1',
     destinationHub: 'H2',
@@ -221,9 +289,68 @@ export const samplePairs: PlayPairs = {
       },
     },
   },
+  // The visitor's day `d1-8_d3-yes` has two carried trips at the traveller stop's 08:00; trip A
+  // runs at 07:00 too, at the same price. The flat day carries nobody on trip A.
+  traveller: {
+    originHub: 'H1',
+    destinationHub: 'H2',
+    steps: { '0700': TRAVELLER_MODES, '0800': TRAVELLER_MODES },
+    days: {
+      'd1-8_d3-yes': {
+        '0700': [trip('A', 'carried', 1.2, 1.25)],
+        '0800': [
+          trip('A', 'carried', 1.2, 1.25),
+          trip('B', 'carried', 0.6, 0.65),
+          { ...trip('B', 'not_offered', 0.4, null), arcId: 'C', tripKey: 'BICYCLE:H1>H2' },
+        ],
+      },
+      flat: {
+        '0700': [trip('A', 'offered_nobody', 2, 1.25)],
+        '0800': [trip('A', 'offered_nobody', 2, 1.25)],
+      },
+    },
+    split: {
+      'd1-8_d3-yes': {
+        '0800': [
+          { arcId: 'A', mode: 'pt_bike', travellers: simulated(80), travellersFlat: simulated(0) },
+          { arcId: 'B', mode: 'pt_bike', travellers: simulated(60), travellersFlat: simulated(0) },
+          {
+            arcId: '1p',
+            mode: 'pt_only',
+            travellers: simulated(200),
+            travellersFlat: simulated(300),
+          },
+          {
+            arcId: 'car_1',
+            mode: 'car',
+            travellers: simulated(100),
+            travellersFlat: simulated(140),
+          },
+        ],
+      },
+    },
+  },
 };
 
-const priced = (value: number): Figure => ({ value, producer: 'model', rule: null });
+export const sampleGeometry: PlayGeometry = {
+  routes: {
+    '0800/A': {
+      mode: 'pt_bike',
+      polyline: [
+        [46.21, 6.142],
+        [46.204, 6.1415],
+        [46.198, 6.141],
+      ],
+    },
+    '0800/B': {
+      mode: 'pt_bike',
+      polyline: [
+        [46.21, 6.142],
+        [46.198, 6.141],
+      ],
+    },
+  },
+};
 
 function dayPair(
   origin: string,
@@ -291,7 +418,8 @@ const DAY_FILE = /^day-(.+)\.json$/;
 
 function lazyFile(name: PlayFileName): PlayLazyFile {
   if (name === 'pairs.json') return { name, pairs: samplePairs };
-  if (name === 'geometry.json' || name === 'who-pays.json') return { name };
+  if (name === 'geometry.json') return { name, geometry: sampleGeometry };
+  if (name === 'who-pays.json') return { name };
   const day = sampleDayFiles[DAY_FILE.exec(name)?.[1] ?? ''] ?? { steps: [] };
   return { name, day };
 }

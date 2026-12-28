@@ -7,16 +7,21 @@ import type {
   Figure,
   OtherOption,
   PairOffer,
+  PairOfferRecord,
   PlayCityRecord,
   PlayDayFileRecord,
   PlayDayRecord,
   PlayDays,
-  PlayPairs,
-  PlayStop,
+  PlayGeometry,
+  PlayPairBlock,
+  PlayPairBlockRecord,
+  PlayPairsRecord,
+  PlayStopRecord,
   PlayFileName,
   PlayIndex,
   PlayLazyFile,
-  PlayManifest,
+  PlayManifestRecord,
+  StopInputs,
 } from '../../domain/play-bundle';
 import { DocumentRefused, documentKind, parseDocument, type Roots } from './bundle-schema';
 import type { components } from './generated/play-bundle';
@@ -65,7 +70,31 @@ function figures(wire: Readonly<Record<string, Wire['Figure']>>): Record<string,
   return Object.fromEntries(Object.entries(wire).map(([id, item]) => [id, figure(item)]));
 }
 
-function stop(wire: Wire['Manifest']['stops'][number]): PlayStop {
+type WireStop = Wire['Manifest']['stops'][number];
+
+function mapValues<T, U>(record: Readonly<Record<string, T>>, map: (item: T) => U) {
+  return Object.fromEntries(Object.entries(record).map(([key, item]) => [key, map(item)]));
+}
+
+function stopInputs(wire: WireStop): Record<string, StopInputs> {
+  switch (wire.kind) {
+    case 'traveller':
+      return mapValues(wire.inputs, (item) => ({
+        bikePriceMin: figure(item.bike_price_min_chf),
+        bikePriceMax: figure(item.bike_price_max_chf),
+      }));
+    case 'quiet':
+      return mapValues(wire.inputs, (item) => ({
+        stationsShortAtTraveller: figure(item.stations_short_at_traveller),
+      }));
+    case 'evening':
+      return mapValues(wire.inputs, (item) => ({
+        stationsShortStart: figure(item.stations_short_start),
+      }));
+  }
+}
+
+function stop(wire: WireStop): PlayStopRecord {
   return {
     kind: wire.kind,
     time: wire.time,
@@ -78,10 +107,20 @@ function stop(wire: Wire['Manifest']['stops'][number]): PlayStop {
             destinationHub: wire.pair.destination_hub,
             destinationName: wire.pair.destination_name,
           },
+    inputs: stopInputs(wire),
+    stations:
+      wire.kind === 'evening'
+        ? Object.fromEntries(
+            Object.entries(wire.stations).map(([dayId, items]) => [
+              dayId,
+              items.map((item) => ({ id: item.id, state: item.state })),
+            ]),
+          )
+        : {},
   };
 }
 
-function manifest(wire: Wire['Manifest']): PlayManifest {
+function manifest(wire: Wire['Manifest']): PlayManifestRecord {
   return {
     bundleId: wire.bundle_id,
     data: wire.data,
@@ -213,28 +252,85 @@ function offer(wire: Wire['PairOffer']): PairOffer {
   };
 }
 
-/** The worked example of `pairs.json`; the traveller's block is read by S-5's story. */
-function pairs(wire: Wire['Pairs']): PlayPairs {
-  const block = wire.worked_example;
+function offerRecord(wire: Wire['PairOffer']): PairOfferRecord {
   return {
-    workedExample: {
-      originHub: block.origin_hub,
-      destinationHub: block.destination_hub,
-      steps: Object.fromEntries(
-        Object.entries(block.steps).map(([time, modes]) => [
-          time,
-          { car: modes.car.map(otherOption), ptOnly: modes.pt_only.map(otherOption) },
-        ]),
-      ),
-      days: Object.fromEntries(
-        Object.entries(block.days).map(([id, steps]) => [
-          id,
-          Object.fromEntries(
-            Object.entries(steps).map(([time, item]) => [time, item.offers.map(offer)]),
-          ),
-        ]),
-      ),
-    },
+    ...offer(wire),
+    legs: wire.legs.map((leg) => ({
+      mode: leg.mode,
+      fromName: leg.from_name,
+      toName: leg.to_name,
+    })),
+  };
+}
+
+function block<O extends PairOffer>(
+  wire: Wire['PairBlock'],
+  mapOffer: (item: Wire['PairOffer']) => O,
+): PlayPairBlock & {
+  readonly days: Readonly<Record<string, Readonly<Record<string, readonly O[]>>>>;
+} {
+  return {
+    originHub: wire.origin_hub,
+    destinationHub: wire.destination_hub,
+    steps: Object.fromEntries(
+      Object.entries(wire.steps).map(([time, modes]) => [
+        time,
+        { car: modes.car.map(otherOption), ptOnly: modes.pt_only.map(otherOption) },
+      ]),
+    ),
+    days: Object.fromEntries(
+      Object.entries(wire.days).map(([id, steps]) => [
+        id,
+        Object.fromEntries(
+          Object.entries(steps).map(([time, item]) => [time, item.offers.map(mapOffer)]),
+        ),
+      ]),
+    ),
+  };
+}
+
+/** The traveller stop's pair: its trips with their legs, and the split of its travellers. */
+function travellerBlock(wire: Wire['PairBlock']): PlayPairBlockRecord {
+  return {
+    ...block(wire, offerRecord),
+    split: Object.fromEntries(
+      Object.entries(wire.days).map(([id, steps]) => [
+        id,
+        Object.fromEntries(
+          Object.entries(steps).map(([time, item]) => [
+            time,
+            item.split.map((option) => ({
+              arcId: option.arc_id,
+              mode: option.mode,
+              travellers: figure(option.travellers),
+              travellersFlat: figure(option.travellers_flat),
+            })),
+          ]),
+        ),
+      ]),
+    ),
+  };
+}
+
+/** `pairs.json`: the worked example (S-3) and the traveller stop's pair (S-5). */
+function pairs(wire: Wire['Pairs']): PlayPairsRecord {
+  return {
+    workedExample: block(wire.worked_example, offer),
+    traveller: travellerBlock(wire.traveller),
+  };
+}
+
+function geometry(wire: Wire['Geometry']): PlayGeometry {
+  return {
+    routes: Object.fromEntries(
+      Object.entries(wire.routes).map(([key, route]) => [
+        key,
+        {
+          mode: route.mode,
+          polyline: route.polyline.map(([lat, lon]) => [lat, lon] as const),
+        },
+      ]),
+    ),
   };
 }
 
@@ -313,7 +409,10 @@ export class HttpPlayBundleSource implements PlayBundleSource {
     if (name === 'pairs.json') {
       return { name, pairs: pairs(await this.file(bundleId, name, 'pairs.json')) };
     }
-    if (name === 'geometry.json' || name === 'who-pays.json') {
+    if (name === 'geometry.json') {
+      return { name, geometry: geometry(await this.file(bundleId, name, 'geometry.json')) };
+    }
+    if (name === 'who-pays.json') {
       await this.file(bundleId, name, documentKind(name));
       return { name };
     }

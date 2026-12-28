@@ -1019,7 +1019,7 @@ web/
       storage/                 the browser-storage adapters: layout preferences, play-progress.ts
     presentation/
       assets/  components/  hooks/  layouts/  map/  styles/
-      play/                    Play's shell and screens (PlayCity S-3, PlayDecisions and DecisionCard S-4, PlayMap, PlayDay S-5 with PlayDayMap, PlayPlayer, DayCharts, usePlayClock); i18n/ holds en.ts and fr.ts
+      play/                    Play's shell and screens (PlayCity S-3, PlayDecisions and DecisionCard S-4, PlayMap, PlayDay S-5 with PlayDayMap, PlayPlayer, DayCharts, PlayDayStop, PlayDayEnd, usePlayClock); i18n/ holds en.ts and fr.ts
     composition/               builds the adapters once; one island per page wraps its components in the provider
     pages/                     Astro routes: a layout and one island each
 ```
@@ -1123,6 +1123,21 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   drawer's series) and `domain/play-marks.ts` (marks per 10 travellers, line flows, each station's
   stock at a step, a null step keeping the last stock, the popovers). The fixture
   `e2e/fixtures/play/flat-null-step/` gives the flat day a step with no stored result.
+- S-5's stops and the end of the day (story p3-4). The adapter maps the manifest's stops with
+  their `inputs` and the evening's `stations` per day id (`PlayStopRecord`), the traveller's
+  block of `pairs.json` with each trip's legs and the split (`PlayPairsRecord`), and
+  `geometry.json`'s routes by `{HHMM}/{arc_id}` (`PlayGeometry`); `PlayDayStage` reads both
+  lazy files before it starts. The stop rule is in `domain/play-clock.ts` (`stopIndices`,
+  `stopReached`): a frame or a → step that reaches a stop's step start holds the day there, and
+  each stop opens once per visit (`usePlayClock` keeps the opened stops, never stored; its
+  controls are inert while a stop is open; `resume()` plays on). `PlayDayStop` shows the open
+  stop in the side panel (a bottom sheet below 980 px): the traveller's menu, pick
+  (`usePlay().setPick` into `progress.pick0800`), consequence, D-2 and R-1, the quiet step's
+  R-3, the evening's R-4, filled from `domain/play-menu.ts`; `PlayDayMap` marks the stop's pair,
+  rings the evening's stations and draws the picked trip's route. At the end, `PlayDayEnd` holds
+  the end-of-day sentences, the P-1 answer line and T-S5 from `domain/play-end-of-day.ts`, the
+  demonstrator's reading of `days.json` (signs of `net_change_vs_flat`, the till from the
+  counters, the stations as a range over the stored steps, never summed).
 - The layout the visitor chooses (menu, map, share per view, Advanced view, Aa) goes through the
   `LayoutPreferences` port; `infrastructure/storage/` holds the one `localStorage` adapter and
   `composition/gateways.ts` hands it `window.localStorage`.

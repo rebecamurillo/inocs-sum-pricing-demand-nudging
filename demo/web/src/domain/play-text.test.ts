@@ -18,6 +18,7 @@ import {
   missingStepText,
   pillLabel,
   ruleName,
+  signedDifference,
   stopsSentence,
   type PillText,
 } from './play-text';
@@ -410,5 +411,34 @@ describe('stopsSentence', () => {
       'The day stops at 08:00 (one traveller) and 11:00 (a quiet hour).',
     );
     expect(stopsSentence([], 60, stopsEn)).toBeNull();
+  });
+
+  describe('signedDifference', () => {
+    const en = {
+      decimal: '.',
+      thousands: ',',
+      difference: '{x}, {word}',
+      less: 'less',
+      more: 'more',
+      same: 'same',
+    };
+    const fr = { ...en, decimal: ',', thousands: ' ', less: 'moins', more: 'plus', same: 'pareil' };
+
+    it('writes the sign, the amount at display precision and the direction word', () => {
+      expect(signedDifference(-0.8, en)).toBe('−CHF 0.80, less');
+      expect(signedDifference(0.25, en)).toBe('+CHF 0.25, more');
+      expect(signedDifference(-1.4, fr)).toBe('−CHF 1,40, moins');
+    });
+
+    it('uses the same key when the difference rounds to 0 at display precision (AC9)', () => {
+      expect(signedDifference(0.004, en)).toBe('CHF 0.00, same');
+      expect(signedDifference(-0.004, fr)).toBe('CHF 0,00, pareil');
+    });
+  });
+
+  it('words a step by its length with the hour rule, also for 30-minute steps', () => {
+    const words = { hourly: 'this hour', everyStep: 'this {m}-minute step' };
+    expect(hourSentence(60, words)).toBe('this hour');
+    expect(hourSentence(30, words)).toBe('this 30-minute step');
   });
 });
