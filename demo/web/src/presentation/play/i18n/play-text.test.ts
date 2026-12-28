@@ -27,8 +27,17 @@ const manifests = Object.values(
   (text) =>
     JSON.parse(text) as {
       board: { decisions: { id: string; label_key: string; options: { id: string }[] }[] };
+      extra_days: { id: string; kind: string; label_key: string }[];
     },
 );
+
+/** The entry a dotted key names in a dictionary, `undefined` when it has none. */
+function entryAt(text: unknown, key: string): unknown {
+  return key.split('.').reduce<unknown>((at, part) => {
+    if (typeof at !== 'object' || at === null || !Object.hasOwn(at, part)) return undefined;
+    return (at as Record<string, unknown>)[part];
+  }, text);
+}
 
 describe('the Play dictionaries', () => {
   it("resolve every label_key of the sample manifest's board, and every option id, in EN and FR", () => {
@@ -56,6 +65,40 @@ describe('the Play dictionaries', () => {
         }
       }
     }
+  });
+
+  it('manifest label keys resolve: every extra day, every decision and its R-2, in EN and FR', () => {
+    expect(manifests.length).toBeGreaterThan(0);
+    for (const manifest of manifests) {
+      expect(manifest.extra_days.length).toBeGreaterThan(0);
+      for (const text of [en, fr]) {
+        for (const extra of manifest.extra_days) {
+          expect(extra.label_key, extra.label_key).toMatch(/^extra\./);
+          const entry = entryAt(text, extra.label_key);
+          expect(entry, extra.label_key).toBeTypeOf('object');
+          if (extra.kind === 'city_card') {
+            for (const field of ['title', 'row', 'sub', 'differs']) {
+              expect(entryAt(entry, field), `${extra.label_key}.${field}`).toBeTypeOf('string');
+            }
+          } else {
+            expect(entryAt(entry, 'shownOn'), `${extra.label_key}.shownOn`).toBeTypeOf('string');
+          }
+        }
+        for (const decision of manifest.board.decisions) {
+          expect(entryAt(text, decision.label_key), decision.label_key).toBeTypeOf('object');
+          for (const field of ['name', 'the', 'held']) {
+            expect(entryAt(text, `${decision.label_key}.${field}`)).toBeTypeOf('string');
+          }
+          expect(entryAt(text, `compare.r2.${decision.id}.default`)).toBeTypeOf('string');
+          for (const chart of ['who', 'price', 'earn', 'stations']) {
+            expect(entryAt(text, `compare.cause.${decision.id}.${chart}`)).toBeTypeOf('string');
+          }
+        }
+      }
+    }
+    // A label_key the dictionaries do not hold fails.
+    expect(entryAt(en, 'extra.no_such_day')).toBeUndefined();
+    expect(entryAt(en, 'compare.r2.d9')).toBeUndefined();
   });
 
   it('name no fixed time: every time is a {time} from the manifest', () => {

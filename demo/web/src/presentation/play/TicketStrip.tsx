@@ -4,8 +4,10 @@ import type { PlayCore } from '../../domain/play-bundle';
 import { flatDayFacts, travellerStop } from '../../domain/play-city';
 import { clockTime, flatDaySimulation } from '../../domain/play-states';
 import { pickLabel, consequence, modesAt, tripName } from '../../domain/play-menu';
+import { P2_NONE, p2Answer } from '../../domain/play-compare';
 import { chfOrGap, countOrGap, fill } from '../../domain/play-text';
 import { shortLabel } from './board-words';
+import { compareSetup, decisionName } from './PlayCompare';
 import styles from './PlayShell.module.css';
 import { travellerMenu } from './PlayDayStop';
 import { PlayPill } from './PlayPill';
@@ -124,8 +126,21 @@ function TicketLine({
       : typeof p1 === 'number' && today !== null
         ? fill(t.ticket.p1Value, { n: p1, x: countOrGap(today, money) })
         : String(p1);
-  const answer = (value: number | string | undefined) =>
-    value === undefined ? none : String(value);
+  // P-2: "{d} · Play: {d*}" once answered and the bundle gives a {d*}; else the answer's name.
+  const p2 = progress.predictions.p2;
+  const p2Name = (id: string) =>
+    id === P2_NONE ? t.compare.p2None : decisionName(t, manifest.board, id).name;
+  const setup = p2 === undefined ? null : compareSetup(core, progress);
+  const played =
+    p2 === undefined || setup === null
+      ? null
+      : p2Answer(manifest.board, setup.options, setup.dayId, core.days, String(p2));
+  const p2Text =
+    p2 === undefined
+      ? none
+      : played === null
+        ? p2Name(String(p2))
+        : fill(t.ticket.p2Value, { d: p2Name(String(p2)), dStar: p2Name(played.winner) });
   const passed = day ?? {
     travellerPassed: progress.furthest >= ENDED_STEP,
     ended: progress.furthest >= ENDED_STEP,
@@ -198,7 +213,7 @@ function TicketLine({
         {fill(t.ticket.pick, { time })} <b>{pickText}</b>
       </span>
       <span>
-        {t.ticket.p2} <b>{answer(progress.predictions.p2)}</b>
+        {t.ticket.p2} <b>{p2Text}</b>
       </span>
       {pill}
     </div>

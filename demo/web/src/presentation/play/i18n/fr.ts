@@ -204,6 +204,9 @@ export const fr: PlayText = {
   },
   board: {
     d1: {
+      name: "La valeur d'un voyageur",
+      the: "la valeur d'un voyageur",
+      held: "valeur d'un voyageur {short}",
       role: 'Le service de la mobilité de la ville',
       why: 'Il demande plus de voyageurs à vélo + transport public.',
       question:
@@ -240,6 +243,9 @@ export const fr: PlayText = {
       source: 'Lu dans le code du modèle',
     },
     d2: {
+      name: 'Le prix le plus bas',
+      the: 'le prix le plus bas',
+      held: 'prix le plus bas {short}',
       role: 'Le responsable financier',
       why: "Chaque trajet vendu sous son coût est payé par la caisse de l'opérateur.",
       question: "Chaque trajet nous coûte {cost}. Jusqu'où le prix d'un trajet peut-il descendre ?",
@@ -275,6 +281,9 @@ export const fr: PlayText = {
       source: 'Rapport au comité de thèse, août 2025, p. 24',
     },
     d3: {
+      name: 'La récompense pour les vélos ramenés',
+      the: 'la récompense pour les vélos ramenés',
+      held: 'récompense pour les vélos ramenés : {short}',
       role: 'Le responsable des opérations',
       why: 'Une station sans vélo ou sans place libre renvoie un voyageur.',
       question:
@@ -310,6 +319,9 @@ export const fr: PlayText = {
       source: 'Lu dans le code du modèle',
     },
     d4: {
+      name: 'Les trajets montrés',
+      the: 'les trajets montrés',
+      held: 'trajets montrés : {short}',
       role: "Le responsable produit de l'application",
       why: "Ce que l'application montre est tout ce qu'un voyageur peut choisir.",
       question: 'Combien de trajets vélo montrons-nous à un voyageur ?',
@@ -343,6 +355,9 @@ export const fr: PlayText = {
       source: 'Rapport au comité de thèse, août 2025, p. 28',
     },
     d5: {
+      name: 'Plus de vélos',
+      the: 'les vélos en début de journée',
+      held: 'vélos en début de journée : {short}',
       role: 'Le conseil',
       why: 'Une station sans vélo renvoie un voyageur ; un vélo coûte à acheter et à placer.',
       question: 'Faut-il acheter plus de vélos ?',
@@ -589,6 +604,214 @@ export const fr: PlayText = {
       compare: 'Comparer →',
     },
   },
+  compare: {
+    sub: 'Les mêmes voyageurs, la même ville, une journée entière. Chaque ligne est une journée.',
+    toDecisions: 'Vos décisions →',
+    p2Ask: 'Votre prédiction, avant la comparaison',
+    p2Question:
+      'Laquelle de vos décisions a le plus changé le nombre de voyageurs à vélo avec les transports publics ?',
+    p2None: "Aucune ne l'a beaucoup changé",
+    p2See: 'Voir ce que donne la simulation',
+    p2Pick: "Choisissez d'abord une réponse",
+    p2Answer:
+      'Vous avez dit {d}. Dans Play aujourd’hui, {dStar} a le plus changé le nombre de voyageurs : de {x1} à {x2} sur 100.',
+    p2NoneSaid: "qu'aucune ne l'a beaucoup changé",
+    p2NoResult: 'Aucun résultat enregistré pour cette journée.',
+    close: 'Proche de ce que donne la simulation.',
+    other: 'La simulation donne autre chose.',
+    spread: 'Combien chaque décision a changé les voyageurs, sur 100, les autres tenues : {list}.',
+    spreadItem: '{name} {min}–{max}',
+    separator: ' · ',
+    answerSeparator: ' ; ',
+    compareBy: 'Comparer selon :',
+    held: 'Autres décisions tenues aux vôtres : {list}. Les lignes ne diffèrent que par {lever}.',
+    heldNone: 'Les lignes ne diffèrent que par {lever}.',
+    rowFlat: "Aujourd'hui, prix fixe {f}",
+    rowFlatSub: '{f} pour chaque trajet',
+    rowYours: 'Votre journée',
+    rowOption: '{label} · {what}',
+    rowSay: '{name} : {label}',
+    gap: 'Aucun résultat enregistré pour cette journée.',
+    added: "{n} vélos de plus ; {m} n'auraient pas tenu dans leur station.",
+    addedFit: '{n} vélos de plus.',
+    who: {
+      title: 'Qui prend quoi ?',
+      caption: "sur 100 voyageurs de la journée, selon ce qu'ils prennent",
+      label: '{row} : {x} vélo + TP, {o} TP seuls, {y} voiture, sur 100',
+      answer: '{row} : {n} sur 100 à vélo + transports publics',
+      today: "Aujourd'hui : {n}.",
+    },
+    price: {
+      title: 'Combien un voyageur paie-t-il le vélo ?',
+      caption: "prix moyen du vélo par trajet, face aux {f} d'aujourd'hui",
+      answer: '{row} : {price} le trajet à vélo',
+      foot: "Ligne pointillée : aujourd'hui, {f} le trajet jusqu'à 30 min",
+    },
+    earn: {
+      title: "Combien l'opérateur gagne-t-il sur la journée ?",
+      caption: 'recettes − {cost} par trajet, {first}–{last}',
+      answer: '{row} rapporte {till}',
+      today: "Aujourd'hui : {till}.",
+      foot: "Calculé à partir des prix du modèle et des voyageurs simulés ; un trajet coûte {cost} à l'opérateur",
+    },
+    stations: {
+      title: 'Les stations se vident-elles ou débordent-elles au fil de la journée ?',
+      caption:
+        'stations vides ou pleines à la fin de chaque {step}, {first}–{last}, sur {s} · même échelle sur chaque ligne · jamais additionnées',
+      stepHourly: 'heure',
+      stepEvery: 'pas de {m} minutes',
+      most: 'au plus : {n} à {time}',
+      answer: '{row} reste entre {lo} et {hi}',
+      today: 'À {f}, jusqu’à {hi}.',
+    },
+    cause: {
+      d1: {
+        who: 'À {lowest} le modèle ne vend aucun trajet sous son coût ; au-dessus, il en vend certains à perte pour gagner le trajet.',
+        price:
+          'Le modèle fixe chaque trajet gagné au prix de bascule de son voyageur, jamais sous le prix le plus bas.',
+        earn: "Le score du modèle vaut valeur d'un voyageur × voyageurs + recettes − {cost} par étape à vélo (+ la récompense) : ce qu'il ajoute en voyageurs, il peut le payer en recettes.",
+        stations:
+          'Les stations ne comptent dans le score du modèle que par la récompense pour les vélos ramenés ; sinon leur nombre suit les voyageurs ajoutés.',
+      },
+      d2: {
+        who: 'Un trajet ne peut être gagné que si son prix de bascule atteint le prix le plus bas permis : chaque marche du plancher perd tous les trajets dont le prix de bascule est en dessous.',
+        price:
+          'Le modèle fixe chaque trajet gagné au prix de bascule de son voyageur, jamais sous le prix le plus bas.',
+        earn: 'À {lowest} le modèle gagne des trajets à des prix proches de zéro, chacun coûtant {cost} ; à {highest} les trajets qui paieraient moins sont perdus.',
+        stations:
+          'Les stations ne comptent dans le score du modèle que par la récompense pour les vélos ramenés ; sinon leur nombre suit les voyageurs ajoutés.',
+      },
+      d3: {
+        who: "La récompense change les trajets proposés, pas le prix d'un trajet gagné.",
+        price:
+          'Le modèle fixe chaque trajet gagné au prix de bascule de son voyageur, jamais sous le prix le plus bas.',
+        earn: 'Le bonus compte dans le score du modèle, pas dans la caisse : le modèle renonce à des recettes pour déplacer des vélos.',
+        stations:
+          'La récompense change les trajets que propose le modèle : un trajet qui remplit une station vide peut être vendu sous son coût pour le gagner ; un trajet qui en vide une peut être abandonné.',
+      },
+      d4: {
+        who: 'Le modèle choisit les trajets à montrer ; un voyageur ne choisit que parmi les trajets montrés.',
+        price:
+          'Le modèle fixe chaque trajet gagné au prix de bascule de son voyageur, jamais sous le prix le plus bas.',
+        earn: "Le score du modèle vaut valeur d'un voyageur × voyageurs + recettes − {cost} par étape à vélo (+ la récompense) : ce qu'il ajoute en voyageurs, il peut le payer en recettes.",
+        stations:
+          'Les stations ne comptent dans le score du modèle que par la récompense pour les vélos ramenés ; sinon leur nombre suit les voyageurs ajoutés.',
+      },
+      d5: {
+        who: 'Seuls les vélos du début de journée diffèrent ; les vélos ajoutés sont placés comme aujourd’hui.',
+        price:
+          'Le modèle fixe chaque trajet gagné au prix de bascule de son voyageur, jamais sous le prix le plus bas.',
+        earn: "Le score du modèle vaut valeur d'un voyageur × voyageurs + recettes − {cost} par étape à vélo (+ la récompense) : ce qu'il ajoute en voyageurs, il peut le payer en recettes.",
+        stations:
+          'Plus de vélos au départ remplissent les stations qui se videraient, là où elles sont aujourd’hui.',
+      },
+      city: {
+        who: 'La voiture coûte plus, donc plus de trajets valent la peine à vélo + transports publics.',
+        price:
+          'Le modèle fixe chaque trajet gagné au prix de bascule de son voyageur, jamais sous le prix le plus bas.',
+        earn: "Le score du modèle vaut valeur d'un voyageur × voyageurs + recettes − {cost} par étape à vélo (+ la récompense) : ce qu'il ajoute en voyageurs, il peut le payer en recettes.",
+        stations:
+          'Les stations ne comptent dans le score du modèle que par la récompense pour les vélos ramenés ; sinon leur nombre suit les voyageurs ajoutés.',
+      },
+    },
+    r2: {
+      d1: {
+        default:
+          'À {lowest} le modèle ne vend aucun trajet sous son coût ; au-dessus, il en vend certains à perte pour gagner le trajet.',
+        same: 'Mêmes voyageurs, même prix le plus bas. Seul ce que vous accepteriez de perdre par voyageur diffère. À {floor} un trajet peut perdre au plus {loss}, donc {a} et {b} donnent la même journée.',
+        sameNoLoss:
+          'Mêmes voyageurs, même prix le plus bas. Seul ce que vous accepteriez de perdre par voyageur diffère. À {floor}, {a} et {b} donnent la même journée.',
+      },
+      d2: {
+        default:
+          "Mêmes voyageurs, même valeur d'un voyageur. Seul le prix le plus bas diffère. Les trajets gratuits remplissent plus de vélos, mais chacun coûte {cost} à l'opérateur ; à {highest} les trajets qui paieraient moins sont perdus. Regardez ce que chacun rapporte.",
+        research:
+          "Dans la recherche, le plus grand profit est venu d'un prix le plus bas sous le coût d'un trajet.",
+        play: 'Ici, le plus grand profit est venu à {option}.',
+      },
+      d3: {
+        default:
+          "Seule la récompense d'équilibre diffère. Les trajets qui mènent un vélo d'une station plus pleine à une plus vide gagnent un bonus. Elle change les trajets proposés, pas le prix d'un trajet gagné.",
+      },
+      d4: {
+        default:
+          'Seul le nombre de trajets montrés diffère. Le modèle choisit les trajets à montrer.',
+        pair: '{origin} → {destination} à {time}',
+        line: '{row} : {trips}',
+        trip: '{trip}, {status}',
+        carried: 'proposé à {q} (fixe : {f})',
+        nobody: 'Proposé à {q}, personne ne le prend',
+        notOffered: 'Non proposé',
+      },
+      d5: {
+        default:
+          'Seuls les vélos du début de journée diffèrent ; les vélos ajoutés sont placés comme aujourd’hui.',
+      },
+    },
+    takeAway:
+      'Aucune décision ne gagne sur tout : ce qui amène des voyageurs coûte du profit, et inversement.',
+    takePlay: 'Ici, {d} a le plus changé le nombre de voyageurs.',
+    reportPage: '28',
+    city: {
+      title: 'Et si la ville…',
+      sub: "L'opérateur fixe les prix ; la ville fixe le stationnement et les billets.",
+      open: 'Ouvrir ses graphiques →',
+      close: 'Fermer ses graphiques',
+      held: 'Montré sur le réglage de référence, pas sur le vôtre. Les deux lignes ne diffèrent que par {card}.',
+      answer:
+        '{card} : {n} sur 100 à vélo + transports publics, contre {n0} sur le réglage de référence.',
+      integratedTitle: 'Un billet combiné',
+      integratedSub: 'Un seul billet pour le vélo et les transports publics (scénario 2).',
+      integratedComing: 'À venir quand ses résultats existeront.',
+    },
+    deeper: {
+      summary: 'Aller plus loin : voyageurs face au profit, et tous les chiffres',
+      picture: "Voyageurs face au résultat de l'opérateur, un point par journée",
+      pictureSub: 'Chaque journée des lignes ci-dessus, vos décisions tenues sauf une.',
+      axisRiders: 'vélo + TP, sur 100',
+      axisResult: "résultat de l'opérateur",
+      apart:
+        "Aucune journée n'a à la fois le plus de voyageurs et le plus de profit : {a} a le plus de voyageurs ({r} sur 100), {b} le plus de profit ({p}).",
+      both: '{a} a à la fois le plus de voyageurs et le plus de profit.',
+      table: 'Tous les chiffres (vue avancée)',
+      day: 'Journée',
+      differs: 'Ce qui diffère de la vôtre',
+      ptBike: 'Vélo + TP',
+      ptOnly: 'TP seuls',
+      car: 'Voiture',
+      price: 'Prix moyen du vélo',
+      result: "Résultat de l'opérateur",
+      stations: 'Stations vides ou pleines, le pas le plus haut',
+      yours: 'la vôtre',
+      flat: 'un prix fixe de {f} pour chaque trajet',
+      only: '{name} seulement',
+      reference: 'le réglage de référence',
+    },
+    map: {
+      caption: 'Stations à la fin de',
+      time: 'Heure sur la carte',
+      rows: 'Journée sur la carte',
+      empty: 'vide',
+      full: 'pleine',
+      usable: 'utilisable',
+    },
+    next: 'Suivant : ce que cela veut dire →',
+    answerFirst: "Répondez d'abord",
+  },
+  extra: {
+    model_default: {
+      title: 'Le réglage par défaut du modèle',
+      row: 'Réglage par défaut du modèle',
+      sub: 'le réglage propre au modèle',
+      shownOn: 'Montré sur le réglage par défaut du modèle, pas sur le vôtre.',
+    },
+    city_parking_5: {
+      title: 'Relever le stationnement à {fee}',
+      row: 'Réglage par défaut + stationnement {fee}',
+      sub: 'le stationnement de la voiture seulement',
+      differs: 'le stationnement de la voiture',
+    },
+  },
   ticket: {
     title: 'Votre billet :',
     flat: "Aujourd'hui, tarif unique de {f} :",
@@ -606,6 +829,7 @@ export const fr: PlayText = {
     pickTrip: '{trip} · {q}, en tout {total} (fixe : {flatTotal})',
     pickSkipped: "aucun trajet à vélo n'a transporté de voyageur",
     p1Simulation: ' · simulation {m} ; fixe {f1}',
+    p2Value: '{d} · Jouer : {dStar}',
   },
   footer: {
     statement: "Cofinancé par l'Union européenne. Projet SUM.",

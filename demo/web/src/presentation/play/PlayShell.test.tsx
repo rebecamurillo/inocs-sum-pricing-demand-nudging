@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   SAMPLE_BUNDLE_ID,
   fakePlayBundleSource,
+  sampleManifest,
 } from '../../application/ports/fake-play-bundle-source';
 import { fakePlayProgressStore } from '../../application/ports/fake-play-progress-store';
 import type { PlayPrefs } from '../../domain/play-progress';
@@ -715,5 +716,298 @@ describe('S-5 The day', () => {
         'P-1 25 (today: 18) · simulation 25; flat 18',
       );
     });
+  });
+});
+
+describe('S-6 Compare by one lever', () => {
+  // The fake board with one more cell, so that D1's other option has a stored day.
+  const compareManifest = {
+    ...sampleManifest,
+    board: {
+      ...sampleManifest.board,
+      cells: [
+        ...sampleManifest.board.cells,
+        { dayId: 'd1-0_d3-no', options: { d1: '0', d2: '0p5', d3: 'yes' } },
+      ],
+    },
+  };
+  const compareSource = (index?: Parameters<typeof fakePlayBundleSource>[0]) =>
+    fakePlayBundleSource(index, { manifest: compareManifest });
+  const at4 = (predictions: Record<string, number | string> = { p1: 25 }) => ({
+    ...ready(4),
+    predictions,
+  });
+
+  async function openS6(progress: Record<string, unknown>, source = compareSource()) {
+    window.location.hash = '#/play/4';
+    const set = setUp({ progress: { [SAMPLE_BUNDLE_ID]: progress } }, source);
+    render(set.wrap(<PlayShell />));
+    await screen.findByRole('heading', {
+      level: 1,
+      name: 'Compare: your day against the other choices',
+    });
+    return { ...set, user: userEvent.setup() };
+  }
+
+  it('asks P-2 first, then shows its answer line and Compare by, and keeps p2', async () => {
+    const { user, store } = await openS6(at4());
+
+    expect(
+      screen.getByRole('heading', {
+        name: 'Which of your decisions moved the number of riders most?',
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "Each hour is priced on its own; the stations start each hour as the last one left them (demonstrator's simulation).",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByTestId('play-compare-by')).toBeNull();
+    expect(screen.queryByTestId('play-p2-answer')).toBeNull();
+    const see = screen.getByRole('button', { name: 'See what the simulation gives' });
+    expect(see).toHaveAttribute('aria-disabled', 'true');
+    await user.click(see);
+    expect(screen.queryByTestId('play-p2-answer')).toBeNull();
+
+    await user.click(screen.getByRole('radio', { name: 'Lowest price' }));
+    expect(see).toHaveAttribute('aria-disabled', 'false');
+    await user.click(see);
+
+    // D1's rows: yours (CHF 8) 25 of 100, CHF 0 21 of 100; D2's and D3's have one stored row.
+    const answer = await screen.findByTestId('play-p2-answer');
+    expect(answer).toHaveTextContent(
+      'You said the lowest price. In Play today, the worth of a rider moved riders most: from 21 to 25 of 100.',
+    );
+    expect(answer).toHaveTextContent("Play's own result, not in the report");
+    expect(answer).toHaveTextContent('The simulation gives something else.');
+    expect(screen.getByTestId('play-p2-spread')).toHaveTextContent(
+      'How far each decision moved riders, of 100, the others held: Worth of a rider 21–25.',
+    );
+    expect(screen.getByTestId('play-compare-by')).toBeVisible();
+    expect(store.progress.get(SAMPLE_BUNDLE_ID)).toMatchObject({ predictions: { p2: 'd2' } });
+    expect(screen.getByText('Here, the worth of a rider moved riders most.')).toBeVisible();
+  });
+
+  it('draws the rows of the lever chosen, the others held, a missing day as the gap', async () => {
+    const { user } = await openS6(at4({ p1: 25, p2: 'd1' }));
+
+    const [who] = screen.getAllByTestId('play-chart');
+    if (who === undefined) throw new Error('no chart');
+    expect(screen.getAllByTestId('play-chart').map((chart) => chart.dataset.chart)).toEqual([
+      'who',
+      'price',
+      'earn',
+      'stations',
+    ]);
+    const rows = () =>
+      within(who)
+        .getAllByTestId('play-compare-row')
+        .map((row) => [row.dataset.row, row.dataset.day, row.dataset.me]);
+    expect(rows()).toEqual([
+      ['flat', 'flat', 'false'],
+      ['yours', 'd1-8_d3-yes', 'true'],
+      ['0', 'd1-0_d3-no', 'false'],
+    ]);
+    expect(screen.getByTestId('play-held')).toHaveTextContent(
+      'Other decisions held at yours: lowest price CHF 0.50 · reward for bikes brought back: Yes. The rows differ by the worth of a rider only.',
+    );
+    expect(within(who).getByTestId('play-chart-answer')).toHaveTextContent(
+      'Your day: 25 of 100 on bike + public transport; CHF 0: 21 of 100 on bike + public transport. Today: 18.',
+    );
+    expect(screen.getByTestId('play-r2')).toHaveTextContent(
+      'At CHF 0 the model sells no ride under its cost; above it, it sells some at a loss to win the trip.',
+    );
+
+    await user.click(
+      within(screen.getByTestId('play-compare-by')).getByRole('radio', { name: 'Lowest price' }),
+    );
+    const [d2] = screen.getAllByTestId('play-chart');
+    if (d2 === undefined) throw new Error('no chart');
+    expect(
+      within(d2)
+        .getAllByTestId('play-compare-row')
+        .map((row) => [row.dataset.row, row.dataset.day]),
+    ).toEqual([
+      ['flat', 'flat'],
+      ['yours', 'd1-8_d3-yes'],
+      ['1', ''],
+    ]);
+    expect(within(d2).getAllByText('No stored result for this day.').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('play-r2')).toHaveTextContent(
+      'In the research, the most profit came at a lowest price under the cost of a ride.',
+    );
+    expect(screen.getByTestId('play-r2')).toHaveTextContent(
+      'Here the most profit came at CHF 0.50.',
+    );
+  });
+
+  it("states the stations' highest step per row on one scale, never summed", async () => {
+    await openS6(at4({ p1: 25, p2: 'd1' }));
+    const stations = screen
+      .getAllByTestId('play-chart')
+      .find((chart) => chart.dataset.chart === 'stations');
+    if (stations === undefined) throw new Error('no stations chart');
+
+    const series = within(stations).getAllByTestId('play-station-series');
+    // flat: 0+0, a gap, 1+1; d1-0_d3-no: 1+0, 1+1, 2+1.
+    expect(series.map((path) => path.dataset.values)).toEqual(['0,,2', '0,0,0', '1,2,3']);
+    expect(new Set(series.map((path) => path.dataset.top))).toEqual(new Set(['3']));
+    expect(
+      within(stations)
+        .getAllByTestId('play-station-most')
+        .map((item) => item.textContent),
+    ).toEqual(['most: 2 at 08:00', 'most: 0 at 06:00', 'most: 3 at 08:00']);
+  });
+
+  it('shows the city card against the reference day, and Go deeper with a dot per day', async () => {
+    const { user } = await openS6(at4({ p1: 25, p2: 'd1' }));
+
+    const [card, ...others] = screen.getAllByTestId('play-city-card');
+    expect(others).toHaveLength(0);
+    expect(card).toHaveAttribute('data-day', 'city-parking-5');
+    expect(card).toHaveTextContent('Raise car parking to CHF 5');
+    expect(card).toHaveTextContent("Shown on the model's default setting, not on yours.");
+    if (card === undefined) throw new Error('no card');
+    const open = within(card).getByRole('button', { name: 'Open its charts →' });
+    expect(open).toHaveAttribute('aria-expanded', 'false');
+    await user.click(open);
+    expect(within(card).getByRole('button', { name: 'Close its charts' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    const charts = screen.getByTestId('play-city-charts');
+    expect(
+      within(within(charts).getAllByTestId('play-chart')[0] ?? charts)
+        .getAllByTestId('play-compare-row')
+        .map((row) => [row.dataset.row, row.dataset.day]),
+    ).toEqual([
+      ['reference', 'd1-8_d3-yes'],
+      ['city', 'city-parking-5'],
+    ]);
+    expect(screen.getByTestId('play-city-answer')).toHaveTextContent(
+      'Raise car parking to CHF 5: 29 of 100 on bike + public transport, against 25 on the reference setting.',
+    );
+
+    const deeper = screen.getByTestId('play-deeper');
+    expect(deeper).not.toHaveAttribute('open');
+    expect(
+      within(deeper)
+        .getAllByTestId('play-deeper-dot')
+        .map((dot) => dot.dataset.day),
+    ).toEqual(['flat', 'd1-8_d3-yes', 'd1-0_d3-no']);
+    expect(screen.getByTestId('play-deeper-answer')).toHaveTextContent(
+      'No day has both the most riders and the most profit: Your day has the most riders (25 of 100), Today, flat CHF 2 the most profit (CHF 1,850).',
+    );
+    const table = screen.getByTestId('play-deeper-table');
+    expect(
+      within(table)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => row.dataset.kind),
+    ).toEqual(['flat', 'yours', 'option', 'reference', 'city']);
+  });
+
+  it('shows the integrated-ticket card only when the index pairs a scenario-2 bundle with this one', async () => {
+    const entry = {
+      id: SAMPLE_BUNDLE_ID,
+      data: 'sample' as const,
+      exportedAt: '2026-12-28T05:21:56Z',
+    };
+    await openS6(
+      at4({ p1: 25, p2: 'd1' }),
+      compareSource({
+        bundles: [
+          { ...entry, scenario: 1, pairsWith: 'scenario-2' },
+          { ...entry, id: 'scenario-2', scenario: 2, pairsWith: SAMPLE_BUNDLE_ID },
+        ],
+        defaultId: SAMPLE_BUNDLE_ID,
+      }),
+    );
+
+    const cards = screen.getAllByTestId('play-city-card');
+    expect(cards).toHaveLength(2);
+    expect(cards[1]).toHaveTextContent('An integrated ticket');
+    expect(cards[1]).toHaveTextContent('Coming when its results exist.');
+  });
+
+  it("names P-2 on the ticket with Play's answer, and Next reaches step 5", async () => {
+    const { user, store } = await openS6(at4({ p1: 25 }));
+    const next = screen.getByRole('button', { name: 'Next: what it means →' });
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByText('Answer first')).toBeVisible();
+    await user.click(next);
+    expect(window.location.hash).toBe('#/play/4');
+    expect(screen.getByTestId('ticket')).toHaveTextContent('P-2 —');
+
+    await user.click(screen.getByRole('radio', { name: 'Worth of a rider' }));
+    await user.click(screen.getByRole('button', { name: 'See what the simulation gives' }));
+    expect(screen.getByTestId('ticket')).toHaveTextContent(
+      'P-2 Worth of a rider · Play: Worth of a rider',
+    );
+    await user.click(screen.getByRole('button', { name: 'Next: what it means →' }));
+
+    await screen.findByRole('heading', { level: 1, name: 'What it means' });
+    expect(window.location.hash).toBe('#/play/5');
+    expect(store.progress.get(SAMPLE_BUNDLE_ID)).toMatchObject({ furthest: 5 });
+  });
+
+  it('opens the map on your day at its highest step, and another row loads its day file', async () => {
+    const { user, source } = await openS6(at4({ p1: 25, p2: 'd1' }));
+    const map = screen.getByTestId('play-map');
+
+    expect(map).toHaveAttribute('data-row', 'yours');
+    await waitFor(() => {
+      expect(source.calls).toContain('day-d1-8_d3-yes.json');
+    });
+    const rows = within(screen.getByTestId('play-map-rows'));
+    await user.click(rows.getByRole('radio', { name: 'CHF 0' }));
+    expect(map).toHaveAttribute('data-row', '0');
+    expect(map).toHaveAttribute('data-time', '0800');
+    await waitFor(() => {
+      expect(source.calls).toContain('day-d1-0_d3-no.json');
+    });
+    await user.click(rows.getByRole('radio', { name: 'Today, flat CHF 2' }));
+    expect(map).toHaveAttribute('data-row', 'flat');
+    // The flat day is the core's day-flat.json: at 08:00 s-1 holds 0 bikes.
+    expect(map).toHaveAttribute('data-empty-stations', 's-1');
+    await user.selectOptions(
+      within(map).getByRole('combobox', { name: 'Time on the map' }),
+      '0600',
+    );
+    expect(map).toHaveAttribute('data-time', '0600');
+    expect(source.calls).not.toContain('who-pays.json');
+  });
+
+  it('returns the map to your day at its highest step when the lever changes', async () => {
+    const { user } = await openS6(at4({ p1: 25, p2: 'd1' }));
+    const map = screen.getByTestId('play-map');
+    const rows = within(screen.getByTestId('play-map-rows'));
+    await user.click(rows.getByRole('radio', { name: 'Today, flat CHF 2' }));
+    await user.selectOptions(
+      within(map).getByRole('combobox', { name: 'Time on the map' }),
+      '0700',
+    );
+    expect(map).toHaveAttribute('data-row', 'flat');
+
+    await user.click(
+      within(screen.getByTestId('play-compare-by')).getByRole('radio', { name: 'Lowest price' }),
+    );
+
+    expect(map).toHaveAttribute('data-row', 'yours');
+    expect(map).toHaveAttribute('data-time', '0600');
+  });
+
+  it('asks for the decisions first when the board is not answered', async () => {
+    await openS6({ decisions: {}, predictions: {}, pick0800: null, furthest: 4 });
+
+    expect(screen.getByTestId('play-compare-guard')).toHaveTextContent(
+      'Take your decisions and your prediction first',
+    );
+    expect(screen.getByRole('link', { name: 'Your decisions →' })).toHaveAttribute(
+      'href',
+      '#/play/2',
+    );
+    expect(screen.queryByTestId('play-p2')).toBeNull();
+    expect(screen.getByTestId('ticket')).toBeInTheDocument();
   });
 });

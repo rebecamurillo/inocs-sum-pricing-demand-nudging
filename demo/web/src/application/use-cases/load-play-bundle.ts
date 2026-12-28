@@ -13,7 +13,7 @@ async function loadCore(source: PlayBundleSource): Promise<PlayCore> {
     throw new PlayLoadFailed('index.json', `the default ${index.defaultId} is not listed`);
   }
   const files = await source.loadCore(indexEntry.id);
-  return { indexEntry, ...files };
+  return { indexEntry, bundles: index.bundles, ...files };
 }
 
 /**

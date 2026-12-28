@@ -1,8 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import type { PlayCore } from '../../domain/play-bundle';
 import { landingStep } from '../../domain/play-route';
 import { fill } from '../../domain/play-text';
 import { usePlayRoute } from '../hooks/useHashRoute';
+import { CompareMap } from './CompareMap';
 import { PlayCity } from './PlayCity';
+import { PlayCompare, compareRows, compareSetup } from './PlayCompare';
 import { PlayDayStage } from './PlayDay';
 import { PlayDecisions } from './PlayDecisions';
 import { PlayEntry } from './PlayEntry';
@@ -62,6 +65,8 @@ function PlayFrame() {
   } else if (step === 3) {
     // S-5: the map in about two thirds of the width, the step card as its side panel (p3-3).
     stage = <PlayDayStage key={step} core={core.value} />;
+  } else if (step === COMPARE_STEP) {
+    stage = <CompareStage key={step} core={core.value} />;
   } else {
     const screen =
       step === 1 ? (
@@ -97,6 +102,30 @@ function PlayFrame() {
       <PlayTopBar current={step} />
       {stage}
       <PlayFooter />
+    </div>
+  );
+}
+
+/**
+ * S-6 (story p3-5): the step card with "Compare by" beside the map of the lever's rows; the lever
+ * chosen is kept here, so the card and the map's row picker read the same rows.
+ */
+function CompareStage({ core }: { core: PlayCore }) {
+  const { t, money, progress } = usePlay();
+  const [lever, setLever] = useState(core.manifest.board.decisions[0]?.id ?? '');
+  const setup = compareSetup(core, progress);
+  const rows = setup === null ? [] : compareRows(core, setup, lever, t, money);
+  return (
+    <div className={styles.stage}>
+      <PlayStepCard step={COMPARE_STEP} core={core}>
+        <PlayCompare core={core} lever={lever} onLever={setLever} />
+      </PlayStepCard>
+      <CompareMap
+        core={core}
+        rows={rows}
+        lever={lever}
+        picker={progress.predictions.p2 !== undefined}
+      />
     </div>
   );
 }

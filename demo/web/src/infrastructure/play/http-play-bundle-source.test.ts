@@ -41,8 +41,49 @@ describe('HttpPlayBundleSource', () => {
     expect(requested).toEqual(['/play/index.json']);
     expect(index.defaultId).toBe(SAMPLE);
     expect(index.bundles).toEqual([
-      { id: SAMPLE, data: 'sample', exportedAt: '2026-12-28T05:21:56.843564+00:00' },
+      {
+        id: SAMPLE,
+        data: 'sample',
+        exportedAt: '2026-12-28T05:21:56.843564+00:00',
+        scenario: 1,
+        pairsWith: null,
+      },
     ]);
+  });
+
+  it("maps the manifest's extra days, a day's mean bike price and its more_bikes (S-6)", async () => {
+    const { source } = served();
+    const { manifest, days } = await source.loadCore(SAMPLE);
+
+    expect(manifest.extraDays).toEqual([
+      { id: 'model-default', kind: 'model_default', labelKey: 'extra.model_default' },
+      { id: 'city-parking-5', kind: 'city_card', labelKey: 'extra.city_parking_5' },
+    ]);
+    expect(days.days.flat?.totals.meanBikePriceChf).toEqual({
+      value: 2,
+      producer: 'simulation',
+      rule: 'balanced-score v1',
+    });
+    expect(days.days['d1-0_d2-0_d3-no_d4-1']?.totals.meanBikePriceChf.value).toBe(0.6);
+    expect(days.days.flat?.moreBikes).toBeNull();
+  });
+
+  it('maps a day with more_bikes', async () => {
+    const daysText = files.get(`/play/${SAMPLE}/days.json`) ?? '';
+    const parsed = JSON.parse(daysText) as { days: Record<string, Record<string, unknown>> };
+    const cell = parsed.days['d1-0_d2-0_d3-no_d4-1'];
+    if (cell === undefined) throw new Error('the sample has no such cell');
+    const sim = (value: number) => ({ value, producer: 'demonstrator', rule: null });
+    cell.more_bikes = { added: sim(56), not_fit: sim(3) };
+    const { source } = served({
+      [`/play/${SAMPLE}/days.json`]: new Response(JSON.stringify(parsed)),
+    });
+    const { days } = await source.loadCore(SAMPLE);
+
+    expect(days.days['d1-0_d2-0_d3-no_d4-1']?.moreBikes).toEqual({
+      added: sim(56),
+      notFit: sim(3),
+    });
   });
 
   it('reads the four core files in order and maps them to the domain', async () => {

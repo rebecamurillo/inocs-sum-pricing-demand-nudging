@@ -92,6 +92,10 @@ export interface PlayIndexEntry {
   readonly id: string;
   readonly data: BundleData;
   readonly exportedAt: string;
+  /** Scenario 1 (a working day) or 2 (an integrated ticket); absent reads as 1 (S-6, AC-10). */
+  readonly scenario?: 1 | 2;
+  /** The bundle of the other scenario this one pairs with, if any. */
+  readonly pairsWith?: string | null;
 }
 
 export interface PlayIndex {
@@ -199,6 +203,23 @@ export interface PlayDayRecord extends PlayDayFigures {
   readonly steps: readonly (PlayStepRecord | null)[];
 }
 
+/** The bikes a D5 "more bikes" day actually added, and those that did not fit (F-165). */
+export interface MoreBikes {
+  readonly added: Figure;
+  readonly notFit: Figure;
+}
+
+/** The totals S-6 reads besides S-5's: the mean bike price per ride. */
+export interface PlayDayTotalsCompare extends PlayDayTotalsRecord {
+  readonly meanBikePriceChf: Figure;
+}
+
+/** A stored day of `days.json` with what S-6 reads; `moreBikes` null off a D5 "more" day. */
+export interface PlayDayCompareRecord extends PlayDayRecord {
+  readonly totals: PlayDayTotalsCompare;
+  readonly moreBikes: MoreBikes | null;
+}
+
 /** The days of `days.json` by id; the loaded core holds them with their figures. */
 export interface PlayDays<D extends PlayDay = PlayDay> {
   readonly days: Readonly<Record<string, D>>;
@@ -268,17 +289,27 @@ export interface PlayStopRecord extends PlayStop {
   readonly stations: Readonly<Record<string, readonly StopStation[]>>;
 }
 
+/** A day of the bundle outside the board: the model's default setting or a city card (S-6). */
+export interface PlayExtraDay {
+  readonly id: string;
+  readonly kind: 'model_default' | 'city_card';
+  readonly labelKey: string;
+}
+
 /** The manifest as the loaded core holds it, its stops with their inputs (S-5). */
 export interface PlayManifestRecord extends PlayManifest {
   readonly stops: readonly PlayStopRecord[];
+  readonly extraDays: readonly PlayExtraDay[];
 }
 
 /** What first paint reads: the index entry of the default bundle and its four core files. */
 export interface PlayCore {
   readonly indexEntry: PlayIndexEntry;
+  /** Every bundle the index lists (S-6's integrated-ticket card looks for a scenario 2). */
+  readonly bundles: readonly PlayIndexEntry[];
   readonly manifest: PlayManifestRecord;
   readonly city: PlayCityRecord;
-  readonly days: PlayDays<PlayDayRecord>;
+  readonly days: PlayDays<PlayDayCompareRecord>;
   readonly dayFlat: PlayDayFileRecord;
 }
 

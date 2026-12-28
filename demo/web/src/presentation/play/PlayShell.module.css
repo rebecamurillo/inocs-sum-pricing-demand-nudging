@@ -1933,3 +1933,287 @@
     animation: none !important;
   }
 }
+
+/* S-6 Compare by one lever (story p3-5), from the mockup's CSS on the tokens: P-2 and "Compare
+   by" as chips, the rows of each chart labelled on their own bar (yours highlighted), the
+   reflection, the city cards, Go deeper and its table. The charts are one column in the card. */
+
+.guardLine {
+  font-weight: 600;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choicesLabel {
+  float: left;
+  margin-right: 6px;
+  padding: 4px 0;
+  font-size: 0.85em;
+  font-weight: 700;
+}
+
+.choice {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 10px;
+  font-size: 0.88em;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  cursor: pointer;
+}
+
+.choice:has(input:checked) {
+  font-weight: 700;
+  background: var(--tint);
+  border-color: var(--ink);
+}
+
+.choice:has(input:focus-visible) {
+  outline: 3px solid var(--green);
+  outline-offset: 2px;
+}
+
+.button[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.lever {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.held {
+  font-size: 0.85em;
+  color: var(--ink-2);
+}
+
+.compareCharts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.compareChart {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.chartTitle {
+  margin: 0;
+  font-size: 1em;
+}
+
+.root .chartAnswer {
+  margin: 0;
+  font-weight: 600;
+}
+
+.root .chartCaption {
+  margin: 0;
+  font-size: 0.78em;
+  color: var(--ink-2);
+}
+
+.compareRows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.compareRow {
+  display: grid;
+  grid-template-columns: minmax(0, 9em) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  padding: 3px 6px;
+  border-radius: 8px;
+}
+
+.compareRow[data-me='true'] {
+  background: var(--tint);
+  box-shadow: inset 3px 0 0 var(--ink);
+}
+
+.rowLabel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 0.8em;
+  line-height: 1.25;
+}
+
+.rowLabel small,
+.gapText,
+.added {
+  font-size: 0.9em;
+  color: var(--ink-2);
+}
+
+.rowMark {
+  min-width: 0;
+}
+
+.hbar {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hbarTrack {
+  position: relative;
+  display: block;
+  height: 14px;
+}
+
+.hbarFill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--ink-2);
+  border-radius: 4px;
+}
+
+.hbarFill[data-negative='true'] {
+  background: repeating-linear-gradient(135deg, var(--ink-2) 0 4px, var(--tint) 4px 7px);
+}
+
+.hbarReference {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  border-left: 2px dashed var(--ink);
+}
+
+.hbarValue {
+  font-size: 0.78em;
+}
+
+.stepLine {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.stepLine svg {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+}
+
+.stepLine small {
+  flex: none;
+  font-size: 0.75em;
+  color: var(--ink-2);
+}
+
+.cause {
+  font-size: 0.78em;
+  color: var(--ink-2);
+}
+
+.own {
+  font-size: 0.9em;
+}
+
+.tripLines {
+  margin: 4px 0;
+  padding-left: 1.2em;
+  font-size: 0.88em;
+}
+
+.cities {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cities h3 {
+  margin: 0;
+  font-size: 1em;
+}
+
+.cityCards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12em, 1fr));
+  gap: 8px;
+}
+
+.cityCard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  font-size: 0.88em;
+  border: 1px dashed var(--ink-2);
+  border-radius: 10px;
+}
+
+.cityCard small {
+  color: var(--ink-2);
+}
+
+.cityCharts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.deeper h4 {
+  margin: 8px 0 0;
+  font-size: 1em;
+  color: var(--ink);
+}
+
+.deeperPlot {
+  width: 100%;
+  max-width: 420px;
+  height: auto;
+}
+
+.tableWrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.deeperTable {
+  font-size: 0.85em;
+  border-collapse: collapse;
+}
+
+.deeperTable th,
+.deeperTable td {
+  padding: 3px 6px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+
+.mapTime select {
+  font: inherit;
+}
+
+.mapRows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  border: 0;
+}

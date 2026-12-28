@@ -1,7 +1,7 @@
 import type {
   PlayCityRecord,
+  PlayDayCompareRecord,
   PlayDayFileRecord,
-  PlayDayRecord,
   PlayDays,
   PlayFileName,
   PlayIndex,
@@ -13,7 +13,7 @@ import type {
 export interface PlayCoreFiles {
   readonly manifest: PlayManifestRecord;
   readonly city: PlayCityRecord;
-  readonly days: PlayDays<PlayDayRecord>;
+  readonly days: PlayDays<PlayDayCompareRecord>;
   readonly dayFlat: PlayDayFileRecord;
 }
 

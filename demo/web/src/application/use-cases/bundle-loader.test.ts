@@ -23,6 +23,27 @@ describe('loadPlayBundle', () => {
     expect(core.manifest).toBe(sampleManifest);
   });
 
+  it("holds every bundle of the index, for S-6's integrated-ticket card", async () => {
+    const other = {
+      id: 'other-scenario-2',
+      data: 'sample' as const,
+      exportedAt: '2026-12-28T05:21:56Z',
+      scenario: 2 as const,
+      pairsWith: SAMPLE_BUNDLE_ID,
+    };
+    const { source } = fakePlayBundleSource({
+      bundles: [
+        { id: SAMPLE_BUNDLE_ID, data: 'sample', exportedAt: '2026-12-28T05:21:56Z' },
+        other,
+      ],
+      defaultId: SAMPLE_BUNDLE_ID,
+    });
+    const core = await loadPlayBundle(source);
+
+    expect(core.bundles.map((bundle) => bundle.id)).toEqual([SAMPLE_BUNDLE_ID, other.id]);
+    expect(core.bundles[1]).toEqual(other);
+  });
+
   it('loads the core once per source: a second read asks for nothing', async () => {
     const { source, calls } = fakePlayBundleSource();
     const first = await loadPlayBundle(source);

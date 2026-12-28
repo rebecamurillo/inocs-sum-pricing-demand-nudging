@@ -200,6 +200,9 @@ export const en = {
   // One entry per `label_key` of `manifest.board` (`board.d1` …); options by option id.
   board: {
     d1: {
+      name: 'Worth of a rider',
+      the: 'the worth of a rider',
+      held: 'worth of a rider {short}',
       role: "The city's mobility office",
       why: 'It asks for more travellers on bike + public transport.',
       question:
@@ -236,6 +239,9 @@ export const en = {
       source: "Read in the model's code",
     },
     d2: {
+      name: 'Lowest price',
+      the: 'the lowest price',
+      held: 'lowest price {short}',
       role: 'The finance officer',
       why: "Every ride sold under its cost is paid out of the operator's till.",
       question: "Each ride costs us {cost}. How low may a ride's price go?",
@@ -270,6 +276,9 @@ export const en = {
       source: 'PhD committee report, August 2025, p. 24',
     },
     d3: {
+      name: 'Reward for bikes brought back',
+      the: 'the reward for bikes brought back',
+      held: 'reward for bikes brought back: {short}',
       role: 'The operations lead',
       why: 'A station with no bike or no free dock turns a traveller away.',
       question: 'Some stations run empty at {time}. Do we pay travellers to bring bikes back?',
@@ -304,6 +313,9 @@ export const en = {
       source: "Read in the model's code",
     },
     d4: {
+      name: 'Trips shown',
+      the: 'the trips shown',
+      held: 'trips shown: {short}',
       role: "The app's product owner",
       why: 'What the app shows is all a traveller can choose from.',
       question: 'How many bike trips do we show a traveller?',
@@ -337,6 +349,9 @@ export const en = {
       source: 'PhD committee report, August 2025, p. 28',
     },
     d5: {
+      name: 'More bikes',
+      the: 'the bikes at the start',
+      held: 'bikes at the start: {short}',
       role: 'The board',
       why: 'A station with no bike turns a traveller away; a bike costs money to buy and to place.',
       question: 'Should we buy more bikes?',
@@ -569,6 +584,214 @@ export const en = {
       compare: 'Compare →',
     },
   },
+  // S-6 Compare by one lever (story p3-5). Times, step lengths, prices, counts and the names of the
+  // decisions are values from the bundle; the causes are fixed claims read in the model's code.
+  compare: {
+    sub: 'The same travellers, the same city, a whole day. Each row is a day.',
+    toDecisions: 'Your decisions →',
+    p2Ask: 'Your prediction, before the comparison',
+    p2Question: 'Which of your decisions moved the number of riders most?',
+    p2None: 'None moved it much',
+    p2See: 'See what the simulation gives',
+    p2Pick: 'Pick an answer first',
+    p2Answer: 'You said {d}. In Play today, {dStar} moved riders most: from {x1} to {x2} of 100.',
+    p2NoneSaid: 'none moved it much',
+    p2NoResult: 'No stored result for this day.',
+    close: 'Close to what the simulation gives.',
+    other: 'The simulation gives something else.',
+    spread: 'How far each decision moved riders, of 100, the others held: {list}.',
+    spreadItem: '{name} {min}–{max}',
+    separator: ' · ',
+    answerSeparator: '; ',
+    compareBy: 'Compare by:',
+    held: 'Other decisions held at yours: {list}. The rows differ by {lever} only.',
+    heldNone: 'The rows differ by {lever} only.',
+    rowFlat: 'Today, flat {f}',
+    rowFlatSub: '{f} for every ride',
+    rowYours: 'Your day',
+    rowOption: '{label} · {what}',
+    rowSay: '{name}: {label}',
+    gap: 'No stored result for this day.',
+    added: '{n} more bikes; {m} would not fit in their station.',
+    addedFit: '{n} more bikes.',
+    who: {
+      title: 'Who rides what?',
+      caption: 'of 100 travellers over the day, by what they take',
+      label: '{row}: {x} bike + PT, {o} PT alone, {y} car, of 100',
+      answer: '{row}: {n} of 100 on bike + public transport',
+      today: 'Today: {n}.',
+    },
+    price: {
+      title: 'What does a traveller pay for the bike?',
+      caption: "mean bike price per ride, against today's {f}",
+      answer: '{row}: {price} a ride for the bike',
+      foot: 'Dashed line: today, {f} per ride up to 30 min',
+    },
+    earn: {
+      title: 'What does the operator earn over the day?',
+      caption: 'takings − {cost} per ride, {first}–{last}',
+      answer: '{row} earns {till}',
+      today: 'Today: {till}.',
+      foot: "Computed from the model's prices and the simulated riders; a ride costs the operator {cost}",
+    },
+    stations: {
+      title: 'Do stations run empty or full through the day?',
+      caption:
+        'stations empty or full at the end of each {step}, {first}–{last}, of {s} · same scale on every row · never summed',
+      stepHourly: 'hour',
+      stepEvery: '{m}-minute step',
+      most: 'most: {n} at {time}',
+      answer: '{row} stays between {lo} and {hi}',
+      today: 'At {f}, up to {hi}.',
+    },
+    // One cause per lever and chart (the mockup's wording): a mechanism of the model, no value.
+    cause: {
+      d1: {
+        who: 'At {lowest} the model sells no ride under its cost; above it, it sells some at a loss to win the trip.',
+        price:
+          "The model prices each trip it wins at its traveller's tipping price, never under the lowest price.",
+        earn: "The model's score is worth of a rider × riders + takings − {cost} per bike leg (+ the reward): what it adds in riders it can pay for in takings.",
+        stations:
+          "Stations count in the model's score only through the reward for bikes brought back; otherwise their count follows where the extra riders go.",
+      },
+      d2: {
+        who: 'A trip can be won only if its tipping price is at or above the lowest price allowed: each step up in the floor loses every trip whose tipping price lies under it.',
+        price:
+          "The model prices each trip it wins at its traveller's tipping price, never under the lowest price.",
+        earn: 'At {lowest} the model wins trips at prices near zero, each costing {cost} a ride; at {highest} the trips that would pay less are lost.',
+        stations:
+          "Stations count in the model's score only through the reward for bikes brought back; otherwise their count follows where the extra riders go.",
+      },
+      d3: {
+        who: 'The reward changes which trips are offered, not the price of a trip that is won.',
+        price:
+          "The model prices each trip it wins at its traveller's tipping price, never under the lowest price.",
+        earn: "The bonus counts in the model's score, not in the till: the model gives up takings to move bikes.",
+        stations:
+          'The reward changes which trips the model offers: a ride that refills a short station may be sold under cost to win it; a ride that empties one may be dropped.',
+      },
+      d4: {
+        who: 'The model chooses which trips to show; a traveller chooses only among the trips shown.',
+        price:
+          "The model prices each trip it wins at its traveller's tipping price, never under the lowest price.",
+        earn: "The model's score is worth of a rider × riders + takings − {cost} per bike leg (+ the reward): what it adds in riders it can pay for in takings.",
+        stations:
+          "Stations count in the model's score only through the reward for bikes brought back; otherwise their count follows where the extra riders go.",
+      },
+      d5: {
+        who: 'Only the bikes at the start differ; the extra bikes are placed as today.',
+        price:
+          "The model prices each trip it wins at its traveller's tipping price, never under the lowest price.",
+        earn: "The model's score is worth of a rider × riders + takings − {cost} per bike leg (+ the reward): what it adds in riders it can pay for in takings.",
+        stations:
+          'More bikes at the start fill the stations that would run empty, where they stand today.',
+      },
+      city: {
+        who: 'The car costs more, so more trips are worth taking by bike + public transport.',
+        price:
+          "The model prices each trip it wins at its traveller's tipping price, never under the lowest price.",
+        earn: "The model's score is worth of a rider × riders + takings − {cost} per bike leg (+ the reward): what it adds in riders it can pay for in takings.",
+        stations:
+          "Stations count in the model's score only through the reward for bikes brought back; otherwise their count follows where the extra riders go.",
+      },
+    },
+    // R-2 per lever (GAME-DESIGN § 7), one entry per decision id of the board.
+    r2: {
+      d1: {
+        default:
+          'At {lowest} the model sells no ride under its cost; above it, it sells some at a loss to win the trip.',
+        same: 'Same travellers, same lowest price. Only what you would lose per traveller differs. At {floor} a ride can lose at most {loss}, so {a} and {b} give the same day.',
+        sameNoLoss:
+          'Same travellers, same lowest price. Only what you would lose per traveller differs. At {floor}, {a} and {b} give the same day.',
+      },
+      d2: {
+        default:
+          'Same travellers, same worth of a rider. Only the lowest price differs. Free rides fill more bikes, but each costs the operator {cost}; at {highest} the trips that would pay less are lost. Look at what each one earns.',
+        research:
+          'In the research, the most profit came at a lowest price under the cost of a ride.',
+        play: 'Here the most profit came at {option}.',
+      },
+      d3: {
+        default:
+          'Only the balance reward differs. Rides that take a bike from a fuller station to an emptier one earn a bonus. It changes which trips are offered, not the price of a trip that is won.',
+      },
+      d4: {
+        default: 'Only the number of trips shown differs. The model chooses which trips to show.',
+        pair: '{origin} → {destination} at {time}',
+        line: '{row}: {trips}',
+        trip: '{trip}, {status}',
+        carried: 'offered at {q} (flat: {f})',
+        nobody: 'Offered at {q}, nobody takes it',
+        notOffered: 'Not offered',
+      },
+      d5: {
+        default: 'Only the bikes at the start differ; the extra bikes are placed as today.',
+      },
+    },
+    takeAway: 'No decision wins everything: what brings riders costs profit, and the reverse.',
+    takePlay: 'Here, {d} moved riders most.',
+    reportPage: '28',
+    city: {
+      title: 'What if the city…',
+      sub: 'The operator sets the prices; the city sets parking and tickets.',
+      open: 'Open its charts →',
+      close: 'Close its charts',
+      held: 'Shown on the reference setting, not on yours. The two rows differ by {card} only.',
+      answer:
+        '{card}: {n} of 100 on bike + public transport, against {n0} on the reference setting.',
+      integratedTitle: 'An integrated ticket',
+      integratedSub: 'One ticket for the bike and public transport (scenario 2).',
+      integratedComing: 'Coming when its results exist.',
+    },
+    deeper: {
+      summary: 'Go deeper: riders against profit, and all the numbers',
+      picture: "Riders against the operator's result, one dot per day",
+      pictureSub: 'Every day of the lever rows above, your decisions held except one.',
+      axisRiders: 'bike + PT, of 100',
+      axisResult: "operator's result",
+      apart:
+        'No day has both the most riders and the most profit: {a} has the most riders ({r} of 100), {b} the most profit ({p}).',
+      both: '{a} has both the most riders and the most profit.',
+      table: 'All the numbers (Advanced view)',
+      day: 'Day',
+      differs: 'Differs from yours by',
+      ptBike: 'Bike + PT',
+      ptOnly: 'PT alone',
+      car: 'Car',
+      price: 'Mean bike price',
+      result: "Operator's result",
+      stations: 'Stations empty or full, highest step',
+      yours: 'yours',
+      flat: 'a flat {f} for every ride',
+      only: '{name} only',
+      reference: 'the reference setting',
+    },
+    map: {
+      caption: 'Stations at the end of',
+      time: 'Time on the map',
+      rows: 'Day on the map',
+      empty: 'empty',
+      full: 'full',
+      usable: 'usable',
+    },
+    next: 'Next: what it means →',
+    answerFirst: 'Answer first',
+  },
+  // One entry per `label_key` of `manifest.extra_days` (`extra.model_default` …).
+  extra: {
+    model_default: {
+      title: "The model's default setting",
+      row: "Model's default setting",
+      sub: "the model's own setting",
+      shownOn: "Shown on the model's default setting, not on yours.",
+    },
+    city_parking_5: {
+      title: 'Raise car parking to {fee}',
+      row: 'Default setting + parking {fee}',
+      sub: "the car's parking only",
+      differs: "the car's parking",
+    },
+  },
   ticket: {
     title: 'Your ticket:',
     flat: 'Today, flat {f}:',
@@ -586,6 +809,7 @@ export const en = {
     pickTrip: '{trip} · {q}, in all {total} (flat: {flatTotal})',
     pickSkipped: 'no bike trip carried a traveller',
     p1Simulation: ' · simulation {m}; flat {f1}',
+    p2Value: '{d} · Play: {dStar}',
   },
   footer: {
     statement: 'Co-funded by the European Union. SUM project.',

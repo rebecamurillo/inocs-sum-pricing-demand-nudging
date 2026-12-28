@@ -11,6 +11,12 @@ export interface OptionWords {
 
 /** What every decision of the board says, whatever its own facts. */
 export interface DecisionWords {
+  /** The decision's name on S-6: "Worth of a rider" … */
+  readonly name: string;
+  /** In a sentence: "the worth of a rider". */
+  readonly the: string;
+  /** "Other decisions held at yours": "worth of a rider {short}". */
+  readonly held: string;
   readonly role: string;
   readonly why: string;
   readonly question: string;

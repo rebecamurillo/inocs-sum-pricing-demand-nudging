@@ -9,8 +9,8 @@ import type {
   PairOffer,
   PairOfferRecord,
   PlayCityRecord,
+  PlayDayCompareRecord,
   PlayDayFileRecord,
-  PlayDayRecord,
   PlayDays,
   PlayGeometry,
   PlayPairBlock,
@@ -144,6 +144,11 @@ function manifest(wire: Wire['Manifest']): PlayManifestRecord {
     board: board(wire.board),
     flatPrice: figure(wire.flat_price_chf),
     referenceDayId: wire.reference_day_id,
+    extraDays: wire.extra_days.map((extra) => ({
+      id: extra.id,
+      kind: extra.kind,
+      labelKey: extra.label_key,
+    })),
   };
 }
 
@@ -168,7 +173,8 @@ function byMode(wire: Wire['ByMode']): ByMode {
   return { ptBike: figure(wire.pt_bike), ptOnly: figure(wire.pt_only), car: figure(wire.car) };
 }
 
-function day(wire: Wire['Day']): PlayDayRecord {
+function day(wire: Wire['Day']): PlayDayCompareRecord {
+  const more = wire.more_bikes ?? null;
   return {
     kind: wire.kind,
     flatDayId: wire.flat_day_id ?? null,
@@ -179,7 +185,9 @@ function day(wire: Wire['Day']): PlayDayRecord {
       travellers: byMode(wire.totals.travellers),
       stepsPresent: wire.totals.steps_present,
       netChangeVsFlat: byMode(wire.totals.net_change_vs_flat),
+      meanBikePriceChf: figure(wire.totals.mean_bike_price_chf),
     },
+    moreBikes: more === null ? null : { added: figure(more.added), notFit: figure(more.not_fit) },
     steps: wire.steps.map((step) =>
       step === null
         ? null
@@ -198,7 +206,7 @@ function day(wire: Wire['Day']): PlayDayRecord {
   };
 }
 
-function days(wire: Wire['Days']): PlayDays<PlayDayRecord> {
+function days(wire: Wire['Days']): PlayDays<PlayDayCompareRecord> {
   return {
     days: Object.fromEntries(Object.entries(wire.days).map(([id, item]) => [id, day(item)])),
   };
@@ -384,6 +392,8 @@ export class HttpPlayBundleSource implements PlayBundleSource {
         id: entry.id,
         data: entry.data,
         exportedAt: entry.exported_at,
+        scenario: entry.scenario,
+        pairsWith: entry.pairs_with,
       })),
       defaultId: wire.default,
     };

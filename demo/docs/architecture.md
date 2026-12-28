@@ -1019,7 +1019,7 @@ web/
       storage/                 the browser-storage adapters: layout preferences, play-progress.ts
     presentation/
       assets/  components/  hooks/  layouts/  map/  styles/
-      play/                    Play's shell and screens (PlayCity S-3, PlayDecisions and DecisionCard S-4, PlayMap, PlayDay S-5 with PlayDayMap, PlayPlayer, DayCharts, PlayDayStop, PlayDayEnd, usePlayClock); i18n/ holds en.ts and fr.ts
+      play/                    Play's shell and screens (PlayCity S-3, PlayDecisions and DecisionCard S-4, PlayMap, PlayDay S-5 with PlayDayMap, PlayPlayer, DayCharts, PlayDayStop, PlayDayEnd, usePlayClock, PlayCompare S-6 with CompareCharts and CompareMap); i18n/ holds en.ts and fr.ts
     composition/               builds the adapters once; one island per page wraps its components in the provider
     pages/                     Astro routes: a layout and one island each
 ```
@@ -1138,6 +1138,17 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   the end-of-day sentences, the P-1 answer line and T-S5 from `domain/play-end-of-day.ts`, the
   demonstrator's reading of `days.json` (signs of `net_change_vs_flat`, the till from the
   counters, the stations as a range over the stored steps, never summed).
+- S-6, compare by one lever (story p3-5). The adapter also maps each day's
+  `totals.mean_bike_price_chf` and `more_bikes` (null when absent), the manifest's
+  `extra_days` and the index's `scenario` and `pairs_with`; `loadPlayBundle` keeps every index
+  entry as `core.bundles`. `PlayCompare` asks P-2 first, then shows one row per option of the
+  chosen lever with the other decisions held at the visitor's, through `CompareCharts` (who
+  rides, the bike price, the till, the stations per step, never summed), R-2, the city cards
+  (and an integrated-ticket card when a scenario-2 bundle pairs with this one) and Go deeper;
+  `CompareMap` shows one compared row's day on the map, its day file read lazily. The rules
+  are pure functions of `domain/play-compare.ts` (rows, P-2's answer, R-2's variant, the added
+  bikes, city cards, Go deeper's dots and table) and `domain/play-charts.ts` (stacked segments,
+  bar scales from zero, station series and their shared top).
 - The layout the visitor chooses (menu, map, share per view, Advanced view, Aa) goes through the
   `LayoutPreferences` port; `infrastructure/storage/` holds the one `localStorage` adapter and
   `composition/gateways.ts` hands it `window.localStorage`.

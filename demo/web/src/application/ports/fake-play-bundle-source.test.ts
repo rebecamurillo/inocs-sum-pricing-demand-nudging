@@ -6,7 +6,9 @@ import {
   sampleDayFiles,
   sampleDays,
   sampleGeometry,
+  sampleDaysWithD5,
   sampleManifest,
+  sampleManifestWithD5,
   samplePairs,
 } from './fake-play-bundle-source';
 
@@ -55,6 +57,35 @@ describe('fakePlayBundleSource', () => {
     expect(offers[0]?.legs.map((leg) => leg.mode)).toEqual(['BICYCLE', 'TRAM']);
     expect(samplePairs.traveller.split['d1-8_d3-yes']?.['0800']).toHaveLength(4);
     expect(sampleGeometry.routes['0800/A']?.polyline.length).toBeGreaterThan(1);
+  });
+
+  it('serves the fields S-6 reads: extra days, the mean bike price, more_bikes, the index scenario', async () => {
+    const { source } = fakePlayBundleSource();
+    const core = await source.loadCore(SAMPLE_BUNDLE_ID);
+
+    expect(core.manifest.extraDays.map((extra) => extra.kind)).toEqual([
+      'model_default',
+      'city_card',
+    ]);
+    expect(core.days.days.flat?.totals.meanBikePriceChf.value).toBe(2);
+    expect(core.days.days['d1-8_d3-yes']?.moreBikes).toBeNull();
+    const index = await source.loadIndex();
+    expect(index.bundles[0]?.scenario).toBe(1);
+    expect(index.bundles[0]?.pairsWith).toBeNull();
+  });
+
+  it('serves another manifest and other days when given, for a board with D5', async () => {
+    const { source } = fakePlayBundleSource(undefined, {
+      manifest: sampleManifestWithD5,
+      days: sampleDaysWithD5,
+    });
+    const core = await source.loadCore(SAMPLE_BUNDLE_ID);
+
+    expect(core.manifest.board.decisions.map((decision) => decision.id)).toContain('d5');
+    const more = core.manifest.board.cells.filter((cell) => cell.options.d5 === 'more');
+    expect(more).toHaveLength(core.manifest.board.cells.length / 2);
+    const stored = more.find((cell) => Object.hasOwn(core.days.days, cell.dayId));
+    expect(core.days.days[stored?.dayId ?? '']?.moreBikes?.added.value).toBe(6);
   });
 
   it('fails a named file until it is released', async () => {

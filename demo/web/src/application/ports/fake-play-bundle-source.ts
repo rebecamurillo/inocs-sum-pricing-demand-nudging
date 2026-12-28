@@ -4,8 +4,8 @@ import type {
   PairOffer,
   PairOfferRecord,
   PlayCityRecord,
+  PlayDayCompareRecord,
   PlayDayFileRecord,
-  PlayDayRecord,
   PlayDays,
   PlayGeometry,
   PlayPairsRecord,
@@ -57,7 +57,7 @@ export const sampleManifest: PlayManifestRecord = {
     bikesAtStart: lab(12),
     hubCount: lab(2),
     stationCount: lab(2),
-    parkingFee: { flat: lab(2.8) },
+    parkingFee: { flat: lab(2.8), 'd1-8_d3-yes': lab(2.8), 'city-parking-5': lab(5) },
   },
   stops: [
     {
@@ -124,6 +124,10 @@ export const sampleManifest: PlayManifestRecord = {
   },
   flatPrice: { value: 2, producer: 'lab_input', rule: null },
   referenceDayId: 'd1-8_d3-yes',
+  extraDays: [
+    { id: 'd1-8_d3-yes', kind: 'model_default', labelKey: 'extra.model_default' },
+    { id: 'city-parking-5', kind: 'city_card', labelKey: 'extra.city_parking_5' },
+  ],
 };
 
 export const sampleCity: PlayCityRecord = {
@@ -182,6 +186,7 @@ function totals(
   till: number,
   stepsPresent: readonly string[],
   net: readonly [number, number, number],
+  meanBikePrice = 2,
 ) {
   return {
     shareOf100: { ptBike: shares(ptBike), ptOnly: shares(ptOnly), car: shares(car) },
@@ -190,13 +195,15 @@ function totals(
     travellers: modes([ptBike * 10, ptOnly * 10, car * 10]),
     stepsPresent,
     netChangeVsFlat: modes(net),
+    meanBikePriceChf: simulated(meanBikePrice),
   };
 }
 
 // The flat day has no stored result at 07:00, so the cell day's totals read 06:00 and 08:00.
-const flatDay: PlayDayRecord = {
+const flatDay: PlayDayCompareRecord = {
   kind: 'flat',
   flatDayId: null,
+  moreBikes: null,
   totals: totals([18, 47, 35], 1850, ['0600', '0800'], [0, 0, 0]),
   steps: [
     step('0600', 18, 50, [0, 0], [18, 47, 35], 600),
@@ -205,18 +212,82 @@ const flatDay: PlayDayRecord = {
   ],
 };
 
-export const sampleDays: PlayDays<PlayDayRecord> = {
+// The visitor's day of most tests; the board's other cells have no stored day but `d1-0_d3-no`
+// (S-6's "Compare by" rows read a gap for them).
+const cellDay8Yes: PlayDayCompareRecord = {
+  kind: 'cell',
+  flatDayId: 'flat',
+  moreBikes: null,
+  totals: totals([25, 45, 30], 1500, ['0600', '0800'], [17, -7, -10], 1.2),
+  steps: [
+    step('0600', 25, 50, [0, 0], [25, 45, 30], 500),
+    step('0700', 27, 110, [0, 0], [27, 43, 30], 520),
+    step('0800', 30, 140, [0, 0], [30, 40, 30], 480),
+  ],
+};
+
+export const sampleDays: PlayDays<PlayDayCompareRecord> = {
   days: {
     flat: flatDay,
-    'd1-8_d3-yes': {
+    'd1-8_d3-yes': cellDay8Yes,
+    'd1-0_d3-no': {
       kind: 'cell',
       flatDayId: 'flat',
-      totals: totals([25, 45, 30], 1500, ['0600', '0800'], [17, -7, -10]),
+      moreBikes: null,
+      totals: totals([21, 49, 30], 1700, ['0600', '0800'], [3, -2, -1], 1.5),
       steps: [
-        step('0600', 25, 50, [0, 0], [25, 45, 30], 500),
-        step('0700', 27, 110, [0, 0], [27, 43, 30], 520),
-        step('0800', 30, 140, [0, 0], [30, 40, 30], 480),
+        step('0600', 21, 50, [1, 0], [21, 49, 30], 560),
+        step('0700', 22, 110, [1, 1], [22, 48, 30], 570),
+        step('0800', 22, 140, [2, 1], [22, 48, 30], 570),
       ],
+    },
+    // The city card's day: parking at CHF 5 on the reference setting.
+    'city-parking-5': {
+      kind: 'extra',
+      flatDayId: 'flat',
+      moreBikes: null,
+      totals: totals([29, 45, 26], 1600, ['0600', '0800'], [21, -7, -14], 1.3),
+      steps: [
+        step('0600', 29, 50, [0, 1], [29, 45, 26], 520),
+        step('0700', 30, 110, [0, 1], [30, 44, 26], 540),
+        step('0800', 31, 140, [1, 1], [31, 43, 26], 540),
+      ],
+    },
+  },
+};
+
+/** A board with D5 "more bikes" (a later version, F-165): each cell twice, `today` and `more`. */
+export const sampleManifestWithD5: PlayManifestRecord = {
+  ...sampleManifest,
+  board: {
+    decisions: [
+      ...sampleManifest.board.decisions,
+      {
+        id: 'd5',
+        labelKey: 'board.d5',
+        options: [
+          { id: 'today', value: 1 },
+          { id: 'more', value: 1.5 },
+        ],
+      },
+    ],
+    cells: sampleManifest.board.cells.flatMap((cell) => [
+      { dayId: cell.dayId, options: { ...cell.options, d5: 'today' } },
+      { dayId: `${cell.dayId}_d5-more`, options: { ...cell.options, d5: 'more' } },
+    ]),
+  },
+};
+
+const demonstrated = (value: number): Figure => ({ value, producer: 'demonstrator', rule: null });
+
+/** The days of the D5 board: the sample's, and the `more` day of the visitor's cell. */
+export const sampleDaysWithD5: PlayDays<PlayDayCompareRecord> = {
+  days: {
+    ...sampleDays.days,
+    'd1-8_d3-yes_d5-more': {
+      ...cellDay8Yes,
+      totals: totals([28, 44, 28], 1400, ['0600', '0800'], [20, -8, -12], 1.2),
+      moreBikes: { added: demonstrated(6), notFit: demonstrated(1) },
     },
   },
 };
@@ -430,7 +501,13 @@ const CORE_FILES = ['manifest.json', 'city.json', 'days.json', 'day-flat.json'] 
  * An in-memory bundle: one default bundle with the sample files above. `fail(file)` makes that
  * file refuse to load until `release(file)`; `calls` lists every file asked for, in order.
  */
-export function fakePlayBundleSource(index: PlayIndex = defaultIndex()) {
+export function fakePlayBundleSource(
+  index: PlayIndex = defaultIndex(),
+  files: {
+    readonly manifest?: PlayManifestRecord;
+    readonly days?: PlayDays<PlayDayCompareRecord>;
+  } = {},
+) {
   const failing = new Set<string>();
   const calls: string[] = [];
 
@@ -451,9 +528,9 @@ export function fakePlayBundleSource(index: PlayIndex = defaultIndex()) {
         return Promise.reject(new PlayLoadFailed('manifest.json', `no bundle ${bundleId}`));
       }
       const core: PlayCoreFiles = {
-        manifest: sampleManifest,
+        manifest: files.manifest ?? sampleManifest,
         city: sampleCity,
-        days: sampleDays,
+        days: files.days ?? sampleDays,
         dayFlat: sampleDayFlat,
       };
       return Promise.resolve(core);
@@ -482,7 +559,15 @@ export function fakePlayBundleSource(index: PlayIndex = defaultIndex()) {
 
 function defaultIndex(): PlayIndex {
   return {
-    bundles: [{ id: SAMPLE_BUNDLE_ID, data: 'sample', exportedAt: '2026-12-28T05:21:56Z' }],
+    bundles: [
+      {
+        id: SAMPLE_BUNDLE_ID,
+        data: 'sample',
+        exportedAt: '2026-12-28T05:21:56Z',
+        scenario: 1,
+        pairsWith: null,
+      },
+    ],
     defaultId: SAMPLE_BUNDLE_ID,
   };
 }

@@ -1,5 +1,12 @@
 import type { ReactNode } from 'react';
-import { boardState, isD1Greyed, planEntries, shownDecisions } from '../../domain/play-board';
+import {
+  boardState,
+  cellFor,
+  isD1Greyed,
+  planEntries,
+  resolveOptions,
+  shownDecisions,
+} from '../../domain/play-board';
 import type { BoardDecision, Figure, PlayCore } from '../../domain/play-bundle';
 import {
   demonstratorLossAtFloor,
@@ -20,9 +27,10 @@ import {
   type MoneyText,
 } from '../../domain/play-text';
 import { usePlayRoute } from '../hooks/useHashRoute';
-import { shortLabel } from './board-words';
+import { optionWords, shortLabel } from './board-words';
 import { DecisionCard } from './DecisionCard';
 import type { PlayText } from './i18n/en';
+import { AddedBikes } from './PlayCompare';
 import { PlayPill } from './PlayPill';
 import styles from './PlayShell.module.css';
 import { SourceTag } from './SourceTag';
@@ -70,7 +78,14 @@ export function PlayDecisions({ core }: { core: PlayCore }) {
           note={
             decision.id === 'd1' ? fill(t.board.d1.note, { cost: chfOrGap(rideCost, money) }) : null
           }
-          facts={decisionFacts(decision.id, { core, facts, example, t, money })}
+          facts={decisionFacts(decision.id, {
+            core,
+            facts,
+            example,
+            t,
+            money,
+            decisions: progress.decisions,
+          })}
           optionValues={(optionId) => optionValues(decision, optionId, rideCost, money, core)}
           {...(decision.id === 'd3'
             ? { optionTag: { option: 'yes', text: t.board.d3.yesTag } }
@@ -212,6 +227,8 @@ interface FactSources {
   readonly example: WorkedExample | null;
   readonly t: PlayText;
   readonly money: MoneyText;
+  /** The visitor's decisions: D5's added bikes are read from the cell of each option. */
+  readonly decisions: Readonly<Record<string, string>>;
 }
 
 function Fact({
@@ -234,7 +251,10 @@ function Fact({
 }
 
 /** The facts beside each question, every value read from the bundle with its source. */
-function decisionFacts(id: string, { core, facts, example, t, money }: FactSources): ReactNode {
+function decisionFacts(
+  id: string,
+  { core, facts, example, t, money, decisions }: FactSources,
+): ReactNode {
   const { manifest } = core;
   const data = manifest.data;
   const figures = manifest.cityFigures;
@@ -343,16 +363,56 @@ function decisionFacts(id: string, { core, facts, example, t, money }: FactSourc
       );
     case 'd5':
       return (
-        <Fact
-          data={data}
-          text={fill(t.board.d5.factBikes, {
-            b: countOrGap(figures.bikesAtStart.value, money),
-            d: countOrGap(figures.docks.value, money),
-          })}
-          figure={figures.bikesAtStart}
-        />
+        <>
+          <Fact
+            data={data}
+            text={fill(t.board.d5.factBikes, {
+              b: countOrGap(figures.bikesAtStart.value, money),
+              d: countOrGap(figures.docks.value, money),
+            })}
+            figure={figures.bikesAtStart}
+          />
+          <AddedBikesFacts core={core} decisions={decisions} t={t} />
+        </>
       );
     default:
       return null;
   }
+}
+
+/**
+ * Under D5, the bikes each option's day actually added (UX-SPEC § Labels, F-165): the cell of
+ * the visitor's other decisions with that option, when its day stores `more_bikes`.
+ */
+function AddedBikesFacts({
+  core,
+  decisions,
+  t,
+}: {
+  core: PlayCore;
+  decisions: Readonly<Record<string, string>>;
+  t: PlayText;
+}) {
+  const { board, cityFigures, data } = core.manifest;
+  const d5 = board.decisions.find((item) => item.id === 'd5');
+  if (d5 === undefined) return null;
+  return d5.options.map((option) => {
+    const resolved = resolveOptions(
+      board,
+      { ...decisions, [d5.id]: option.id },
+      cityFigures.rideCost.value,
+    );
+    const cell = resolved === null ? null : cellFor(board, resolved);
+    const day =
+      cell === null || !Object.hasOwn(core.days.days, cell.dayId)
+        ? null
+        : (core.days.days[cell.dayId] ?? null);
+    if (day?.moreBikes == null) return null;
+    return (
+      <li key={option.id} className={styles.decisionFact} data-option={option.id}>
+        <span>{optionWords(t, d5, option.id)?.short ?? option.id}:</span>{' '}
+        <AddedBikes day={day} data={data} />
+      </li>
+    );
+  });
 }
