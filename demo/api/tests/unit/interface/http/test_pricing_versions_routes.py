@@ -70,6 +70,7 @@ def test_a_draft_is_created_with_201_and_its_location(instances_app: CityInstanc
         "max_displayed_options": 10.0,
         "flat_price_kind": "per_ride",
         "flat_price_per_ride_chf": 1.0,
+        "pt_fare_intermodal_chf": None,
     }
     # The default day: no date, 06:00 to 18:00 every hour, 13 slots at 100 %, each with its
     # travellers (no total: the fake build stored no pair constants).

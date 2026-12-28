@@ -118,7 +118,7 @@ def test_uses_day_fares(tmp_path: Path) -> None:
         "tol": 0.0,
         "pt_price": 5.0,
         "parking_fee": 5.0,
-        "pt_price_intermodal": 5.0,
+        "pt_price_intermodal": None,
         "dep_cost": 0.0,
     }
     # Each value is the package's own at the slot's fares, not at its defaults (2, 2.8).

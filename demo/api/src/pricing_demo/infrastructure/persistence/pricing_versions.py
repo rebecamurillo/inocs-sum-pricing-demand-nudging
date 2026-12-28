@@ -9,6 +9,7 @@ from pricing_demo.domain.city_instances import InstanceVersionNotFound, Number, 
 from pricing_demo.domain.pricing_versions import (
     DEFAULT_STOCK_SCALE,
     GOAL_NAMES,
+    INTERMODAL_FARE,
     SEEDED,
     DraftDay,
     DraftSlot,
@@ -401,7 +402,11 @@ class PostgresPricingVersions:
                             *(
                                 pricing_versions.c[name] == value
                                 for name, value in checked.as_dict().items()
-                            )
+                            ),
+                            # Nullable, so not in `as_dict()`: null must match null.
+                            pricing_versions.c[INTERMODAL_FARE].is_not_distinct_from(
+                                checked.pt_fare_intermodal_chf
+                            ),
                         )
                     sealed = connection.execute(seal.values(status="sealed", sealed_at=seal_at))
                     if sealed.rowcount == 0:
