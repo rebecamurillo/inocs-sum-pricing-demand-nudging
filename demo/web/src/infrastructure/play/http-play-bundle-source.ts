@@ -3,12 +3,13 @@ import type { PlayBundleSource, PlayCoreFiles } from '../../application/ports/pl
 import type {
   Board,
   ByMode,
+  DayPair,
   Figure,
   OtherOption,
   PairOffer,
-  PlayCity,
-  PlayDayFigures,
-  PlayDayFile,
+  PlayCityRecord,
+  PlayDayFileRecord,
+  PlayDayRecord,
   PlayDays,
   PlayPairs,
   PlayStop,
@@ -107,7 +108,7 @@ function manifest(wire: Wire['Manifest']): PlayManifest {
   };
 }
 
-function city(wire: Wire['City']): PlayCity {
+function city(wire: Wire['City']): PlayCityRecord {
   return {
     hubs: wire.hubs.map((hub) => ({ id: hub.id, name: hub.name, lat: hub.lat, lon: hub.lon })),
     stations: wire.stations.map((station) => ({
@@ -115,6 +116,7 @@ function city(wire: Wire['City']): PlayCity {
       lat: station.lat,
       lon: station.lon,
       capacity: figure(station.capacity),
+      seededStock: figure(station.seeded_stock),
     })),
     lines: wire.lines.map((line) => ({
       originHub: line.origin_hub,
@@ -127,7 +129,7 @@ function byMode(wire: Wire['ByMode']): ByMode {
   return { ptBike: figure(wire.pt_bike), ptOnly: figure(wire.pt_only), car: figure(wire.car) };
 }
 
-function day(wire: Wire['Day']): PlayDayFigures {
+function day(wire: Wire['Day']): PlayDayRecord {
   return {
     kind: wire.kind,
     flatDayId: wire.flat_day_id ?? null,
@@ -136,6 +138,8 @@ function day(wire: Wire['Day']): PlayDayFigures {
       ridersOf100: figure(wire.totals.riders_of_100),
       tillChf: figure(wire.totals.till_chf),
       travellers: byMode(wire.totals.travellers),
+      stepsPresent: wire.totals.steps_present,
+      netChangeVsFlat: byMode(wire.totals.net_change_vs_flat),
     },
     steps: wire.steps.map((step) =>
       step === null
@@ -148,27 +152,45 @@ function day(wire: Wire['Day']): PlayDayFigures {
             stationsFullStart: figure(step.stations_full_start),
             stationsEmptyEnd: figure(step.stations_empty_end),
             stationsFullEnd: figure(step.stations_full_end),
+            travellers: byMode(step.travellers),
+            tillChf: figure(step.till_chf),
           },
     ),
   };
 }
 
-function days(wire: Wire['Days']): PlayDays<PlayDayFigures> {
+function days(wire: Wire['Days']): PlayDays<PlayDayRecord> {
   return {
     days: Object.fromEntries(Object.entries(wire.days).map(([id, item]) => [id, day(item)])),
   };
 }
 
-function dayFile(wire: Wire['DayFile']): PlayDayFile {
+function dayPair(wire: Wire['DayPair']): DayPair {
+  return {
+    originHub: wire.origin_hub,
+    destinationHub: wire.destination_hub,
+    travellers: byMode(wire.travellers),
+    offers: wire.offers.map((item) => ({
+      arcId: item.arc_id,
+      status: item.status,
+      bikePrice: figure(item.bike_price_chf),
+    })),
+  };
+}
+
+/** A `day-{id}.json`, the flat day's `day-flat.json` included. */
+function dayFile(wire: Wire['DayFile']): PlayDayFileRecord {
   return {
     steps: wire.steps.map((step) =>
       step === null
         ? null
         : {
+            time: step.time,
             stationsEnd: step.stations_end.map((item) => ({
               id: item.id,
               bikes: figure(item.bikes),
             })),
+            pairs: step.pairs.map(dayPair),
           },
     ),
   };
@@ -291,7 +313,10 @@ export class HttpPlayBundleSource implements PlayBundleSource {
     if (name === 'pairs.json') {
       return { name, pairs: pairs(await this.file(bundleId, name, 'pairs.json')) };
     }
-    await this.file(bundleId, name, documentKind(name));
-    return { name };
+    if (name === 'geometry.json' || name === 'who-pays.json') {
+      await this.file(bundleId, name, documentKind(name));
+      return { name };
+    }
+    return { name, day: dayFile(await this.file(bundleId, name, 'day.json')) };
   }
 }

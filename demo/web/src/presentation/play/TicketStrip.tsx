@@ -1,3 +1,4 @@
+import { useId, useState } from 'react';
 import { planEntries } from '../../domain/play-board';
 import type { PlayCore } from '../../domain/play-bundle';
 import { flatDayFacts, travellerStop } from '../../domain/play-city';
@@ -11,9 +12,48 @@ import { usePlay } from './usePlay';
 /**
  * "Your ticket", ending with the simulation pill (G-14). On S-3 it is the flat day in one line;
  * on S-4 … S-6 the shown decisions in drawn order with their option's short label ("—" until
- * chosen, "no effect" for a greyed D1), P-1 with today's value, the pick and P-2.
+ * chosen, "no effect" for a greyed D1), P-1 with today's value, the pick and P-2. On S-5 the
+ * ticket is one button that opens the strip; the strip stays in the DOM, last in its wrapper.
  */
 export function TicketStrip({ core, step }: { core: PlayCore; step: 1 | 2 | 3 | 4 }) {
+  return step === DAY_STEP ? <TicketButton core={core} /> : <TicketLine core={core} step={step} />;
+}
+
+const DAY_STEP = 3;
+
+function TicketButton({ core }: { core: PlayCore }) {
+  const { t } = usePlay();
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className={styles.ticketWrap}>
+      <button
+        type="button"
+        className={styles.ticketButton}
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => {
+          setOpen((current) => !current);
+        }}
+      >
+        {t.ticket.button}
+      </button>
+      <TicketLine core={core} step={DAY_STEP} id={id} hidden={!open} />
+    </div>
+  );
+}
+
+function TicketLine({
+  core,
+  step,
+  id,
+  hidden = false,
+}: {
+  core: PlayCore;
+  step: 1 | 2 | 3 | 4;
+  id?: string;
+  hidden?: boolean;
+}) {
   const { t, money, progress } = usePlay();
   const { manifest } = core;
   const none = t.ticket.none;
@@ -25,7 +65,7 @@ export function TicketStrip({ core, step }: { core: PlayCore; step: 1 | 2 | 3 | 
 
   if (step === 1) {
     return (
-      <div className={styles.ticket} data-testid="ticket">
+      <div className={styles.ticket} data-testid="ticket" id={id} hidden={hidden}>
         <span>{t.ticket.title}</span>
         <span>{fill(t.ticket.flat, { f: chfOrGap(manifest.flatPrice.value, money) })}</span>
         <b>
@@ -61,7 +101,7 @@ export function TicketStrip({ core, step }: { core: PlayCore; step: 1 | 2 | 3 | 
     value === undefined ? none : String(value);
 
   return (
-    <div className={styles.ticket} data-testid="ticket">
+    <div className={styles.ticket} data-testid="ticket" id={id} hidden={hidden}>
       <span>{t.ticket.title}</span>
       {planEntries(manifest.board, progress.decisions, manifest.cityFigures.rideCost.value).map(
         (entry) => {

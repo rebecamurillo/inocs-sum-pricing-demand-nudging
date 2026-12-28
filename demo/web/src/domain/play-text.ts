@@ -1,6 +1,6 @@
 // Play's text rules over a dictionary passed as an argument: the domain never imports the
 // dictionaries of presentation/play/i18n/, which are typed to satisfy these shapes.
-import type { BundleData, Figure, PlayCityFacts } from './play-bundle';
+import type { BundleData, Figure, PlayCityFacts, PlayStop } from './play-bundle';
 import { clockTime } from './play-states';
 
 const PLACE = /\{(\w+)\}/g;
@@ -32,6 +32,42 @@ export function hourSentence(stepMinutes: number, text: HourText): string {
   return stepMinutes === MINUTES_PER_HOUR
     ? text.hourly
     : fill(text.everyStep, { m: String(stepMinutes) });
+}
+
+export interface StopsText {
+  /** "The day stops at {list}." */
+  readonly stops: string;
+  /** "{time} (one traveller)" */
+  readonly traveller: string;
+  /** The quiet stop for 60-minute steps, and for steps of `{m}` minutes. */
+  readonly quietHourly: string;
+  readonly quietEveryStep: string;
+  readonly evening: string;
+  readonly listSeparator: string;
+  readonly lastSeparator: string;
+}
+
+/**
+ * The last item of S-5's "What you will see": each stop by its clock time and kind, the quiet
+ * stop named by the step length (PI-6). `null` for a day without stops.
+ */
+export function stopsSentence(
+  stops: readonly Pick<PlayStop, 'kind' | 'time'>[],
+  stepMinutes: number,
+  text: StopsText,
+): string | null {
+  const items = stops.map((stop) => {
+    const time = clockTime(stop.time);
+    if (stop.kind === 'traveller') return fill(text.traveller, { time });
+    if (stop.kind === 'evening') return fill(text.evening, { time });
+    const template = stepMinutes === MINUTES_PER_HOUR ? text.quietHourly : text.quietEveryStep;
+    return fill(template, { time, m: String(stepMinutes) });
+  });
+  const last = items.pop();
+  if (last === undefined) return null;
+  const list =
+    items.length === 0 ? last : `${items.join(text.listSeparator)}${text.lastSeparator}${last}`;
+  return fill(text.stops, { list });
 }
 
 export interface CityText {

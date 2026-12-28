@@ -3,6 +3,7 @@ import { landingStep } from '../../domain/play-route';
 import { fill } from '../../domain/play-text';
 import { usePlayRoute } from '../hooks/useHashRoute';
 import { PlayCity } from './PlayCity';
+import { PlayDayStage } from './PlayDay';
 import { PlayDecisions } from './PlayDecisions';
 import { PlayEntry } from './PlayEntry';
 import { PlayFooter } from './PlayFooter';
@@ -58,6 +59,9 @@ function PlayFrame() {
         <PlayEntry core={core.value} />
       </div>
     );
+  } else if (step === 3) {
+    // S-5: the map in about two thirds of the width, the step card as its side panel (p3-3).
+    stage = <PlayDayStage key={step} core={core.value} />;
   } else {
     const screen =
       step === 1 ? (

@@ -3,6 +3,8 @@ import { PlayLoadFailed } from '../errors';
 import {
   SAMPLE_BUNDLE_ID,
   fakePlayBundleSource,
+  sampleDayFiles,
+  sampleDays,
   sampleManifest,
   samplePairs,
 } from './fake-play-bundle-source';
@@ -23,6 +25,21 @@ describe('fakePlayBundleSource', () => {
     expect(calls).toContain('index.json');
     expect(calls).toContain('days.json');
     expect(calls.at(-1)).toBe('pairs.json');
+  });
+
+  it('serves its day files mapped, with per-pair travellers and offers', async () => {
+    const { source } = fakePlayBundleSource();
+    const file = await source.loadFile(SAMPLE_BUNDLE_ID, 'day-d1-8_d3-yes.json');
+
+    expect(file).toEqual({ name: 'day-d1-8_d3-yes.json', day: sampleDayFiles['d1-8_d3-yes'] });
+    if (!('day' in file)) throw new Error('the day file is not mapped');
+    expect(file.day.steps).toHaveLength(sampleManifest.steps.length);
+    const pair = file.day.steps[0]?.pairs[0];
+    expect(pair?.travellers.ptBike.value).toBeGreaterThan(0);
+    expect(pair?.offers.length).toBeGreaterThan(0);
+    // The flat day of the cell day is the core's day-flat.json.
+    expect(sampleDays.days['d1-8_d3-yes']?.flatDayId).toBe('flat');
+    expect(sampleDays.days['d1-8_d3-yes']?.totals.stepsPresent).toEqual(['0600', '0800']);
   });
 
   it('fails a named file until it is released', async () => {

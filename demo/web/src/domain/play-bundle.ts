@@ -113,6 +113,11 @@ export interface PlayStation {
   readonly capacity: Figure;
 }
 
+/** A station as `city.json` holds it, with the stock the day is seeded with (S-5). */
+export interface PlayStationRecord extends PlayStation {
+  readonly seededStock: Figure;
+}
+
 /** A public transport line between two hubs. */
 export interface PlayLine {
   readonly originHub: string;
@@ -123,6 +128,11 @@ export interface PlayCity {
   readonly hubs: readonly PlayHub[];
   readonly stations: readonly PlayStation[];
   readonly lines: readonly PlayLine[];
+}
+
+/** `city.json` as the loaded core holds it. */
+export interface PlayCityRecord extends PlayCity {
+  readonly stations: readonly PlayStationRecord[];
 }
 
 export interface ByMode {
@@ -167,6 +177,28 @@ export interface PlayDayFigures extends PlayDay {
   readonly steps: readonly (PlayStepFigures | null)[];
 }
 
+// The `*Record` types below extend the subsets S-3 and S-4 read with the fields S-5 reads; the
+// loaded core holds the records, and functions that read less keep taking the subsets.
+
+/** A stored step of `days.json` with the travellers and the till S-5's counters add. */
+export interface PlayStepRecord extends PlayStepFigures {
+  readonly travellers: ByMode;
+  readonly tillChf: Figure;
+}
+
+export interface PlayDayTotalsRecord extends PlayDayTotals {
+  /** The steps present in the day and in its flat day, `HHMM`: the steps the totals add. */
+  readonly stepsPresent: readonly string[];
+  /** Travellers by mode, the day − its flat day, over `stepsPresent`. */
+  readonly netChangeVsFlat: ByMode;
+}
+
+/** A stored day of `days.json` as the loaded core holds it. */
+export interface PlayDayRecord extends PlayDayFigures {
+  readonly totals: PlayDayTotalsRecord;
+  readonly steps: readonly (PlayStepRecord | null)[];
+}
+
 /** The days of `days.json` by id; the loaded core holds them with their figures. */
 export interface PlayDays<D extends PlayDay = PlayDay> {
   readonly days: Readonly<Record<string, D>>;
@@ -185,13 +217,40 @@ export interface PlayDayFile {
   readonly steps: readonly (PlayDayFileStep | null)[];
 }
 
+/** A bike + public transport trip of a pair at one step of a day file. */
+export interface DayOffer {
+  readonly arcId: string;
+  readonly status: PairOffer['status'];
+  /** The model's bike price of the trip. */
+  readonly bikePrice: Figure;
+}
+
+/** One pair at one step of a day file: its travellers by mode and its bike trips. */
+export interface DayPair {
+  readonly originHub: string;
+  readonly destinationHub: string;
+  readonly travellers: ByMode;
+  readonly offers: readonly DayOffer[];
+}
+
+/** A stored step of a `day-{id}.json` with the pairs S-5 draws. */
+export interface PlayDayFileStepRecord extends PlayDayFileStep {
+  readonly time: string;
+  readonly pairs: readonly DayPair[];
+}
+
+/** A `day-{id}.json` as S-5 reads it; `null` for a step with no stored result. */
+export interface PlayDayFileRecord extends PlayDayFile {
+  readonly steps: readonly (PlayDayFileStepRecord | null)[];
+}
+
 /** What first paint reads: the index entry of the default bundle and its four core files. */
 export interface PlayCore {
   readonly indexEntry: PlayIndexEntry;
   readonly manifest: PlayManifest;
-  readonly city: PlayCity;
-  readonly days: PlayDays<PlayDayFigures>;
-  readonly dayFlat: PlayDayFile;
+  readonly city: PlayCityRecord;
+  readonly days: PlayDays<PlayDayRecord>;
+  readonly dayFlat: PlayDayFileRecord;
 }
 
 /** A file a step loads after first paint. */
@@ -237,4 +296,5 @@ export interface PlayPairs {
 /** A lazy file, loaded and checked against the schema; screens add the fields they read. */
 export type PlayLazyFile =
   | { readonly name: 'pairs.json'; readonly pairs: PlayPairs }
-  | { readonly name: Exclude<PlayFileName, 'pairs.json'> };
+  | { readonly name: `day-${string}.json`; readonly day: PlayDayFileRecord }
+  | { readonly name: Exclude<PlayFileName, 'pairs.json' | `day-${string}.json`> };

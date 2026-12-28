@@ -459,3 +459,104 @@ describe('usePlayFile', () => {
     expect(screen.getByText('loading · · 0')).toBeInTheDocument();
   });
 });
+
+const ready = (furthest: number) => ({
+  decisions: { d1: '8', d2: '0p5', d3: 'yes' },
+  predictions: { p1: 25 },
+  pick0800: null,
+  furthest,
+});
+
+describe('S-5 The day', () => {
+  it('shows "What you will see" and Start before the start, with the drawer closed', async () => {
+    window.location.hash = '#/play/3';
+    const { wrap, source } = setUp({ progress: { [SAMPLE_BUNDLE_ID]: ready(3) } });
+    render(wrap(<PlayShell />));
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'The day' })).toBeVisible();
+    expect(screen.getByRole('heading', { level: 2, name: 'What you will see' })).toBeVisible();
+    expect(
+      screen.getByText(
+        'The day stops at 07:00 (a quiet hour), 08:00 (one traveller) and 08:00 (the evening).',
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: '▶ Start the day' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Charts through the day' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
+    expect(screen.getByTestId('play-day-map')).toHaveAttribute('data-step', '');
+    expect(screen.getByTestId('play-day-map')).toHaveAttribute('data-view', 'yours');
+    // Before the start the gauges show the seeded stock of city.json.
+    expect(screen.getByTestId('play-station-s-1')).toHaveAttribute('data-bikes', '8');
+    expect(source.calls).not.toContain('day-d1-8_d3-yes.json');
+  });
+
+  it('loads the day files on Start, and the counters show the first step', async () => {
+    window.location.hash = '#/play/3';
+    const { wrap, source } = setUp({ progress: { [SAMPLE_BUNDLE_ID]: ready(3) } });
+    render(wrap(<PlayShell />));
+    await userEvent.setup().click(await screen.findByRole('button', { name: '▶ Start the day' }));
+
+    expect(await screen.findByTestId('play-counter-ptBike')).toHaveTextContent('25');
+    expect(source.calls).toContain('day-d1-8_d3-yes.json');
+    // The flat day of the cell is `flat`: the core's day-flat.json, not loaded again.
+    expect(source.calls.filter((file) => file === 'day-flat.json')).toHaveLength(1);
+    expect(screen.getByTestId('play-counter-ptBike-flat')).toHaveTextContent('18');
+    expect(screen.getByTestId('play-counter-car')).toHaveTextContent('30');
+    expect(screen.getByTestId('play-counter-till')).toHaveTextContent('CHF 500');
+    expect(screen.getByTestId('play-counter-till-flat')).toHaveTextContent('CHF 600');
+    expect(screen.getByTestId('play-now')).toHaveTextContent('This step · 06:00–07:00');
+    expect(screen.getByTestId('play-day-map')).toHaveAttribute('data-step', '0600');
+    expect(screen.getByTestId('play-station-s-1')).toHaveAttribute('data-bikes', '6');
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled();
+    expect(screen.queryByRole('heading', { name: 'What you will see' })).toBeNull();
+  });
+
+  it('opens the ticket strip from one button, and keeps it last in its wrapper', async () => {
+    window.location.hash = '#/play/3';
+    const { wrap } = setUp({ progress: { [SAMPLE_BUNDLE_ID]: ready(3) } });
+    render(wrap(<PlayShell />));
+    const button = await screen.findByRole('button', { name: 'Your ticket ▾' });
+    const ticket = screen.getByTestId('ticket');
+
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(ticket).not.toBeVisible();
+    expect(ticket.parentElement?.lastElementChild).toBe(ticket);
+    await userEvent.setup().click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(ticket).toBeVisible();
+    expect(ticket).toHaveTextContent('D2 CHF 0.50D1 CHF 8D3 YesP-1 25 (today: 18)');
+  });
+
+  it('opens and closes the charts drawer', async () => {
+    window.location.hash = '#/play/3';
+    const { wrap } = setUp({ progress: { [SAMPLE_BUNDLE_ID]: ready(3) } });
+    render(wrap(<PlayShell />));
+    const drawer = await screen.findByRole('button', { name: 'Charts through the day' });
+
+    const user = userEvent.setup();
+    const chart = screen.getByRole('img', {
+      hidden: true,
+      name: 'Stations empty or full at the end of each step',
+    });
+    expect(chart).not.toBeVisible();
+
+    await user.click(drawer);
+    expect(drawer).toHaveAttribute('aria-expanded', 'true');
+    expect(chart).toBeVisible();
+    await user.click(drawer);
+    expect(drawer).toHaveAttribute('aria-expanded', 'false');
+    expect(chart).not.toBeVisible();
+  });
+
+  it('states that no stored result holds decisions without a cell, and offers no Start', async () => {
+    window.location.hash = '#/play/3';
+    const { wrap } = setUp({ progress: { [SAMPLE_BUNDLE_ID]: progressAt(3) } });
+    render(wrap(<PlayShell />));
+
+    expect(await screen.findByText('No stored result for these decisions.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: '▶ Start the day' })).toBeNull();
+  });
+});

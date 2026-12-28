@@ -1,7 +1,7 @@
 import type {
-  PlayCity,
-  PlayDayFile,
-  PlayDayFigures,
+  PlayCityRecord,
+  PlayDayFileRecord,
+  PlayDayRecord,
   PlayDays,
   PlayFileName,
   PlayIndex,
@@ -12,9 +12,9 @@ import type {
 /** The four files of a bundle that first paint reads. */
 export interface PlayCoreFiles {
   readonly manifest: PlayManifest;
-  readonly city: PlayCity;
-  readonly days: PlayDays<PlayDayFigures>;
-  readonly dayFlat: PlayDayFile;
+  readonly city: PlayCityRecord;
+  readonly days: PlayDays<PlayDayRecord>;
+  readonly dayFlat: PlayDayFileRecord;
 }
 
 /**

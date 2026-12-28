@@ -110,6 +110,8 @@ describe('fixture bundles', () => {
       text,
     }));
     expect(fixtures.map(({ path }) => path).sort()).toEqual([
+      'flat-null-step/day-flat.json',
+      'flat-null-step/days.json',
       'no-d3/manifest.json',
       'scenario-2/index.json',
       'scenario-2/manifest.json',

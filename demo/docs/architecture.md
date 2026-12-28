@@ -1019,7 +1019,7 @@ web/
       storage/                 the browser-storage adapters: layout preferences, play-progress.ts
     presentation/
       assets/  components/  hooks/  layouts/  map/  styles/
-      play/                    Play's shell and screens (PlayCity S-3, PlayDecisions and DecisionCard S-4, PlayMap); i18n/ holds en.ts and fr.ts
+      play/                    Play's shell and screens (PlayCity S-3, PlayDecisions and DecisionCard S-4, PlayMap, PlayDay S-5 with PlayDayMap, PlayPlayer, DayCharts, usePlayClock); i18n/ holds en.ts and fr.ts
     composition/               builds the adapters once; one island per page wraps its components in the provider
     pages/                     Astro routes: a layout and one island each
 ```
@@ -1109,6 +1109,20 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   not, scenario 2): `e2e/support/play-fixtures.ts` routes each scenario's files with
   `page.route` over the committed sample bundle, which stays unchanged, and `bundle.test.ts`
   checks every fixture file against the schema.
+- Play's S-5 (story p3-3). `PlayDayStage` reads the visitor's day (`day-{id}.json`) and the flat
+  day through `usePlayFile` when the visitor presses Start, then plays the day: `usePlayClock`
+  (3 s per 60 minutes at 1×, one step at a time under reduced motion, Space and the arrow keys)
+  drives `PlayPlayer` (clock, play/pause, speed, previous/next, the timeline with the demand line
+  and the stop marks), `PlayDayMap` (one non-interactive map per view through the injected map
+  factory with `presentation/map/play-day-layers.ts`; an SVG overlay places the travellers' marks,
+  or the line flows under reduced motion, and the station gauges through `MapHandle.project`;
+  line and station popovers) and the side panel (counters, "This step", `DayCharts`, the drawer
+  that opens at the end). The rules are pure functions of `domain/play-clock.ts` (positions,
+  stepping, seeking, the clock label, ticks and stop marks), `domain/play-counters.ts` (the
+  counters as sums of the steps played and present in both days, the "This step" line, the
+  drawer's series) and `domain/play-marks.ts` (marks per 10 travellers, line flows, each station's
+  stock at a step, a null step keeping the last stock, the popovers). The fixture
+  `e2e/fixtures/play/flat-null-step/` gives the flat day a step with no stored result.
 - The layout the visitor chooses (menu, map, share per view, Advanced view, Aa) goes through the
   `LayoutPreferences` port; `infrastructure/storage/` holds the one `localStorage` adapter and
   `composition/gateways.ts` hands it `window.localStorage`.

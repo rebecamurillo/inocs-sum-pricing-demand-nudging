@@ -1,12 +1,13 @@
 import type {
+  DayPair,
   Figure,
   PairOffer,
-  PlayCity,
-  PlayDayFigures,
-  PlayDayFile,
+  PlayCityRecord,
+  PlayDayFileRecord,
+  PlayDayRecord,
   PlayDays,
   PlayPairs,
-  PlayStepFigures,
+  PlayStepRecord,
   PlayFileName,
   PlayIndex,
   PlayLazyFile,
@@ -98,7 +99,7 @@ export const sampleManifest: PlayManifest = {
   referenceDayId: 'd1-8_d3-yes',
 };
 
-export const sampleCity: PlayCity = {
+export const sampleCity: PlayCityRecord = {
   hubs: [
     { id: 'H1', name: 'Cornavin', lat: 46.21, lon: 6.142 },
     { id: 'H2', name: 'Plainpalais', lat: 46.198, lon: 6.141 },
@@ -109,23 +110,33 @@ export const sampleCity: PlayCity = {
       lat: 46.21,
       lon: 6.142,
       capacity: { value: 20, producer: 'real_city', rule: null },
+      seededStock: { value: 8, producer: 'real_city', rule: null },
     },
     {
       id: 's-2',
       lat: 46.198,
       lon: 6.141,
       capacity: { value: 10, producer: 'real_city', rule: null },
+      seededStock: { value: 4, producer: 'real_city', rule: null },
     },
   ],
   lines: [{ originHub: 'H1', destinationHub: 'H2' }],
 };
+
+const modes = ([ptBike, ptOnly, car]: readonly [number, number, number]) => ({
+  ptBike: simulated(ptBike),
+  ptOnly: simulated(ptOnly),
+  car: simulated(car),
+});
 
 function step(
   time: string,
   riders: number,
   demand: number,
   [emptyEnd, fullEnd]: readonly [number, number],
-): PlayStepFigures {
+  travellers: readonly [number, number, number],
+  till: number,
+): PlayStepRecord {
   return {
     time,
     ridersOf100: simulated(riders),
@@ -134,40 +145,50 @@ function step(
     stationsFullStart: simulated(0),
     stationsEmptyEnd: simulated(emptyEnd),
     stationsFullEnd: simulated(fullEnd),
+    travellers: modes(travellers),
+    tillChf: simulated(till),
   };
 }
 
-function totals(ptBike: number, ptOnly: number, car: number, till: number) {
+function totals(
+  [ptBike, ptOnly, car]: readonly [number, number, number],
+  till: number,
+  stepsPresent: readonly string[],
+  net: readonly [number, number, number],
+) {
   return {
     shareOf100: { ptBike: shares(ptBike), ptOnly: shares(ptOnly), car: shares(car) },
     ridersOf100: shares(ptBike),
     tillChf: simulated(till),
-    travellers: {
-      ptBike: simulated(ptBike * 10),
-      ptOnly: simulated(ptOnly * 10),
-      car: simulated(car * 10),
-    },
+    travellers: modes([ptBike * 10, ptOnly * 10, car * 10]),
+    stepsPresent,
+    netChangeVsFlat: modes(net),
   };
 }
 
-const flatDay: PlayDayFigures = {
+// The flat day has no stored result at 07:00, so the cell day's totals read 06:00 and 08:00.
+const flatDay: PlayDayRecord = {
   kind: 'flat',
   flatDayId: null,
-  totals: totals(18, 47, 35, 1850),
-  steps: [step('0600', 18, 50, [0, 0]), null, step('0800', 20, 140, [1, 1])],
+  totals: totals([18, 47, 35], 1850, ['0600', '0800'], [0, 0, 0]),
+  steps: [
+    step('0600', 18, 50, [0, 0], [18, 47, 35], 600),
+    null,
+    step('0800', 20, 140, [1, 1], [20, 45, 35], 700),
+  ],
 };
 
-export const sampleDays: PlayDays<PlayDayFigures> = {
+export const sampleDays: PlayDays<PlayDayRecord> = {
   days: {
     flat: flatDay,
     'd1-8_d3-yes': {
       kind: 'cell',
       flatDayId: 'flat',
-      totals: totals(25, 45, 30, 1500),
+      totals: totals([25, 45, 30], 1500, ['0600', '0800'], [17, -7, -10]),
       steps: [
-        step('0600', 25, 50, [0, 0]),
-        step('0700', 27, 110, [0, 0]),
-        step('0800', 30, 140, [0, 0]),
+        step('0600', 25, 50, [0, 0], [25, 45, 30], 500),
+        step('0700', 27, 110, [0, 0], [27, 43, 30], 520),
+        step('0800', 30, 140, [0, 0], [30, 40, 30], 480),
       ],
     },
   },
@@ -202,17 +223,60 @@ export const samplePairs: PlayPairs = {
   },
 };
 
-export const sampleDayFlat: PlayDayFile = {
+const priced = (value: number): Figure => ({ value, producer: 'model', rule: null });
+
+function dayPair(
+  origin: string,
+  destination: string,
+  travellers: readonly [number, number, number],
+  price: number,
+): DayPair {
+  return {
+    originHub: origin,
+    destinationHub: destination,
+    travellers: modes(travellers),
+    offers: [
+      { arcId: `${origin}-${destination}-1`, status: 'carried', bikePrice: priced(price) },
+      { arcId: `${origin}-${destination}-2`, status: 'offered_nobody', bikePrice: priced(2) },
+    ],
+  };
+}
+
+function dayStep(time: string, [s1, s2]: readonly [number, number], pairs: DayPair[]) {
+  return {
+    time,
+    stationsEnd: [
+      { id: 's-1', bikes: simulated(s1) },
+      { id: 's-2', bikes: simulated(s2) },
+    ],
+    pairs,
+  };
+}
+
+export const sampleDayFlat: PlayDayFileRecord = {
   steps: [
-    { stationsEnd: [{ id: 's-1', bikes: simulated(4) }] },
-    null,
     {
-      stationsEnd: [
-        { id: 's-1', bikes: simulated(0) },
-        { id: 's-2', bikes: simulated(10) },
-      ],
+      time: '0600',
+      stationsEnd: [{ id: 's-1', bikes: simulated(4) }],
+      pairs: [dayPair('H1', 'H2', [120, 300, 200], 2), dayPair('H2', 'H1', [60, 170, 150], 2)],
     },
+    null,
+    dayStep('0800', [0, 10], [dayPair('H1', 'H2', [130, 280, 210], 2)]),
   ],
+};
+
+const cellDay: PlayDayFileRecord = {
+  steps: [
+    dayStep('0600', [6, 6], [dayPair('H1', 'H2', [150, 280, 190], 1.2)]),
+    dayStep('0700', [3, 9], [dayPair('H1', 'H2', [160, 270, 180], 1.1)]),
+    dayStep('0800', [0, 10], [dayPair('H1', 'H2', [170, 260, 170], 0.9)]),
+  ],
+};
+
+/** The bundle's `day-{id}.json` by day id, mapped. */
+export const sampleDayFiles: Readonly<Record<string, PlayDayFileRecord>> = {
+  'd1-0_d3-no': cellDay,
+  'd1-8_d3-yes': cellDay,
 };
 
 const LAZY_FILES: readonly PlayFileName[] = [
@@ -222,6 +286,15 @@ const LAZY_FILES: readonly PlayFileName[] = [
   'day-d1-0_d3-no.json',
   'day-d1-8_d3-yes.json',
 ];
+
+const DAY_FILE = /^day-(.+)\.json$/;
+
+function lazyFile(name: PlayFileName): PlayLazyFile {
+  if (name === 'pairs.json') return { name, pairs: samplePairs };
+  if (name === 'geometry.json' || name === 'who-pays.json') return { name };
+  const day = sampleDayFiles[DAY_FILE.exec(name)?.[1] ?? ''] ?? { steps: [] };
+  return { name, day };
+}
 
 const CORE_FILES = ['manifest.json', 'city.json', 'days.json', 'day-flat.json'] as const;
 
@@ -263,8 +336,7 @@ export function fakePlayBundleSource(index: PlayIndex = defaultIndex()) {
       if (bundleId !== SAMPLE_BUNDLE_ID || !LAZY_FILES.includes(name)) {
         return Promise.reject(new PlayLoadFailed(name, 'not in the bundle'));
       }
-      const file: PlayLazyFile = name === 'pairs.json' ? { name, pairs: samplePairs } : { name };
-      return Promise.resolve(file);
+      return Promise.resolve(lazyFile(name));
     },
   };
 

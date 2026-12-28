@@ -985,6 +985,716 @@
   background: var(--map-ref);
 }
 
+/* S-5 The day (story p3-3), from the mockup's CSS on the tokens: the map in about two thirds of
+   the width with the player on its lower edge, the step card as the side panel. */
+
+.dayStage {
+  display: grid;
+  flex: 1;
+  grid-template-areas: 'map side';
+  grid-template-columns: minmax(0, 2fr) minmax(340px, 1fr);
+  min-height: 0;
+}
+
+.dayStage > .card {
+  grid-area: side;
+  border-right: 0;
+  border-left: 1px solid var(--line-2);
+}
+
+.dayMapColumn {
+  display: flex;
+  flex-direction: column;
+  grid-area: map;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dayMaps {
+  position: relative;
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1fr;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--map-ground);
+}
+
+.dayMaps[data-two='true'] {
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  background: #fff;
+}
+
+.dayMap {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--map-ground);
+}
+
+/* Two classes: maplibre's own `.maplibregl-map { position: relative }` has one and would win by
+   source order, leaving the canvas at its content height instead of filling the map. */
+.dayMap > .mapCanvas {
+  position: absolute;
+  inset: 0;
+}
+
+.dayOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.gauge,
+.lineTarget {
+  position: absolute;
+  z-index: 2;
+  padding: 0;
+  transform: translate(-50%, -50%);
+}
+
+.gauge {
+  width: 10px;
+  height: 18px;
+  overflow: visible;
+  background: #fff;
+  border: 1px solid var(--ink-2);
+  border-radius: 2px;
+}
+
+.gaugeFill {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  left: 1px;
+  display: block;
+  max-height: calc(100% - 2px);
+  background: var(--ink-2);
+}
+
+.gaugeGlyph {
+  position: absolute;
+  top: -14px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.lineTarget {
+  background: rgb(255 255 255 / 70%);
+  border: 1px solid var(--map-ref);
+  border-radius: 50%;
+}
+
+.lineTarget:hover,
+.gauge:hover {
+  outline: 2px solid var(--ink);
+}
+
+.dayMapLabel {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 3;
+  padding: 2px 8px;
+  font-size: 0.8em;
+  font-weight: 700;
+  background: rgb(255 255 255 / 92%);
+  border-radius: 8px;
+}
+
+.dayMapMissing {
+  position: absolute;
+  top: 44px;
+  left: 10px;
+  z-index: 3;
+  padding: 4px 10px;
+  font-size: 0.85em;
+  background: var(--tint-2);
+  border-radius: 8px;
+}
+
+.popover {
+  position: absolute;
+  z-index: 5;
+  width: 280px;
+  max-height: calc(100% - 16px);
+  padding: 10px 12px;
+  overflow: auto;
+  font-size: 0.85em;
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 8px 26px rgb(46 45 41 / 22%);
+}
+
+.popover h3 {
+  margin: 0 24px 4px 0;
+  font-size: 1em;
+}
+
+.popover h4 {
+  margin: 8px 0 2px;
+  font-size: 0.95em;
+}
+
+.popoverClose {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  font-size: 1.3em;
+  line-height: 1;
+  color: var(--ink-2);
+  background: none;
+  border: 0;
+}
+
+.popoverNote {
+  font-size: 0.85em;
+  color: var(--ink-2);
+}
+
+.popoverTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.popoverTable th,
+.popoverTable td {
+  padding: 2px 4px;
+  text-align: left;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.offerList {
+  margin: 0;
+  padding-left: 1em;
+}
+
+.mapSwitch {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 0.85em;
+}
+
+.mapSwitch .segment {
+  background: #fff;
+}
+
+.sideBySide {
+  padding: 3px 10px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+}
+
+.sideBySide[aria-pressed='true'] {
+  font-weight: 700;
+  color: #fff;
+  background: var(--blue);
+}
+
+.dayLegend {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  z-index: 3;
+  max-width: 300px;
+  padding: 6px 10px;
+  font-size: 0.75em;
+  background: rgb(255 255 255 / 94%);
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgb(46 45 41 / 7%);
+}
+
+.dayLegend summary {
+  font-weight: 700;
+  color: var(--blue);
+  cursor: pointer;
+}
+
+.dayLegend ul {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 8px;
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dayLegend li {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.legendKey {
+  display: inline-block;
+  flex: none;
+  width: 11px;
+  height: 11px;
+}
+
+.legendKey[data-key='ptBike'] {
+  background: #1baf7a;
+  border-radius: 50%;
+}
+
+.legendKey[data-key='ptOnly'] {
+  background: #8a6fb0;
+}
+
+.legendKey[data-key='car'] {
+  background: #eb6834;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.legendKey[data-key='station'] {
+  width: 7px;
+  height: 13px;
+  background: linear-gradient(to top, var(--ink-2) 50%, #fff 50%);
+  border: 1px solid var(--ink-2);
+}
+
+.legendKey[data-key='empty'] {
+  background: var(--ink);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+.legendKey[data-key='full'] {
+  background: var(--ink);
+}
+
+/* The player on the map's lower edge. */
+
+.player {
+  flex: none;
+  padding: 6px 14px 4px;
+  background: var(--surface);
+  border-top: 1px solid var(--line-2);
+}
+
+.playerRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.clock {
+  min-width: 3.3em;
+  font-size: 2em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.playButton,
+.stepButton {
+  padding: 5px 12px;
+  font-weight: 700;
+  color: var(--blue);
+  background: #fff;
+  border: 1px solid var(--blue);
+  border-radius: 10px;
+}
+
+.root .playButton {
+  min-width: 52px;
+  color: #fff;
+  background: var(--blue);
+}
+
+.playButton:disabled,
+.stepButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.hourSentence {
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 440px;
+  padding: 4px 8px;
+  font-size: 0.78em;
+  color: var(--blue-d, var(--blue));
+  background: var(--blue-tint);
+  border-radius: 8px;
+}
+
+.root .hourSentence {
+  margin: 0 0 0 auto;
+}
+
+.timeline {
+  position: relative;
+  height: 50px;
+  margin: 4px 6px 0;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.timeline[aria-disabled='true'] {
+  cursor: default;
+}
+
+.demandLine {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  width: 100%;
+  height: 22px;
+}
+
+.demandLine path {
+  fill: none;
+  stroke: #94b8a4;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.track {
+  position: absolute;
+  top: 22px;
+  right: 0;
+  left: 0;
+  height: 7px;
+  overflow: hidden;
+  background: var(--line-2);
+  border-radius: 99px;
+}
+
+.trackFill {
+  height: 100%;
+  background: var(--ink-2);
+}
+
+.knob {
+  position: absolute;
+  top: 17px;
+  width: 4px;
+  height: 17px;
+  margin-left: -2px;
+  background: var(--blue);
+  border-radius: 2px;
+}
+
+.tick {
+  position: absolute;
+  top: 31px;
+  padding-top: 5px;
+  font-size: 0.68em;
+  line-height: 1.2;
+  color: var(--ink-2);
+  transform: translateX(-50%);
+}
+
+.tick::before {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: 4px;
+  content: '';
+  border-left: 1px solid var(--map-ref);
+}
+
+.stopMark {
+  position: absolute;
+  top: 2px;
+  width: 11px;
+  height: 11px;
+  background: #fff;
+  border: 2px solid var(--ink);
+  transform: translateX(-50%);
+}
+
+.stopMark[data-done='true'] {
+  background: var(--ink);
+}
+
+/* The side panel. */
+
+.daySee ul {
+  margin: 0.3em 0;
+  padding-left: 1.1em;
+  font-size: 0.92em;
+}
+
+.daySee h2 {
+  font-size: 1em;
+}
+
+.counters {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.countersHeading {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin: 0;
+  font-size: 0.9em;
+}
+
+.counter {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 4px 10px;
+  align-items: start;
+}
+
+.counter > .pill {
+  grid-column: 2 / -1;
+  justify-self: start;
+  font-size: 0.7em;
+}
+
+.counter[data-counter='till'] {
+  padding-top: 8px;
+  border-top: 1px solid var(--line-2);
+}
+
+.modeBadge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 32px;
+  height: 24px;
+  padding: 0 4px;
+  font-size: 0.68em;
+  font-weight: 700;
+  color: #fff;
+  border-radius: 6px;
+}
+
+.modeBadge[data-mode='ptBike'] {
+  background: #1baf7a;
+}
+
+.modeBadge[data-mode='ptOnly'] {
+  background: #8a6fb0;
+}
+
+.modeBadge[data-mode='car'] {
+  background: #eb6834;
+}
+
+.modeBadge[data-mode='till'] {
+  background: var(--ink);
+}
+
+.counterValue {
+  display: block;
+  font-size: 1.9em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+}
+
+.counterLabel {
+  display: block;
+  font-size: 0.78em;
+}
+
+.counterFlat {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.74em;
+  color: #6f766e;
+  text-align: right;
+}
+
+.counterFlat b {
+  font-size: 1.25em;
+  font-variant-numeric: tabular-nums;
+}
+
+.now {
+  padding: 8px 10px;
+  font-size: 0.86em;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+}
+
+.now h3 {
+  margin: 0 0 3px;
+  font-size: 0.95em;
+}
+
+.drawer {
+  padding-top: 6px;
+  border-top: 1px solid var(--line-2);
+}
+
+.drawerButton {
+  width: 100%;
+  padding: 6px 12px;
+  font-weight: 700;
+  color: var(--blue);
+  text-align: left;
+  background: #fff;
+  border: 1px solid var(--blue);
+  border-radius: 10px;
+}
+
+.chart {
+  margin: 6px 0 0;
+}
+
+.chart figcaption {
+  font-size: 0.8em;
+  font-weight: 700;
+}
+
+.chartKey {
+  font-size: 0.78em;
+  color: var(--ink-2);
+}
+
+.ticketWrap {
+  margin-top: auto;
+}
+
+.ticketButton {
+  padding: 0;
+  font-size: 0.88em;
+  font-weight: 700;
+  color: var(--blue);
+  background: none;
+  border: 0;
+}
+
+.ticketWrap .ticket {
+  margin-top: 6px;
+}
+
+.ticketWrap .ticket[hidden] {
+  display: none;
+}
+
+/* Below 980 px: the map on top, the counters as a strip, the player under the map, the drawer a
+   bottom sheet of the panel. */
+@media (max-width: 979px) {
+  .dayStage {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  .dayMapColumn {
+    flex: none;
+    order: -1;
+  }
+
+  .dayMaps {
+    flex: none;
+    height: 42vh;
+  }
+
+  .dayMaps[data-two='true'] {
+    grid-template-columns: 1fr;
+  }
+
+  .dayStage > .card {
+    flex: none;
+    overflow: visible;
+    border-left: 0;
+  }
+
+  .counters {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .countersHeading {
+    grid-column: 1 / -1;
+  }
+
+  .counter {
+    grid-template-columns: 1fr;
+    gap: 2px;
+    /* The cards stretch to the row's tallest; their own rows stay packed at the top. */
+    align-content: start;
+    padding: 5px;
+    border: 1px solid var(--line-2);
+    border-radius: 8px;
+  }
+
+  .counter[data-counter='till'] {
+    padding-top: 5px;
+    border-top: 1px solid var(--line-2);
+  }
+
+  .counter > .pill {
+    grid-column: auto;
+    padding: 2px 4px;
+    font-size: 0.55em;
+    letter-spacing: 0;
+    border-radius: 6px;
+  }
+
+  .counterValue {
+    font-size: 1.15em;
+  }
+
+  .counterLabel {
+    display: none;
+  }
+
+  .counterFlat {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 3px;
+    text-align: left;
+  }
+
+  .modeBadge {
+    width: max-content;
+    min-width: 0;
+    height: 18px;
+    font-size: 0.58em;
+  }
+
+  .clock {
+    font-size: 1.5em;
+  }
+
+  .root .hourSentence {
+    max-width: none;
+    margin: 0;
+  }
+
+  .dayLegend {
+    max-width: calc(100% - 20px);
+    font-size: 0.66em;
+  }
+
+  .drawer {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    max-height: 60vh;
+    overflow: auto;
+    background: var(--surface);
+    box-shadow: 0 -6px 14px rgb(46 45 41 / 8%);
+  }
+
+  .popover {
+    width: min(280px, calc(100% - 16px));
+  }
+}
+
 /* Footer */
 
 .foot {

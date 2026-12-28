@@ -8,7 +8,12 @@ import type { Page } from '@playwright/test';
 export const SAMPLE_BUNDLE = 'sample-0aa26a806c3f';
 
 export type PlayFixture =
-  'no-d3' | 'with-d5' | 'who-pays-separable' | 'who-pays-not-separable' | 'scenario-2';
+  | 'no-d3'
+  | 'with-d5'
+  | 'who-pays-separable'
+  | 'who-pays-not-separable'
+  | 'scenario-2'
+  | 'flat-null-step';
 
 const ROOT = fileURLToPath(new URL('../fixtures/play/', import.meta.url));
 

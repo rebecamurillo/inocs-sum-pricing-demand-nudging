@@ -18,6 +18,7 @@ import {
   missingStepText,
   pillLabel,
   ruleName,
+  stopsSentence,
   type PillText,
 } from './play-text';
 
@@ -355,5 +356,59 @@ describe('answerFirst', () => {
         listSeparator: ', ',
       }),
     ).toBe("Répondez à D1–D3 et à la prédiction d'abord");
+  });
+});
+
+describe('stopsSentence', () => {
+  const stopsEn = {
+    stops: 'The day stops at {list}.',
+    traveller: '{time} (one traveller)',
+    quietHourly: '{time} (a quiet hour)',
+    quietEveryStep: '{time} (a quiet {m}-minute step)',
+    evening: '{time} (the evening)',
+    listSeparator: ', ',
+    lastSeparator: ' and ',
+  };
+  const stopsFr = {
+    stops: "La journée s'arrête à {list}.",
+    traveller: '{time} (un voyageur)',
+    quietHourly: '{time} (une heure creuse)',
+    quietEveryStep: '{time} (un pas de {m} minutes creux)',
+    evening: '{time} (le soir)',
+    listSeparator: ', ',
+    lastSeparator: ' et ',
+  };
+  const stops = [
+    { kind: 'traveller', time: '0800' },
+    { kind: 'quiet', time: '1100' },
+    { kind: 'evening', time: '1700' },
+  ] as const;
+
+  it('names each stop by its clock time and kind, "hour" only for 60-minute steps', () => {
+    expect(stopsSentence(stops, 60, stopsEn)).toBe(
+      'The day stops at 08:00 (one traveller), 11:00 (a quiet hour) and 17:00 (the evening).',
+    );
+    expect(stopsSentence(stops, 60, stopsFr)).toBe(
+      "La journée s'arrête à 08:00 (un voyageur), 11:00 (une heure creuse) et 17:00 (le soir).",
+    );
+  });
+
+  it('names the step length for 30-minute steps', () => {
+    expect(stopsSentence(stops, 30, stopsEn)).toBe(
+      'The day stops at 08:00 (one traveller), 11:00 (a quiet 30-minute step) and 17:00 (the evening).',
+    );
+    expect(stopsSentence(stops, 30, stopsFr)).toBe(
+      "La journée s'arrête à 08:00 (un voyageur), 11:00 (un pas de 30 minutes creux) et 17:00 (le soir).",
+    );
+  });
+
+  it('joins one or two stops without a list separator, and is null without a stop', () => {
+    expect(stopsSentence([{ kind: 'evening', time: '1700' }], 60, stopsEn)).toBe(
+      'The day stops at 17:00 (the evening).',
+    );
+    expect(stopsSentence(stops.slice(0, 2), 60, stopsEn)).toBe(
+      'The day stops at 08:00 (one traveller) and 11:00 (a quiet hour).',
+    );
+    expect(stopsSentence([], 60, stopsEn)).toBeNull();
   });
 });

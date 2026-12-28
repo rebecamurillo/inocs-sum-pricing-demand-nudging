@@ -73,6 +73,12 @@ export interface MarkerHandle {
   remove(): void;
 }
 
+/** A pixel position in a map's container. */
+export interface ScreenPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface MapHandle {
   addSource(id: string, source: MapSourceSpec): void;
   removeSource(id: string): void;
@@ -92,6 +98,8 @@ export interface MapHandle {
    * at once when one already has. Returns the way to stop listening.
    */
   onStyleReady(callback: () => void): () => void;
+  /** The container pixel of a point, from the map's top-left corner (S-5's overlay). */
+  project(point: GeoPoint): ScreenPoint;
   /** Calls back with the point of each click on the map; returns the way to stop listening. */
   onClick(callback: (point: GeoPoint) => void): () => void;
   remove(): void;

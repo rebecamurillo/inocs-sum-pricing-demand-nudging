@@ -5,7 +5,7 @@ import { HttpPlayBundleSource } from './http-play-bundle-source';
 // The committed sample bundle, read through Vite as raw text (the lint gives tests no Node module).
 const PLAY_PREFIX = '../../../public';
 const committed = import.meta.glob<string>(
-  '../../../public/play/**/{index,manifest,city,days,day-flat,who-pays,pairs}.json',
+  '../../../public/play/**/{index,manifest,city,days,day-flat,day-d1-0_d2-0_d3-no_d4-1,who-pays,pairs}.json',
   {
     query: '?raw',
     import: 'default',
@@ -129,6 +129,71 @@ describe('HttpPlayBundleSource', () => {
       stationsEmptyEnd: { value: 5 },
       stationsFullEnd: { value: 5 },
     });
+  });
+
+  it("maps a city station's seeded stock, a days.json step's travellers and till, and the totals' steps_present", async () => {
+    const { source } = served();
+    const { city, days } = await source.loadCore(SAMPLE);
+    const sim = (value: number) => ({ value, producer: 'simulation', rule: 'balanced-score v1' });
+
+    expect(city.stations[0]).toMatchObject({
+      id: 'bss_fake_H1_0',
+      seededStock: { value: 0, producer: 'real_city', rule: null },
+    });
+    const day = days.days['d1-0_d2-0_d3-no_d4-1'];
+    expect(day?.steps[0]).toMatchObject({
+      time: '0600',
+      travellers: { ptBike: sim(200), car: sim(0) },
+      tillChf: sim(0),
+    });
+    expect(day?.steps[0]?.travellers.ptOnly.producer).toBe('simulation');
+    expect(day?.totals.stepsPresent).toHaveLength(13);
+    expect(day?.totals.stepsPresent[0]).toBe('0600');
+    expect(day?.totals.netChangeVsFlat).toEqual({ ptBike: sim(38), ptOnly: sim(-38), car: sim(0) });
+  });
+
+  it("maps a day file's steps: time, stations and pairs with travellers and offers", async () => {
+    const { source, requested } = served();
+    const file = await source.loadFile(SAMPLE, 'day-d1-0_d2-0_d3-no_d4-1.json');
+    if (!('day' in file)) throw new Error('the day file is not mapped');
+
+    expect(requested).toEqual([`/play/${SAMPLE}/day-d1-0_d2-0_d3-no_d4-1.json`]);
+    expect(file.name).toBe('day-d1-0_d2-0_d3-no_d4-1.json');
+    expect(file.day.steps).toHaveLength(13);
+    const first = file.day.steps[0];
+    expect(first?.time).toBe('0600');
+    expect(first?.stationsEnd.length).toBe(12);
+    const pair = first?.pairs[0];
+    expect(pair?.originHub).toBe('H1');
+    expect(pair?.destinationHub).toBe('H2');
+    expect(Object.keys(pair?.travellers ?? {}).sort()).toEqual(['car', 'ptBike', 'ptOnly']);
+    const offer = pair?.offers[0];
+    expect(offer?.arcId).toBe('1b');
+    expect(offer?.status).toBe('carried');
+    expect(offer?.bikePrice).toEqual({ value: 0.6, producer: 'model', rule: null });
+    const { dayFlat } = await source.loadCore(SAMPLE);
+    expect(dayFlat.steps[0]?.time).toBe('0600');
+    expect(dayFlat.steps[0]?.pairs).toHaveLength(24);
+  });
+
+  it('keeps a null step of a day file and of days.json null', async () => {
+    const text = files.get(`/play/${SAMPLE}/day-flat.json`) ?? '';
+    const gapped = JSON.parse(text) as { steps: unknown[] };
+    gapped.steps[1] = null;
+    const daysText = files.get(`/play/${SAMPLE}/days.json`) ?? '';
+    const days = JSON.parse(daysText) as { days: Record<string, { steps: unknown[] }> };
+    const flat = days.days.flat;
+    if (flat === undefined) throw new Error('the sample has no flat day');
+    flat.steps[1] = null;
+    const { source } = served({
+      [`/play/${SAMPLE}/day-flat.json`]: new Response(JSON.stringify(gapped)),
+      [`/play/${SAMPLE}/days.json`]: new Response(JSON.stringify(days)),
+    });
+    const core = await source.loadCore(SAMPLE);
+
+    expect(core.dayFlat.steps[1]).toBeNull();
+    expect(core.days.days.flat?.steps[1]).toBeNull();
+    expect(core.dayFlat.steps[2]?.time).toBe('0800');
   });
 
   it('maps the worked example of pairs.json', async () => {
