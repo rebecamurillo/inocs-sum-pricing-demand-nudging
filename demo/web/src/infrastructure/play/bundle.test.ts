@@ -1,0 +1,186 @@
+import { describe, expect, test } from 'vitest';
+
+import {
+  checkDocument,
+  DOCUMENT_KINDS,
+  documentKind,
+  DocumentRefused,
+  parseDocument,
+  UnsupportedSchema,
+} from './bundle-schema';
+
+// Read through Vite, as raw text: the layer lint gives test files no Node module.
+const PLAY_PREFIX = '../../../public/play/';
+const committedFiles = import.meta.glob<string>('../../../public/play/**/*.json', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
+const schemaFiles = import.meta.glob<string>('../../../../contracts/play-bundle.schema.json', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
+const schemaText = Object.values(schemaFiles)[0];
+if (schemaText === undefined) {
+  throw new Error('contracts/play-bundle.schema.json is not found');
+}
+const schema: unknown = JSON.parse(schemaText);
+
+/** The committed files by path under public/play/: `index.json`, `{folder}/{name}`. */
+function committed(): Map<string, string> {
+  return new Map(
+    Object.entries(committedFiles).map(([path, text]) => [path.slice(PLAY_PREFIX.length), text]),
+  );
+}
+
+const figure = { value: 1.5, producer: 'model', rule: null };
+const station = { id: 's-1', lat: 46.2, lon: 6.1, capacity: figure, seeded_stock: figure };
+
+function city(): Record<string, unknown> {
+  return {
+    hubs: [{ id: 'h-1', name: 'Gare', lat: 46.2, lon: 6.1 }],
+    stations: [{ ...station }],
+    lines: [{ origin_hub: 'h-1', destination_hub: 'h-2' }],
+  };
+}
+
+function geometry(): Record<string, unknown> {
+  return { routes: { '0800/a-1': { mode: 'pt_bike', polyline: [[46.2, 6.1]] } } };
+}
+
+function message(run: () => void): string {
+  try {
+    run();
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  throw new Error('no error was thrown');
+}
+
+describe('committed bundles', () => {
+  test('committed bundles match the schema', () => {
+    const files = committed();
+    const folders = new Map<string, string[]>();
+    for (const path of files.keys()) {
+      const parts = path.split('/');
+      const [folder, name] = parts;
+      if (parts.length === 2 && folder !== undefined && name !== undefined) {
+        folders.set(folder, [...(folders.get(folder) ?? []), name]);
+      } else {
+        expect(path).toBe('index.json');
+      }
+    }
+    expect(folders.size).toBeGreaterThan(0);
+    for (const [folder, names] of folders) {
+      expect(names).toContain('manifest.json');
+      for (const name of names) {
+        parseDocument(schema, documentKind(name), files.get(`${folder}/${name}`) ?? '');
+      }
+      const manifest = parseDocument(
+        schema,
+        'manifest.json',
+        files.get(`${folder}/manifest.json`) ?? '',
+      );
+      expect(manifest.bundle_id).toBe(folder);
+    }
+    const index = parseDocument(schema, 'index.json', files.get('index.json') ?? '');
+    expect(folders.has(index.default)).toBe(true);
+    expect(index.bundles.map((entry) => entry.id)).toContain(index.default);
+  });
+});
+
+describe('the checker refuses', () => {
+  test('a valid document is accepted', () => {
+    expect(() => {
+      checkDocument(schema, 'city.json', city());
+    }).not.toThrow();
+    expect(() => {
+      checkDocument(schema, 'geometry.json', geometry());
+    }).not.toThrow();
+  });
+
+  test('a figure without producer', () => {
+    const document = city();
+    document.stations = [{ ...station, capacity: { value: 3, rule: null } }];
+    const text = message(() => {
+      checkDocument(schema, 'city.json', document);
+    });
+    expect(text).toContain('city.json: $.stations[0].capacity');
+    expect(text).toContain('"producer"');
+  });
+
+  test('an unknown key', () => {
+    const document = city();
+    document.colour = 'red';
+    expect(() => {
+      checkDocument(schema, 'city.json', document);
+    }).toThrow(new DocumentRefused('city.json: $.colour: the key is not allowed'));
+  });
+
+  test('a wrong enum value', () => {
+    const document = geometry();
+    document.routes = { '0800/a-1': { mode: 'tram', polyline: [[46.2, 6.1]] } };
+    const text = message(() => {
+      checkDocument(schema, 'geometry.json', document);
+    });
+    expect(text).toContain('$.routes.0800/a-1.mode');
+    expect(text).toContain('"tram" is not one of');
+  });
+
+  test('a missing required key', () => {
+    const document = city();
+    delete document.lines;
+    expect(() => {
+      checkDocument(schema, 'city.json', document);
+    }).toThrow(new DocumentRefused('city.json: $: the required key "lines" is missing'));
+  });
+
+  test('a polyline point that is not a pair', () => {
+    const document = geometry();
+    document.routes = { '0800/a-1': { mode: 'car', polyline: [[46.2]] } };
+    expect(() => {
+      checkDocument(schema, 'geometry.json', document);
+    }).toThrow(/\$\.routes\.0800\/a-1\.polyline\[0\]: 1 items, fewer than 2/);
+  });
+
+  test('a schema keyword it does not implement', () => {
+    const changed = structuredClone(schema) as {
+      $defs: Record<string, Record<string, unknown>>;
+    };
+    const hub = changed.$defs.Hub;
+    expect(hub).toBeDefined();
+    if (hub !== undefined) {
+      hub.pattern = '^h-';
+    }
+    expect(() => {
+      checkDocument(changed, 'city.json', city());
+    }).toThrow(UnsupportedSchema);
+    expect(() => {
+      checkDocument(changed, 'city.json', city());
+    }).toThrow(/"pattern"/);
+  });
+
+  test('an unknown document', () => {
+    expect(() => {
+      checkDocument(schema, 'other.json', {});
+    }).toThrow(UnsupportedSchema);
+  });
+});
+
+describe('document kinds', () => {
+  test('every root of x-documents is reachable by documentKind', () => {
+    const roots = Object.keys(
+      (schema as { 'x-documents': Record<string, unknown> })['x-documents'],
+    ).sort();
+    expect([...DOCUMENT_KINDS].sort()).toEqual(roots);
+    for (const root of roots) {
+      expect(documentKind(root)).toBe(root);
+    }
+    expect(documentKind('day-model-default.json')).toBe('day.json');
+  });
+
+  test('an unknown file name is refused', () => {
+    expect(() => documentKind('runs.json')).toThrow('runs.json is not a Play bundle file');
+  });
+});

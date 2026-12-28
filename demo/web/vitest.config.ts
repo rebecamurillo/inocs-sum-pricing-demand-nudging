@@ -3,6 +3,8 @@ import { defineConfig } from 'vitest/config';
 const threshold = { lines: 90, functions: 90, branches: 90, statements: 90 };
 
 export default defineConfig({
+  // bundle.test.ts reads the Play bundle schema from contracts/, beside web/.
+  server: { fs: { allow: ['.', '../contracts'] } },
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
