@@ -2,9 +2,12 @@ import { useEffect } from 'react';
 import { landingStep } from '../../domain/play-route';
 import { fill } from '../../domain/play-text';
 import { usePlayRoute } from '../hooks/useHashRoute';
+import { PlayCity } from './PlayCity';
+import { PlayDecisions } from './PlayDecisions';
 import { PlayEntry } from './PlayEntry';
 import { PlayFooter } from './PlayFooter';
 import { PlayLoadFailure } from './PlayLoadFailure';
+import { PlayMap } from './PlayMap';
 import styles from './PlayShell.module.css';
 import { PlayStepCard } from './PlayStepCard';
 import { PlayTopBar } from './PlayTopBar';
@@ -56,13 +59,26 @@ function PlayFrame() {
       </div>
     );
   } else {
+    const screen =
+      step === 1 ? (
+        <PlayCity core={core.value} />
+      ) : step === 2 ? (
+        <PlayDecisions core={core.value} />
+      ) : null;
     stage = (
       <div className={styles.stage}>
-        <PlayStepCard step={step} core={core.value} />
-        <section
-          className={styles.map}
-          aria-label={fill(t.map.label, { city: core.value.manifest.city.cityName })}
-        />
+        {/* One card per step, so a new step opens at its top, not at the last one's scroll. */}
+        <PlayStepCard key={step} step={step} core={core.value}>
+          {screen}
+        </PlayStepCard>
+        {step === 1 || step === 2 ? (
+          <PlayMap core={core.value} step={step} />
+        ) : (
+          <section
+            className={styles.map}
+            aria-label={fill(t.map.label, { city: core.value.manifest.city.cityName })}
+          />
+        )}
       </div>
     );
   }

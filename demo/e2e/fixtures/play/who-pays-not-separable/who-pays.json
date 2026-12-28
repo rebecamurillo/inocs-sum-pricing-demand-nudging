@@ -1,0 +1,178 @@
+{
+  "days": {
+    "city-parking-5": {
+      "not_separable": true
+    },
+    "d1-0_d2-0_d3-no_d4-1": {
+      "not_separable": true
+    },
+    "d1-0_d2-0_d3-no_d4-10": {
+      "not_separable": true
+    },
+    "d1-0_d2-0_d3-no_d4-3": {
+      "not_separable": true
+    },
+    "d1-0_d2-0_d3-yes_d4-1": {
+      "not_separable": true
+    },
+    "d1-0_d2-0_d3-yes_d4-10": {
+      "not_separable": true
+    },
+    "d1-0_d2-0_d3-yes_d4-3": {
+      "not_separable": true
+    },
+    "d1-0_d2-0p5_d3-no_d4-1": {
+      "not_separable": true
+    },
+    "d1-0_d2-0p5_d3-no_d4-10": {
+      "not_separable": true
+    },
+    "d1-0_d2-0p5_d3-no_d4-3": {
+      "not_separable": true
+    },
+    "d1-0_d2-0p5_d3-yes_d4-1": {
+      "not_separable": true
+    },
+    "d1-0_d2-0p5_d3-yes_d4-10": {
+      "not_separable": true
+    },
+    "d1-0_d2-0p5_d3-yes_d4-3": {
+      "not_separable": true
+    },
+    "d1-0_d2-1_d3-no_d4-1": {
+      "not_separable": true
+    },
+    "d1-0_d2-1_d3-no_d4-10": {
+      "not_separable": true
+    },
+    "d1-0_d2-1_d3-no_d4-3": {
+      "not_separable": true
+    },
+    "d1-0_d2-1_d3-yes_d4-1": {
+      "not_separable": true
+    },
+    "d1-0_d2-1_d3-yes_d4-10": {
+      "not_separable": true
+    },
+    "d1-0_d2-1_d3-yes_d4-3": {
+      "not_separable": true
+    },
+    "d1-0p5_d2-0_d3-no_d4-1": {
+      "not_separable": true
+    },
+    "d1-0p5_d2-0_d3-no_d4-10": {
+      "not_separable": true
+    },
+    "d1-0p5_d2-0_d3-no_d4-3": {
+      "not_separable": true
+    },
+    "d1-0p5_d2-0_d3-yes_d4-1": {
+      "not_separable": true
+    },
+    "d1-0p5_d2-0_d3-yes_d4-10": {
+      "not_separable": true
+    },
+    "d1-0p5_d2-0_d3-yes_d4-3": {
+      "not_separable": true
+    },
+    "d1-0p5_d2-0p5_d3-no_d4-1": {
+      "not_separable": true
+    },
+    "d1-0p5_d2-0p5_d3-no_d4-10": {
+      "not_separable": true
+    },
+    "d1-0p5_d2-0p5_d3-no_d4-3": {
+      "not_separable": true
+    },
+    "d1-0p5_d2-0p5_d3-yes_d4-1": {
+      "not_separable": true
+    },
+    "d1-0p5_d2-0p5_d3-yes_d4-10": {
+      "not_separable": true
+    },
+    "d1-0p5_d2-0p5_d3-yes_d4-3": {
+      "not_separable": true
+    },
+    "d1-0p5_d2-1_d3-no_d4-1": {
+      "not_separable": true
+    },
+    "d1-0p5_d2-1_d3-no_d4-10": {
+      "not_separable": true
+    },
+    "d1-0p5_d2-1_d3-no_d4-3": {
+      "not_separable": true
+    },
+    "d1-0p5_d2-1_d3-yes_d4-1": {
+      "not_separable": true
+    },
+    "d1-0p5_d2-1_d3-yes_d4-10": {
+      "not_separable": true
+    },
+    "d1-0p5_d2-1_d3-yes_d4-3": {
+      "not_separable": true
+    },
+    "d1-8_d2-0_d3-no_d4-1": {
+      "not_separable": true
+    },
+    "d1-8_d2-0_d3-no_d4-10": {
+      "not_separable": true
+    },
+    "d1-8_d2-0_d3-no_d4-3": {
+      "not_separable": true
+    },
+    "d1-8_d2-0_d3-yes_d4-1": {
+      "not_separable": true
+    },
+    "d1-8_d2-0_d3-yes_d4-10": {
+      "not_separable": true
+    },
+    "d1-8_d2-0_d3-yes_d4-3": {
+      "not_separable": true
+    },
+    "d1-8_d2-0p5_d3-no_d4-1": {
+      "not_separable": true
+    },
+    "d1-8_d2-0p5_d3-no_d4-10": {
+      "not_separable": true
+    },
+    "d1-8_d2-0p5_d3-no_d4-3": {
+      "not_separable": true
+    },
+    "d1-8_d2-0p5_d3-yes_d4-1": {
+      "not_separable": true
+    },
+    "d1-8_d2-0p5_d3-yes_d4-10": {
+      "not_separable": true
+    },
+    "d1-8_d2-0p5_d3-yes_d4-3": {
+      "not_separable": true
+    },
+    "d1-8_d2-1_d3-no_d4-1": {
+      "not_separable": true
+    },
+    "d1-8_d2-1_d3-no_d4-10": {
+      "not_separable": true
+    },
+    "d1-8_d2-1_d3-no_d4-3": {
+      "not_separable": true
+    },
+    "d1-8_d2-1_d3-yes_d4-1": {
+      "not_separable": true
+    },
+    "d1-8_d2-1_d3-yes_d4-10": {
+      "not_separable": true
+    },
+    "d1-8_d2-1_d3-yes_d4-3": {
+      "not_separable": true
+    },
+    "flat": {
+      "not_separable": true
+    },
+    "flat-city-parking-5": {
+      "not_separable": true
+    },
+    "model-default": {
+      "not_separable": true
+    }
+  }
+}

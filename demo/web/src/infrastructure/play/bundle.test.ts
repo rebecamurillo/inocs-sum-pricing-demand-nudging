@@ -21,6 +21,13 @@ const schemaFiles = import.meta.glob<string>('../../../../contracts/play-bundle.
   import: 'default',
   eager: true,
 });
+// The e2e test bundles (story p3-2): files that replace some of the sample's, per scenario.
+const FIXTURE_PREFIX = '../../../../e2e/fixtures/play/';
+const fixtureFiles = import.meta.glob<string>('../../../../e2e/fixtures/play/*/*.json', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
 const schemaText = Object.values(schemaFiles)[0];
 if (schemaText === undefined) {
   throw new Error('contracts/play-bundle.schema.json is not found');
@@ -87,6 +94,56 @@ describe('committed bundles', () => {
     const index = parseDocument(schema, 'index.json', files.get('index.json') ?? '');
     expect(folders.has(index.default)).toBe(true);
     expect(index.bundles.map((entry) => entry.id)).toContain(index.default);
+  });
+});
+
+describe('fixture bundles', () => {
+  test('fixture bundles match the schema', () => {
+    const files = committed();
+    const sampleDays = parseDocument(
+      schema,
+      'days.json',
+      files.get('sample-0aa26a806c3f/days.json') ?? '',
+    );
+    const fixtures = Object.entries(fixtureFiles).map(([path, text]) => ({
+      path: path.slice(FIXTURE_PREFIX.length),
+      text,
+    }));
+    expect(fixtures.map(({ path }) => path).sort()).toEqual([
+      'no-d3/manifest.json',
+      'scenario-2/index.json',
+      'scenario-2/manifest.json',
+      'who-pays-not-separable/who-pays.json',
+      'who-pays-separable/who-pays.json',
+      'with-d5/manifest.json',
+    ]);
+    for (const { path, text } of fixtures) {
+      const name = path.split('/').at(-1) ?? '';
+      parseDocument(schema, documentKind(name), text);
+      if (name !== 'manifest.json') continue;
+      const manifest = parseDocument(schema, 'manifest.json', text);
+      const options = new Map(
+        manifest.board.decisions.map((decision) => [
+          decision.id,
+          new Set(decision.options.map((option) => option.id)),
+        ]),
+      );
+      expect(manifest.board.cells.length, path).toBeGreaterThan(0);
+      for (const cell of manifest.board.cells) {
+        expect(Object.hasOwn(sampleDays.days, cell.day_id), `${path}: ${cell.day_id}`).toBe(true);
+        expect(Object.keys(cell.options).sort(), path).toEqual([...options.keys()].sort());
+        for (const [id, option] of Object.entries(cell.options)) {
+          expect(options.get(id)?.has(option), `${path}: ${id} ${option}`).toBe(true);
+        }
+      }
+    }
+    const index = parseDocument(
+      schema,
+      'index.json',
+      fixtureFiles[`${FIXTURE_PREFIX}scenario-2/index.json`] ?? '',
+    );
+    expect(index.bundles.map((entry) => entry.scenario)).toEqual([1, 2]);
+    expect(index.default).toBe('sample-0aa26a806c3f-scenario-2');
   });
 });
 

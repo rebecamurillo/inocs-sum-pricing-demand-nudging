@@ -5,7 +5,7 @@ import { HttpPlayBundleSource } from './http-play-bundle-source';
 // The committed sample bundle, read through Vite as raw text (the lint gives tests no Node module).
 const PLAY_PREFIX = '../../../public';
 const committed = import.meta.glob<string>(
-  '../../../public/play/**/{index,manifest,city,days,day-flat,who-pays}.json',
+  '../../../public/play/**/{index,manifest,city,days,day-flat,who-pays,pairs}.json',
   {
     query: '?raw',
     import: 'default',
@@ -86,6 +86,80 @@ describe('HttpPlayBundleSource', () => {
     expect(core.days.days['d1-0_d2-0_d3-no_d4-1']?.flatDayId).toBe('flat');
     expect(core.dayFlat.steps).toHaveLength(13);
     expect(core.dayFlat.steps[0]?.stationsEnd.length).toBeGreaterThan(0);
+  });
+
+  it("maps the manifest's city facts and stops, and a day's totals and step figures", async () => {
+    const { source } = served();
+    const { manifest, days } = await source.loadCore(SAMPLE);
+    const lab = (value: number) => ({ value, producer: 'lab_input', rule: null });
+
+    expect(manifest.cityFigures).toMatchObject({
+      rideCost: lab(0.6),
+      ptFare: lab(2),
+      docks: lab(240),
+      bikesAtStart: lab(112),
+      hubCount: lab(6),
+      stationCount: lab(12),
+    });
+    expect(manifest.cityFigures.parkingFee.flat).toEqual(lab(2.8));
+    expect(manifest.stops.map((stop) => [stop.kind, stop.time])).toEqual([
+      ['traveller', '0800'],
+      ['quiet', '1100'],
+      ['evening', '1700'],
+    ]);
+    expect(manifest.stops[0]?.pair).toEqual({
+      originHub: 'H1',
+      originName: 'Fake stop H1-3',
+      destinationHub: 'H2',
+      destinationName: 'Fake stop H2-3',
+    });
+    expect(manifest.stops[2]?.pair).toBeNull();
+    const flat = days.days.flat;
+    expect(flat?.totals.shareOf100.ptBike.value).toBe(31);
+    expect(flat?.totals.shareOf100.ptOnly.value).toBe(69);
+    expect(flat?.totals.shareOf100.car.value).toBe(0);
+    expect(flat?.totals.ridersOf100.value).toBe(31);
+    expect(flat?.totals.tillChf.value).toBe(4326);
+    expect(flat?.totals.travellers.ptOnly.value).toBe(7020);
+    expect(flat?.steps[2]).toMatchObject({
+      time: '0800',
+      demandLevel: 140,
+      stationsEmptyStart: { value: 4 },
+      stationsFullStart: { value: 5 },
+      stationsEmptyEnd: { value: 5 },
+      stationsFullEnd: { value: 5 },
+    });
+  });
+
+  it('maps the worked example of pairs.json', async () => {
+    const { source } = served();
+    const file = await source.loadFile(SAMPLE, 'pairs.json');
+    if (file.name !== 'pairs.json') throw new Error('pairs.json is not mapped');
+    const example = file.pairs.workedExample;
+
+    expect(example.originHub).toBe('H1');
+    expect(example.destinationHub).toBe('H2');
+    expect(example.steps['0800']?.car[0]).toEqual({
+      arcId: 'car_1',
+      minutes: { value: 4.750196515669547, producer: 'lab_input', rule: null },
+      costChf: { value: 1.07192, producer: 'lab_input', rule: null },
+    });
+    expect(example.steps['0800']?.ptOnly[0]?.arcId).toBe('1p');
+    expect(example.days.flat?.['0800']?.[0]).toEqual({
+      arcId: '1b',
+      tripKey: 'BICYCLE:H1>stop|BUS:stop>H2',
+      status: 'offered_nobody',
+      bestOther: 'pt_only',
+      bikePrice: { value: 2, producer: 'lab_input', rule: null },
+      minutes: { value: 1.065, producer: 'lab_input', rule: null },
+      minutesSaved: {
+        value: 0.03333333333333344,
+        producer: 'demonstrator',
+        rule: 'minutes-saved v1',
+      },
+      tippingPrice: { value: -0.553841, producer: 'model', rule: 'tipping-price v1' },
+    });
+    expect(Object.keys(example.days)).toHaveLength(58);
   });
 
   it('reads a lazy file and checks it against the schema', async () => {

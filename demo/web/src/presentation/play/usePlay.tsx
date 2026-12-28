@@ -5,12 +5,13 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import { PlayLoadFailed } from '../../application/errors';
 import { loadPlayBundle, loadPlayFile } from '../../application/use-cases/load-play-bundle';
-import type { PlayCore, PlayFileName, PlayLazyFile } from '../../domain/play-bundle';
+import type { PlayCore, PlayFileName, PlayLazyFile, PlayPairs } from '../../domain/play-bundle';
 import {
   EMPTY_PROGRESS,
   reach as reachStep,
@@ -19,11 +20,15 @@ import {
   type PlayProgress,
 } from '../../domain/play-progress';
 import type { PlayLoadState } from '../../domain/play-states';
+import type { MoneyText } from '../../domain/play-text';
 import { en, type PlayText } from './i18n/en';
 import { fr } from './i18n/fr';
 import { usePlayGateways } from './PlayGateways';
 
 const DICTIONARIES: Readonly<Record<PlayLang, PlayText>> = { en, fr };
+
+// The thousands separator is a no-break space in French, so it is not a dictionary string.
+const THOUSANDS: Readonly<Record<PlayLang, string>> = { en: ',', fr: '\u00a0' };
 
 // The bundle never changes during a visit: read once, never again on focus or reconnect.
 const ONCE = {
@@ -49,6 +54,8 @@ export interface PlayContextValue {
   readonly retry: () => void;
   readonly reportFileFailure: (name: PlayFileName) => void;
   readonly t: PlayText;
+  /** How prices and counts are written in the language on screen. */
+  readonly money: MoneyText;
   readonly lang: PlayLang;
   readonly setLang: (lang: PlayLang) => void;
   readonly largeText: boolean;
@@ -56,6 +63,10 @@ export interface PlayContextValue {
   /** The progress in the default bundle (empty until the core is loaded). */
   readonly progress: PlayProgress;
   readonly reach: (step: number) => void;
+  /** Keeps the option chosen for a decision of the board. */
+  readonly setDecision: (id: string, option: string) => void;
+  /** Keeps an answer to a prediction (`p1` …). */
+  readonly setPrediction: (key: string, value: number | string) => void;
   /** "Play again" (S-7) and "Start again" (S-2): the progress goes, the language and Aa stay. */
   readonly playAgain: () => void;
 }
@@ -91,6 +102,11 @@ export function PlayProvider({ children }: { children: ReactNode }) {
     changed !== null && changed.bundleId === bundleId
       ? changed.progress
       : (storedProgress ?? EMPTY_PROGRESS);
+  // Several changes in one event (a choice, then reach) build on each other, not on the render's.
+  const latest = useRef(progress);
+  useEffect(() => {
+    latest.current = progress;
+  }, [progress]);
 
   const [prefs, setPrefs] = useState<PlayPrefs>(() => store.loadPrefs());
   const [fileFailures, setFileFailures] = useState<readonly string[]>([]);
@@ -113,8 +129,12 @@ export function PlayProvider({ children }: { children: ReactNode }) {
   );
 
   const changeProgress = useCallback(
-    (next: PlayProgress) => {
+    (change: (current: PlayProgress) => PlayProgress) => {
       if (bundleId === null) return;
+      const current = latest.current;
+      const next = change(current);
+      if (next === current) return;
+      latest.current = next;
       setChanged({ bundleId, progress: next });
       store.saveProgress(bundleId, next);
     },
@@ -141,6 +161,7 @@ export function PlayProvider({ children }: { children: ReactNode }) {
     retry,
     reportFileFailure,
     t: DICTIONARIES[prefs.lang],
+    money: { decimal: DICTIONARIES[prefs.lang].city.decimal, thousands: THOUSANDS[prefs.lang] },
     lang: prefs.lang,
     setLang: (lang) => {
       changePrefs({ ...prefs, lang });
@@ -151,12 +172,26 @@ export function PlayProvider({ children }: { children: ReactNode }) {
     },
     progress,
     reach: (step) => {
-      const next = reachStep(progress, step);
-      if (next !== progress) changeProgress(next);
+      changeProgress((current) => reachStep(current, step));
+    },
+    setDecision: (id, option) => {
+      changeProgress((current) =>
+        current.decisions[id] === option
+          ? current
+          : { ...current, decisions: { ...current.decisions, [id]: option } },
+      );
+    },
+    setPrediction: (key, answer) => {
+      changeProgress((current) =>
+        current.predictions[key] === answer
+          ? current
+          : { ...current, predictions: { ...current.predictions, [key]: answer } },
+      );
     },
     playAgain: () => {
       if (bundleId === null) return;
       store.clearProgress(bundleId);
+      latest.current = EMPTY_PROGRESS;
       setChanged({ bundleId, progress: EMPTY_PROGRESS });
     },
   };
@@ -193,4 +228,10 @@ export function usePlayFile(name: PlayFileName, enabled = true): PlayLoadState<P
   if (query.isSuccess) return { kind: 'ready', value: query.data };
   if (failed) return { kind: 'failed', files: [fileOf(query.error, name)] };
   return { kind: 'loading' };
+}
+
+/** The mapped `pairs.json` once loaded (S-3's worked example and S-4's facts), else `null`. */
+export function usePlayPairs(): PlayPairs | null {
+  const state = usePlayFile('pairs.json');
+  return state.kind === 'ready' && state.value.name === 'pairs.json' ? state.value.pairs : null;
 }

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -9,6 +9,8 @@ import {
 } from '../../application/ports/fake-play-bundle-source';
 import { fakePlayProgressStore } from '../../application/ports/fake-play-progress-store';
 import type { PlayPrefs } from '../../domain/play-progress';
+import { fakeMapFactory, installBrowserStubs } from '../map/fake-map';
+import { MapFactoryProvider } from '../map/MapContext';
 import { PlayGatewaysProvider } from './PlayGateways';
 import { PlayShell } from './PlayShell';
 import { PlayProvider, usePlay, usePlayFile } from './usePlay';
@@ -26,22 +28,27 @@ function setUp(
 ) {
   const store = fakePlayProgressStore(initial);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const maps = fakeMapFactory();
   const wrap = (children: ReactNode) => (
     <QueryClientProvider client={client}>
       <PlayGatewaysProvider gateways={{ bundle: source.source, progress: store.store }}>
-        {children}
+        <MapFactoryProvider factory={maps.factory}>{children}</MapFactoryProvider>
       </PlayGatewaysProvider>
     </QueryClientProvider>
   );
-  return { source, store, wrap };
+  return { source, store, wrap, maps };
 }
+
+let stubs: ReturnType<typeof installBrowserStubs>;
 
 beforeEach(() => {
   document.documentElement.lang = 'en';
+  stubs = installBrowserStubs(false);
 });
 
 afterEach(() => {
   window.location.hash = '';
+  stubs.restore();
 });
 
 describe('PlayShell', () => {
@@ -114,7 +121,7 @@ describe('PlayShell', () => {
     const ticket = screen.getByTestId('ticket');
     expect(card?.lastElementChild).toBe(ticket);
     expect(ticket).toHaveTextContent(
-      'Your ticket:D1 8D3 —P-1 25Pick at 08:00 —P-2 —Sample data · SIMULATION · rule balanced-score, provisional',
+      'Your ticket:Today, flat CHF 2:18 of 100 bike + PT35 driveCHF 1,8502 stations at 08:00Your decisions: nextSample data · SIMULATION · rule balanced-score, provisional',
     );
   });
 
@@ -246,6 +253,170 @@ describe('PlayShell', () => {
       expect(source.calls).toContain('who-pays.json');
     });
     expect(source.calls.filter((file) => file === 'index.json')).toHaveLength(1);
+  });
+});
+
+describe('S-3 The city today', () => {
+  it('states the city and the flat day from the bundle, and draws the stations on the map', async () => {
+    window.location.hash = '#/play/1';
+    const { wrap, maps } = setUp({ progress: { [SAMPLE_BUNDLE_ID]: progressAt(1) } });
+    render(wrap(<PlayShell />));
+
+    await screen.findByRole('heading', { level: 1, name: 'Step 1 · The city today' });
+    expect(screen.getByRole('heading', { level: 2, name: '1Geneva, a working day' })).toBeVisible();
+    expect(screen.getByText('2 hubs · 2 stations · 20 docks · 12 bikes')).toBeVisible();
+    expect(screen.getByText('The centre of Geneva, 1 km around Cornavin')).toBeVisible();
+    expect(await screen.findByText('≈ CHF 3.30')).toBeVisible();
+    expect(screen.getByTestId('play-problem')).toHaveTextContent(
+      'At CHF 2 for everyone, 18 of 100 travellers take a bike with public transport, 35 drive. The operator makes CHF 1,850 over the day. At the end of 08:00, 2 of 2 stations are empty or full.',
+    );
+    expect(
+      screen.getByRole('img', {
+        name: 'Of 100 travellers: 18 bike with public transport, 47 public transport alone, 35 car',
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByText('Stations empty or full at the end of 08:00, the busiest hour (on the map)'),
+    ).toBeVisible();
+    const map = screen.getByTestId('play-map');
+    expect(map).toHaveAttribute('data-empty-stations', 's-1');
+    expect(map).toHaveAttribute('data-full-stations', 's-2');
+    expect(maps.maps.at(-1)?.options.interactive).toBe(false);
+  });
+
+  it('answers the worked example once the slider moves, and shows the take-away', async () => {
+    window.location.hash = '#/play/1';
+    const { wrap } = setUp({ progress: { [SAMPLE_BUNDLE_ID]: progressAt(1) } });
+    render(wrap(<PlayShell />));
+    await screen.findByRole('heading', { level: 1, name: 'Step 1 · The city today' });
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: "Try one traveller's trip ↓" }));
+    const slider = screen.getByRole('slider', { name: 'Bike price, CHF' });
+    expect(slider).toHaveAttribute('max', '4');
+    expect(slider).toHaveValue('2');
+    expect(screen.queryByTestId('play-reckoning')).toBeNull();
+    expect(screen.getByText('Not scored, not kept on your ticket.')).toBeVisible();
+
+    fireEvent.change(slider, { target: { value: '3' } });
+
+    expect(screen.getByTestId('play-reckoning')).toHaveTextContent(
+      "The model reckons this traveller takes tram + bike up to a bike price of CHF 1.25; above it, the tram alone costs them less, minutes counted. At today's CHF 2 they take the tram.",
+    );
+    expect(
+      screen.getByText(/tram \+ bike saves 11 minutes against the tram alone\./),
+    ).toBeVisible();
+    expect(screen.getByText('model: CHF 1.25')).toBeVisible();
+    expect(
+      screen.getByText(
+        'Each trip has a tipping price: above it, its traveller prefers the tram or the car. At a flat CHF 2, every trip pays the same.',
+      ),
+    ).toBeVisible();
+  });
+
+  it('skips to the decisions: step 2 is reached and opened', async () => {
+    window.location.hash = '#/play/1';
+    const { wrap, store } = setUp({ progress: { [SAMPLE_BUNDLE_ID]: progressAt(1) } });
+    render(wrap(<PlayShell />));
+    await screen.findByRole('heading', { level: 1, name: 'Step 1 · The city today' });
+
+    await userEvent.setup().click(screen.getByRole('link', { name: 'Skip to your decisions →' }));
+
+    expect(window.location.hash).toBe('#/play/2');
+    expect(store.progress.get(SAMPLE_BUNDLE_ID)).toMatchObject({ furthest: 2 });
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Your decisions, as the operator' }),
+    ).toBeVisible();
+  });
+});
+
+const empty = (furthest: number) => ({
+  decisions: {},
+  predictions: {},
+  pick0800: null,
+  furthest,
+});
+
+describe('S-4 Your decisions', () => {
+  it('greys D1 at a floor of CHF 1.00 and starts the day once D3 and P-1 are given', async () => {
+    window.location.hash = '#/play/2';
+    const { wrap, store } = setUp({ progress: { [SAMPLE_BUNDLE_ID]: empty(2) } });
+    render(wrap(<PlayShell />));
+    await screen.findByRole('heading', { level: 1, name: 'Your decisions, as the operator' });
+    const user = userEvent.setup();
+
+    const plan = screen.getByTestId('play-plan');
+    expect(
+      within(plan)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['D2—', 'D1—', 'D3—']);
+    const start = screen.getByRole('button', { name: 'Start the day →' });
+    expect(start).toBeDisabled();
+    expect(screen.getByTestId('play-start-reason')).toHaveTextContent(
+      'Answer D1–D3 and the prediction first',
+    );
+
+    await user.click(
+      within(screen.getByTestId('decision-d1')).getByRole('radio', { name: /CHF 8/ }),
+    );
+    await user.click(
+      within(screen.getByTestId('decision-d2')).getByRole('radio', { name: /CHF 1\.00/ }),
+    );
+
+    const d1 = screen.getByTestId('decision-d1');
+    expect(d1).toHaveAttribute('data-greyed', 'true');
+    expect(
+      within(d1).getByText(
+        'With a lowest price of CHF 1.00 no ride is sold under its cost, so this question does not change your day.',
+      ),
+    ).toBeVisible();
+    for (const radio of within(d1).getAllByRole('radio')) {
+      expect(radio).toBeDisabled();
+      expect(radio).not.toBeChecked();
+    }
+    expect(within(plan).getAllByRole('listitem')[1]).toHaveTextContent('D1no effect');
+    expect(screen.getByTestId('ticket')).toHaveTextContent('D2 CHF 1.00D1 no effectD3 —P-1 —');
+
+    await user.click(within(screen.getByTestId('decision-d3')).getByRole('radio', { name: /Yes/ }));
+    expect(start).toBeDisabled();
+    fireEvent.change(screen.getByTestId('play-p1'), { target: { value: '25' } });
+    expect(screen.getByTestId('play-p1-answer')).toHaveTextContent(
+      "Your answer: 25 of 100 (more than today's 18)",
+    );
+    expect(start).toBeEnabled();
+    expect(screen.getByText(/^The operator does not set each price\./)).toBeVisible();
+
+    await user.click(start);
+
+    expect(window.location.hash).toBe('#/play/3');
+    expect(store.progress.get(SAMPLE_BUNDLE_ID)).toEqual({
+      decisions: { d1: '8', d2: '1', d3: 'yes' },
+      predictions: { p1: 25 },
+      pick0800: null,
+      furthest: 3,
+    });
+    expect(await screen.findByRole('heading', { level: 1, name: 'The day' })).toBeVisible();
+    expect(screen.getByTestId('ticket')).toHaveTextContent(
+      'Your ticket:D2 CHF 1.00D1 no effectD3 YesP-1 25 (today: 18)Pick at 08:00 —P-2 —',
+    );
+  });
+
+  it('keeps Start the day disabled with its sentence when no cell stores the decisions', async () => {
+    window.location.hash = '#/play/2';
+    const { wrap } = setUp({
+      progress: {
+        [SAMPLE_BUNDLE_ID]: { ...empty(2), decisions: { d1: '8', d2: '0p5', d3: 'no' } },
+      },
+    });
+    render(wrap(<PlayShell />));
+    await screen.findByRole('heading', { level: 1, name: 'Your decisions, as the operator' });
+
+    expect(screen.getByRole('button', { name: 'Start the day →' })).toBeDisabled();
+    expect(screen.getByTestId('play-start-reason')).toHaveTextContent(
+      'No stored result for these decisions.',
+    );
   });
 });
 

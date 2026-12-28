@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { PlayLoadFailed } from '../errors';
-import { SAMPLE_BUNDLE_ID, fakePlayBundleSource, sampleManifest } from './fake-play-bundle-source';
+import {
+  SAMPLE_BUNDLE_ID,
+  fakePlayBundleSource,
+  sampleManifest,
+  samplePairs,
+} from './fake-play-bundle-source';
 
 describe('fakePlayBundleSource', () => {
   it('serves the index, the core files and the lazy files, and records the calls', async () => {
@@ -8,7 +13,13 @@ describe('fakePlayBundleSource', () => {
 
     expect((await source.loadIndex()).defaultId).toBe(SAMPLE_BUNDLE_ID);
     expect((await source.loadCore(SAMPLE_BUNDLE_ID)).manifest).toBe(sampleManifest);
-    expect(await source.loadFile(SAMPLE_BUNDLE_ID, 'pairs.json')).toEqual({ name: 'pairs.json' });
+    expect(await source.loadFile(SAMPLE_BUNDLE_ID, 'geometry.json')).toEqual({
+      name: 'geometry.json',
+    });
+    expect(await source.loadFile(SAMPLE_BUNDLE_ID, 'pairs.json')).toEqual({
+      name: 'pairs.json',
+      pairs: samplePairs,
+    });
     expect(calls).toContain('index.json');
     expect(calls).toContain('days.json');
     expect(calls.at(-1)).toBe('pairs.json');

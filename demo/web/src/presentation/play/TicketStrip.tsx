@@ -1,38 +1,93 @@
+import { planEntries } from '../../domain/play-board';
 import type { PlayCore } from '../../domain/play-bundle';
-import { flatDaySimulation, ticketDecisions } from '../../domain/play-states';
+import { flatDayFacts, travellerStop } from '../../domain/play-city';
+import { clockTime, flatDaySimulation } from '../../domain/play-states';
+import { chfOrGap, countOrGap, fill } from '../../domain/play-text';
+import { shortLabel } from './board-words';
 import styles from './PlayShell.module.css';
 import { PlayPill } from './PlayPill';
 import { usePlay } from './usePlay';
 
 /**
- * "Your ticket": one entry per decision of the board, in board order, then the predictions and
- * the 08:00 pick ("—" until set), ending with the simulation pill (G-14).
+ * "Your ticket", ending with the simulation pill (G-14). On S-3 it is the flat day in one line;
+ * on S-4 … S-6 the shown decisions in drawn order with their option's short label ("—" until
+ * chosen, "no effect" for a greyed D1), P-1 with today's value, the pick and P-2.
  */
-export function TicketStrip({ core }: { core: PlayCore }) {
-  const { t, progress } = usePlay();
+export function TicketStrip({ core, step }: { core: PlayCore; step: 1 | 2 | 3 | 4 }) {
+  const { t, money, progress } = usePlay();
+  const { manifest } = core;
   const none = t.ticket.none;
+  const simulation = flatDaySimulation(core.days, manifest.referenceDayId);
+  const pill = simulation === null ? null : <PlayPill figure={simulation} data={manifest.data} />;
+  const facts = flatDayFacts(core.days, manifest);
+  const stop = travellerStop(manifest);
+  const time = stop === null ? none : clockTime(stop.time);
+
+  if (step === 1) {
+    return (
+      <div className={styles.ticket} data-testid="ticket">
+        <span>{t.ticket.title}</span>
+        <span>{fill(t.ticket.flat, { f: chfOrGap(manifest.flatPrice.value, money) })}</span>
+        <b>
+          {fill(t.ticket.flatBike, { x: countOrGap(facts?.shares.ptBike.value ?? null, money) })}
+        </b>
+        <b>{fill(t.ticket.flatDrive, { y: countOrGap(facts?.shares.car.value ?? null, money) })}</b>
+        <b>{chfOrGap(facts?.till.value ?? null, money, 0)}</b>
+        <b>
+          {fill(t.ticket.flatStations, {
+            e: countOrGap(facts?.atTraveller?.emptyOrFull.value ?? null, money),
+            time:
+              facts?.atTraveller === null || facts === null
+                ? time
+                : clockTime(facts.atTraveller.time),
+          })}
+        </b>
+        <span>{t.ticket.next}</span>
+        {pill}
+      </div>
+    );
+  }
+
+  const decisions = new Map(manifest.board.decisions.map((item) => [item.id, item]));
+  const p1 = progress.predictions.p1;
+  const today = facts?.ridersOf100.value ?? null;
+  const p1Text =
+    p1 === undefined
+      ? none
+      : typeof p1 === 'number' && today !== null
+        ? fill(t.ticket.p1Value, { n: p1, x: countOrGap(today, money) })
+        : String(p1);
   const answer = (value: number | string | undefined) =>
     value === undefined ? none : String(value);
-  const simulation = flatDaySimulation(core.days, core.manifest.referenceDayId);
 
   return (
     <div className={styles.ticket} data-testid="ticket">
       <span>{t.ticket.title}</span>
-      {ticketDecisions(core.manifest.board, progress.decisions).map((decision) => (
-        <span key={decision.id}>
-          {decision.id.toUpperCase()} <b>{decision.option ?? none}</b>
-        </span>
-      ))}
+      {planEntries(manifest.board, progress.decisions, manifest.cityFigures.rideCost.value).map(
+        (entry) => {
+          const decision = decisions.get(entry.id);
+          const label = entry.greyed
+            ? t.ticket.noEffect
+            : entry.option === null || decision === undefined
+              ? none
+              : shortLabel(t, decision, entry.option);
+          return (
+            <span key={entry.id}>
+              {entry.id.toUpperCase()} <b>{label}</b>
+            </span>
+          );
+        },
+      )}
       <span>
-        {t.ticket.p1} <b>{answer(progress.predictions.p1)}</b>
+        {t.ticket.p1} <b>{p1Text}</b>
       </span>
       <span>
-        {t.ticket.pick} <b>{progress.pick0800 ?? none}</b>
+        {fill(t.ticket.pick, { time })} <b>{progress.pick0800 ?? none}</b>
       </span>
       <span>
         {t.ticket.p2} <b>{answer(progress.predictions.p2)}</b>
       </span>
-      {simulation === null ? null : <PlayPill figure={simulation} data={core.manifest.data} />}
+      {pill}
     </div>
   );
 }

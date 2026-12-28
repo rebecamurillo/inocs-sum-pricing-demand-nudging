@@ -2,11 +2,16 @@ import { PlayLoadFailed } from '../../application/errors';
 import type { PlayBundleSource, PlayCoreFiles } from '../../application/ports/play-bundle-source';
 import type {
   Board,
+  ByMode,
   Figure,
+  OtherOption,
+  PairOffer,
   PlayCity,
-  PlayDay,
+  PlayDayFigures,
   PlayDayFile,
   PlayDays,
+  PlayPairs,
+  PlayStop,
   PlayFileName,
   PlayIndex,
   PlayLazyFile,
@@ -55,6 +60,26 @@ function board(wire: Wire['Board']): Board {
   };
 }
 
+function figures(wire: Readonly<Record<string, Wire['Figure']>>): Record<string, Figure> {
+  return Object.fromEntries(Object.entries(wire).map(([id, item]) => [id, figure(item)]));
+}
+
+function stop(wire: Wire['Manifest']['stops'][number]): PlayStop {
+  return {
+    kind: wire.kind,
+    time: wire.time,
+    pair:
+      wire.kind === 'evening'
+        ? null
+        : {
+            originHub: wire.pair.origin_hub,
+            originName: wire.pair.origin_name,
+            destinationHub: wire.pair.destination_hub,
+            destinationName: wire.pair.destination_name,
+          },
+  };
+}
+
 function manifest(wire: Wire['Manifest']): PlayManifest {
   return {
     bundleId: wire.bundle_id,
@@ -66,6 +91,16 @@ function manifest(wire: Wire['Manifest']): PlayManifest {
       centreName: wire.city.centre_name,
       radiusKm: figure(wire.city.radius_km),
     },
+    cityFigures: {
+      rideCost: figure(wire.city.ride_cost_chf),
+      ptFare: figure(wire.city.pt_fare_chf),
+      docks: figure(wire.city.docks),
+      bikesAtStart: figure(wire.city.bikes_at_start),
+      hubCount: figure(wire.city.hubs),
+      stationCount: figure(wire.city.stations),
+      parkingFee: figures(wire.city.parking_fee_chf),
+    },
+    stops: wire.stops.map(stop),
     board: board(wire.board),
     flatPrice: figure(wire.flat_price_chf),
     referenceDayId: wire.reference_day_id,
@@ -81,20 +116,44 @@ function city(wire: Wire['City']): PlayCity {
       lon: station.lon,
       capacity: figure(station.capacity),
     })),
+    lines: wire.lines.map((line) => ({
+      originHub: line.origin_hub,
+      destinationHub: line.destination_hub,
+    })),
   };
 }
 
-function day(wire: Wire['Day']): PlayDay {
+function byMode(wire: Wire['ByMode']): ByMode {
+  return { ptBike: figure(wire.pt_bike), ptOnly: figure(wire.pt_only), car: figure(wire.car) };
+}
+
+function day(wire: Wire['Day']): PlayDayFigures {
   return {
     kind: wire.kind,
     flatDayId: wire.flat_day_id ?? null,
+    totals: {
+      shareOf100: byMode(wire.totals.share_of_100),
+      ridersOf100: figure(wire.totals.riders_of_100),
+      tillChf: figure(wire.totals.till_chf),
+      travellers: byMode(wire.totals.travellers),
+    },
     steps: wire.steps.map((step) =>
-      step === null ? null : { time: step.time, ridersOf100: figure(step.riders_of_100) },
+      step === null
+        ? null
+        : {
+            time: step.time,
+            ridersOf100: figure(step.riders_of_100),
+            demandLevel: step.demand_level,
+            stationsEmptyStart: figure(step.stations_empty_start),
+            stationsFullStart: figure(step.stations_full_start),
+            stationsEmptyEnd: figure(step.stations_empty_end),
+            stationsFullEnd: figure(step.stations_full_end),
+          },
     ),
   };
 }
 
-function days(wire: Wire['Days']): PlayDays {
+function days(wire: Wire['Days']): PlayDays<PlayDayFigures> {
   return {
     days: Object.fromEntries(Object.entries(wire.days).map(([id, item]) => [id, day(item)])),
   };
@@ -112,6 +171,48 @@ function dayFile(wire: Wire['DayFile']): PlayDayFile {
             })),
           },
     ),
+  };
+}
+
+function otherOption(wire: Wire['OtherOption']): OtherOption {
+  return { arcId: wire.arc_id, minutes: figure(wire.minutes), costChf: figure(wire.cost_chf) };
+}
+
+function offer(wire: Wire['PairOffer']): PairOffer {
+  return {
+    arcId: wire.arc_id,
+    tripKey: wire.trip_key,
+    status: wire.status,
+    bestOther: wire.best_other,
+    bikePrice: figure(wire.bike_price_chf),
+    minutes: figure(wire.minutes),
+    minutesSaved: figure(wire.minutes_saved_vs_best_other),
+    tippingPrice: figure(wire.tipping_price_chf),
+  };
+}
+
+/** The worked example of `pairs.json`; the traveller's block is read by S-5's story. */
+function pairs(wire: Wire['Pairs']): PlayPairs {
+  const block = wire.worked_example;
+  return {
+    workedExample: {
+      originHub: block.origin_hub,
+      destinationHub: block.destination_hub,
+      steps: Object.fromEntries(
+        Object.entries(block.steps).map(([time, modes]) => [
+          time,
+          { car: modes.car.map(otherOption), ptOnly: modes.pt_only.map(otherOption) },
+        ]),
+      ),
+      days: Object.fromEntries(
+        Object.entries(block.days).map(([id, steps]) => [
+          id,
+          Object.fromEntries(
+            Object.entries(steps).map(([time, item]) => [time, item.offers.map(offer)]),
+          ),
+        ]),
+      ),
+    },
   };
 }
 
@@ -187,6 +288,9 @@ export class HttpPlayBundleSource implements PlayBundleSource {
   }
 
   async loadFile(bundleId: string, name: PlayFileName): Promise<PlayLazyFile> {
+    if (name === 'pairs.json') {
+      return { name, pairs: pairs(await this.file(bundleId, name, 'pairs.json')) };
+    }
     await this.file(bundleId, name, documentKind(name));
     return { name };
   }

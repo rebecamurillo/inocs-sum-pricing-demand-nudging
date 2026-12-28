@@ -1019,7 +1019,7 @@ web/
       storage/                 the browser-storage adapters: layout preferences, play-progress.ts
     presentation/
       assets/  components/  hooks/  layouts/  map/  styles/
-      play/                    Play's shell and screens; i18n/ holds en.ts and fr.ts
+      play/                    Play's shell and screens (PlayCity S-3, PlayDecisions and DecisionCard S-4, PlayMap); i18n/ holds en.ts and fr.ts
     composition/               builds the adapters once; one island per page wraps its components in the provider
     pages/                     Astro routes: a layout and one island each
 ```
@@ -1066,7 +1066,7 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   by `#/lab`. Home reads `GET /api/v1/showcase` through `getShowcase` (the pricing gateway),
   `loadShowcase` and `useShowcase`. With a showcase Home draws the stat tile and its own
   non-interactive map (`HomeMap`, created through the injected map factory, `homeLayers`);
-  it is the one view that creates a map besides the Lab's pane.
+  with Play's `PlayMap`, it is one of the two views that create a map besides the Lab's pane.
 - Play (`presentation/play/`, story p3-1). `App` renders `PlayShell` on a Play route: one shell
   (top bar with "← Home", the guarded tracker, EN | FR, Aa and the "Sample data" chip; the stage;
   the footer) around S-2 (`PlayEntry`) or the step card of S-3 … S-7 (`PlayStepCard`, the slot the
@@ -1092,6 +1092,23 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   when Play is left), and Play's Aa sets its own root to 20 px instead of 15 px, apart from the
   Lab's Aa. Text rules (hour sentence, city sentence, pills from producer ids with the "Sample data
   ·" prefix, missing step) are pure functions of `domain/play-text.ts` and `domain/play-states.ts`.
+- Play's S-3 and S-4 (story p3-2). `PlayCity` (S-3) states the city's facts, the flat day (its
+  problem sentence, the bar of 100 travellers, the till and the stations empty or full) and one
+  traveller's trip from `pairs.json`'s worked example with a slider that is not scored;
+  `PlayDecisions` (S-4) draws one `DecisionCard` per decision of `manifest.board` in the drawn
+  order (D2, D1, D3, D4, D5), "Your plan", the P-1 slider and "Start the day →". The rules are
+  pure functions of `domain/play-board.ts` (the drawn order, the greyed D1 and the one option it
+  resolves to, the cell lookup whose `day_id` names the day, never built from the decisions) and
+  `domain/play-city.ts` (the flat day's facts, each station's state at a step, the worked example
+  and the demonstrator's car cost of the trip, named so). `PlayMap` creates its own
+  non-interactive map through the injected map factory with `presentation/map/play-layers.ts`
+  (lines, hubs, stations, and rings on the stations empty or full at the end of the traveller
+  stop's step) and names those stations in `data-empty-stations` and `data-full-stations`.
+  `TicketStrip` reads the flat day in one line on S-3 and the decisions in drawn order on S-4 …
+  S-6. The e2e test bundles live in `e2e/fixtures/play/` (no D3, with D5, who-pays separable and
+  not, scenario 2): `e2e/support/play-fixtures.ts` routes each scenario's files with
+  `page.route` over the committed sample bundle, which stays unchanged, and `bundle.test.ts`
+  checks every fixture file against the schema.
 - The layout the visitor chooses (menu, map, share per view, Advanced view, Aa) goes through the
   `LayoutPreferences` port; `infrastructure/storage/` holds the one `localStorage` adapter and
   `composition/gateways.ts` hands it `window.localStorage`.

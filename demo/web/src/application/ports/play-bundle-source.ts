@@ -1,6 +1,7 @@
 import type {
   PlayCity,
   PlayDayFile,
+  PlayDayFigures,
   PlayDays,
   PlayFileName,
   PlayIndex,
@@ -12,7 +13,7 @@ import type {
 export interface PlayCoreFiles {
   readonly manifest: PlayManifest;
   readonly city: PlayCity;
-  readonly days: PlayDays;
+  readonly days: PlayDays<PlayDayFigures>;
   readonly dayFlat: PlayDayFile;
 }
 

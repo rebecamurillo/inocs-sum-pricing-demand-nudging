@@ -314,8 +314,11 @@ test.describe('Play shell', () => {
       await page.goto(`/#/play/${String(n)}`);
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(STEP_HEADINGS[n - 1] ?? '');
       const ticket = page.getByTestId('ticket');
+      // S-3 reads the flat day in one line; S-4 … S-6 the decisions in drawn order (story p3-2).
       await expect(ticket).toHaveText(
-        `Your ticket:D1 —D2 —D3 —D4 —P-1 —Pick at 08:00 —P-2 —${SIMULATION_PILL}`,
+        n === 1
+          ? `Your ticket:Today, flat CHF 2:31 of 100 bike + PT0 driveCHF 4,32610 stations at 08:00Your decisions: next${SIMULATION_PILL}`
+          : `Your ticket:D2 —D1 —D3 —D4 —P-1 —Pick at 08:00 —P-2 —${SIMULATION_PILL}`,
       );
       expect(
         await ticket.evaluate((element) => element.parentElement?.lastElementChild === element),

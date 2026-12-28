@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { Figure } from './play-bundle';
 import {
+  answerFirst,
+  chfOrGap,
   citySentence,
+  countOrGap,
   fill,
+  formatChf,
+  formatCount,
   formatDecimal,
+  greyedReason,
+  minutesSentence,
+  p1Answer,
+  problemSentence,
+  workedAnswer,
   hourSentence,
   missingStepText,
   pillLabel,
@@ -182,5 +192,168 @@ describe('missingStepText', () => {
     expect(missingStepText('1730', { missingStep: 'Aucun résultat enregistré pour {time}.' })).toBe(
       'Aucun résultat enregistré pour 17:30.',
     );
+  });
+});
+
+const moneyEn = { decimal: '.', thousands: ',' };
+const moneyFr = { decimal: ',', thousands: '\u00a0' };
+
+describe('formatChf and formatCount', () => {
+  it('writes whole prices without decimals, others with two, and groups thousands', () => {
+    expect(formatChf(2, moneyEn)).toBe('CHF 2');
+    expect(formatChf(0.6, moneyEn)).toBe('CHF 0.60');
+    expect(formatChf(2, moneyEn, 2)).toBe('CHF 2.00');
+    expect(formatChf(1850.4, moneyEn, 0)).toBe('CHF 1,850');
+    expect(formatChf(4326, moneyFr)).toBe('CHF 4\u00a0326');
+    expect(formatChf(1073.6, moneyFr)).toBe('CHF 1\u00a0073,60');
+    expect(formatCount(10110, moneyEn)).toBe('10,110');
+    expect(formatCount(12.5, moneyFr)).toBe('12,5');
+  });
+
+  it('gives the gap mark for a missing value', () => {
+    expect(chfOrGap(null, moneyEn)).toBe('—');
+    expect(chfOrGap(0.6, moneyEn)).toBe('CHF 0.60');
+    expect(countOrGap(null, moneyEn)).toBe('—');
+    expect(countOrGap(30.6, moneyEn)).toBe('31');
+  });
+});
+
+describe('problemSentence', () => {
+  const values = {
+    flatPrice: 2,
+    ptBike: 18,
+    car: 35,
+    till: 1850,
+    time: '0800',
+    emptyOrFull: 11,
+    stations: 48,
+  };
+
+  it('fills the flat day in English and French', () => {
+    expect(
+      problemSentence(values, {
+        ...moneyEn,
+        problem:
+          'At {f} for everyone, {x} of 100 travellers take a bike with public transport, {y} drive. The operator makes {till} over the day. At the end of {time}, {e} of {n} stations are empty or full.',
+      }),
+    ).toBe(
+      'At CHF 2 for everyone, 18 of 100 travellers take a bike with public transport, 35 drive. The operator makes CHF 1,850 over the day. At the end of 08:00, 11 of 48 stations are empty or full.',
+    );
+    expect(
+      problemSentence(
+        { ...values, till: null },
+        { ...moneyFr, problem: "À {f}, l'opérateur gagne {till} ; {e} sur {n} à {time}." },
+      ),
+    ).toBe("À CHF 2, l'opérateur gagne — ; 11 sur 48 à 08:00.");
+  });
+});
+
+const workedEn = {
+  ...moneyEn,
+  reckoning:
+    "The model reckons this traveller takes tram + bike up to a bike price of {p}; above it, {other} costs them less, minutes counted. At today's {f} they take {taken}.",
+  other: { pt_only: 'the tram alone', car: 'the car' },
+  takesBike: 'tram + bike',
+  takesOther: { pt_only: 'the tram', car: 'the car' },
+};
+
+describe('workedAnswer', () => {
+  it('takes the other option when the flat price is above the tipping price', () => {
+    expect(workedAnswer(1.25, 2, 'pt_only', workedEn)).toBe(
+      "The model reckons this traveller takes tram + bike up to a bike price of CHF 1.25; above it, the tram alone costs them less, minutes counted. At today's CHF 2 they take the tram.",
+    );
+  });
+
+  it('takes the bike when the flat price is not above it, in French too', () => {
+    expect(workedAnswer(2.5, 2, 'car', workedEn)).toContain('they take tram + bike.');
+    expect(
+      workedAnswer(1.25, 2, 'car', {
+        ...moneyFr,
+        reckoning: '{p} · {other} · {f} · {taken}',
+        other: { pt_only: 'le tram seul', car: 'la voiture' },
+        takesBike: 'tram + vélo',
+        takesOther: { pt_only: 'le tram', car: 'la voiture' },
+      }),
+    ).toBe('CHF 1,25 · la voiture · CHF 2 · la voiture');
+  });
+});
+
+describe('minutesSentence', () => {
+  const text = {
+    saved: 'Minutes count like money: tram + bike saves {n} minutes against {other}.',
+    lost: 'Minutes count like money: tram + bike takes {n} minutes more than {other}.',
+    same: 'Minutes count like money: tram + bike takes about as long as {other}.',
+    against: { pt_only: 'the tram alone', car: 'the car' },
+  };
+
+  it('chooses the sentence from the sign of the minutes saved', () => {
+    expect(minutesSentence(10.6, 'pt_only', text)).toBe(
+      'Minutes count like money: tram + bike saves 11 minutes against the tram alone.',
+    );
+    expect(minutesSentence(-3.2, 'car', text)).toBe(
+      'Minutes count like money: tram + bike takes 3 minutes more than the car.',
+    );
+    expect(minutesSentence(0.03, 'pt_only', text)).toBe(
+      'Minutes count like money: tram + bike takes about as long as the tram alone.',
+    );
+  });
+
+  it('is null without the minutes or the other option', () => {
+    expect(minutesSentence(null, 'car', text)).toBeNull();
+    expect(minutesSentence(3, null, text)).toBeNull();
+  });
+});
+
+describe('p1Answer', () => {
+  const en = {
+    more: "Your answer: {n} of 100 (more than today's {x})",
+    same: "Your answer: {n} of 100 (the same as today's {x})",
+    fewer: "Your answer: {n} of 100 (fewer than today's {x})",
+  };
+  const fr = {
+    more: "Votre réponse : {n} sur 100 (plus que les {x} d'aujourd'hui)",
+    same: "Votre réponse : {n} sur 100 (autant que les {x} d'aujourd'hui)",
+    fewer: "Votre réponse : {n} sur 100 (moins que les {x} d'aujourd'hui)",
+  };
+
+  it('words the direction from the sign of the answer against today, in EN and FR', () => {
+    expect(p1Answer(25, 18, en)).toBe("Your answer: 25 of 100 (more than today's 18)");
+    expect(p1Answer(18, 18, en)).toBe("Your answer: 18 of 100 (the same as today's 18)");
+    expect(p1Answer(3, 18, en)).toBe("Your answer: 3 of 100 (fewer than today's 18)");
+    expect(p1Answer(40, 31, fr)).toBe("Votre réponse : 40 sur 100 (plus que les 31 d'aujourd'hui)");
+  });
+});
+
+describe('greyedReason', () => {
+  it('names the floor chosen at D2', () => {
+    expect(
+      greyedReason(1, {
+        ...moneyEn,
+        greyed:
+          'With a lowest price of {floor} no ride is sold under its cost, so this question does not change your day.',
+      }),
+    ).toBe(
+      'With a lowest price of CHF 1.00 no ride is sold under its cost, so this question does not change your day.',
+    );
+    expect(greyedReason(1, { ...moneyFr, greyed: 'Avec un prix le plus bas de {floor}' })).toBe(
+      'Avec un prix le plus bas de CHF 1,00',
+    );
+  });
+});
+
+describe('answerFirst', () => {
+  const en = { answerFirst: 'Answer {ids} and the prediction first', listSeparator: ', ' };
+
+  it('names a run of decisions as a range and others as a list', () => {
+    expect(answerFirst(['d2', 'd1', 'd3', 'd4'], en)).toBe('Answer D1–D4 and the prediction first');
+    expect(answerFirst(['d2', 'd1', 'd4'], en)).toBe('Answer D1, D2, D4 and the prediction first');
+    expect(answerFirst(['d2', 'd1'], en)).toBe('Answer D1, D2 and the prediction first');
+    expect(answerFirst(['dx', 'd1'], en)).toBe('Answer DX, D1 and the prediction first');
+    expect(
+      answerFirst(['d1', 'd2', 'd3'], {
+        answerFirst: "Répondez à {ids} et à la prédiction d'abord",
+        listSeparator: ', ',
+      }),
+    ).toBe("Répondez à D1–D3 et à la prédiction d'abord");
   });
 });

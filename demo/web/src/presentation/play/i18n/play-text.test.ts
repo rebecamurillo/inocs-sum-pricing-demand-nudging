@@ -16,7 +16,54 @@ function leaves(value: unknown): unknown[] {
   return Object.values(value).flatMap(leaves);
 }
 
+// The committed sample bundle's manifests, read through Vite as raw text.
+const manifests = Object.values(
+  import.meta.glob<string>('../../../../public/play/*/manifest.json', {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }),
+).map(
+  (text) =>
+    JSON.parse(text) as {
+      board: { decisions: { id: string; label_key: string; options: { id: string }[] }[] };
+    },
+);
+
 describe('the Play dictionaries', () => {
+  it("resolve every label_key of the sample manifest's board, and every option id, in EN and FR", () => {
+    expect(manifests.length).toBeGreaterThan(0);
+    for (const manifest of manifests) {
+      for (const decision of manifest.board.decisions) {
+        const key = decision.label_key.replace(/^board\./, '');
+        for (const text of [en, fr]) {
+          expect(Object.keys(text.board)).toContain(key);
+          const entry = text.board[key as keyof typeof text.board];
+          for (const field of [entry.role, entry.why, entry.question, entry.input]) {
+            expect(field.trim()).not.toBe('');
+          }
+          for (const option of decision.options) {
+            expect(Object.keys(entry.options)).toContain(option.id);
+            const words = (entry.options as Record<string, Record<string, string>>)[option.id];
+            expect(Object.keys(words ?? {}).sort()).toEqual([
+              'intends',
+              'label',
+              'risks',
+              'short',
+              'what',
+            ]);
+          }
+        }
+      }
+    }
+  });
+
+  it('name no fixed time: every time is a {time} from the manifest', () => {
+    for (const leaf of [...leaves(en), ...leaves(fr)]) {
+      expect(String(leaf)).not.toMatch(/\d{2}:\d{2}/);
+    }
+  });
+
   it('claim keys · claim.public and claim.home exist in one claim block, non-empty, in EN and FR', () => {
     for (const text of [en, fr]) {
       expect(Object.keys(text.claim).sort()).toEqual(['home', 'public']);

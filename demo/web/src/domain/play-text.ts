@@ -43,7 +43,10 @@ export interface CityText {
 const NO_VALUE = '—';
 
 /** Where the numbers come from: the Play city's centre and radius (F-164). */
-export function citySentence(city: PlayCityFacts, text: CityText): string {
+export function citySentence(
+  city: Pick<PlayCityFacts, 'cityName' | 'centreName' | 'radiusKm'>,
+  text: CityText,
+): string {
   const radius = city.radiusKm.value;
   return fill(text.city, {
     city: city.cityName,
@@ -125,4 +128,164 @@ export function pillLabel(
 /** The state of a step with no stored result, named by its clock time. */
 export function missingStepText(time: string, text: { readonly missingStep: string }): string {
   return fill(text.missingStep, { time: clockTime(time) });
+}
+
+export interface MoneyText {
+  readonly decimal: string;
+  /** The thousands separator: `,` in English, a narrow space in French. */
+  readonly thousands: string;
+}
+
+const THOUSANDS = /\B(?=(\d{3})+(?!\d))/g;
+
+/** A count with the thousands separator of `text`: `10110` → `10,110`. */
+export function formatCount(value: number, text: MoneyText): string {
+  const [whole = '', fraction] = formatDecimal(value, '.').split('.');
+  const grouped = whole.replace(THOUSANDS, text.thousands);
+  return fraction === undefined ? grouped : `${grouped}${text.decimal}${fraction}`;
+}
+
+/**
+ * A price: `CHF 2` for a whole number, else two decimals (`CHF 0.60`); `digits` forces 0 or 2
+ * (`CHF 1,850` for the day's till, `CHF 2.00` on a price row).
+ */
+export function formatChf(value: number, text: MoneyText, digits?: 0 | 2): string {
+  const places = digits ?? (Number.isInteger(value) ? 0 : PRICE_DIGITS);
+  const [whole = '', fraction] = value.toFixed(places).split('.');
+  const grouped = whole.replace(THOUSANDS, text.thousands);
+  return `CHF ${fraction === undefined ? grouped : `${grouped}${text.decimal}${fraction}`}`;
+}
+
+/** A price or the gap mark when the bundle has no value (PI-5). */
+export function chfOrGap(value: number | null, text: MoneyText, digits?: 0 | 2): string {
+  return value === null ? NO_VALUE : formatChf(value, text, digits);
+}
+
+/** A count or the gap mark. */
+export function countOrGap(value: number | null, text: MoneyText): string {
+  return value === null ? NO_VALUE : formatCount(Math.round(value), text);
+}
+
+export interface ProblemValues {
+  readonly flatPrice: number | null;
+  readonly ptBike: number | null;
+  readonly car: number | null;
+  readonly till: number | null;
+  /** The traveller stop's step, `HHMM`. */
+  readonly time: string;
+  readonly emptyOrFull: number | null;
+  readonly stations: number | null;
+}
+
+export interface ProblemText extends MoneyText {
+  /** "At {f} for everyone, {x} of 100 … {till} … At the end of {time}, {e} of {n} stations …" */
+  readonly problem: string;
+}
+
+/** S-3's problem sentence: the flat day in one sentence, every value from the bundle. */
+export function problemSentence(values: ProblemValues, text: ProblemText): string {
+  return fill(text.problem, {
+    f: chfOrGap(values.flatPrice, text),
+    x: countOrGap(values.ptBike, text),
+    y: countOrGap(values.car, text),
+    till: chfOrGap(values.till, text, 0),
+    time: clockTime(values.time),
+    e: countOrGap(values.emptyOrFull, text),
+    n: countOrGap(values.stations, text),
+  });
+}
+
+export type OtherMode = 'pt_only' | 'car';
+
+export interface WorkedText extends MoneyText {
+  /** "The model reckons … up to a bike price of {p}; above it, {other} … At today's {f} they take {taken}." */
+  readonly reckoning: string;
+  /** The other option as the subject of "costs them less". */
+  readonly other: Readonly<Record<OtherMode, string>>;
+  /** The mode taken: the bike, or the other option. */
+  readonly takesBike: string;
+  readonly takesOther: Readonly<Record<OtherMode, string>>;
+}
+
+/**
+ * The model's reckoning of the worked example: up to the tipping price the traveller takes the
+ * bike; the mode taken at the flat price follows from the sign of flat − tipping price.
+ */
+export function workedAnswer(
+  tippingPrice: number,
+  flatPrice: number,
+  bestOther: OtherMode,
+  text: WorkedText,
+): string {
+  return fill(text.reckoning, {
+    p: formatChf(tippingPrice, text, 2),
+    other: text.other[bestOther],
+    f: formatChf(flatPrice, text),
+    taken: flatPrice <= tippingPrice ? text.takesBike : text.takesOther[bestOther],
+  });
+}
+
+export interface MinutesText {
+  /** "… tram + bike saves {n} minutes against {other}." */
+  readonly saved: string;
+  /** "… tram + bike takes {n} minutes more than {other}." */
+  readonly lost: string;
+  readonly same: string;
+  /** The other option after "against". */
+  readonly against: Readonly<Record<OtherMode, string>>;
+}
+
+/** The minutes sentence of the worked example, by the sign of the minutes saved (whole minutes). */
+export function minutesSentence(
+  minutesSaved: number | null,
+  bestOther: OtherMode | null,
+  text: MinutesText,
+): string | null {
+  if (minutesSaved === null || bestOther === null) return null;
+  const minutes = Math.round(minutesSaved);
+  const other = text.against[bestOther];
+  if (minutes > 0) return fill(text.saved, { n: minutes, other });
+  if (minutes < 0) return fill(text.lost, { n: -minutes, other });
+  return fill(text.same, { other });
+}
+
+export interface P1Text {
+  /** One template per direction: "Your answer: {n} of 100 (more than today's {x})". */
+  readonly more: string;
+  readonly same: string;
+  readonly fewer: string;
+}
+
+/** P-1's answer line: the direction word comes from the sign of answer − today. */
+export function p1Answer(answer: number, today: number, text: P1Text): string {
+  const template = answer > today ? text.more : answer < today ? text.fewer : text.same;
+  return fill(template, { n: answer, x: today });
+}
+
+/** Why D1 is greyed: "With a lowest price of {floor} no ride is sold under its cost, …". */
+export function greyedReason(floor: number, text: MoneyText & { readonly greyed: string }): string {
+  return fill(text.greyed, { floor: formatChf(floor, text, 2) });
+}
+
+const DECISION_NUMBER = /^d(\d+)$/;
+
+/**
+ * "Answer D1–D4 and the prediction first": the shown decisions by number, a range when they
+ * follow each other, else a list.
+ */
+export function answerFirst(
+  ids: readonly string[],
+  text: { readonly answerFirst: string; readonly listSeparator: string },
+): string {
+  const numbered = ids.map((id) => ({ id, n: Number(DECISION_NUMBER.exec(id)?.[1] ?? NaN) }));
+  const known = numbered.every(({ n }) => Number.isInteger(n));
+  const sorted = known ? [...numbered].sort((a, b) => a.n - b.n) : numbered;
+  const labels = sorted.map(({ id }) => id.toUpperCase());
+  const consecutive =
+    known && sorted.length > 2 && sorted.every(({ n }, at) => n === (sorted[0]?.n ?? 0) + at);
+  const first = labels[0] ?? '';
+  const last = labels[labels.length - 1] ?? '';
+  return fill(text.answerFirst, {
+    ids: consecutive ? `${first}–${last}` : labels.join(text.listSeparator),
+  });
 }
