@@ -27,7 +27,13 @@ export const ONE_SLOT_DAY: PricingDay = { date: '2025-03-10', from: '0830', to: 
 export async function createPricingVersion(
   request: APIRequestContext,
   instanceVersionId: string,
-  body: { name?: string; based_on?: string; day?: PricingDay } = {},
+  body: {
+    name?: string;
+    based_on?: string;
+    day?: PricingDay;
+    stock_rule?: string;
+    stock_scale?: number;
+  } = {},
 ): Promise<CreatedPricingVersion> {
   const created = await request.post(
     `/api/v1/instance-versions/${instanceVersionId}/pricing-versions`,
