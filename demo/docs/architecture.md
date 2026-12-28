@@ -272,6 +272,25 @@ with the stored solve's rows or the flat price. `domain/solve_verification.py` c
 table by table (exact floats, a row on one side only is a difference). It writes no row. Exit
 status: 0 match, 1 differ, 2 the solve cannot be verified or the new solve failed or was stopped.
 
+A sixth worker command, `pricing-demo-worker play-data {set}` (`make play-data SET={set}`),
+turns a Play set into stored days. `RunPlaySet` (`application/use_cases/run_play_set.py`)
+composes the Lab's own use cases and never runs a step: it queues runs and reads them every
+`PLAY_DATA_POLL_S` seconds, and the running worker executes them (AD-3). It resolves the data set
+once (`latest`: the newest `created_at`), finds the instance version whose data set is that one
+and whose parameters are the package defaults with each parameter the set names, or creates and
+builds it, resolves the date (`first-tuesday`: the first Tuesday among the dates offered), then
+creates one pricing version per day named `play/{set}/{day id}/{inputs hash}` and queues its day
+run. The inputs hash (`domain/play_data.py`) is the first 12 hex of the sha256 of the day's goals,
+stock rule, stock scale, day, date, levels and instance version id: a version is reused only
+under that exact name, a day whose inputs changed gets a new version, and the old one is kept,
+never changed. A second call queues nothing for a finished day and runs the unpriced slots of an
+ended day again, one at a time in time order (`RunPricingSlot`). It writes
+`play/out/{set}/runs.json` (`infrastructure/play_sets/runs_report.py`): the data set id, the
+instance version, the date and per day its version, latest run, state and failed slots with their
+codes. A slot run it cannot queue again (the graph changed since the day run, for
+instance) stops that day's re-run and its reason is printed on stderr; the other days are still
+reported. Exit status: 0 every day succeeded, 3 a slot failed, 1 a refusal (no report).
+
 The GTFS copy is shaped: after copying, the import hands the copy and the `.osm.pbf` to the
 `BusShapeMatcher` port, and `ZipTimetableShapes` writes the tool's `shapes.txt` and the
 `shape_id` of the bus trips (route types 3 and 700-799) into the copy; every other entry stays
@@ -431,7 +450,7 @@ and the day's own; its stock scale is the cell's `stock_scale` option, else 1. T
 port (`load(set_id)`) has the adapter `infrastructure/play_sets/yaml_files.py` (`YamlPlaySets`,
 the only module that imports `yaml`; an id other than `[a-z0-9-]+` or a missing file is
 `PlaySetNotFound`, 404 `play_set_not_found`) and the fake `InMemoryPlaySets`; one contract suite
-runs against both. Nothing wires the port into the composition root yet.
+runs against both. The worker command `play-data` (below) is what reads it.
 
 ### Slot summaries
 

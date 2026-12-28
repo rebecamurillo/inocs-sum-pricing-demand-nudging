@@ -37,7 +37,7 @@ WORKER_ENV = $(if $(PRICING_DEMO_DATA_DIR),PRICING_DEMO_DATA_DIR=$(PRICING_DEMO_
 # with this.
 ON_SIGNAL = trap 'exit 130' INT; trap 'exit 143' TERM
 
-.PHONY: help install check test test-model test-integration e2e contract format dev worker city-data otp-graph basemap up down live-smoke
+.PHONY: help install check test test-model test-integration e2e contract format dev worker play-data city-data otp-graph basemap up down live-smoke
 
 help: ## Show this list
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -142,6 +142,16 @@ worker: ## The worker on the host (real adapters unless ADAPTERS says otherwise)
 		PRICING_DEMO_OTP_URL=http://localhost:$(OTP_PORT)/otp/gtfs/v1; \
 	uv --directory api run alembic upgrade head; \
 	exec env $(WORKER_ENV) uv --directory api run pricing-demo-worker
+
+play-data: ## Create and run every day of a Play set through the running worker (SET=<set>; make worker beside it); writes play/out/<set>/runs.json
+	@set -e; \
+	if [ -z "$(SET)" ]; then \
+		echo "SET is not given: make play-data SET=<set>, a file name of play/sets/ without .yaml." >&2; exit 1; \
+	fi; \
+	docker compose up --detach --wait db; \
+	export PRICING_DEMO_DATABASE_URL=$(DB_URL) PRICING_DEMO_ADAPTERS=$(ADAPTERS); \
+	uv --directory api run alembic upgrade head; \
+	uv --directory api run pricing-demo-worker play-data $(SET)
 
 city-data: ## Import the Geneva timetable, the bus legs drawn on the streets and the first bike-station snapshot as a city data set (Docker, internet)
 	@set -e; \

@@ -1,7 +1,8 @@
+import json
 import os
 import socket
 from dataclasses import replace
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,7 @@ from pricing_demo.application.use_cases.backfill_slot_summaries import (
     BackfillSlotSummaries,
 )
 from pricing_demo.application.use_cases.run_build_step import BuildStepExecutor
+from pricing_demo.application.use_cases.run_play_set import RunPlaySet
 from pricing_demo.application.use_cases.run_pricing_step import PricingModelStepExecutor
 from pricing_demo.application.use_cases.run_simulation_step import TravellerSimulationStepExecutor
 from pricing_demo.application.use_cases.show_basemap_bounds import (
@@ -30,6 +32,13 @@ from pricing_demo.application.use_cases.verify_solve import VerifySolveResult
 from pricing_demo.domain.build_plan import BUILD_STEPS, SLOT_STEPS
 from pricing_demo.domain.build_verification import FileComparison
 from pricing_demo.domain.city_instances import InstanceVersionNotFound
+from pricing_demo.domain.play_data import (
+    FailedSlot,
+    NoTuesdayOffered,
+    PlayDataReport,
+    PlayDayReport,
+)
+from pricing_demo.domain.play_sets import PlaySetNotFound
 from pricing_demo.domain.runs import StepName
 from pricing_demo.domain.solve_verification import SolveVerification, compare_solve_rows
 from pricing_demo.domain.solves import SolveRow
@@ -38,7 +47,10 @@ from pricing_demo.domain.traveller_simulation import BalancedScore, SimulationRu
 from pricing_demo.infrastructure.config.settings import (
     DEFAULT_GTFS,
     DEFAULT_OSM_DIR,
+    DEFAULT_PLAY_OUT_DIR,
+    DEFAULT_PLAY_SETS_DIR,
     DEFAULT_SHAPE_TOOL_IMAGE,
+    DEMO_DIR,
     Settings,
 )
 from pricing_demo.infrastructure.fakes.bike_station_feed import FixtureBikeStationFeed
@@ -835,3 +847,143 @@ def test_the_fake_worker_simulates_and_records_with_the_same_rule_source(tmp_pat
     assert isinstance(keeper, TravellerSimulationStepExecutor)
     assert simulation._inner is keeper
     assert isinstance(keeper._rule.__self__, FakeSimulationRule)  # type: ignore[attr-defined]
+
+
+# -- play-data ----------------------------------------------------------------------------
+
+
+def a_play_report(*failed: FailedSlot) -> PlayDataReport:
+    day = PlayDayReport(
+        "d1-0",
+        "cell",
+        "play-fixture.v1.A",
+        "play/fixture/d1-0/0123456789ab",
+        "0123456789ab",
+        "run-1",
+        tuple(failed),
+    )
+    return PlayDataReport(
+        "fixture", "geneva-2026-11-26", "play-fixture.v1", date(2024, 12, 17), (day,)
+    )
+
+
+def test_play_data_parses_the_set_and_its_folders() -> None:
+    args = worker_main.parser().parse_args(["play-data", "fixture"])
+
+    assert (args.command, args.set) == ("play-data", "fixture")
+    assert (args.sets_dir, args.out_dir) == (DEFAULT_PLAY_SETS_DIR, DEFAULT_PLAY_OUT_DIR)
+    assert DEFAULT_PLAY_SETS_DIR == DEMO_DIR / "play" / "sets"
+    assert DEFAULT_PLAY_OUT_DIR == DEMO_DIR / "play" / "out"
+    other = worker_main.parser().parse_args(
+        ["play-data", "working-day", "--sets-dir", "s", "--out-dir", "o"]
+    )
+    assert (other.set, other.sets_dir, other.out_dir) == ("working-day", Path("s"), Path("o"))
+
+
+@pytest.mark.parametrize(
+    ("failed", "code", "state"),
+    [
+        ((), 0, "succeeded"),
+        ((FailedSlot("0900", "pricing_model", "solver_no_solution"),), 3, "failed"),
+    ],
+)
+def test_play_data_writes_the_report_and_returns_its_exit_code(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    failed: tuple[FailedSlot, ...],
+    code: int,
+    state: str,
+) -> None:
+    asked: list[tuple[Path, str]] = []
+
+    class FakeRunPlaySet:
+        def __init__(self, sets_dir: Path) -> None:
+            self.sets_dir = sets_dir
+
+        def execute(self, set_id: str) -> PlayDataReport:
+            asked.append((self.sets_dir, set_id))
+            return a_play_report(*failed)
+
+    monkeypatch.setattr(
+        worker_main,
+        "build_run_play_set",
+        lambda settings, engine, sets_dir: FakeRunPlaySet(sets_dir),
+    )
+    out = tmp_path / "out"
+
+    result = worker_main.run_command(
+        worker_main.parser().parse_args(
+            ["play-data", "fixture", "--sets-dir", str(tmp_path), "--out-dir", str(out)]
+        ),
+        settings_for(tmp_path),
+    )
+
+    path = out / "fixture" / "runs.json"
+    assert (result, asked) == (code, [(tmp_path, "fixture")])
+    assert json.loads(path.read_text(encoding="utf-8")) == a_play_report(*failed).as_json()
+    assert path.read_text(encoding="utf-8").endswith("}\n")
+    assert capsys.readouterr().out == f"d1-0 {state} play-fixture.v1.A\n{path}\n"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [PlaySetNotFound("absent"), NoCityDataYet(), NoTuesdayOffered(0)],
+    ids=["no-set", "no-data", "no-tuesday"],
+)
+def test_a_play_data_refusal_goes_to_stderr_with_exit_one_and_no_report(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    error: Exception,
+) -> None:
+    class Refusing:
+        def execute(self, set_id: str) -> PlayDataReport:
+            raise error
+
+    monkeypatch.setattr(worker_main, "build_run_play_set", lambda s, e, d: Refusing())
+
+    code = worker_main.run_command(
+        worker_main.parser().parse_args(["play-data", "absent", "--out-dir", str(tmp_path / "o")]),
+        settings_for(tmp_path),
+    )
+
+    captured = capsys.readouterr()
+    assert (code, captured.out) == (1, "")
+    assert str(error) in captured.err
+    assert not (tmp_path / "o").exists()
+
+
+def test_a_day_whose_slot_could_not_run_again_prints_why_on_stderr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = a_play_report(FailedSlot("0900", "pricing_model", "solver_no_solution"))
+    refused = replace(report, days=(replace(report.days[0], refusal="The graph changed."),))
+
+    class Reporting:
+        def execute(self, set_id: str) -> PlayDataReport:
+            return refused
+
+    monkeypatch.setattr(worker_main, "build_run_play_set", lambda s, e, d: Reporting())
+    out = tmp_path / "out"
+
+    code = worker_main.run_command(
+        worker_main.parser().parse_args(["play-data", "fixture", "--out-dir", str(out)]),
+        settings_for(tmp_path),
+    )
+
+    captured = capsys.readouterr()
+    assert code == 3
+    assert captured.err == "d1-0: The graph changed.\n"
+    assert captured.out == f"d1-0 failed play-fixture.v1.A\n{out / 'fixture' / 'runs.json'}\n"
+
+
+def test_the_play_data_use_case_is_composed_without_connecting(tmp_path: Path) -> None:
+    settings = settings_for(tmp_path, adapters="fake")
+    engine = create_db_engine(settings.database_url)
+    try:
+        use_case = worker_main.build_run_play_set(settings, engine, tmp_path)
+    finally:
+        engine.dispose()
+
+    assert isinstance(use_case, RunPlaySet)

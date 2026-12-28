@@ -3,13 +3,14 @@ malformed set is refused with the field and the value it breaks on (CAP-2)."""
 
 import copy
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 
+from pricing_demo.domain.play_data import NoTuesdayOffered, first_tuesday
 from pricing_demo.domain.play_sets import (
     PlaySet,
     PlaySetNotFound,
@@ -718,3 +719,21 @@ def test_the_yaml_source_refuses_a_file_it_cannot_read(tmp_path: Path, content: 
         YamlPlaySets(tmp_path).load("broken")
 
     assert (caught.value.field, caught.value.value) == ("(document)", None)
+
+
+def test_first_tuesday_resolution() -> None:
+    # 2025-03-06 is a Thursday: the first Tuesday offered is 2025-03-11, whatever today is.
+    offered = [date(2025, 3, 6) + timedelta(days=offset) for offset in range(10)]
+
+    assert first_tuesday(offered) == date(2025, 3, 11)
+    assert first_tuesday(list(reversed(offered))) == date(2025, 3, 11)
+    assert first_tuesday([date(2025, 3, 18), date(2025, 3, 11)]) == date(2025, 3, 11)
+
+    without = [date(2025, 3, 6), date(2025, 3, 7), date(2025, 3, 8)]
+    with pytest.raises(NoTuesdayOffered) as caught:
+        first_tuesday(without)
+    assert caught.value.dates_count == 3
+
+    with pytest.raises(NoTuesdayOffered) as empty:
+        first_tuesday([])
+    assert empty.value.dates_count == 0

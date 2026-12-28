@@ -170,6 +170,33 @@ its update of 2026-12-15, `docs/model-notes.md`, and were not measured again):
 Pairs are missing for two reasons, both normal: the package removes a pair without a
 public-transport trip, and a pair without a car route (61 in the 1 km run, around three hubs).
 
+## Play data
+
+`make play-data SET=working-day` creates and runs every day of the Play set
+`play/sets/working-day.yaml`: it finds or builds the set's city instance version, creates one
+pricing version per day, queues each day's run and waits until every run has ended. It never
+runs the model itself: the worker does.
+
+Before it:
+
+- the Gurobi licence on the host (see [What you need](#what-you-need));
+- the trip planner running on the frozen bike feed (`make otp-graph`, then `make dev` or
+  `docker compose --profile otp up --detach otp`);
+- `make worker` running in another terminal.
+
+Expected time (`ARCHITECTURE.md` § 3.2 of the initiative, estimates from one measurement on the
+earlier model): at 1 km with 60-min steps, the full board (54 + 2 days) takes about 50 minutes;
+with 30-min steps about 1.6 hours; at 3 km about 7.5 days.
+
+It writes `play/out/{set}/runs.json`: the data set id it resolved, the instance version, the
+date, and for each day its pricing version, its latest run, its state and its failed slots with
+their failure codes. It exits 0 when every day succeeded and 3 when a slot failed. Run the same
+command again to retry: a finished day is reused, and the failed slots of a day are run again one
+at a time in time order; a slot that can no longer be run again (the trip planner's graph was
+rebuilt since its day run) is named on stderr and its day stays failed. A changed set (radius, a
+board value, a goal) gives its days new names, so new versions are created and run; the old
+versions are kept and not used.
+
 ## Read the results with care
 
 - The simulation's rule (half price, half travel time) is a **placeholder** until the model's author

@@ -21,6 +21,8 @@ from types import FrameType
 
 from sqlalchemy import Engine
 
+from pricing_demo.application.build_planning import BuildPlanning
+from pricing_demo.application.built_counts import BuiltCounts
 from pricing_demo.application.errors import (
     BikeStationFetchFailed,
     GraphBuildFailed,
@@ -53,9 +55,15 @@ from pricing_demo.application.start_stocks import StartStocks
 from pricing_demo.application.step_registry import StepRegistry
 from pricing_demo.application.use_cases.backfill_service_dates import BackfillServiceDates
 from pricing_demo.application.use_cases.backfill_slot_summaries import BackfillSlotSummaries
+from pricing_demo.application.use_cases.build_instance_version import BuildInstanceVersion
 from pricing_demo.application.use_cases.build_trip_planner_graph import BuildTripPlannerGraph
 from pricing_demo.application.use_cases.collect_unreferenced import CollectUnreferenced
+from pricing_demo.application.use_cases.create_city_instance import CreateCityInstance
+from pricing_demo.application.use_cases.create_instance_version import CreateInstanceVersion
+from pricing_demo.application.use_cases.create_pricing_version import CreatePricingVersion
+from pricing_demo.application.use_cases.get_system_status import GetSystemStatus
 from pricing_demo.application.use_cases.import_city_data import ImportCityData
+from pricing_demo.application.use_cases.list_service_dates import ListServiceDates
 from pricing_demo.application.use_cases.process_next_run import ProcessNextRun
 from pricing_demo.application.use_cases.record_package_fingerprint import (
     RecordPackageFingerprint,
@@ -65,17 +73,24 @@ from pricing_demo.application.use_cases.recover_interrupted_runs import RecoverI
 from pricing_demo.application.use_cases.refresh_bike_stations import RefreshBikeStations
 from pricing_demo.application.use_cases.report_components import ReportComponents
 from pricing_demo.application.use_cases.run_build_step import BuildStepExecutor
+from pricing_demo.application.use_cases.run_play_set import RunPlaySet
+from pricing_demo.application.use_cases.run_pricing_slot import RunPricingSlot
 from pricing_demo.application.use_cases.run_pricing_step import PricingModelStepExecutor
+from pricing_demo.application.use_cases.run_pricing_version import RunPricingVersion
 from pricing_demo.application.use_cases.run_simulation_step import TravellerSimulationStepExecutor
 from pricing_demo.application.use_cases.run_worker import RunWorker
 from pricing_demo.application.use_cases.show_basemap_bounds import ShowBasemapBounds
 from pricing_demo.application.use_cases.start_day_run import StartDayRun
+from pricing_demo.application.use_cases.update_instance_version import UpdateInstanceVersion
+from pricing_demo.application.use_cases.update_pricing_version import UpdatePricingVersion
 from pricing_demo.application.use_cases.verify_build import VerifyBuild
 from pricing_demo.application.use_cases.verify_solve import VerifySolve
 from pricing_demo.domain.build_plan import BUILD_STEPS, SLOT_STEPS
 from pricing_demo.domain.build_verification import report_lines
 from pricing_demo.domain.city_datasets import DisjointAreas
 from pricing_demo.domain.city_instances import InstanceVersionNotFound
+from pricing_demo.domain.errors import DomainError
+from pricing_demo.domain.play_data import play_data_exit_code
 from pricing_demo.domain.runs import StepName
 from pricing_demo.domain.solve_verification import report_lines as solve_report_lines
 from pricing_demo.domain.system_status import PROBED_COMPONENTS, ComponentName
@@ -90,6 +105,8 @@ from pricing_demo.infrastructure.clock import SystemClock
 from pricing_demo.infrastructure.config.settings import (
     DEFAULT_GTFS,
     DEFAULT_OSM_DIR,
+    DEFAULT_PLAY_OUT_DIR,
+    DEFAULT_PLAY_SETS_DIR,
     DEMO_DIR,
     Settings,
 )
@@ -105,7 +122,10 @@ from pricing_demo.infrastructure.fakes.package_fingerprints import FakePackageFi
 from pricing_demo.infrastructure.fakes.pricing_solver import FakePricingSolver
 from pricing_demo.infrastructure.fakes.simulation_rule import FakeSimulationRule
 from pricing_demo.infrastructure.fakes.tipping_prices import FakeTippingPrices
+from pricing_demo.infrastructure.ids import UuidV7Source
 from pricing_demo.infrastructure.persistence.artifacts import PostgresArtifacts
+from pricing_demo.infrastructure.persistence.build_sources import PostgresBuildSources
+from pricing_demo.infrastructure.persistence.builds import PostgresBuilds
 from pricing_demo.infrastructure.persistence.city_datasets import PostgresCityDatasets
 from pricing_demo.infrastructure.persistence.city_instances import PostgresCityInstances
 from pricing_demo.infrastructure.persistence.component_reports import PostgresComponentReports
@@ -122,7 +142,10 @@ from pricing_demo.infrastructure.persistence.run_repository import PostgresRunRe
 from pricing_demo.infrastructure.persistence.simulations import PostgresSimulations
 from pricing_demo.infrastructure.persistence.slot_summaries import PostgresSlotSummaries
 from pricing_demo.infrastructure.persistence.solves import PostgresSolves
+from pricing_demo.infrastructure.persistence.storage_probe import StorageProbe
 from pricing_demo.infrastructure.persistence.worker_registry import PostgresWorkerRegistry
+from pricing_demo.infrastructure.play_sets.runs_report import write_runs_report
+from pricing_demo.infrastructure.play_sets.yaml_files import YamlPlaySets
 from pricing_demo.infrastructure.pricing_model.bike_station_feed import PackageBikeStationFeed
 from pricing_demo.infrastructure.pricing_model.candidate_pairs import PackageCandidatePairs
 from pricing_demo.infrastructure.pricing_model.city_preparation import PackageCityPreparation
@@ -599,6 +622,50 @@ def build_show_basemap_bounds(engine: Engine) -> ShowBasemapBounds:
     return ShowBasemapBounds(PostgresCityDatasets(engine))
 
 
+def build_run_play_set(settings: Settings, engine: Engine, sets_dir: Path) -> RunPlaySet:
+    """The Lab's own use cases on the adapters `bootstrap.create_application` gives them: the
+    command queues runs and reads them, the running worker executes them (AD-3), so the
+    adapter set does not matter here."""
+    clock = SystemClock()
+    datasets = PostgresCityDatasets(engine)
+    status = GetSystemStatus(
+        StorageProbe(engine), PostgresComponentReports(engine), datasets, clock
+    ).execute
+    instances = PostgresCityInstances(engine)
+    builds = PostgresBuilds(engine)
+    pricing = PostgresPricingVersions(engine)
+    artifacts = PostgresArtifacts(engine)
+    built = BuiltCounts(artifacts, PostgresReadModel(engine), PostgresRouteFailures(engine))
+    sources = PostgresBuildSources(engine)
+    planning = BuildPlanning(instances, datasets, artifacts, sources, builds, status)
+    fingerprints = PostgresPackageFingerprints(engine)
+    pair_constants = PostgresPairConstants(engine)
+    dates = ListServiceDates(instances, datasets, sources, status)
+    return RunPlaySet(
+        YamlPlaySets(sets_dir),
+        datasets,
+        instances,
+        builds,
+        pricing,
+        PostgresRunRepository(engine),
+        fingerprints,
+        CreateCityInstance(instances, datasets, fingerprints, clock, planning, built),
+        CreateInstanceVersion(
+            instances, datasets, clock, planning, built, fingerprints, pair_constants
+        ),
+        UpdateInstanceVersion(instances, datasets, planning, built, fingerprints, pair_constants),
+        BuildInstanceVersion(instances, datasets, builds, planning, UuidV7Source(), clock),
+        dates,
+        CreatePricingVersion(instances, builds, pricing, clock, datasets, pair_constants, dates),
+        UpdatePricingVersion(instances, pricing, pair_constants, dates),
+        RunPricingVersion(pricing, status, UuidV7Source(), clock, sources),
+        RunPricingSlot(
+            pricing, sources, PostgresComponentReports(engine), status, UuidV7Source(), clock
+        ),
+        SystemWaiter(),
+    )
+
+
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="pricing-demo-worker")
     commands = root.add_subparsers(dest="command")
@@ -633,6 +700,14 @@ def parser() -> argparse.ArgumentParser:
         "solve",
         help="the solve id, its slot's: {pricing version}.{HHMM}, e.g. geneva-3km.v1.B.0830",
     )
+    playing = commands.add_parser(
+        "play-data",
+        help="create and run every day of a Play set through the running worker and write "
+        "play/out/{set}/runs.json",
+    )
+    playing.add_argument("set", help="the set's file name without .yaml, e.g. working-day")
+    playing.add_argument("--sets-dir", type=Path, default=DEFAULT_PLAY_SETS_DIR)
+    playing.add_argument("--out-dir", type=Path, default=DEFAULT_PLAY_OUT_DIR)
     commands.add_parser(
         "backfill-slot-summaries",
         help="write the missing summaries of the priced slots under the current simulation rule",
@@ -709,14 +784,35 @@ def run_verify(args: argparse.Namespace, settings: Settings, engine: Engine) -> 
     return 0 if result.verification.matches else 1
 
 
+def run_play_data(args: argparse.Namespace, settings: Settings, engine: Engine) -> int:
+    """Store every day of the set, write `{out}/{set}/runs.json`, print one line per day
+    (`{day} {state} {version}`) and the report's path: exit 0 when every day succeeded, 3 when
+    a slot failed (a day whose slot could not be run again also prints why on stderr); a
+    refusal goes to stderr with exit 1 and writes no report."""
+    try:
+        report = build_run_play_set(settings, engine, args.sets_dir).execute(args.set)
+    except DomainError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    path = write_runs_report(args.out_dir, report)
+    for day in report.days:
+        print(f"{day.day_id} {day.state} {day.version_id}")
+        if day.refusal is not None:
+            print(f"{day.day_id}: {day.refusal}", file=sys.stderr)
+    print(path)
+    return play_data_exit_code(report)
+
+
 def run_command(args: argparse.Namespace, settings: Settings) -> int:
     """Run one city data command; prints the new id (the manifest's path for `otp-graph`, the id
     and the box for `basemap-bounds`, the report of `verify-build` and `verify`, the count of
-    `backfill-slot-summaries`), or the reason
+    `backfill-slot-summaries`, the days of `play-data`), or the reason
     on stderr (exit 1; exit 2 for `verify-build` and `verify`, whose exit 1 is a result that
-    differs)."""
+    differs; exit 3 for `play-data` when a slot failed)."""
     engine = create_db_engine(settings.database_url)
     try:
+        if args.command == "play-data":
+            return run_play_data(args, settings, engine)
         if args.command == "import-city-data":
             created = build_import_city_data(settings, engine).execute(args.gtfs, args.osm_dir)
         elif args.command == "otp-graph":

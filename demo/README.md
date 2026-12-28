@@ -142,6 +142,7 @@ Run from this folder; `make help` lists them.
 | `make format` | applies ruff format and prettier |
 | `make dev` | PostgreSQL in Docker (and OpenTripPlanner when `otp/data/graph.obj` exists); API (with reload), worker and web dev server on the host. Ctrl-C stops those three; the containers keep running until `make down` |
 | `make worker` | the worker alone on the host, for live runs; Ctrl-C stops it |
+| `make play-data SET={set}` | creates and runs every day of the Play set `play/sets/{set}.yaml` through the running worker (`make worker` beside it) and writes `play/out/{set}/runs.json`; exit 3 when a slot failed, run it again to retry |
 | `make city-data` | imports the Geneva timetable, the bus legs drawn on the streets and the first bike-station snapshot as a city data set |
 | `make otp-graph` | builds OpenTripPlanner's graph from the latest city data set (`DATASET=<id>` for another): copies its timetable to `otp/data/gtfs.zip`, sets the service window, runs the build in Docker and writes `otp/data/graph-manifest.json` |
 | `make basemap` | builds the map's background `web/public/basemap/{dataset}.pmtiles` (git-ignored) from the `.osm.pbf` in `otp/data/` with Planetiler in Docker, clipped to the latest data set's available area (`DATASET=<id>` for another); without it the map is the ground colour |
