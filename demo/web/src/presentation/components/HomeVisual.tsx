@@ -1,8 +1,5 @@
 import {
-  HOME_MAP_LEGEND,
-  NO_SHOWCASE_TEXT,
   PROVISIONAL_LINE,
-  SHOWCASE_ERROR_TEXT,
   showcaseFigure,
   showcaseLine,
   showcaseScope,
@@ -15,7 +12,11 @@ import styles from './Home.module.css';
 import { HomeMap } from './HomeMap';
 import { SourceTag } from './SourceTag';
 
-function StatTile({ showcase }: { readonly showcase: Showcase }) {
+/**
+ * The stat tile of the showcase. Hidden from Home, not removed (D-4): exported so that it stays
+ * type-checked and tested until Home shows it again.
+ */
+export function ShowcaseTile({ showcase }: { readonly showcase: Showcase }) {
   const figure = showcaseFigure(showcase.carShareDifference.value);
   return (
     <div className={styles.stat} data-testid="home-tile">
@@ -41,23 +42,29 @@ function StatTile({ showcase }: { readonly showcase: Showcase }) {
   );
 }
 
+/** The visual's words, in the language of Home. */
+export interface HomeVisualText {
+  readonly noShowcase: string;
+  readonly error: string;
+  readonly legend: string;
+}
+
 /**
- * Home's visual. With a showcase: the stat tile, then the non-interactive map of the priced
- * trips in the 5:4 box and its legend under the box. Without one, or while it loads: a tile
+ * Home's visual. With a showcase: the non-interactive map of the priced trips in the 5:4 box and
+ * its legend under the box; the stat tile is hidden (D-4). Without one, or while it loads: a tile
  * on the map ground colour that says so.
  */
-export function HomeVisual() {
+export function HomeVisual({ text }: { readonly text: HomeVisualText }) {
   const showcase = useShowcase();
   const data = showcase.data ?? null;
   if (data !== null) {
     return (
       <div className={styles.visualColumn}>
-        <StatTile showcase={data} />
         <div className={styles.visual} data-testid="home-visual">
           <HomeMap showcase={data} />
         </div>
         <p className={styles.legend} data-testid="home-legend">
-          {HOME_MAP_LEGEND}
+          {text.legend}
         </p>
       </div>
     );
@@ -71,9 +78,9 @@ export function HomeVisual() {
       </div>
     );
   } else if (showcase.isError) {
-    content = <p className={styles.tileText}>{SHOWCASE_ERROR_TEXT}</p>;
+    content = <p className={styles.tileText}>{text.error}</p>;
   } else {
-    content = <p className={styles.tileText}>{NO_SHOWCASE_TEXT}</p>;
+    content = <p className={styles.tileText}>{text.noShowcase}</p>;
   }
   return (
     <div className={styles.visual} data-testid="home-visual">

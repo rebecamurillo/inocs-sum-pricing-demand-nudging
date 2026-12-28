@@ -1,15 +1,52 @@
 import type { Page } from '@playwright/test';
 import { buildFakeInstance } from '../support/build';
 import { expect, test } from '../support/fixtures';
-import { finishVersion, putShowcase, readShowcase, type ShowcaseAnswer } from '../support/pricing';
+import { finishVersion, putShowcase, readShowcase } from '../support/pricing';
+
+// Home (S-1, story p4-1). Play is built (p3) and BR-12 links the Play card to it: the scenarios
+// that pinned the card disabled ("Coming after the proof of concept", "Play the game →") now
+// assert the enabled "Play →" opening `#/play`; the showcase's stat tile is hidden, not removed
+// (D-4), so the scenarios that read it now read the map and its legend.
 
 const noShowcase =
   'No result on this page yet. In the Lab, open the result of a pricing version and choose "Use on the home page".';
 
+const H1 = 'Bike prices per trip, set to bring more travellers to bike and public transport.';
+const LEAD =
+  'A research model from the SUM project offers each trip a bike + public transport price, according to what the operator wants most. Travellers take it or leave it. Their choices decide how many take the bike with public transport.';
+const CARD = {
+  who: 'About 10 minutes · for everyone',
+  title: "Play: run the city's shared bikes for a day",
+  text: "See the city today, take the operator's decisions, watch the day, compare.",
+  button: 'Play →',
+};
+
+// The mockup's `data-fr` (mockups/p4-1-S-1-home.html).
+const H1_FR =
+  'Des prix de vélo par trajet, fixés pour amener plus de voyageurs au vélo et au transport public.';
+const LEAD_FR =
+  "Un modèle de recherche du projet SUM propose à chaque trajet un prix vélo + transport public, selon ce que l'opérateur veut le plus. Les voyageurs l'acceptent ou non. Leurs choix décident combien prennent le vélo avec les transports publics.";
+const CARD_FR = {
+  who: 'Environ 10 minutes · pour tous',
+  title: 'Jouer : gérez les vélos partagés de la ville pendant une journée',
+  text: "Voyez la ville aujourd'hui, prenez les décisions de l'opérateur, regardez la journée, comparez.",
+  button: 'Jouer →',
+};
+
+const LAB_CARD = [
+  'For analysts and researchers',
+  'Lab: run the model yourself',
+  'Prepare a city instance, set the pricing goals, run the model live for one morning hour, then compare versions and the price of any trip.',
+];
+
+const S2_HEADING = 'You run the shared bikes of a city, with its public transport.';
+const S2_HEADING_FR = "Vous gérez les vélos partagés d'une ville, avec ses transports publics.";
+const PREFS_KEY = 'play.v1.prefs';
+
 const texts = [
   'Dynamic pricing',
   'For cities and public transport operators',
-  'A research model from the SUM project sets the bike price of each trip, to nudge travellers from the car to shared bikes and public transport.',
+  LEAD,
   'The problem',
   'For each trip, people compare time, price and changes. Too often the car wins, and a flat bike price is the same on every trip.',
   'The idea',
@@ -17,78 +54,40 @@ const texts = [
   'A familiar lever, a different goal',
   'Plane tickets move with demand to fill the plane. Here the price moves with the trip, to take cars off the street.',
   'Two ways in. Choose by what you want to do.',
-  '5 minutes · for everyone',
-  "Play: take the operator's seat",
-  'One mission: get travellers out of their cars without losing revenue. Three choices, three tries, then watch your prices at work over one day.',
-  'Coming after the proof of concept',
-  'For analysts and researchers',
-  'Lab: run the model yourself',
-  'Prepare a city instance, set the pricing goals, run the model live for one morning hour, then compare versions and the price of any trip.',
+  CARD.who,
+  CARD.title,
+  CARD.text,
+  ...LAB_CARD,
 ];
 
-const SOURCE_LINE = 'Simulated travellers \u00b7 placeholder rule: half price, half travel time';
-const PROVISIONAL =
-  "Provisional: the model's author has not yet validated the simulation's rule or the claims of this page.";
 const LEGEND =
   "Each line: a trip between two hubs by public transport + shared bike, the only trips the pricing model prices. Colour: mean bike price, low to high \u00b7 width: bike rides. Computed from the model's flows.";
 
-/** Half away from zero, as the figure of the tile is rounded. */
-const roundHalfAway = (value: number) =>
-  value < 0 ? -Math.round(Math.abs(value)) || 0 : Math.round(value);
-
-/** The tile's line for a figure and the flat price, as the page words it. */
-function tileLine(figure: number, flat: number): string {
-  const price = `${flat.toFixed(2)} CHF`;
-  if (figure === 0) {
-    return `0: as many car trips as with a flat bike price of ${price}, for every 100 simulated travellers`;
-  }
-  const count = Math.abs(figure);
-  const trips = count === 1 ? 'car trip' : 'car trips';
-  const what = `${String(count)} ${figure > 0 ? 'fewer' : 'more'} ${trips}`;
-  return `${what} for every 100 simulated travellers, against a flat bike price of ${price}`;
-}
-
-/** How a screen names a slot: "Mon 10 Mar 2025 · 08:30" (the e2e data's date is a Monday). */
-function slotText(date: string | null, slot: string): string {
-  const time = `${slot.slice(0, 2)}:${slot.slice(2, 4)}`;
-  if (date === null) return time;
-  const [year, month, day] = date.split('-').map(Number);
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const weekday = weekdays[new Date(Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1)).getUTCDay()];
-  return `${weekday ?? ''} ${String(day)} ${months[(month ?? 1) - 1] ?? ''} ${String(year)} \u00b7 ${time}`;
-}
-
-async function expectShowcase(page: Page, showcase: ShowcaseAnswer) {
-  const figure = roundHalfAway(showcase.car_share_difference.value);
-  const tile = page.getByTestId('home-tile');
-  await expect(page.getByTestId('home-figure')).toHaveText(String(figure));
-  await expect(tile).toContainText(tileLine(figure, showcase.flat_price.value));
-  await expect(tile.getByText('SIMULATION', { exact: true })).toBeVisible();
-  await expect(tile).not.toContainText("PRICING MODEL'S RESULT");
-  await expect(tile).toContainText(
-    SOURCE_LINE +
-      (showcase.rule.rule_current ? '' : ` \u00b7 older rule (v${String(showcase.rule.version)})`),
-  );
-  await expect(tile).toContainText(
-    `${showcase.scope.city}, ${String(showcase.scope.radius_km.value)} km zone, ${slotText(showcase.date, showcase.slot)} \u00b7 Version ${showcase.letter} of ${showcase.instance_version_name}`,
-  );
-  await expect(tile).toContainText(PROVISIONAL);
+/** The visual of a set showcase: the map and its legend, never the stat tile (D-4). */
+async function expectShowcase(page: Page) {
+  await expect(page.getByTestId('home-visual')).toBeVisible();
+  await expect(page.getByTestId('home-map')).toBeAttached();
   await expect(page.getByTestId('home-legend')).toHaveText(LEGEND);
+  await expect(page.getByTestId('home-tile')).toHaveCount(0);
+  await expect(page.getByTestId('home-figure')).toHaveCount(0);
 }
+
+/** The Play card, found by its title. */
+function playCard(page: Page, title = CARD.title) {
+  return page.getByRole('article').filter({ has: page.getByRole('heading', { name: title }) });
+}
+
+/** The Lab card: English and marked `lang="en"` whatever Home's language (BR-13). */
+async function expectLabEnglish(page: Page) {
+  const lab = page
+    .getByRole('article')
+    .filter({ has: page.getByRole('heading', { name: 'Lab: run the model yourself' }) });
+  await expect(lab).toHaveAttribute('lang', 'en');
+  for (const text of LAB_CARD) await expect(lab.getByText(text, { exact: true })).toBeVisible();
+  await expect(lab.getByRole('button', { name: 'Open the Lab →' })).toBeVisible();
+}
+
+const htmlLang = (page: Page) => page.evaluate(() => document.documentElement.lang);
 
 const sizes = [
   { width: 1440, height: 900 },
@@ -106,9 +105,7 @@ async function expectHomeTexts(page: Page) {
   );
   await expect(header.getByRole('button', { name: 'Try it' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-    'Price shared bikes by the trip, and fewer people take the car.',
-  );
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(H1);
   for (const text of texts) await expect(page.getByText(text, { exact: true })).toBeVisible();
   await expect(
     page.getByText(
@@ -124,12 +121,10 @@ async function expectHomeTexts(page: Page) {
   await expect(page.getByRole('contentinfo')).not.toContainText('Run unmodified');
   await expect(page.getByText('[Q-28]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Larger text for a projector' })).toHaveCount(0);
-  const play = page.getByRole('button', { name: 'Play the game →' });
-  await expect(play).toHaveAttribute('aria-disabled', 'true');
-  await expect(play).toHaveAttribute(
-    'title',
-    'Play is designed and is built after the proof of concept.',
-  );
+  const play = page.getByRole('button', { name: CARD.button });
+  await expect(play).toBeEnabled();
+  await expect(play).not.toHaveAttribute('aria-disabled');
+  await expect(page.getByText('Coming after the proof of concept')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Open the Lab →' })).toHaveAttribute(
     'data-primary',
     'true',
@@ -178,16 +173,14 @@ test.describe('Home', () => {
     expect((await readShowcase(request)).letter).toBe(letter);
     expect((await request.get(`/api/v1/pricing-versions/${id}`)).status()).toBe(200);
 
-    // Home now shows the stat tile.
+    // Home shows the map and legend, no tile.
     await page.goto('/#/');
     await page.reload();
-    await expectShowcase(page, await readShowcase(request));
+    await expectShowcase(page);
   });
 
-  test('Home · `#/` shows the two sections, the Play card "Coming after the proof of concept", the headline from the showcase, and "Open the Lab →" opens the Lab, whose "← Home" returns', async ({
+  test('Home · `#/` shows the two sections, the Play card, the map of the showcase, "Play →" opens Play, and "Open the Lab →" opens the Lab, whose "← Home" returns', async ({
     page,
-    browser,
-    baseURL,
     request,
     control,
   }) => {
@@ -207,13 +200,16 @@ test.describe('Home', () => {
 
     await page.goto('/#/');
     await expectHomeTexts(page);
-    await expectShowcase(page, showcase);
+    await expectShowcase(page);
 
     await page.getByRole('button', { name: 'Try it' }).click();
     await expect(page.getByRole('region', { name: 'Try it' })).toBeInViewport();
     await expect(page).toHaveURL(/#\/$/);
 
-    await page.getByRole('button', { name: 'Play the game →' }).dispatchEvent('click');
+    await page.getByRole('button', { name: CARD.button }).click();
+    await expect(page).toHaveURL(/#\/play$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(S2_HEADING);
+    await page.goBack();
     await expect(page).toHaveURL(/#\/$/);
 
     await page.getByRole('button', { name: 'Open the Lab →' }).click();
@@ -231,8 +227,8 @@ test.describe('Home', () => {
         inner: window.innerWidth,
       }));
       expect(widths.scroll).toBeLessThanOrEqual(widths.inner);
-      await expectShowcase(page, showcase);
-      for (const testId of ['home-tile', 'home-legend']) {
+      await expectShowcase(page);
+      for (const testId of ['home-visual', 'home-legend']) {
         const box = await page.getByTestId(testId).boundingBox();
         expect((box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 0) <= widths.inner).toBe(true);
         const clipped = await page
@@ -251,6 +247,212 @@ test.describe('Home', () => {
     expect(lab?.y ?? 0).toBeGreaterThan((play?.y ?? 0) + (play?.height ?? 0) - 1);
     const visual = await page.getByTestId('home-visual').boundingBox();
     expect(Math.abs((visual?.width ?? 0) / (visual?.height ?? 1) - 5 / 4)).toBeLessThan(0.02);
+  });
+
+  test('Home as drawn, EN and FR', async ({ page }) => {
+    // A first visit: no stored preference, Home in English.
+    await page.goto('/#/');
+    expect(await page.evaluate((key) => localStorage.getItem(key), PREFS_KEY)).toBeNull();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(H1);
+    await expect(page.getByText(LEAD, { exact: true })).toBeVisible();
+    const card = playCard(page);
+    for (const text of [CARD.who, CARD.title, CARD.text]) {
+      await expect(card.getByText(text, { exact: true })).toBeVisible();
+    }
+    await expect(card.getByRole('button', { name: CARD.button })).toBeVisible();
+    expect(await htmlLang(page)).toBe('en');
+
+    await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'FR' }).click();
+
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(H1_FR);
+    await expect(page.getByText(LEAD_FR, { exact: true })).toBeVisible();
+    const carte = playCard(page, CARD_FR.title);
+    for (const text of [CARD_FR.who, CARD_FR.title, CARD_FR.text]) {
+      await expect(carte.getByText(text, { exact: true })).toBeVisible();
+    }
+    await expect(carte.getByRole('button', { name: CARD_FR.button })).toBeVisible();
+    await expect(page.getByRole('banner').getByRole('button', { name: 'Essayer' })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Langue' })).toBeVisible();
+    expect(await htmlLang(page)).toBe('fr');
+    for (const text of [H1, LEAD, CARD.who, CARD.title, CARD.text]) {
+      await expect(page.getByText(text, { exact: true })).toHaveCount(0);
+    }
+  });
+
+  test('Play card opens Play', async ({ page }) => {
+    await page.goto('/#/');
+    const play = playCard(page).getByRole('button', { name: CARD.button });
+    await expect(play).toBeEnabled();
+    await expect(play).not.toHaveAttribute('aria-disabled');
+    await expect(page.getByText('Coming after the proof of concept')).toHaveCount(0);
+
+    await play.click();
+    await expect(page).toHaveURL(/#\/play$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(S2_HEADING);
+
+    // From the keyboard: focused, then Enter.
+    await page.goto('/#/');
+    await playCard(page).getByRole('button', { name: CARD.button }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/#\/play$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(S2_HEADING);
+  });
+
+  test('Play card says sample data', async ({ page }) => {
+    // The committed e2e bundle is the sample bundle: its index entry says `data: "sample"`.
+    await page.goto('/#/');
+    await expect(playCard(page).getByText('Sample data', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'FR' }).click();
+    await expect(
+      playCard(page, CARD_FR.title).getByText("Données d'exemple", { exact: true }),
+    ).toBeVisible();
+  });
+
+  test('language shared with Play; the Lab stays English', async ({ page, request, control }) => {
+    // Home → Play: FR on Home is Play's preference.
+    await page.goto('/#/');
+    await expectLabEnglish(page);
+    await page.getByRole('button', { name: 'FR' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(H1_FR);
+    expect(
+      JSON.parse((await page.evaluate((key) => localStorage.getItem(key), PREFS_KEY)) ?? 'null'),
+    ).toMatchObject({ lang: 'fr' });
+    await expectLabEnglish(page);
+    await page.getByRole('button', { name: CARD_FR.button }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(S2_HEADING_FR);
+    expect(await htmlLang(page)).toBe('fr');
+
+    // Play → Home: English chosen in Play gives Home in English, French gives it in French.
+    await page.getByRole('button', { name: 'EN' }).click();
+    await page.getByRole('link', { name: '← Home' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(H1);
+    expect(await htmlLang(page)).toBe('en');
+    await page.getByRole('button', { name: CARD.button }).click();
+    await page.getByRole('button', { name: 'FR' }).click();
+    await page.getByRole('link', { name: '← Accueil' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(H1_FR);
+    expect(await htmlLang(page)).toBe('fr');
+    await expectLabEnglish(page);
+
+    // With French stored, the Lab's entry and one of its results screens are English (AC8).
+    const { version } = await buildFakeInstance(request, control);
+    const { letter } = await finishVersion(request, version, 'In English');
+    const french = [
+      'Accueil',
+      'Essayer',
+      "Données d'exemple",
+      "Cofinancé par l'Union européenne",
+      'Financé par',
+      H1_FR,
+    ];
+    for (const hash of ['#/lab', `#/lab/${version}/result/${letter}`]) {
+      await page.goto(`/${hash}`);
+      await page.reload();
+      await expect(page.getByText('Dynamic pricing · Lab')).toBeVisible();
+      await expect(page.getByRole('link', { name: '← Home' })).toBeVisible();
+      expect(await htmlLang(page)).toBe('en');
+      const body = await page.evaluate(() => document.body.textContent);
+      for (const text of french) expect(body, `${hash}: ${text}`).not.toContain(text);
+    }
+    await expect(page.getByRole('button', { name: 'Use on the home page' })).toBeVisible();
+    expect(
+      JSON.parse((await page.evaluate((key) => localStorage.getItem(key), PREFS_KEY)) ?? 'null'),
+    ).toMatchObject({ lang: 'fr' });
+  });
+
+  test('Home checks', async ({ page, browser, baseURL }) => {
+    const sizes = [
+      { width: 1440, height: 900 },
+      { width: 1024, height: 768 },
+      { width: 390, height: 844 },
+    ];
+    const languages = [
+      { lang: 'en', h1: H1, card: CARD },
+      { lang: 'fr', h1: H1_FR, card: CARD_FR },
+    ] as const;
+    await page.goto('/#/');
+    for (const language of languages) {
+      await page.evaluate(
+        ([key, lang]) => {
+          localStorage.setItem(key, JSON.stringify({ lang, largeText: false }));
+        },
+        [PREFS_KEY, language.lang] as const,
+      );
+      for (const size of sizes) {
+        await page.setViewportSize(size);
+        await page.reload();
+        // The five-second test: the headline is in the first viewport on load.
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText(language.h1);
+        await expect(page.getByRole('heading', { level: 1 })).toBeInViewport();
+        expect(await htmlLang(page)).toBe(language.lang);
+        const widths = await page.evaluate(() => ({
+          scroll: document.documentElement.scrollWidth,
+          inner: window.innerWidth,
+        }));
+        expect(widths.scroll, `${language.lang} ${String(size.width)}`).toBeLessThanOrEqual(
+          widths.inner,
+        );
+        const card = playCard(page, language.card.title);
+        const parts = [
+          card.getByText(language.card.who, { exact: true }),
+          card.getByRole('heading', { name: language.card.title }),
+          card.getByText(language.card.text, { exact: true }),
+          card.getByRole('button', { name: language.card.button }),
+        ];
+        for (const part of parts) {
+          await part.scrollIntoViewIfNeeded();
+          await expect(part).toBeVisible();
+          const box = await part.boundingBox();
+          expect((box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 0) <= widths.inner).toBe(
+            true,
+          );
+          expect(await part.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(
+            false,
+          );
+        }
+      }
+      // The last width is 390 px: the cards stack.
+      const play = await page.getByRole('article').first().boundingBox();
+      const lab = await page.getByRole('article').last().boundingBox();
+      expect(lab?.y ?? 0).toBeGreaterThan((play?.y ?? 0) + (play?.height ?? 0) - 1);
+    }
+
+    // Aa's size: the root font at 20 px in 1440 × 900, nothing scrolls sideways.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const language of languages) {
+      await page.evaluate(
+        ([key, lang]) => {
+          localStorage.setItem(key, JSON.stringify({ lang, largeText: false }));
+        },
+        [PREFS_KEY, language.lang] as const,
+      );
+      await page.reload();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(language.h1);
+      const large = await page.evaluate(() => {
+        document.documentElement.style.fontSize = '20px';
+        return {
+          scroll: document.documentElement.scrollWidth,
+          inner: window.innerWidth,
+        };
+      });
+      expect(large.scroll).toBeLessThanOrEqual(large.inner);
+    }
+
+    // Keyboard only, in English: EN, FR, Try it, Play →, Open the Lab →, in that order.
+    await page.evaluate((key) => {
+      localStorage.removeItem(key);
+    }, PREFS_KEY);
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(H1);
+    const order: string[] = [];
+    for (let at = 0; at < 5; at += 1) {
+      await page.keyboard.press('Tab');
+      order.push(await page.evaluate(() => document.activeElement?.textContent.trim() ?? ''));
+    }
+    expect(order).toEqual(['EN', 'FR', 'Try it', CARD.button, 'Open the Lab →']);
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/#\/play$/);
 
     // Reduced motion: no transition or animation time, and the scroll is not smooth.
     const context = await browser.newContext({ reducedMotion: 'reduce', baseURL });
@@ -278,5 +480,24 @@ test.describe('Home', () => {
     expect(await scrollTop()).toBe(atOnce);
     await expect(reduced).toHaveURL(/#\/$/);
     await context.close();
+  });
+
+  test('index failure keeps the card', async ({ page }) => {
+    await page.route('**/play/index.json', (route) => route.abort('connectionrefused'));
+    const failed = page.waitForEvent('requestfailed', (request) =>
+      new URL(request.url()).pathname.endsWith('/play/index.json'),
+    );
+    await page.goto('/#/');
+    await failed;
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(H1);
+    await expect(page.getByTestId('home-visual')).toContainText(noShowcase);
+    await expect(page.getByText('Open the Lab →')).toBeVisible();
+    const card = playCard(page);
+    await expect(card.getByText(CARD.text, { exact: true })).toBeVisible();
+    await expect(page.getByText('Sample data', { exact: true })).toHaveCount(0);
+    const play = card.getByRole('button', { name: CARD.button });
+    await expect(play).toBeEnabled();
+    await play.click();
+    await expect(page).toHaveURL(/#\/play$/);
   });
 });

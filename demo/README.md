@@ -171,9 +171,10 @@ time. `make e2e` uses its own project, ports and in-memory database, so it runs 
 
 The web app is one page with one React island (`web/src/composition/LabIsland.tsx`). Opening
 it lands on Home at `#/`, the page that says why the bike price is set per trip and leads to the
-Lab ("Open the Lab →"; the Lab's brand block has "← Home"). Home reads `GET /api/v1/showcase`
-once per visit and, with a showcase, draws the stat tile and a non-interactive map of the priced
-trips. The Lab's routes are the hashes `#/lab`, `#/lab/{instance version}`,
+Lab ("Open the Lab →"; the Lab's brand block has "← Home") and to Play ("Play →", `#/play`). Home
+is in English and French (EN | FR, the same preference as Play's); the Lab stays English. Home
+reads `GET /api/v1/showcase` once per visit and, with a showcase, draws a non-interactive map of
+the priced trips; the stat tile is hidden, its code kept. The Lab's routes are the hashes `#/lab`, `#/lab/{instance version}`,
 `#/lab/{instance version}/pricing/{letter}`, `#/lab/{instance version}/result/{letter}`,
 `#/lab/{instance version}/compare/{letters}` and `#/lab/traveller/{instance version}/{letter}`,
 each with an optional `?period=`. A malformed `#/lab…` link is replaced by `#/lab`; every other

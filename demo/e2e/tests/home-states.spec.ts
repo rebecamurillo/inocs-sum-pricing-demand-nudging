@@ -1,11 +1,18 @@
 import type { Page } from '@playwright/test';
 import { buildFakeInstance } from '../support/build';
 import { expect, test } from '../support/fixtures';
-import { createPricingVersion, putShowcase, readShowcase, runToResult } from '../support/pricing';
+import {
+  createPricingVersion,
+  finishVersion,
+  putShowcase,
+  readShowcase,
+  runToResult,
+} from '../support/pricing';
 
 // The states of Home and of L-3's "Use on the home page" that home.spec.ts does not reach:
 // the showcase loading or not answering, links outside `#/lab`, the hover text naming the
-// version in place, a failed `PUT /showcase` and choosing another version.
+// version in place, a failed `PUT /showcase`, choosing another version, and the stat tile hidden
+// while a showcase is set (D-4).
 const API_ERROR = "The result could not be loaded: the demonstrator's API did not answer.";
 const NOT_SET = "Not set: the demonstrator's API did not answer.";
 
@@ -68,7 +75,7 @@ test.describe('Home states', () => {
     for (const hash of ['#/elsewhere', '#/play/later', '#nothing', '#/laboratory']) {
       await page.goto(`/${hash}`);
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-        'Price shared bikes by the trip, and fewer people take the car.',
+        'Bike prices per trip, set to bring more travellers to bike and public transport.',
       );
       await expect(page.getByRole('button', { name: 'Open the Lab →' })).toBeVisible();
       expect(new URL(page.url()).hash).toBe(hash);
@@ -146,9 +153,55 @@ test.describe('Home states', () => {
     );
     await expect(onHome).toHaveCount(0);
 
-    // Home shows the version now chosen.
+    // The API holds the version now chosen; Home shows its visual, the tile hidden (D-4).
+    const chosen = await readShowcase(request);
+    expect(chosen.letter).toBe(second.letter);
     await page.goto('/#/');
     await page.reload();
-    await expect(page.getByTestId('home-tile')).toContainText(`Version ${second.letter} of`);
+    await expect(page.getByTestId('home-legend')).toBeVisible();
+    await expect(page.getByTestId('home-visual')).toBeVisible();
+    await expect(page.getByTestId('home-tile')).toHaveCount(0);
+  });
+
+  test('showcase tile hidden', async ({ page, request, control }) => {
+    const { version } = await buildFakeInstance(request, control);
+    const { id, letter } = await finishVersion(request, version, 'Showcased');
+    const result = (await (await request.get(`/api/v1/pricing-versions/${id}/result`)).json()) as {
+      slot: string;
+    };
+    await putShowcase(request, id, result.slot);
+
+    // GET /api/v1/showcase answers as before: 200 and the showcase's fields.
+    const answer = await request.get('/api/v1/showcase');
+    expect(answer.status()).toBe(200);
+    const body = (await answer.json()) as Record<string, unknown>;
+    for (const field of [
+      'letter',
+      'instance_version_name',
+      'slot',
+      'date',
+      'scope',
+      'car_share_difference',
+      'flat_price',
+      'rule',
+      'hubs',
+      'hub_pairs',
+    ]) {
+      expect(body, field).toHaveProperty(field);
+    }
+    expect(body.letter).toBe(letter);
+
+    // Home reads it and draws the map and its legend; the stat tile is never rendered.
+    const read = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === '/api/v1/showcase',
+    );
+    await page.goto('/#/');
+    expect((await read).status()).toBe(200);
+    await expect(page.getByTestId('home-legend')).toBeVisible();
+    await expect(page.getByTestId('home-visual')).toBeVisible();
+    await expect(page.getByTestId('home-map')).toBeAttached();
+    await expect(page.getByTestId('home-tile')).toHaveCount(0);
+    await expect(page.getByTestId('home-figure')).toHaveCount(0);
+    await expect(page.getByText('SIMULATION', { exact: true })).toHaveCount(0);
   });
 });

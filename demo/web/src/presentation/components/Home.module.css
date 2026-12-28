@@ -38,13 +38,53 @@
 }
 
 .headerTitle {
+  min-width: 0;
   margin-left: 1rem;
+  overflow: hidden;
   font-family: var(--font-heading);
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The logo, the language switch and Try it keep their size; the title gives way at 390 px. */
+.logo,
+.logoName,
+.segment,
+.tryIt {
+  flex: none;
+}
+
+.spacer {
+  flex: 1;
+}
+
+/* EN | FR: Play's segment, drawn for the blue header (XD-1). */
+.segment {
+  display: inline-flex;
+  overflow: hidden;
+  font-size: 0.85em;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: 99px;
+}
+
+.segment button {
+  padding: 3px 10px;
+  font: inherit;
+  color: #fff;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.segment button[aria-pressed='true'] {
+  font-weight: 700;
+  color: var(--blue);
+  background: #fff;
 }
 
 .tryIt {
-  margin-left: auto;
   font: inherit;
   font-weight: 600;
   font-size: 0.88em;
@@ -288,14 +328,26 @@
   color: var(--ink-2);
 }
 
-.soon {
-  align-self: flex-start;
-  padding: 0.125rem 0.625rem;
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* "Sample data", as Play's top bar draws it (PA-13). */
+.chip {
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: #6b5600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  background: #fff8d6;
   border-radius: 99px;
-  background: var(--tint);
-  color: var(--ink-2);
-  font-size: 0.78em;
-  font-weight: 600;
 }
 
 .primary,
@@ -322,9 +374,8 @@
   border: 2px solid var(--blue);
 }
 
-.secondary[aria-disabled='true'] {
-  opacity: 0.55;
-  cursor: not-allowed;
+.secondary:hover {
+  background: var(--blue-tint);
 }
 
 .fine {
@@ -338,6 +389,12 @@
   color: var(--green-ink);
   padding: 0 0.25rem;
   border-radius: 2px;
+}
+
+@media (max-width: 600px) {
+  .headerTitle {
+    margin-left: 0.25rem;
+  }
 }
 
 @media (max-width: 900px) {

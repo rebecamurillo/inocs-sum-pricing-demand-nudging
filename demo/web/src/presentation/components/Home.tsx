@@ -1,29 +1,26 @@
 import { useRef } from 'react';
-import { limitsLine } from '../../domain/home-text';
 import { RUN_UNMODIFIED_CONFIRMED } from '../../domain/footer';
+import { limitsLine } from '../../domain/home-text';
+import { fill } from '../../domain/play-text';
+import type { PlayText } from '../play/i18n/en';
 import { useHashRoute } from '../hooks/useHashRoute';
+import { useHomePlay } from '../hooks/useHomePlay';
 import { Footer } from './Footer';
 import styles from './Home.module.css';
 import { HomeVisual } from './HomeVisual';
 
-const POINTS = [
-  {
-    title: 'The problem',
-    text: 'For each trip, people compare time, price and changes. Too often the car wins, and a flat bike price is the same on every trip.',
-  },
-  {
-    title: 'The idea',
-    text: "You say what matters: more riders, the operator's profit, bikes where they are needed. The model chooses a price for each trip, lower where a bike can replace a car. Nobody is forced: travellers still choose.",
-  },
-  {
-    title: 'A familiar lever, a different goal',
-    text: 'Plane tickets move with demand to fill the plane. Here the price moves with the trip, to take cars off the street.',
-  },
-] as const;
+/** The words after the author on the limits line, in Home's language. */
+function limitsAfter(text: PlayText['home']['limits'], runUnmodified: boolean): string {
+  return fill(text.after, { run: runUnmodified ? text.runUnmodified : text.run });
+}
 
+/** Home (S-1): in English and French from Play's keys and preference; the Lab card in English. */
 export function Home() {
   const { navigate } = useHashRoute();
+  const { t, lang, setLang, sample } = useHomePlay();
+  const home = t.home;
   const section2 = useRef<HTMLElement>(null);
+  // The author and whether it is a placeholder come from the domain; the words from the keys.
   const limits = limitsLine(RUN_UNMODIFIED_CONFIRMED);
 
   const tryIt = () => {
@@ -38,26 +35,37 @@ export function Home() {
         <div className={[styles.wrap, styles.headerRow].join(' ')}>
           <span className={styles.logo} aria-hidden="true" />
           <span className={styles.logoName}>SUM</span>
-          <b className={styles.headerTitle}>Dynamic pricing</b>
+          <b className={styles.headerTitle}>{home.header.title}</b>
+          <span className={styles.spacer} />
+          <span className={styles.segment} role="group" aria-label={t.top.language}>
+            {(['en', 'fr'] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                lang={option}
+                aria-pressed={lang === option}
+                onClick={() => {
+                  setLang(option);
+                }}
+              >
+                {option.toUpperCase()}
+              </button>
+            ))}
+          </span>
           <button type="button" className={styles.tryIt} onClick={tryIt}>
-            Try it
+            {home.header.tryIt}
           </button>
         </div>
       </header>
       <main>
-        <section className={styles.hero} aria-label="Understand it">
+        <section className={styles.hero} aria-label={home.hero.label}>
           <div className={[styles.wrap, styles.heroGrid].join(' ')}>
             <div>
-              <p className={styles.eyebrow}>For cities and public transport operators</p>
-              <h1 className={styles.title}>
-                Price shared bikes by the trip, and fewer people take the car.
-              </h1>
-              <p className={styles.lead}>
-                A research model from the SUM project sets the bike price of each trip, to nudge
-                travellers from the car to shared bikes and public transport.
-              </p>
+              <p className={styles.eyebrow}>{home.hero.eyebrow}</p>
+              <h1 className={styles.title}>{home.hero.title}</h1>
+              <p className={styles.lead}>{home.hero.lead}</p>
               <ol className={styles.points}>
-                {POINTS.map((point, at) => (
+                {home.hero.points.map((point, at) => (
                   <li key={point.title}>
                     <span className={styles.number} aria-hidden="true">
                       {at + 1}
@@ -70,34 +78,35 @@ export function Home() {
                 ))}
               </ol>
             </div>
-            <HomeVisual />
+            <HomeVisual text={home.visual} />
           </div>
         </section>
         <section ref={section2} className={styles.try} aria-labelledby="home-try">
           <div className={styles.wrap}>
             <h2 id="home-try" className={styles.eyebrow}>
-              Try it
+              {home.try.title}
             </h2>
-            <p className={styles.sectionTitle}>Two ways in. Choose by what you want to do.</p>
+            <p className={styles.sectionTitle}>{home.try.section}</p>
             <div className={styles.cards}>
               <article className={[styles.card, styles.play].join(' ')}>
-                <p className={styles.who}>5 minutes · for everyone</p>
-                <h3>Play: take the operator&apos;s seat</h3>
-                <p className={styles.cardText}>
-                  One mission: get travellers out of their cars without losing revenue. Three
-                  choices, three tries, then watch your prices at work over one day.
-                </p>
-                <span className={styles.soon}>Coming after the proof of concept</span>
+                <div className={styles.cardHead}>
+                  <p className={styles.who}>{home.play.who}</p>
+                  {sample ? <span className={styles.chip}>{t.top.sample}</span> : null}
+                </div>
+                <h3>{home.play.title}</h3>
+                <p className={styles.cardText}>{t.claim.home}</p>
                 <button
                   type="button"
                   className={styles.secondary}
-                  aria-disabled="true"
-                  title="Play is designed and is built after the proof of concept."
+                  onClick={() => {
+                    navigate({ kind: 'play', step: 0 });
+                  }}
                 >
-                  Play the game →
+                  {home.play.button}
                 </button>
               </article>
-              <article className={[styles.card, styles.lab].join(' ')}>
+              {/* The Lab is English only (BR-13): its card keeps its strings here. */}
+              <article className={[styles.card, styles.lab].join(' ')} lang="en">
                 <p className={styles.who}>For analysts and researchers</p>
                 <h3>Lab: run the model yourself</h3>
                 <p className={styles.cardText}>
@@ -117,20 +126,20 @@ export function Home() {
               </article>
             </div>
             <p className={styles.fine} data-testid="limits-line">
-              {limits.before}
+              {home.limits.before}
               {limits.authorIsPlaceholder ? (
-                <mark className={styles.placeholder} title="The author's name is not supplied yet">
+                <mark className={styles.placeholder} title={home.limits.placeholder}>
                   {limits.author}
                 </mark>
               ) : (
                 limits.author
               )}
-              {limits.after}
+              {limitsAfter(home.limits, RUN_UNMODIFIED_CONFIRMED)}
             </p>
           </div>
         </section>
       </main>
-      <Footer />
+      <Footer text={home.footer} />
     </div>
   );
 }

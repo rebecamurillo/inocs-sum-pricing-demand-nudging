@@ -123,7 +123,7 @@ export function PlayProvider({ children }: { children: ReactNode }) {
     const root = document.documentElement;
     root.lang = prefs.lang;
     return () => {
-      // The Lab and Home are in English.
+      // The Lab is in English; Home sets its own language (useHomePlay).
       root.lang = 'en';
     };
   }, [prefs.lang]);

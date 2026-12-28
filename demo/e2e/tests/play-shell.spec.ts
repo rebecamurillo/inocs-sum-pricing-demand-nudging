@@ -11,7 +11,10 @@ const AT_1440 = { width: 1440, height: 900 };
 const AT_1024 = { width: 1024, height: 768 };
 const AT_390 = { width: 390, height: 844 };
 
-const HOME_HEADING = 'Price shared bikes by the trip, and fewer people take the car.';
+const HOME_HEADING =
+  'Bike prices per trip, set to bring more travellers to bike and public transport.';
+const HOME_HEADING_FR =
+  'Des prix de vélo par trajet, fixés pour amener plus de voyageurs au vélo et au transport public.';
 const S2_HEADING = 'You run the shared bikes of a city, with its public transport.';
 const S2_HEADING_FR = "Vous gérez les vélos partagés d'une ville, avec ses transports publics.";
 
@@ -592,10 +595,11 @@ test.describe('Play shell', () => {
     );
     for (const text of S2_TEXTS) await expect(page.getByText(text, { exact: true })).toHaveCount(0);
 
-    // Leaving Play for Home or the Lab gives English back.
+    // Home shares Play's language (p4-1, BR-13): leaving Play in French keeps Home in French;
+    // the Lab gives English back.
     await page.getByRole('link', { name: '← Accueil' }).click();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(HOME_HEADING);
-    expect(await page.evaluate(() => document.documentElement.lang)).toBe('en');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(HOME_HEADING_FR);
+    expect(await page.evaluate(() => document.documentElement.lang)).toBe('fr');
     await page.goto('/#/play');
     expect(await page.evaluate(() => document.documentElement.lang)).toBe('fr');
     await page.goto('/#/lab');

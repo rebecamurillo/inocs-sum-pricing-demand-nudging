@@ -6,7 +6,7 @@ import {
   sampleManifest,
   sampleWhoPays,
 } from '../ports/fake-play-bundle-source';
-import { loadPlayBundle, loadPlayFile } from './load-play-bundle';
+import { defaultBundleData, loadPlayBundle, loadPlayFile } from './load-play-bundle';
 
 describe('loadPlayBundle', () => {
   it('reads the index, then the default bundle’s manifest, city, days and flat day', async () => {
@@ -104,5 +104,45 @@ describe('loadPlayFile', () => {
     await expect(
       loadPlayFile(fake.source, SAMPLE_BUNDLE_ID, 'day-d1-0_d3-no.json'),
     ).rejects.toMatchObject({ file: 'day-d1-0_d3-no.json' });
+  });
+});
+
+describe('defaultBundleData', () => {
+  it("reads the default bundle's data from the index only", async () => {
+    const { source, calls } = fakePlayBundleSource();
+
+    expect(await defaultBundleData(source)).toBe('sample');
+    expect(calls).toEqual(['index.json']);
+  });
+
+  it('reads computed when the default entry says so', async () => {
+    const { source } = fakePlayBundleSource({
+      bundles: [
+        { id: 'other', data: 'sample', exportedAt: '2026-12-28T05:21:56Z' },
+        { id: SAMPLE_BUNDLE_ID, data: 'computed', exportedAt: '2026-12-28T05:21:56Z' },
+      ],
+      defaultId: SAMPLE_BUNDLE_ID,
+    });
+
+    expect(await defaultBundleData(source)).toBe('computed');
+  });
+
+  it('fails with the index when index.json cannot be read', async () => {
+    const fake = fakePlayBundleSource();
+    fake.fail('index.json');
+
+    await expect(defaultBundleData(fake.source)).rejects.toMatchObject({ file: 'index.json' });
+  });
+
+  it('fails with the index when its default names no listed bundle', async () => {
+    const { source, calls } = fakePlayBundleSource({
+      bundles: [{ id: SAMPLE_BUNDLE_ID, data: 'sample', exportedAt: '2026-12-28T05:21:56Z' }],
+      defaultId: 'missing-folder',
+    });
+
+    const failure = defaultBundleData(source);
+    await expect(failure).rejects.toThrow(PlayLoadFailed);
+    await expect(failure).rejects.toMatchObject({ file: 'index.json' });
+    expect(calls).toEqual(['index.json']);
   });
 });

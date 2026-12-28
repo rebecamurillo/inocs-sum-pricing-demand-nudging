@@ -1041,6 +1041,65 @@ export const fr: PlayText = {
       lab: 'Ouvrir le Lab (en anglais) →',
     },
   },
+  home: {
+    header: {
+      title: 'Tarification dynamique',
+      tryIt: 'Essayer',
+    },
+    hero: {
+      label: 'Comprendre',
+      eyebrow: 'Pour les villes et les opérateurs de transport public',
+      title:
+        'Des prix de vélo par trajet, fixés pour amener plus de voyageurs au vélo et au transport public.',
+      lead: "Un modèle de recherche du projet SUM propose à chaque trajet un prix vélo + transport public, selon ce que l'opérateur veut le plus. Les voyageurs l'acceptent ou non. Leurs choix décident combien prennent le vélo avec les transports publics.",
+      points: [
+        {
+          title: 'Le problème',
+          text: 'Pour chaque trajet, on compare le temps, le prix et les changements. Trop souvent la voiture gagne, et un tarif unique du vélo est le même sur chaque trajet.',
+        },
+        {
+          title: "L'idée",
+          text: "Vous dites ce qui compte : plus d'usagers, le profit de l'opérateur, des vélos là où il en faut. Le modèle choisit un prix pour chaque trajet, plus bas là où un vélo peut remplacer une voiture. Personne n'est forcé : les voyageurs choisissent toujours.",
+        },
+        {
+          title: 'Un levier connu, un autre but',
+          text: "Les billets d'avion suivent la demande pour remplir l'avion. Ici, le prix suit le trajet, pour retirer des voitures de la rue.",
+        },
+      ],
+    },
+    try: {
+      title: 'Essayer',
+      section: 'Deux entrées. Choisissez selon ce que vous voulez faire.',
+    },
+    play: {
+      who: 'Environ 10 minutes · pour tous',
+      title: 'Jouer : gérez les vélos partagés de la ville pendant une journée',
+      button: 'Jouer →',
+    },
+    limits: {
+      before: 'Un modèle de recherche de ',
+      after:
+        ", Inria INOCS, {run} sur une zone de Genève avec une demande simulée. Le chiffre ci-dessus vient des prix du modèle et d'une simulation des voyageurs, pas d'un essai dans la rue.",
+      run: 'exécuté',
+      runUnmodified: 'exécuté sans modification',
+      placeholder: "Le nom de l'auteur n'est pas encore fourni",
+    },
+    visual: {
+      noShowcase:
+        "Pas encore de résultat sur cette page. Dans le Lab, ouvrez le résultat d'une version de tarification et choisissez « Use on the home page ».",
+      error: "Le résultat n'a pas pu être chargé : l'API du démonstrateur n'a pas répondu.",
+      legend:
+        'Chaque ligne : un trajet entre deux pôles en transport public + vélo partagé, les seuls trajets que le modèle de tarification tarife. Couleur : prix moyen du vélo, du plus bas au plus haut · épaisseur : trajets à vélo. Calculé à partir des flux du modèle.',
+    },
+    footer: {
+      statement: "Financé par l'Union européenne dans le cadre d'Horizon Europe, projet SUM.",
+      markAlt: "Cofinancé par l'Union européenne (provisoire)",
+      sourceBefore: 'Modèle de tarification : ',
+      sourceAfter: ', Inria INOCS.',
+      runUnmodified: 'Exécuté sans modification.',
+      placeholder: "Le nom de l'auteur n'est pas encore fourni",
+    },
+  },
   claim: {
     public:
       "Chaque trajet a un prix au-dessus duquel son voyageur prend le tram ou la voiture. L'opérateur décide ce que vaut un usager et jusqu'où un prix peut descendre ; le modèle fixe alors le prix de chaque trajet sous cette limite, si bien que des voyageurs d'une même heure paient des prix différents, et davantage d'entre eux ont pris un vélo avec les transports publics qu'au tarif unique de CHF 2.",

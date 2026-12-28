@@ -1064,9 +1064,13 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   `#/lab`, `usePlayRoute` any other route as S-2). A hash that is neither (none, `#/`,
   `#/play/later`, `#/labx`) parses to Home and is kept; only a malformed `#/lab…` link is replaced
   by `#/lab`. Home reads `GET /api/v1/showcase` through `getShowcase` (the pricing gateway),
-  `loadShowcase` and `useShowcase`. With a showcase Home draws the stat tile and its own
-  non-interactive map (`HomeMap`, created through the injected map factory, `homeLayers`);
-  with Play's `PlayMap`, it is one of the two views that create a map besides the Lab's pane.
+  `loadShowcase` and `useShowcase`. With a showcase Home draws its own non-interactive map
+  (`HomeMap`, created through the injected map factory, `homeLayers`); with Play's `PlayMap`, it
+  is one of the two views that create a map besides the Lab's pane. The stat tile
+  (`ShowcaseTile`) is kept in code but not rendered (D-4, story p4-1). Home is in English and
+  French from Play's dictionaries (`home.*`) and Play's stored preference (`useHomePlay`, which
+  reads Play's gateways, and only `index.json` for the Play card's "Sample data" chip); its Lab
+  card stays English.
 - Play (`presentation/play/`, story p3-1). `App` renders `PlayShell` on a Play route: one shell
   (top bar with "← Home", the guarded tracker, EN | FR, Aa and the "Sample data" chip; the stage;
   the footer) around S-2 (`PlayEntry`) or the step card of S-3 … S-7 (`PlayStepCard`, the slot the

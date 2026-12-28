@@ -1024,6 +1024,66 @@ export const en = {
       lab: 'Open the Lab (English) →',
     },
   },
+  // S-1 Home (story p4-1). The Play card's sentence is `claim.home`, its chip `top.sample`, the
+  // language group's label `top.language`. The Lab card stays English, in code (BR-13).
+  home: {
+    header: {
+      title: 'Dynamic pricing',
+      tryIt: 'Try it',
+    },
+    hero: {
+      label: 'Understand it',
+      eyebrow: 'For cities and public transport operators',
+      title: 'Bike prices per trip, set to bring more travellers to bike and public transport.',
+      lead: 'A research model from the SUM project offers each trip a bike + public transport price, according to what the operator wants most. Travellers take it or leave it. Their choices decide how many take the bike with public transport.',
+      points: [
+        {
+          title: 'The problem',
+          text: 'For each trip, people compare time, price and changes. Too often the car wins, and a flat bike price is the same on every trip.',
+        },
+        {
+          title: 'The idea',
+          text: "You say what matters: more riders, the operator's profit, bikes where they are needed. The model chooses a price for each trip, lower where a bike can replace a car. Nobody is forced: travellers still choose.",
+        },
+        {
+          title: 'A familiar lever, a different goal',
+          text: 'Plane tickets move with demand to fill the plane. Here the price moves with the trip, to take cars off the street.',
+        },
+      ],
+    },
+    try: {
+      title: 'Try it',
+      section: 'Two ways in. Choose by what you want to do.',
+    },
+    play: {
+      who: 'About 10 minutes · for everyone',
+      title: "Play: run the city's shared bikes for a day",
+      button: 'Play →',
+    },
+    limits: {
+      before: 'A research model by ',
+      after:
+        ", Inria INOCS, {run} on one zone of Geneva with simulated demand. The figure above comes from the model's prices and a simulation of travellers, not from a trial in the street.",
+      run: 'run',
+      runUnmodified: 'run unmodified',
+      placeholder: "The author's name is not supplied yet",
+    },
+    visual: {
+      noShowcase:
+        'No result on this page yet. In the Lab, open the result of a pricing version and choose "Use on the home page".',
+      error: "The result could not be loaded: the demonstrator's API did not answer.",
+      legend:
+        "Each line: a trip between two hubs by public transport + shared bike, the only trips the pricing model prices. Colour: mean bike price, low to high · width: bike rides. Computed from the model's flows.",
+    },
+    footer: {
+      statement: 'Funded by the European Union under Horizon Europe, project SUM.',
+      markAlt: 'Co-funded by the European Union (placeholder)',
+      sourceBefore: 'Pricing model: ',
+      sourceAfter: ', Inria INOCS.',
+      runUnmodified: 'Run unmodified.',
+      placeholder: "The author's name is not supplied yet",
+    },
+  },
   // The fixed claims that read no value (ARCHITECTURE.md § 12), in one block.
   claim: {
     public:

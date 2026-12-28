@@ -1,4 +1,11 @@
-import type { PlayCore, PlayFileName, PlayLazyFile } from '../../domain/play-bundle';
+import type {
+  BundleData,
+  PlayCore,
+  PlayFileName,
+  PlayIndex,
+  PlayIndexEntry,
+  PlayLazyFile,
+} from '../../domain/play-bundle';
 import { PlayLoadFailed } from '../errors';
 import type { PlayBundleSource } from '../ports/play-bundle-source';
 
@@ -6,12 +13,17 @@ import type { PlayBundleSource } from '../ports/play-bundle-source';
 // read once however often Play's screens ask (constraint 1).
 const loaded = new WeakMap<PlayBundleSource, Promise<PlayCore>>();
 
-async function loadCore(source: PlayBundleSource): Promise<PlayCore> {
-  const index = await source.loadIndex();
+function defaultEntry(index: PlayIndex): PlayIndexEntry {
   const indexEntry = index.bundles.find((bundle) => bundle.id === index.defaultId);
   if (indexEntry === undefined) {
     throw new PlayLoadFailed('index.json', `the default ${index.defaultId} is not listed`);
   }
+  return indexEntry;
+}
+
+async function loadCore(source: PlayBundleSource): Promise<PlayCore> {
+  const index = await source.loadIndex();
+  const indexEntry = defaultEntry(index);
   const files = await source.loadCore(indexEntry.id);
   return { indexEntry, bundles: index.bundles, ...files };
 }
@@ -38,4 +50,9 @@ export function loadPlayFile(
   name: PlayFileName,
 ): Promise<PlayLazyFile> {
   return source.loadFile(bundleId, name);
+}
+
+/** Whether the default bundle holds sample or computed data, read from `index.json` only (Home). */
+export async function defaultBundleData(source: PlayBundleSource): Promise<BundleData> {
+  return defaultEntry(await source.loadIndex()).data;
 }

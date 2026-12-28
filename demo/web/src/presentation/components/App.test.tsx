@@ -75,7 +75,7 @@ describe('App', () => {
     renderApp();
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Price shared bikes by the trip',
+      'Bike prices per trip, set to bring more travellers to bike and public transport.',
     );
     expect(window.location.hash).toBe(hash);
   });
