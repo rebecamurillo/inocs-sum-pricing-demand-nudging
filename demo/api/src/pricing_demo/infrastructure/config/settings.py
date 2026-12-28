@@ -14,6 +14,8 @@ DEFAULT_OSM_DIR = DEMO_DIR / "otp/data"
 # Where `play-data` reads the Play sets and writes `{set}/runs.json`.
 DEFAULT_PLAY_SETS_DIR = DEMO_DIR / "play" / "sets"
 DEFAULT_PLAY_OUT_DIR = DEMO_DIR / "play" / "out"
+# Where `play-export` writes the Play bundles and their `index.json`.
+DEFAULT_PLAY_BUNDLE_DIR = DEMO_DIR / "web" / "public" / "play"
 # Where the trip planner's graph is built and where the worker reads its manifest.
 DEFAULT_OTP_GRAPH_DIR = DEMO_DIR / "otp/data"
 # pfaedle, the tool that draws the bus legs on the streets; the digest of

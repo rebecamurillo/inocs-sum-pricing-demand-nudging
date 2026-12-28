@@ -56,6 +56,13 @@ from pricing_demo.domain.errors import DomainError
 from pricing_demo.domain.failure_codes import UnknownFailureCode
 from pricing_demo.domain.play_bundle import PlayBundleRefused
 from pricing_demo.domain.play_data import NoTuesdayOffered, PlayBuildFailed
+from pricing_demo.domain.play_export import (
+    FlatKeysDiffer,
+    NoTravellerPair,
+    PlayDayNotStored,
+    PlayInstanceNotBuilt,
+    PlayRunsReportMissing,
+)
 from pricing_demo.domain.play_sets import PlaySetNotFound, PlaySetRefused
 from pricing_demo.domain.pricing_rules import PricingRuleBroken
 from pricing_demo.domain.pricing_versions import (
@@ -258,6 +265,21 @@ DOMAIN_PROBLEMS: Mapping[type[DomainError], Problem] = {
     NoTuesdayOffered: Problem(409, "no_tuesday_offered", "No Tuesday is among the dates offered"),
     PlayBuildFailed: Problem(
         409, "play_build_failed", "The build of the Play set's instance version failed"
+    ),
+    FlatKeysDiffer: Problem(
+        422, "play_flat_keys_differ", "Days that share a flat day have different flat keys"
+    ),
+    NoTravellerPair: Problem(
+        422, "play_no_traveller_pair", "No hub pair qualifies as the traveller's pair"
+    ),
+    PlayDayNotStored: Problem(
+        422, "play_day_not_stored", "A day of the Play set has no finished stored version"
+    ),
+    PlayRunsReportMissing: Problem(
+        422, "play_runs_report_missing", "The Play set's runs.json is missing or incomplete"
+    ),
+    PlayInstanceNotBuilt: Problem(
+        422, "play_instance_not_built", "The Play set has no built instance version"
     ),
     # Only after every retry of the use case found the draft edited again meanwhile.
     DraftChanged: INTERNAL_ERROR,

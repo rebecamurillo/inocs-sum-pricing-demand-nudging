@@ -325,6 +325,15 @@ def rig(migrated_database: Engine, tmp_path: Path) -> Rig:
     return compose(migrated_database, tmp_path)
 
 
+def carry_bikes(rig: Rig) -> None:
+    """Stage the fake simulation rule on travel time alone. Under equal weights no traveller of
+    the fake city takes bike + PT, so no hub pair qualifies as the traveller's pair and the
+    export `play-data` runs after a successful call refuses (story p2-2, criterion 21)."""
+    PostgresFakeSettings(rig.engine).set_pricing_model(
+        {"simulation_rule": {"price_weight": 0.0, "time_weight": 1.0, "version": 1}}
+    )
+
+
 def by_day(report: PlayDataReport) -> Mapping[str, Any]:
     return {item.day_id: item for item in report.days}
 
@@ -338,7 +347,11 @@ def test_fixture_end_to_end(
     rig: Rig, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(worker_main, "build_run_play_set", lambda s, e, d: rig.use_case)
-    args = argparse.Namespace(set="fixture", sets_dir=rig.sets_dir, out_dir=rig.out_dir)
+    carry_bikes(rig)
+    bundle_dir = rig.sets_dir.parent / "play"
+    args = argparse.Namespace(
+        set="fixture", sets_dir=rig.sets_dir, out_dir=rig.out_dir, bundle_dir=bundle_dir
+    )
 
     code = worker_main.run_play_data(args, Settings(), rig.engine)
 
@@ -366,8 +379,11 @@ def test_fixture_end_to_end(
         )
         assert sorted(row[0] for row in summaries) == [f"{version_id}.0800", f"{version_id}.0900"]
     out = capsys.readouterr().out.splitlines()
-    assert out[-1] == str(rig.out_dir / "fixture" / "runs.json")
-    assert len(out) == 4
+    # Every day succeeded: play-data exports the set's bundle and prints its folder last.
+    assert out[-2] == str(rig.out_dir / "fixture" / "runs.json")
+    assert Path(out[-1]).parent == bundle_dir
+    assert (Path(out[-1]) / "manifest.json").is_file()
+    assert len(out) == 5
 
 
 def test_failed_slot_reported(rig: Rig) -> None:

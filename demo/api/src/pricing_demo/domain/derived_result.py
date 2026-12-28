@@ -156,11 +156,13 @@ def _deltas_by_arc(deltas: Sequence[OptionStationDeltaRow]) -> dict[str, list[tu
     return found
 
 
-def _empty(bikes: float) -> bool:
+def station_is_empty(bikes: float) -> bool:
+    """Empty below 1 bike (provisional, Q-31)."""
     return bikes < 1
 
 
-def _full(bikes: float, capacity: float) -> bool:
+def station_is_full(bikes: float, capacity: float) -> bool:
+    """Full above its capacity - 1 (provisional, Q-31)."""
     return bikes > capacity - 1
 
 
@@ -178,10 +180,10 @@ def derived_station_balance(
                 end[station] += ride.flow * delta
     return StationBalance(
         end,
-        sum(1 for item in stations if _empty(item.inventory_start)),
-        sum(1 for item in stations if _full(item.inventory_start, item.capacity)),
-        sum(1 for item in stations if _empty(end[item.station_id])),
-        sum(1 for item in stations if _full(end[item.station_id], item.capacity)),
+        sum(1 for item in stations if station_is_empty(item.inventory_start)),
+        sum(1 for item in stations if station_is_full(item.inventory_start, item.capacity)),
+        sum(1 for item in stations if station_is_empty(end[item.station_id])),
+        sum(1 for item in stations if station_is_full(end[item.station_id], item.capacity)),
     )
 
 

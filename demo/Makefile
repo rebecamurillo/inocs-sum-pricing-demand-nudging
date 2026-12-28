@@ -160,7 +160,7 @@ worker: ## The worker on the host (real adapters unless ADAPTERS says otherwise)
 	uv --directory api run alembic upgrade head; \
 	exec env $(WORKER_ENV) uv --directory api run pricing-demo-worker
 
-play-data: ## Create and run every day of a Play set through the running worker (SET=<set>; make worker beside it); writes play/out/<set>/runs.json
+play-data: ## Create and run every day of a Play set through the running worker (SET=<set>; make worker beside it); writes play/out/<set>/runs.json and, when every day succeeded, the Play bundle under web/public/play/ (pricing-demo-worker play-export <set> writes it again)
 	@set -e; \
 	if [ -z "$(SET)" ]; then \
 		echo "SET is not given: make play-data SET=<set>, a file name of play/sets/ without .yaml." >&2; exit 1; \

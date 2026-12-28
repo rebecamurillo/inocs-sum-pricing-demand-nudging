@@ -197,6 +197,14 @@ rebuilt since its day run) is named on stderr and its day stays failed. A change
 board value, a goal) gives its days new names, so new versions are created and run; the old
 versions are kept and not used.
 
+When every day succeeded it then writes the set's Play bundle: `web/public/play/{bundle id}/`
+(`manifest.json`, `city.json`, `days.json` and one `day-{id}.json` per day) and the entry of
+`web/public/play/index.json`, and prints the bundle's folder last. To write the bundle again
+from the stored days without running anything, run
+`uv --directory api run pricing-demo-worker play-export working-day`; it reads
+`play/out/working-day/runs.json` and refuses when a day of the set is not stored under its
+current inputs.
+
 ## Read the results with care
 
 - The simulation's rule (half price, half travel time) is a **placeholder** until the model's author

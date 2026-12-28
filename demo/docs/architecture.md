@@ -296,7 +296,33 @@ ended day again, one at a time in time order (`RunPricingSlot`). It writes
 instance version, the date and per day its version, latest run, state and failed slots with their
 codes. A slot run it cannot queue again (the graph changed since the day run, for
 instance) stops that day's re-run and its reason is printed on stderr; the other days are still
-reported. Exit status: 0 every day succeeded, 3 a slot failed, 1 a refusal (no report).
+reported. Exit status: 0 every day succeeded, 3 a slot failed, 1 a refusal (no report). When
+every day succeeded, `play-data` then runs the export below with its own folders (`--sets-dir`,
+`--out-dir` as the play-data root, `--bundle-dir`) and prints the bundle's folder as its last
+line; a refused export goes to stderr and `play-data` exits 1. Exit 3 exports nothing.
+
+A seventh worker command, `pricing-demo-worker play-export {set}`, writes the Play bundle's core
+files from the set's stored days (story p2-2, PA-6). `ExportPlaySet`
+(`application/use_cases/export_play_set.py`) reads only what `play-data` stored for the set as
+it is now: the data set id of `{play-data root}/{set}/runs.json` (never `latest`, so a data set
+imported between the two commands changes nothing), the built instance version of that data set
+with the set's parameters (`application/play_instance_lookup.py`, the lookup `play-data` uses;
+never created), the date `runs.json` resolved when the set says `first-tuesday`, and for each day
+the finished version named after the hash of its current inputs; a stale version is never read.
+Every figure is computed in `domain/play_export.py` under the conventions of the epic's SPEC:
+riders of 100, the till, the mean bike price on carried trips, the price against the flat price,
+the totals over the steps present, the stops on the reference day, the traveller's pair, the
+board of the computed days only, the city facts and the provenance. The flat days group the days
+by the key of their `flat` simulation at each step: `flat` is the reference day's, a day whose key
+differs has its own `flat-{id}`, and the export refuses (`FlatKeysDiffer`) when two days it groups
+together disagree. The car cost per km of the city facts is a demonstrator figure (rule
+`car-cost-per-km v1`: the least-squares slope of the stored car options' cost against their
+distance), read from the model's output. `FilePlayBundles` (`infrastructure/play_bundle/files.py`)
+writes `manifest.json`, `city.json`, `days.json` and one `day-{id}.json` per day (every flat day
+included) into a temporary folder, renames it to `{bundle root}/{bundle_id}/` and updates
+`{bundle root}/index.json`; it writes nothing outside the bundle root (default
+`web/public/play/`, `--bundle-dir`; the play-data root is `--play-data-dir`, default `play/out/`).
+Exit status: 0 with the bundle's folder printed, 1 a refusal on stderr (nothing written).
 
 The GTFS copy is shaped: after copying, the import hands the copy and the `.osm.pbf` to the
 `BusShapeMatcher` port, and `ZipTimetableShapes` writes the tool's `shapes.txt` and the

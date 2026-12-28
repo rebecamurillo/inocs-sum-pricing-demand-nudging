@@ -61,6 +61,7 @@ from pricing_demo.application.use_cases.collect_unreferenced import CollectUnref
 from pricing_demo.application.use_cases.create_city_instance import CreateCityInstance
 from pricing_demo.application.use_cases.create_instance_version import CreateInstanceVersion
 from pricing_demo.application.use_cases.create_pricing_version import CreatePricingVersion
+from pricing_demo.application.use_cases.export_play_set import ExportPlaySet
 from pricing_demo.application.use_cases.get_system_status import GetSystemStatus
 from pricing_demo.application.use_cases.import_city_data import ImportCityData
 from pricing_demo.application.use_cases.list_service_dates import ListServiceDates
@@ -90,7 +91,7 @@ from pricing_demo.domain.build_verification import report_lines
 from pricing_demo.domain.city_datasets import DisjointAreas
 from pricing_demo.domain.city_instances import InstanceVersionNotFound
 from pricing_demo.domain.errors import DomainError
-from pricing_demo.domain.play_data import play_data_exit_code
+from pricing_demo.domain.play_data import EXIT_SUCCEEDED, play_data_exit_code
 from pricing_demo.domain.runs import StepName
 from pricing_demo.domain.solve_verification import report_lines as solve_report_lines
 from pricing_demo.domain.system_status import PROBED_COMPONENTS, ComponentName
@@ -105,6 +106,7 @@ from pricing_demo.infrastructure.clock import SystemClock
 from pricing_demo.infrastructure.config.settings import (
     DEFAULT_GTFS,
     DEFAULT_OSM_DIR,
+    DEFAULT_PLAY_BUNDLE_DIR,
     DEFAULT_PLAY_OUT_DIR,
     DEFAULT_PLAY_SETS_DIR,
     DEMO_DIR,
@@ -144,6 +146,7 @@ from pricing_demo.infrastructure.persistence.slot_summaries import PostgresSlotS
 from pricing_demo.infrastructure.persistence.solves import PostgresSolves
 from pricing_demo.infrastructure.persistence.storage_probe import StorageProbe
 from pricing_demo.infrastructure.persistence.worker_registry import PostgresWorkerRegistry
+from pricing_demo.infrastructure.play_bundle.files import FilePlayBundles
 from pricing_demo.infrastructure.play_sets.runs_report import write_runs_report
 from pricing_demo.infrastructure.play_sets.yaml_files import YamlPlaySets
 from pricing_demo.infrastructure.pricing_model.bike_station_feed import PackageBikeStationFeed
@@ -666,6 +669,33 @@ def build_run_play_set(settings: Settings, engine: Engine, sets_dir: Path) -> Ru
     )
 
 
+def build_export_play_set(
+    settings: Settings, engine: Engine, sets_dir: Path, bundle_root: Path, play_data_root: Path
+) -> ExportPlaySet:
+    """The export reads what `play-data` stored and writes files only: the adapter set does not
+    matter here."""
+    pricing = PostgresPricingVersions(engine)
+    artifacts = PostgresArtifacts(engine)
+    read_model = PostgresReadModel(engine)
+    simulations = PostgresSimulations(engine)
+    return ExportPlaySet(
+        YamlPlaySets(sets_dir),
+        FilePlayBundles(bundle_root, play_data_root),
+        PostgresCityDatasets(engine),
+        PostgresCityInstances(engine),
+        PostgresBuilds(engine),
+        PostgresPackageFingerprints(engine),
+        pricing,
+        PostgresSolves(engine),
+        simulations,
+        PostgresSlotSummaries(engine),
+        StartStocks(pricing, artifacts, read_model, simulations),
+        artifacts,
+        read_model,
+        SystemClock(),
+    )
+
+
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="pricing-demo-worker")
     commands = root.add_subparsers(dest="command")
@@ -702,12 +732,27 @@ def parser() -> argparse.ArgumentParser:
     )
     playing = commands.add_parser(
         "play-data",
-        help="create and run every day of a Play set through the running worker and write "
-        "play/out/{set}/runs.json",
+        help="create and run every day of a Play set through the running worker, write "
+        "play/out/{set}/runs.json and, when every day succeeded, the set's Play bundle",
     )
     playing.add_argument("set", help="the set's file name without .yaml, e.g. working-day")
     playing.add_argument("--sets-dir", type=Path, default=DEFAULT_PLAY_SETS_DIR)
     playing.add_argument("--out-dir", type=Path, default=DEFAULT_PLAY_OUT_DIR)
+    playing.add_argument("--bundle-dir", type=Path, default=DEFAULT_PLAY_BUNDLE_DIR)
+    exporting = commands.add_parser(
+        "play-export",
+        help="write the Play bundle of a set from the days play-data stored, into "
+        "web/public/play/{bundle id}/, and update index.json",
+    )
+    exporting.add_argument("set", help="the set's file name without .yaml, e.g. working-day")
+    exporting.add_argument("--sets-dir", type=Path, default=DEFAULT_PLAY_SETS_DIR)
+    exporting.add_argument(
+        "--play-data-dir",
+        type=Path,
+        default=DEFAULT_PLAY_OUT_DIR,
+        help="where play-data wrote {set}/runs.json",
+    )
+    exporting.add_argument("--bundle-dir", type=Path, default=DEFAULT_PLAY_BUNDLE_DIR)
     commands.add_parser(
         "backfill-slot-summaries",
         help="write the missing summaries of the priced slots under the current simulation rule",
@@ -784,11 +829,40 @@ def run_verify(args: argparse.Namespace, settings: Settings, engine: Engine) -> 
     return 0 if result.verification.matches else 1
 
 
+def export_play_set(
+    settings: Settings,
+    engine: Engine,
+    set_id: str,
+    sets_dir: Path,
+    bundle_root: Path,
+    play_data_root: Path,
+) -> int:
+    """Export the set's bundle and print its folder: exit 0; a refusal goes to stderr with
+    exit 1 and writes nothing."""
+    try:
+        result = build_export_play_set(
+            settings, engine, sets_dir, bundle_root, play_data_root
+        ).execute(set_id)
+    except DomainError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    print(result.path)
+    return 0
+
+
+def run_play_export(args: argparse.Namespace, settings: Settings, engine: Engine) -> int:
+    return export_play_set(
+        settings, engine, args.set, args.sets_dir, args.bundle_dir, args.play_data_dir
+    )
+
+
 def run_play_data(args: argparse.Namespace, settings: Settings, engine: Engine) -> int:
     """Store every day of the set, write `{out}/{set}/runs.json`, print one line per day
-    (`{day} {state} {version}`) and the report's path: exit 0 when every day succeeded, 3 when
-    a slot failed (a day whose slot could not be run again also prints why on stderr); a
-    refusal goes to stderr with exit 1 and writes no report."""
+    (`{day} {state} {version}`) and the report's path: exit 3 when a slot failed (a day whose
+    slot could not be run again also prints why on stderr); when every day succeeded, export
+    the set's bundle (`play-export` with these folders) and print its folder last: exit 0, or 1
+    when the export is refused. A refusal of the run goes to stderr with exit 1 and writes no
+    report."""
     try:
         report = build_run_play_set(settings, engine, args.sets_dir).execute(args.set)
     except DomainError as error:
@@ -800,19 +874,25 @@ def run_play_data(args: argparse.Namespace, settings: Settings, engine: Engine) 
         if day.refusal is not None:
             print(f"{day.day_id}: {day.refusal}", file=sys.stderr)
     print(path)
-    return play_data_exit_code(report)
+    code = play_data_exit_code(report)
+    if code != EXIT_SUCCEEDED:
+        return code
+    return export_play_set(settings, engine, args.set, args.sets_dir, args.bundle_dir, args.out_dir)
 
 
 def run_command(args: argparse.Namespace, settings: Settings) -> int:
     """Run one city data command; prints the new id (the manifest's path for `otp-graph`, the id
     and the box for `basemap-bounds`, the report of `verify-build` and `verify`, the count of
-    `backfill-slot-summaries`, the days of `play-data`), or the reason
+    `backfill-slot-summaries`, the days of `play-data`, the bundle folder of `play-export`), or the
+    reason
     on stderr (exit 1; exit 2 for `verify-build` and `verify`, whose exit 1 is a result that
     differs; exit 3 for `play-data` when a slot failed)."""
     engine = create_db_engine(settings.database_url)
     try:
         if args.command == "play-data":
             return run_play_data(args, settings, engine)
+        if args.command == "play-export":
+            return run_play_export(args, settings, engine)
         if args.command == "import-city-data":
             created = build_import_city_data(settings, engine).execute(args.gtfs, args.osm_dir)
         elif args.command == "otp-graph":

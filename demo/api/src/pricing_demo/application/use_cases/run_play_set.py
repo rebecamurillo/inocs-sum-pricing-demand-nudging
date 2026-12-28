@@ -2,10 +2,11 @@ import threading
 from dataclasses import dataclass
 from datetime import date
 
-from pricing_demo.application.errors import (
-    NoCityDataYet,
-    PackageDefaultsMissing,
-    UnknownCityDataset,
+from pricing_demo.application.errors import NoCityDataYet, UnknownCityDataset
+from pricing_demo.application.play_instance_lookup import (
+    expected_instance_parameters,
+    lowest_built,
+    matching_versions,
 )
 from pricing_demo.application.ports.builds import Builds
 from pricing_demo.application.ports.city_datasets import CityDatasets
@@ -33,7 +34,6 @@ from pricing_demo.domain.city_instances import (
     InstanceParameters,
     InstanceVersion,
     instance_slug,
-    parameters_from_defaults,
 )
 from pricing_demo.domain.errors import DomainError
 from pricing_demo.domain.play_data import (
@@ -42,7 +42,6 @@ from pricing_demo.domain.play_data import (
     PlayDataReport,
     PlayDayReport,
     day_inputs_hash,
-    expected_parameters,
     failed_slots,
     first_tuesday,
     play_version_name,
@@ -167,24 +166,14 @@ class RunPlaySet:
         return dataset
 
     def _instance_version(self, play_set: PlaySet, dataset: CityDataset) -> str:
-        fingerprint = self._fingerprints.latest()
-        if fingerprint is None:
-            raise PackageDefaultsMissing()
-        expected = expected_parameters(
-            parameters_from_defaults(fingerprint.defaults, dataset.preset),
-            play_set.instance.parameters,
+        expected = expected_instance_parameters(
+            self._fingerprints, dataset, play_set.instance.parameters
         )
-        matches = [
-            version
-            for entry in self._instances.menu()
-            if entry.instance.dataset_id == dataset.id
-            for version in entry.versions
-            if version.parameters == expected
-        ]
+        matches = matching_versions(self._instances, dataset, expected)
         states = self._builds.latest_build_states([item.id for item in matches])
-        built = [item for item in matches if states.get(item.id) is RunState.SUCCEEDED]
-        if built:
-            return min(built, key=lambda item: item.number).id
+        built = lowest_built(matches, states)
+        if built is not None:
+            return built.id
         building = [
             item for item in matches if states.get(item.id) in (RunState.QUEUED, RunState.RUNNING)
         ]

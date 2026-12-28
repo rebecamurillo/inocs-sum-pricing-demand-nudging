@@ -1,5 +1,6 @@
 """The Play sets as committed YAML files, one `{set}.yaml` per set (PA-16)."""
 
+import hashlib
 import re
 from collections.abc import Hashable
 from pathlib import Path
@@ -49,12 +50,19 @@ class YamlPlaySets:
     def __init__(self, directory: Path) -> None:
         self._directory = directory
 
-    def load(self, set_id: str) -> PlaySet:
+    def _path(self, set_id: str) -> Path:
         if not _SET_ID.fullmatch(set_id):
             raise PlaySetNotFound(set_id)
         path = self._directory / f"{set_id}.yaml"
         if not path.is_file():
             raise PlaySetNotFound(set_id)
+        return path
+
+    def file_sha256(self, set_id: str) -> str:
+        return hashlib.sha256(self._path(set_id).read_bytes()).hexdigest()
+
+    def load(self, set_id: str) -> PlaySet:
+        path = self._path(set_id)
         try:
             document = yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader)
         except _DuplicateKey as error:

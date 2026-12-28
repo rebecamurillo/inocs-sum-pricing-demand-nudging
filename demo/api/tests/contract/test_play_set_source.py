@@ -60,3 +60,13 @@ def test_a_set_named_otherwise_than_its_id_is_refused(source: PlaySets) -> None:
         source.load("misnamed")
 
     assert (caught.value.field, caught.value.value) == ("set", "fixture")
+
+
+def test_the_file_hash_is_a_stable_sha256(source: PlaySets) -> None:
+    first = source.file_sha256("fixture")
+
+    assert first == source.file_sha256("fixture")
+    assert len(first) == 64
+    int(first, 16)
+    with pytest.raises(PlaySetNotFound):
+        source.file_sha256("nothing")
