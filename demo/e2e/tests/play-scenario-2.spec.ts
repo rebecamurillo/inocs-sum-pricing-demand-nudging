@@ -214,6 +214,35 @@ test.describe('Scenario 2 in Play (p5-2)', () => {
     ).toEqual(PROGRESS);
   });
 
+  test('switch by keyboard', async ({ page }) => {
+    // The fixture's default is its scenario-2 bundle, paired with the sample.
+    const scenario2 = `${SAMPLE_BUNDLE}-scenario-2`;
+    await usePlayFixture(page, 'scenario-2');
+    await seed(page, {
+      [progressKey(scenario2)]: JSON.stringify(PROGRESS),
+      [PREFS_KEY]: JSON.stringify({ lang: 'en', largeText: false }),
+    });
+    await page.goto('/#/play/4');
+    await stepReady(page, 4);
+    const onScreen = page.getByTestId('play-scenario-switch');
+    const group = page.getByRole('radiogroup', { name: 'Scenario' });
+    const working = group.getByRole('radio', { name: 'A working day' });
+    const integrated = group.getByRole('radio', { name: 'An integrated ticket' });
+    await expect(onScreen).toHaveAttribute('data-bundle', scenario2);
+
+    // Arrow keys move between the two radios and switch the bundle; the step stays.
+    await integrated.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(onScreen).toHaveAttribute('data-bundle', SAMPLE_BUNDLE);
+    await expect(working).toBeChecked();
+    await working.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(onScreen).toHaveAttribute('data-bundle', scenario2);
+    await expect(integrated).toBeChecked();
+    expect(page.url()).toMatch(/#\/play\/4$/);
+    await expect(page.getByTestId('play-p2-answer')).toBeVisible();
+  });
+
   test('unpaired scenario-2 bundle is not offered', async ({ page, request }) => {
     const index = await committedIndex(request);
     const sample = index.bundles.find((entry) => entry.id === SAMPLE_BUNDLE);

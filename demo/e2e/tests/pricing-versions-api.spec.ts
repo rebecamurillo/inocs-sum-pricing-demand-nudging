@@ -272,6 +272,62 @@ test.describe('Pricing versions · API', () => {
     }
   });
 
+  test('Pricing versions · the integrated fare is set at creation and read back; a negative one is saved and reported, its run 409 rule_broken; null clears it; a non-number is 422', async ({
+    request,
+    control,
+  }) => {
+    const { version } = await buildFakeInstance(request, control, API_DISTANCE_M);
+    const { id } = await createPricingVersion(request, version);
+    const plain = await versionOf(await request.get(`/api/v1/pricing-versions/${id}`));
+    expect(plain.goals.pt_fare_intermodal_chf ?? null).toBeNull();
+
+    const created = await request.post(`/api/v1/instance-versions/${version}/pricing-versions`, {
+      data: { pt_fare_intermodal_chf: 3.4 },
+    });
+    expect(created.status()).toBe(201);
+    const draft = await versionOf(created);
+    expect(draft.goals.pt_fare_intermodal_chf).toBe(3.4);
+    expect(draft.rules.every((rule) => rule.passed)).toBe(true);
+    const read = await versionOf(await request.get(`/api/v1/pricing-versions/${draft.id}`));
+    expect(read.goals.pt_fare_intermodal_chf).toBe(3.4);
+
+    const negative = await request.patch(`/api/v1/pricing-versions/${draft.id}`, {
+      data: { pt_fare_intermodal_chf: -1 },
+    });
+    expect(negative.status()).toBe(200);
+    const broken = await versionOf(negative);
+    expect(broken.goals.pt_fare_intermodal_chf).toBe(-1);
+    expect(broken.rules.filter((rule) => !rule.passed)).toEqual([
+      expect.objectContaining({
+        field: 'pt_fare_intermodal_chf',
+        value: -1,
+        message: 'Integrated bike + public transport fare must be 0 or more: now -1',
+      }),
+    ]);
+    const run = await runPricingVersion(request, draft.id);
+    expect(run.status()).toBe(409);
+    expect(run.headers()['content-type']).toContain(problemType);
+    const problem = (await run.json()) as Problem;
+    expect(problem.code).toBe('rule_broken');
+    expect(problem.pricing_failures?.map((failure) => failure.field)).toEqual([
+      'pt_fare_intermodal_chf',
+    ]);
+
+    const cleared = await request.patch(`/api/v1/pricing-versions/${draft.id}`, {
+      data: { pt_fare_intermodal_chf: null },
+    });
+    expect(cleared.status()).toBe(200);
+    const back = await versionOf(cleared);
+    expect(back.goals.pt_fare_intermodal_chf ?? null).toBeNull();
+    expect(back.rules.every((rule) => rule.passed)).toBe(true);
+
+    const invalid = await request.patch(`/api/v1/pricing-versions/${draft.id}`, {
+      data: { pt_fare_intermodal_chf: 'three' },
+    });
+    expect(invalid.status()).toBe(422);
+    expect(invalid.headers()['content-type']).toContain(problemType);
+  });
+
   test('Pricing versions · a draft has no result: the result lists are 404 no_result, its simulations an empty list, simulating it 409 no_result', async ({
     request,
     control,
