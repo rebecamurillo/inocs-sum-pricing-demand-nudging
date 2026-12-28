@@ -397,11 +397,31 @@ export interface PlayGeometry {
   readonly routes: Readonly<Record<string, PlayRoute>>;
 }
 
+/**
+ * One starting place (hub) of a day in `who-pays.json` (S-7): the traveller-weighted mean of
+ * the bike price against the flat price, and the bike + public transport riders paying more and
+ * less, over the day's carried trips at its `stepsPresent`.
+ */
+export interface HubPays {
+  readonly name: string;
+  readonly meanDiffVsFlatChf: Figure;
+  readonly payMore: Figure;
+  readonly payLess: Figure;
+}
+
+/** A day of `who-pays.json`: its hubs, or not separable by starting place. */
+export type WhoPaysDay =
+  | { readonly kind: 'hubs'; readonly hubs: Readonly<Record<string, HubPays>> }
+  | { readonly kind: 'not_separable' };
+
+/** `who-pays.json`: per day id. */
+export interface PlayWhoPays {
+  readonly days: Readonly<Record<string, WhoPaysDay>>;
+}
+
 /** A lazy file, loaded and checked against the schema; screens add the fields they read. */
 export type PlayLazyFile =
   | { readonly name: 'pairs.json'; readonly pairs: PlayPairsRecord }
   | { readonly name: 'geometry.json'; readonly geometry: PlayGeometry }
-  | { readonly name: `day-${string}.json`; readonly day: PlayDayFileRecord }
-  | {
-      readonly name: Exclude<PlayFileName, 'pairs.json' | 'geometry.json' | `day-${string}.json`>;
-    };
+  | { readonly name: 'who-pays.json'; readonly whoPays: PlayWhoPays }
+  | { readonly name: `day-${string}.json`; readonly day: PlayDayFileRecord };

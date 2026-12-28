@@ -338,9 +338,31 @@ describe('HttpPlayBundleSource', () => {
 
   it('reads a lazy file and checks it against the schema', async () => {
     const { source, requested } = served();
+    const file = await source.loadFile(SAMPLE, 'who-pays.json');
 
-    expect(await source.loadFile(SAMPLE, 'who-pays.json')).toEqual({ name: 'who-pays.json' });
+    expect(file.name).toBe('who-pays.json');
+    expect(Object.keys(file).sort()).toEqual(['name', 'whoPays']);
     expect(requested).toEqual([`/play/${SAMPLE}/who-pays.json`]);
+  });
+
+  it("maps who-pays.json: a day's hubs with their figures, a flat day not separable (S-7)", async () => {
+    const { source } = served();
+    const file = await source.loadFile(SAMPLE, 'who-pays.json');
+    if (file.name !== 'who-pays.json') throw new Error('who-pays.json is not mapped');
+    const days = file.whoPays.days;
+
+    expect(Object.keys(days)).toHaveLength(58);
+    expect(days.flat).toEqual({ kind: 'not_separable' });
+    expect(days['flat-city-parking-5']).toEqual({ kind: 'not_separable' });
+    const day = days['d1-0_d2-0_d3-no_d4-1'];
+    if (day?.kind !== 'hubs') throw new Error('the day has no hubs');
+    expect(Object.keys(day.hubs)).toEqual(['H1', 'H2', 'H3', 'H4', 'H5']);
+    expect(day.hubs.H1).toEqual({
+      name: 'Fake stop H1-3',
+      meanDiffVsFlatChf: { value: -1.4, producer: 'simulation', rule: 'balanced-score v1' },
+      payMore: { value: 0, producer: 'simulation', rule: 'balanced-score v1' },
+      payLess: { value: 565, producer: 'simulation', rule: 'balanced-score v1' },
+    });
   });
 
   it('fails with the file on a document the schema refuses', async () => {

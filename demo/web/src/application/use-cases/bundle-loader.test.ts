@@ -4,6 +4,7 @@ import {
   SAMPLE_BUNDLE_ID,
   fakePlayBundleSource,
   sampleManifest,
+  sampleWhoPays,
 } from '../ports/fake-play-bundle-source';
 import { loadPlayBundle, loadPlayFile } from './load-play-bundle';
 
@@ -91,6 +92,7 @@ describe('loadPlayFile', () => {
 
     expect(await loadPlayFile(source, SAMPLE_BUNDLE_ID, 'who-pays.json')).toEqual({
       name: 'who-pays.json',
+      whoPays: sampleWhoPays,
     });
     expect(calls).toEqual(['who-pays.json']);
   });

@@ -1019,7 +1019,7 @@ web/
       storage/                 the browser-storage adapters: layout preferences, play-progress.ts
     presentation/
       assets/  components/  hooks/  layouts/  map/  styles/
-      play/                    Play's shell and screens (PlayCity S-3, PlayDecisions and DecisionCard S-4, PlayMap, PlayDay S-5 with PlayDayMap, PlayPlayer, DayCharts, PlayDayStop, PlayDayEnd, usePlayClock, PlayCompare S-6 with CompareCharts and CompareMap); i18n/ holds en.ts and fr.ts
+      play/                    Play's shell and screens (PlayCity S-3, PlayDecisions and DecisionCard S-4, PlayMap, PlayDay S-5 with PlayDayMap, PlayPlayer, DayCharts, PlayDayStop, PlayDayEnd, usePlayClock, PlayCompare S-6 with CompareCharts and CompareMap, PlayDebrief S-7 with DebriefResearch and DebriefTicket); i18n/ holds en.ts and fr.ts
     composition/               builds the adapters once; one island per page wraps its components in the provider
     pages/                     Astro routes: a layout and one island each
 ```
@@ -1149,6 +1149,19 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   are pure functions of `domain/play-compare.ts` (rows, P-2's answer, R-2's variant, the added
   bikes, city cards, Go deeper's dots and table) and `domain/play-charts.ts` (stacked segments,
   bar scales from zero, station series and their shared top).
+- S-7, what it means (story p3-6). The adapter now maps `who-pays.json` per day id: a day's
+  hubs (`HubPays`: name, mean price against the flat price, riders paying more and less) or
+  not separable (`WhoPaysDay`); a day the file does not hold reads as not separable. `PlayDebrief`
+  asks P-3 (kept as `predictions.p3`), then shows who pays more or less from the five starting
+  places of the visitor's own day with the most riders (or, on a day not separable, no P-3 and
+  real cities first); `DebriefResearch` holds what the research found (each report sentence with
+  its page, its why apart under it, Play's own lines from `days.json`, T-3, the R4 note, the HAL
+  line) and Go deeper (the model named by `manifest.step_minutes`); `DebriefTicket` sets each
+  decision, the pick and P-1 … P-3 beside what the stored days give; then the poll (kept as
+  `predictions.poll`, no right answer), T-S7 and Play again · Home. S-7 keeps no ticket strip.
+  The rules are pure functions of `domain/play-debrief.ts` (places and their sums, P-3's result
+  and tone, the signs at CHF precision, limit (b), whether C-4 and the menu line were seen on the
+  stored D2 and D4 rows, the research groups, the ticket's cells).
 - The layout the visitor chooses (menu, map, share per view, Advanced view, Aa) goes through the
   `LayoutPreferences` port; `infrastructure/storage/` holds the one `localStorage` adapter and
   `composition/gateways.ts` hands it `window.localStorage`.

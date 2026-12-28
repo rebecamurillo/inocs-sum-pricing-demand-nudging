@@ -1011,3 +1011,218 @@ describe('S-6 Compare by one lever', () => {
     expect(screen.getByTestId('ticket')).toBeInTheDocument();
   });
 });
+
+describe('S-7 What it means', () => {
+  const at5 = (predictions: Record<string, number | string> = { p1: 25, p2: 'd1' }) => ({
+    ...ready(5),
+    predictions,
+  });
+
+  async function openS7(progress: Record<string, unknown>, source = fakePlayBundleSource()) {
+    window.location.hash = '#/play/5';
+    const set = setUp({ progress: { [SAMPLE_BUNDLE_ID]: progress } }, source);
+    render(set.wrap(<PlayShell />));
+    await screen.findByRole('heading', { level: 1, name: 'What it means' });
+    return { ...set, user: userEvent.setup() };
+  }
+
+  it('asks P-3 first, then shows who pays per place and the debrief, and keeps p3', async () => {
+    const { user, store } = await openS7(at5());
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Over the day, 06:00–08:00, under your decisions, who pays more for the bike than at the flat CHF 2?',
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        'After your answer: who pays more, who pays less; what the research found; real cities; limits; your ticket.',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByTestId('play-who-pays')).toBeNull();
+    expect(screen.queryByTestId('play-research')).toBeNull();
+    const see = screen.getByRole('button', { name: 'See what the simulation gives' });
+    expect(see).toHaveAttribute('aria-disabled', 'true');
+    await user.click(see);
+    expect(screen.queryByTestId('play-who-pays')).toBeNull();
+
+    await user.click(
+      screen.getByRole('radio', { name: 'Travellers from some places pay more, from others less' }),
+    );
+    await user.click(see);
+
+    const who = await screen.findByTestId('play-who-pays');
+    // The visitor's day d1-8_d3-yes: Cornavin 30 more, 20 less; Plainpalais 0 more, 40 less.
+    expect(who).toHaveTextContent(
+      'You said some places pay more, others less. The simulation gives some places pay more, others less: over the day, 30 of the 90 bike + public transport riders starting from these 2 places pay more for the bike than at CHF 2, 60 pay less.',
+    );
+    expect(who).toHaveTextContent('Close to what the simulation gives.');
+    const rows = within(who).getAllByTestId('play-who-pays-row');
+    expect(rows.map((row) => row.dataset.hub)).toEqual(['H1', 'H2']);
+    expect(rows[0]).toHaveTextContent('Cornavin▲ 30 pay more▼ 20 pay less');
+    expect(who).toHaveTextContent('These 2 places▲ 30▼ 60');
+    expect(who).toHaveTextContent(
+      'From Cornavin travellers pay more on average than at CHF 2; from Plainpalais they pay less on average.',
+    );
+    expect(who).toHaveTextContent("Read in the model's code");
+    expect(who).toHaveTextContent('Sample data · SIMULATION · rule balanced-score, provisional');
+    expect(store.progress.get(SAMPLE_BUNDLE_ID)).toMatchObject({ predictions: { p3: 'some' } });
+    expect(screen.getByTestId('play-research')).toBeVisible();
+    expect(screen.getByTestId('play-debrief-ticket')).toBeVisible();
+    // S-7 keeps no ticket strip.
+    expect(screen.queryByTestId('ticket')).toBeNull();
+  });
+
+  it('shows the debrief at once with p3 stored, its tone following the answer, on the ticket too', async () => {
+    await openS7(at5({ p1: 25, p2: 'd1', p3: 'nobody' }));
+
+    const who = await screen.findByTestId('play-who-pays');
+    expect(who).toHaveTextContent('You said nobody pays more.');
+    expect(who).toHaveTextContent('The simulation gives something else.');
+    const p3 = screen.getByTestId('play-debrief-ticket').querySelector('[data-row="p3"]');
+    expect(p3).toHaveTextContent('nobody pays more');
+    expect(p3).toHaveTextContent('something else: 30 more, 60 less, from 2 places');
+  });
+
+  it('puts the research in its groups, C-4 seen on the stored D2 rows, the why apart', async () => {
+    await openS7(at5({ p1: 25, p2: 'd1', p3: 'some' }));
+
+    const research = await screen.findByTestId('play-research');
+    const lines = within(research).getAllByTestId('play-research-line');
+    expect(lines.map((line) => `${line.dataset.group ?? ''}:${line.dataset.claim ?? ''}`)).toEqual([
+      'seen:c1',
+      'seen:c6',
+      'seen:c3',
+      'seen:c4',
+      'not-shown:c2',
+      'not-shown:c7',
+      'not-shown:c5',
+      'not-shown:menu',
+      'open:c8',
+    ]);
+    const [first] = lines;
+    if (first === undefined) throw new Error('no research line');
+    expect(first).toHaveTextContent('PhD committee report, August 2025, p. 22–23');
+    expect(within(first).getByTestId('play-research-why')).toHaveTextContent(
+      "Why, read in the model's code",
+    );
+    expect(lines[3]).toHaveTextContent('Play found the same.');
+    expect(lines[3]).toHaveTextContent("Play's own result, not in the report");
+    expect(within(research).getAllByTestId('play-own-line')).toHaveLength(3);
+    expect(research).toHaveTextContent('one period, 08:00–10:00, on generated demand');
+    const hal = screen.getByTestId('play-hal');
+    expect(hal).toHaveTextContent('Our summary of the HAL abstract, not a quotation');
+    expect(within(hal).getByRole('link', { name: 'HAL abstract hal-05882920' })).toHaveAttribute(
+      'href',
+      'https://hal.science/hal-05882920',
+    );
+  });
+
+  it('opens on real cities, without P-3, when the day is not separable', async () => {
+    const source = fakePlayBundleSource(undefined, { whoPays: { days: {} } });
+    await openS7(at5(), source);
+
+    expect(await screen.findByTestId('play-who-pays-absent')).toHaveTextContent(
+      'Who pays more and who pays less cannot be told apart by starting place on this day, so that part is left out.',
+    );
+    expect(screen.queryByTestId('play-p3')).toBeNull();
+    expect(screen.queryByTestId('play-who-pays')).toBeNull();
+    const real = screen.getByTestId('play-real-cities');
+    const research = screen.getByTestId('play-research');
+    expect(real.compareDocumentPosition(research) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(real).toHaveTextContent("Real cities · source: operators' pages, read 2026-12-14");
+    const limits = screen.getByTestId('play-limits');
+    expect(within(limits).getByRole('heading', { name: 'Limits' })).toBeVisible();
+    expect(
+      Array.from(limits.querySelectorAll('[data-limit]')).map(
+        (item) => (item as HTMLElement).dataset.limit,
+      ),
+    ).toEqual(['a', 'c']);
+    expect(
+      screen.getByTestId('play-debrief-ticket').querySelector('[data-row="p3"]'),
+    ).toHaveTextContent('not asked: not separable by place on this day');
+  });
+
+  it('shows the three limits on a day where some pay more', async () => {
+    await openS7(at5({ p1: 25, p2: 'd1', p3: 'some' }));
+
+    const limits = await screen.findByTestId('play-limits');
+    expect(within(limits).getByRole('heading', { name: 'Three limits' })).toBeVisible();
+    expect(limits).toHaveTextContent(
+      'Not everyone pays less. From some places, some travellers pay more for the bike than at CHF 2: see who pays more, above.',
+    );
+    expect(limits).toHaveTextContent(
+      'Real cities · source: TechCrunch, 19 Sept 2024, read 2026-12-14',
+    );
+  });
+
+  it('keeps the poll answer with no right answer, and Go deeper closed until opened', async () => {
+    const { user, store } = await openS7(at5({ p1: 25, p2: 'd1', p3: 'some' }));
+
+    const poll = await screen.findByTestId('play-poll');
+    expect(poll).toHaveTextContent(
+      'If you ran the bikes, what would one more rider be worth to you?',
+    );
+    expect(
+      within(poll)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['CHF 0', 'CHF 1', 'CHF 8']);
+    expect(poll).not.toHaveTextContent('There is no right answer.');
+    await user.click(within(poll).getByRole('button', { name: 'CHF 8' }));
+    expect(within(poll).getByRole('button', { name: 'CHF 8' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(poll).toHaveTextContent('There is no right answer.');
+    expect(store.progress.get(SAMPLE_BUNDLE_ID)).toMatchObject({ predictions: { poll: 8 } });
+
+    const deeper = screen.getByTestId('play-debrief-deeper');
+    expect(deeper).not.toHaveAttribute('open');
+    expect(deeper).toHaveTextContent('The model of one step of 60 minutes');
+    expect(deeper).not.toHaveTextContent(/one-hour/i);
+    expect(within(deeper).getByRole('link', { name: 'Open the Lab (English) →' })).toHaveAttribute(
+      'href',
+      '#/lab',
+    );
+  });
+
+  it('lists the decisions, the pick and P-1 … P-3 on the ticket beside the day', async () => {
+    await openS7(at5({ p1: 25, p2: 'd1', p3: 'some' }));
+
+    const ticket = await screen.findByTestId('play-debrief-ticket');
+    const rows = Array.from(ticket.querySelectorAll('tr[data-row]')).map(
+      (row) => (row as HTMLElement).dataset.row,
+    );
+    expect(rows).toEqual(['d2', 'd1', 'd3', 'pick', 'p1', 'p2', 'p3']);
+    const row = (id: string) => ticket.querySelector(`[data-row="${id}"]`);
+    // D1 CHF 0 has a stored day only under other options: a gap here.
+    expect(row('d1')).toHaveTextContent('CHF 0: no stored result (yours: 25, CHF 1,500)');
+    expect(row('p1')).toHaveTextContent('P-1 riders of 10025');
+    expect(row('p1')).toHaveTextContent('25 (18 at the flat CHF 2)');
+    expect(row('pick')).toHaveTextContent('08:00 pick');
+    expect(row('p3')).toHaveTextContent('the same: 30 more, 60 less, from 2 places');
+  });
+
+  it('asks for the decisions first when the board is not answered', async () => {
+    await openS7({ decisions: {}, predictions: {}, pick0800: null, furthest: 5 });
+
+    expect(await screen.findByTestId('play-debrief-guard')).toHaveTextContent(
+      'Take your decisions and your prediction first',
+    );
+    expect(screen.queryByTestId('play-p3')).toBeNull();
+    expect(screen.queryByTestId('play-research')).toBeNull();
+  });
+
+  it('plays again: the progress goes and the entry opens', async () => {
+    const { user, store } = await openS7(at5({ p1: 25, p2: 'd1', p3: 'some' }));
+
+    await user.click(await screen.findByRole('button', { name: 'Play again' }));
+
+    expect(store.progress.has(SAMPLE_BUNDLE_ID)).toBe(false);
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#/play');
+    });
+    expect(await screen.findByRole('link', { name: 'Start' })).toHaveAttribute('href', '#/play/1');
+  });
+});

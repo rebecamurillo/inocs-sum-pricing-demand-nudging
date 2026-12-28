@@ -2217,3 +2217,177 @@
   padding: 0;
   border: 0;
 }
+
+/* S-7 What it means (story p3-6), from the mockup's CSS on the tokens: panels, the who-pays and
+   ticket tables with neutral marks (ink and grey, never red or green, G-22), the why under each
+   research sentence with a dashed left rule, the real cities box, the poll and the buttons. */
+.panel,
+.research {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.research {
+  background: #fffdf8;
+  border: 2px solid #e6dcc4;
+}
+
+.panel h3,
+.research h2,
+.research h3,
+.realBox h3 {
+  margin: 0.3em 0 0;
+}
+
+.research h2 {
+  font-size: 1.15em;
+}
+
+.research h3,
+.panel h3,
+.realBox h3 {
+  font-size: 1em;
+}
+
+.choices[data-column='true'] {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.whoTable,
+.ticketTable {
+  width: 100%;
+  font-size: 0.88em;
+  border-collapse: collapse;
+}
+
+.whoTable th,
+.whoTable td,
+.ticketTable th,
+.ticketTable td {
+  padding: 4px 6px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.whoTable tfoot th,
+.whoTable tfoot td {
+  font-weight: 700;
+  border-bottom: 0;
+}
+
+.ticketTable tbody th {
+  font-weight: 600;
+  white-space: normal;
+}
+
+.markUp {
+  color: var(--ink);
+}
+
+.markDown {
+  color: #949c93;
+}
+
+.whyBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  margin: 4px 0 2px;
+  padding: 4px 0 4px 10px;
+  font-size: 0.88em;
+  color: var(--ink-2);
+  border-left: 2px dashed var(--map-ref);
+}
+
+.whyBlock i {
+  font-weight: 700;
+  font-style: normal;
+  color: var(--ink);
+}
+
+.researchList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0.2em 0;
+  padding-left: 1.2em;
+}
+
+.his {
+  font-weight: 600;
+}
+
+.realBox {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  background: var(--tint-2);
+  border-radius: 12px;
+}
+
+.source[data-kind='real'] {
+  color: var(--ink);
+  background: var(--tint);
+}
+
+.limits {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0.3em 0;
+  padding-left: 1.2em;
+}
+
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pollChoices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pollChoice {
+  padding: 6px 14px;
+  font-weight: 700;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+}
+
+.pollChoice[aria-pressed='true'] {
+  color: #fff;
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+.root .pollChoice[aria-pressed='true'] {
+  color: #fff;
+}
+
+.integrated {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.secondaryButton[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+a.secondaryButton {
+  text-decoration: none;
+}

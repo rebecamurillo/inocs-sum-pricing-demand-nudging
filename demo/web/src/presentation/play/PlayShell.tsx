@@ -7,6 +7,7 @@ import { CompareMap } from './CompareMap';
 import { PlayCity } from './PlayCity';
 import { PlayCompare, compareRows, compareSetup } from './PlayCompare';
 import { PlayDayStage } from './PlayDay';
+import { PlayDebrief } from './PlayDebrief';
 import { PlayDecisions } from './PlayDecisions';
 import { PlayEntry } from './PlayEntry';
 import { PlayFooter } from './PlayFooter';
@@ -73,7 +74,9 @@ function PlayFrame() {
         <PlayCity core={core.value} />
       ) : step === 2 ? (
         <PlayDecisions core={core.value} />
-      ) : null;
+      ) : (
+        <PlayDebrief core={core.value} />
+      );
     stage = (
       <div className={styles.stage}>
         {/* One card per step, so a new step opens at its top, not at the last one's scroll. */}

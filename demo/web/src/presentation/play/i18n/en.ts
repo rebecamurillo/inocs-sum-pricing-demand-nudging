@@ -819,6 +819,211 @@ export const en = {
   map: {
     label: 'Map of the Play city, {city}',
   },
+  // S-7 What it means (story p3-6). Times, step lengths, prices, counts, places and the names of
+  // the decisions are values from the bundle. The research's sentences are the mockup's (checked
+  // against the report, SPEC § Citing); its own figures (a flat CHF 2, its floors, its period)
+  // are the report's, not the bundle's.
+  debrief: {
+    p3Ask: 'Your prediction, before who pays',
+    p3Question:
+      'Over the day, {first}–{last}, under your decisions, who pays more for the bike than at the flat {f}?',
+    p3: {
+      nobody: 'Nobody: everyone pays less',
+      some: 'Travellers from some places pay more, from others less',
+      everyone: 'Everyone pays more',
+    },
+    p3Said: {
+      nobody: 'nobody pays more',
+      some: 'some places pay more, others less',
+      everyone: 'everyone pays more',
+    },
+    p3See: 'See what the simulation gives',
+    p3Pick: 'Pick an answer first',
+    after:
+      'After your answer: who pays more, who pays less; what the research found; real cities; limits; your ticket.',
+    who: {
+      title: 'Who pays more, who pays less',
+      answer:
+        'You said {answer}. The simulation gives {result}: over the day, {more} of the {riders} bike + public transport riders starting from these {k} places pay more for the bike than at {f}, {less} pay less.',
+      close: 'Close to what the simulation gives.',
+      other: 'The simulation gives something else.',
+      noResult: 'No stored result of who pays more or less for this day.',
+      from: 'Starting from',
+      more: 'More than at {f}',
+      less: 'Less than at {f}',
+      rowMore: '{n} pay more',
+      rowLess: '{n} pay less',
+      sum: 'These {k} places',
+      signsBoth:
+        'From {more} travellers pay more on average than at {f}; from {less} they pay less on average.',
+      signsMore: 'From {more} travellers pay more on average than at {f}.',
+      signsLess: 'From {less} travellers pay less on average than at {f}.',
+      listSeparator: ', ',
+      lastSeparator: ' and ',
+      why: {
+        hourly:
+          'Those who pay more make the trips that save the most minutes against the tram or the car: each price follows what its trip saves its traveller, not how busy the hour is.',
+        everyStep:
+          'Those who pay more make the trips that save the most minutes against the tram or the car: each price follows what its trip saves its traveller, not how busy the step is.',
+      },
+      context:
+        '{first}–{last} · your decisions ({decisions}) · bike + public transport riders only · the {k} starting places with the most bike riders · the same trips at {f} per bike ride.',
+      contextSeparator: ', ',
+      absent:
+        'Who pays more and who pays less cannot be told apart by starting place on this day, so that part is left out.',
+    },
+    whyTitle: "Why, read in the model's code",
+    research: {
+      title: 'What the research found',
+      sub: "Each sentence of the research with its page; under it, where one exists, the why read in the model's code, kept apart until the model's author confirms it.",
+      seen: 'Seen in Play',
+      notShown: 'In the report, not shown in Play',
+      open: 'Still open',
+      own: "Play's own, not in the report",
+    },
+    // The printed page of each sentence in the PhD committee report, August 2025.
+    pages: {
+      c1: '22–23',
+      c6: '28',
+      c3: '25',
+      c4: '24',
+      menu: '28',
+      c2: '23–24',
+      c7: '21, 22, 28',
+      c5: '24–25',
+      c8: '29',
+    },
+    claim: {
+      c1: 'Against a flat CHF 2 per bike ride on the same travellers, prices set trip by trip put more travellers on bike + public transport.',
+      c6: 'The same model serves different goals by changing what it counts most; profit and riders pull against each other.',
+      c3: 'Free rides bring the most riders; a higher lowest price brings fewer.',
+      c4: 'In the research, the most profit came at a lowest price of CHF 0.50, under the cost of a ride.',
+      c4Play: 'Play found the same.',
+      c4Here: 'Here the most profit came at {option}.',
+      menu: 'The model also chooses which trips to offer, and that nudges travellers.',
+      c2: 'Prices set without expecting how travellers choose go to the top of the price range; offered to travellers who choose, they leave very few on bike + public transport.',
+      c7: 'The results depend heavily on how travellers are assumed to choose: the research used a choice model estimated in Germany and calls for a local one; the largest networks tested did not solve within two hours.',
+      c5: 'More bikes at the start change little.',
+      c8: 'How far prices can replace trucks moving bikes, without stations running out.',
+      c8Play:
+        "Play's day carries bikes {across} by its own rule; it does not answer this question.",
+    },
+    why: {
+      c1: 'The model prices each trip just under the price at which its traveller would take the tram or the car instead. A flat {f} loses every trip whose tipping price is under {f}; the model can win those trips with a lower price, down to the floor.',
+      c6: "The model's score is: worth of a rider × riders + takings − {cost} per bike leg + a balance bonus of θ × (fill of pick-up − fill of drop-off) per bike leg. The worth of a rider is in francs: it says how much profit the operator gives up for one more rider. It changes which trips are won and shown, not the price of a trip that is won: a won trip keeps its tipping price.",
+      c3: 'A trip can be won only if its tipping price is at or above the lowest price allowed: each step up in the floor loses every trip whose tipping price lies under it.',
+      c4: "Each rider adds its worth to the model's score. At a floor of CHF 0.50, trips that pay 0.50–{costNumber} are sold at a small loss the rider's worth repays; at CHF 1.00 trips that would pay {costNumber}–1.00 are lost; at CHF 0 the model wins trips at prices near zero, each costing {cost} a ride.",
+      c2: "In the model, only the travellers' answer keeps a price under the top of its range; take that answer out and a revenue-seeking price goes to the top, above most tipping prices.",
+    },
+    across: { hourly: 'from hour to hour', everyStep: 'from one {m}-minute step to the next' },
+    stepWord: { hourly: 'hour', everyStep: '{m}-minute step' },
+    own: {
+      newRiders:
+        'New riders: {n} travellers; {car} of them left a car, {pt} left public transport alone (counted pair by pair against the flat day, net).',
+      newRidersCar:
+        'New riders: {n} travellers; {car} of them left a car (counted pair by pair against the flat day, net).',
+      newRidersPt:
+        'New riders: {n} travellers; {pt} of them left public transport alone (counted pair by pair against the flat day, net).',
+      newRidersOnly: 'New riders: {n} travellers (counted pair by pair against the flat day, net).',
+      noNewRiders: 'No new riders against the flat day.',
+      stations:
+        "Stations empty or full at the end of each {step} stayed between {lo} and {hi} of {s} all day ({lo0} to {hi0} at the flat {f}); never summed. The research counts none: in its model's flows no station goes below empty or above full.",
+      stationsYours:
+        "Stations empty or full at the end of each {step} stayed between {lo} and {hi} of {s} all day; never summed. The research counts none: in its model's flows no station goes below empty or above full.",
+      totals: 'Over the day, of 100 travellers: {m} on bike + public transport ({f1} at {f}).',
+      period: '{n} steps of {minutes} minutes, each priced on its own, added.',
+    },
+    t3: "The research compared its prices with a flat CHF 2 using its own model of how travellers choose; Play uses the demonstrator's simplified rule on both sides. The research's Geneva numbers are one period, {from}–{to}, on generated demand.",
+    r4: 'Based on the PhD committee report of August 2025. To be reviewed against the latest research paper.',
+    hal: 'Our summary of the HAL abstract, not a quotation: a later work of the research offers, at each origin station, a menu of destinations, delayed departures and prices, which a traveller may take or decline. Play does not show that model.',
+    halLink: 'HAL abstract hal-05882920',
+    real: {
+      title: 'What real cities do',
+      text: "Several bike-share systems reward riders who take a bike from a full station or bring one to an empty one: points or free minutes on top of a fixed price (Citi Bike Bike Angels in New York, BIXI in Montréal, Indego in Philadelphia, Vélib' in Paris). We found no city that sets a price for each trip by optimising over how travellers choose.",
+      source: "operators' pages",
+      date: '2026-12-14',
+    },
+    limits: {
+      three: 'Three limits',
+      some: 'Limits',
+      aTitle: 'Rewards can be gamed.',
+      aText:
+        'In New York, riders moved bikes back and forth between nearby stations to collect points until the operator stopped it in 2024.',
+      aSource: 'TechCrunch, 19 Sept 2024',
+      aDate: '2026-12-14',
+      bTitle: 'Not everyone pays less.',
+      bText:
+        'From some places, some travellers pay more for the bike than at {f}: see who pays more, above.',
+    },
+    ticket: {
+      title: 'Your ticket, beside what the day gave',
+      you: 'You',
+      day: 'The day',
+      decision: '{id} {name}',
+      option: '{option}: {r} of 100, {till}',
+      optionSame: '{option}: the same day as yours ({r} of 100)',
+      optionMissing: '{option}: no stored result',
+      yours: '(yours: {r}, {till})',
+      separator: ' · ',
+      pick: '{time} pick',
+      pickYou: '{trip}: bike {q} (flat: {f}); in all {total} (flat: {flatTotal})',
+      pickDay:
+        '{n} simulated travellers of this pair; public transport alone {pt}, {t2} min; car {c}, {t3} min',
+      p1: 'P-1 riders of 100',
+      p1Day: '{m} ({f1} at the flat {f})',
+      p2: 'P-2 moved riders most',
+      p2Day: '{dStar}: from {x1} to {x2} of 100',
+      p3: 'P-3 who pays more',
+      p3Day: '{tone}: {more} more, {less} less, from {k} places',
+      p3Same: 'the same',
+      p3Other: 'something else',
+      p3NotAsked: 'not asked: not separable by place on this day',
+      noResult: 'no stored result',
+      prices: 'Prices:',
+      totals: 'Totals:',
+      carCost: 'Car cost:',
+      riders: 'Riders, stations, results:',
+    },
+    poll: {
+      question: 'If you ran the bikes, what would one more rider be worth to you?',
+      answer:
+        'There is no right answer. The model weighs riders against profit at the worth you give it; the price of each trip follows from it.',
+    },
+    takeAway:
+      'Here, prices set trip by trip by a model that expects how travellers choose put more travellers on bike + public transport than a flat CHF 2, and every decision had a cost.',
+    takePages: '22–23, 28',
+    playAgain: 'Play again',
+    home: 'Home',
+    integrated: 'Play again with an integrated ticket',
+    deeper: {
+      summary: 'Go deeper',
+      summaryNote: '(Summary, not a quotation.)',
+      modelPage: '28',
+      model: 'The model of one step of {m} minutes',
+      modelText:
+        '(SUM project, delivered 2026-12-15): for one step of {m} minutes, each pair of hubs is offered a menu of bike + public transport trips at prices set trip by trip; travellers choose among the menu, public transport alone and the car.',
+      defaults:
+        "Worth of a rider CHF 8, up to 10 trips shown, lowest price CHF 0.60 and balance reward 0.5 are the package's values.",
+      values: 'Fare {fare}, car cost, ride cost {cost}:',
+      chained: 'This is a rule of the demonstrator; the model is unchanged.',
+      ruleTitle: 'The rule on both sides.',
+      rule: "Every count in Play, your day and the flat day alike, uses the demonstrator's simplified rule {rule}, not the researcher's choice model. The research made its comparison with a flat CHF 2 with its own choice model.",
+      ruleUnknown: 'the simulation',
+      codeTitle: "The whys, read in the model's code",
+      codeNote: "(each removed, not reworded, if the model's author says it is wrong):",
+      code: {
+        c1: 'p_off.py (p_needed); solver.py:365-374, :440-557',
+        c2: "solver.py:440-557 (lower level); p_off.py (cap). Prices set without the travellers' choices, as in the research, are not in the package; the package caps each price just above its tipping price.",
+        c3: 'solver.py:373; p_off.py (max(P_bar, p_needed))',
+        c4: 'solver.py:655-667. The weights of the research runs are not known.',
+        c6: 'solver.py:655-667; instance/delta.py',
+      },
+      ledgerTitle: 'Fidelity ledger:',
+      ledger:
+        "25 rows, pending with the model's author (GAME-DESIGN.md § 9): each step priced alone; bikes at the start of each step; the simplified rule; empty/full thresholds; the flat day simulated; trips carrying nobody left out; no \"not travelling\"; no trucks; demand levels set in the Lab; the research's choice model from Germany; random demand; the research's one {from}–{to} period; profit computed by the demonstrator; empty or full is Play's count; the report predates the delivered model; the lowest price defaults; the worth of a rider in francs; trips shown; the reward's size; the chained day (b); readings of the code; the tipping price; left a car / left public transport counted net; day totals.",
+      lab: 'Open the Lab (English) →',
+    },
+  },
   // The fixed claims that read no value (ARCHITECTURE.md § 12), in one block.
   claim: {
     public:

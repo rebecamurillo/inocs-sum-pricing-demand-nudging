@@ -10,6 +10,7 @@ import {
   sampleManifest,
   sampleManifestWithD5,
   samplePairs,
+  sampleWhoPays,
 } from './fake-play-bundle-source';
 
 describe('fakePlayBundleSource', () => {
@@ -86,6 +87,28 @@ describe('fakePlayBundleSource', () => {
     expect(more).toHaveLength(core.manifest.board.cells.length / 2);
     const stored = more.find((cell) => Object.hasOwn(core.days.days, cell.dayId));
     expect(core.days.days[stored?.dayId ?? '']?.moreBikes?.added.value).toBe(6);
+  });
+
+  it('serves who-pays.json: hubs for the cell days, the flat day not separable (S-7)', async () => {
+    const { source } = fakePlayBundleSource();
+    const file = await source.loadFile(SAMPLE_BUNDLE_ID, 'who-pays.json');
+
+    expect(file).toEqual({ name: 'who-pays.json', whoPays: sampleWhoPays });
+    expect(sampleWhoPays.days.flat).toEqual({ kind: 'not_separable' });
+    for (const cell of sampleManifest.board.cells) {
+      if (!Object.hasOwn(sampleDays.days, cell.dayId)) continue;
+      expect(sampleWhoPays.days[cell.dayId]?.kind).toBe('hubs');
+    }
+  });
+
+  it('serves another who-pays.json when given', async () => {
+    const whoPays = { days: { 'd1-8_d3-yes': { kind: 'not_separable' as const } } };
+    const { source } = fakePlayBundleSource(undefined, { whoPays });
+
+    expect(await source.loadFile(SAMPLE_BUNDLE_ID, 'who-pays.json')).toEqual({
+      name: 'who-pays.json',
+      whoPays,
+    });
   });
 
   it('fails a named file until it is released', async () => {

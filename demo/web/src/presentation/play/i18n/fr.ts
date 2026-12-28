@@ -839,6 +839,208 @@ export const fr: PlayText = {
   map: {
     label: 'Carte de la ville de Play, {city}',
   },
+  debrief: {
+    p3Ask: 'Votre prédiction, avant qui paie',
+    p3Question:
+      "Sur la journée, {first}–{last}, avec vos décisions, qui paie le vélo plus cher qu'au tarif unique de {f} ?",
+    p3: {
+      nobody: 'Personne : tout le monde paie moins',
+      some: "Les voyageurs de certains lieux paient plus, d'autres moins",
+      everyone: 'Tout le monde paie plus',
+    },
+    p3Said: {
+      nobody: 'personne ne paie plus',
+      some: "certains lieux paient plus, d'autres moins",
+      everyone: 'tout le monde paie plus',
+    },
+    p3See: 'Voir ce que donne la simulation',
+    p3Pick: "Choisissez d'abord une réponse",
+    after:
+      'Après votre réponse : qui paie plus, qui paie moins ; ce que la recherche a trouvé ; les villes réelles ; les limites ; votre billet.',
+    who: {
+      title: 'Qui paie plus, qui paie moins',
+      answer:
+        "Vous avez dit {answer}. La simulation donne {result} : sur la journée, {more} des {riders} voyageurs à vélo + transports publics partant de ces {k} lieux paient le vélo plus cher qu'à {f}, {less} moins cher.",
+      close: 'Proche de ce que donne la simulation.',
+      other: 'La simulation donne autre chose.',
+      noResult: 'Aucun résultat enregistré de qui paie plus ou moins pour cette journée.',
+      from: 'Départ',
+      more: "Plus qu'à {f}",
+      less: "Moins qu'à {f}",
+      rowMore: '{n} paient plus',
+      rowLess: '{n} paient moins',
+      sum: 'Ces {k} lieux',
+      signsBoth:
+        "Depuis {more}, les voyageurs paient en moyenne plus qu'à {f} ; depuis {less}, ils paient en moyenne moins.",
+      signsMore: "Depuis {more}, les voyageurs paient en moyenne plus qu'à {f}.",
+      signsLess: "Depuis {less}, les voyageurs paient en moyenne moins qu'à {f}.",
+      listSeparator: ', ',
+      lastSeparator: ' et ',
+      why: {
+        hourly:
+          "Ceux qui paient plus font les trajets qui font gagner le plus de minutes face au tram ou à la voiture : chaque prix suit ce que son trajet fait gagner à son voyageur, pas l'affluence de l'heure.",
+        everyStep:
+          "Ceux qui paient plus font les trajets qui font gagner le plus de minutes face au tram ou à la voiture : chaque prix suit ce que son trajet fait gagner à son voyageur, pas l'affluence du pas.",
+      },
+      context:
+        '{first}–{last} · vos décisions ({decisions}) · voyageurs à vélo + transports publics seulement · les {k} lieux de départ avec le plus de cyclistes · les mêmes trajets à {f} par course.',
+      contextSeparator: ', ',
+      absent:
+        'Qui paie plus et qui paie moins ne se distinguent pas par lieu de départ ce jour-là ; cette partie est donc laissée de côté.',
+    },
+    whyTitle: 'Pourquoi, lu dans le code',
+    research: {
+      title: 'Ce que la recherche a trouvé',
+      sub: "Chaque phrase de la recherche avec sa page ; dessous, s'il existe, le pourquoi lu dans le code du modèle, tenu à part tant que l'auteur du modèle ne l'a pas confirmé.",
+      seen: 'Vu dans Jouer',
+      notShown: 'Dans le rapport, non montré dans Jouer',
+      open: 'Encore ouvert',
+      own: 'Propre à Jouer, absent du rapport',
+    },
+    pages: {
+      c1: '22–23',
+      c6: '28',
+      c3: '25',
+      c4: '24',
+      menu: '28',
+      c2: '23–24',
+      c7: '21, 22, 28',
+      c5: '24–25',
+      c8: '29',
+    },
+    claim: {
+      c1: 'Face à un tarif unique de CHF 2 par course sur les mêmes voyageurs, des prix fixés trajet par trajet mettent plus de voyageurs sur vélo + transports publics.',
+      c6: "Le même modèle sert des buts différents en changeant ce qu'il compte le plus ; le profit et les usagers tirent en sens contraire.",
+      c3: "Les courses gratuites amènent le plus d'usagers ; un prix le plus bas plus élevé en amène moins.",
+      c4: "Dans la recherche, le plus de profit est venu avec un prix le plus bas de CHF 0.50, sous le coût d'une course.",
+      c4Play: 'Jouer trouve la même chose.',
+      c4Here: 'Ici, le plus de profit est venu avec {option}.',
+      menu: 'Le modèle choisit aussi quels trajets proposer, et cela oriente les voyageurs.',
+      c2: 'Des prix fixés sans prévoir le choix des voyageurs montent en haut de la fourchette de prix ; proposés à des voyageurs qui choisissent, ils en laissent très peu sur vélo + transports publics.',
+      c7: "Les résultats dépendent fortement de la façon dont on suppose que les voyageurs choisissent : la recherche a utilisé un modèle de choix estimé en Allemagne et en demande un local ; les plus grands réseaux testés n'ont pas été résolus en deux heures.",
+      c5: 'Plus de vélos au départ changent peu de chose.',
+      c8: "Jusqu'où les prix peuvent remplacer les camions qui déplacent les vélos, sans que les stations se vident.",
+      c8Play:
+        'La journée de Jouer porte les vélos {across} selon sa propre règle ; elle ne répond pas à cette question.',
+    },
+    why: {
+      c1: "Le modèle fixe le prix de chaque trajet juste sous le prix auquel son voyageur prendrait plutôt le tram ou la voiture. Un tarif unique de {f} perd tout trajet dont le prix de bascule est sous {f} ; le modèle peut gagner ces trajets avec un prix plus bas, jusqu'au plancher.",
+      c6: "Le score du modèle est : valeur d'un usager × usagers + recettes − {cost} par trajet à vélo + un bonus d'équilibre de θ × (remplissage de la station de départ − remplissage de la station d'arrivée) par trajet à vélo. La valeur d'un usager est en francs : elle dit combien de profit l'opérateur cède pour un usager de plus. Elle change les trajets gagnés et montrés, pas le prix d'un trajet gagné : un trajet gagné garde son prix de bascule.",
+      c3: 'Un trajet ne peut être gagné que si son prix de bascule est égal ou supérieur au prix le plus bas permis : chaque marche du plancher perd tout trajet dont le prix de bascule est en dessous.',
+      c4: "Chaque usager ajoute sa valeur au score du modèle. Avec un plancher de CHF 0.50, les trajets qui paient 0.50–{costNumber} sont vendus à une petite perte que la valeur de l'usager rembourse ; à CHF 1.00, les trajets qui paieraient {costNumber}–1.00 sont perdus ; à CHF 0, le modèle gagne des trajets à des prix proches de zéro, chacun coûtant {cost} par course.",
+      c2: 'Dans le modèle, seule la réponse des voyageurs garde un prix sous le haut de sa fourchette ; retirez cette réponse et un prix qui cherche la recette monte en haut, au-dessus de la plupart des prix de bascule.',
+    },
+    across: { hourly: "d'heure en heure", everyStep: "d'un pas de {m} minutes à l'autre" },
+    stepWord: { hourly: 'heure', everyStep: 'pas de {m} minutes' },
+    own: {
+      newRiders:
+        "Nouveaux usagers : {n} voyageurs ; {car} d'entre eux ont quitté la voiture, {pt} les seuls transports publics (comptés paire par paire face à la journée au tarif unique, en net).",
+      newRidersCar:
+        "Nouveaux usagers : {n} voyageurs ; {car} d'entre eux ont quitté la voiture (comptés paire par paire face à la journée au tarif unique, en net).",
+      newRidersPt:
+        "Nouveaux usagers : {n} voyageurs ; {pt} d'entre eux ont quitté les seuls transports publics (comptés paire par paire face à la journée au tarif unique, en net).",
+      newRidersOnly:
+        'Nouveaux usagers : {n} voyageurs (comptés paire par paire face à la journée au tarif unique, en net).',
+      noNewRiders: 'Aucun nouvel usager face à la journée au tarif unique.',
+      stations:
+        "Les stations vides ou pleines à la fin de chaque {step} sont restées entre {lo} et {hi} sur {s} toute la journée ({lo0} à {hi0} au tarif unique de {f}) ; jamais additionnées. La recherche n'en compte aucune : dans les flux de son modèle, aucune station ne passe sous vide ni au-dessus de plein.",
+      stationsYours:
+        "Les stations vides ou pleines à la fin de chaque {step} sont restées entre {lo} et {hi} sur {s} toute la journée ; jamais additionnées. La recherche n'en compte aucune : dans les flux de son modèle, aucune station ne passe sous vide ni au-dessus de plein.",
+      totals: 'Sur la journée, sur 100 voyageurs : {m} à vélo + transports publics ({f1} à {f}).',
+      period: '{n} pas de {minutes} minutes, chacun tarifé seul, additionnés.',
+    },
+    t3: 'La recherche a comparé ses prix au tarif unique de CHF 2 avec son propre modèle du choix des voyageurs ; Jouer utilise la règle simplifiée du démonstrateur des deux côtés. Les chiffres de Genève de la recherche portent sur une période, {from}–{to}, sur une demande générée.',
+    r4: "Fondé sur le rapport au comité de thèse d'août 2025. À revoir avec le dernier article de la recherche.",
+    hal: "Notre résumé du résumé HAL, pas une citation : un travail ultérieur de la recherche propose, à chaque station de départ, un menu de destinations, de départs différés et de prix, qu'un voyageur peut prendre ou refuser. Jouer ne montre pas ce modèle.",
+    halLink: 'Résumé HAL hal-05882920',
+    real: {
+      title: 'Ce que font les villes réelles',
+      text: "Plusieurs systèmes de vélos en libre-service récompensent les usagers qui prennent un vélo dans une station pleine ou en ramènent un dans une station vide : des points ou des minutes gratuites en plus d'un prix fixe (Citi Bike Bike Angels à New York, BIXI à Montréal, Indego à Philadelphie, Vélib' à Paris). Nous n'avons trouvé aucune ville qui fixe un prix pour chaque trajet en optimisant selon le choix des voyageurs.",
+      source: 'pages des opérateurs',
+      date: '2026-12-14',
+    },
+    limits: {
+      three: 'Trois limites',
+      some: 'Limites',
+      aTitle: 'Les récompenses peuvent être détournées.',
+      aText:
+        "À New York, des usagers ont fait des allers-retours de vélos entre stations voisines pour cumuler des points, jusqu'à ce que l'opérateur y mette fin en 2024.",
+      aSource: 'TechCrunch, 19 sept. 2024',
+      aDate: '2026-12-14',
+      bTitle: 'Tout le monde ne paie pas moins.',
+      bText:
+        "Depuis certains lieux, certains voyageurs paient le vélo plus cher qu'à {f} : voir qui paie plus, plus haut.",
+    },
+    ticket: {
+      title: 'Votre billet, à côté de ce que la journée a donné',
+      you: 'Vous',
+      day: 'La journée',
+      decision: '{id} {name}',
+      option: '{option} : {r} sur 100, {till}',
+      optionSame: '{option} : la même journée que la vôtre ({r} sur 100)',
+      optionMissing: '{option} : aucun résultat enregistré',
+      yours: '(la vôtre : {r}, {till})',
+      separator: ' · ',
+      pick: 'Choix de {time}',
+      pickYou:
+        '{trip} : vélo {q} (tarif unique : {f}) ; en tout {total} (tarif unique : {flatTotal})',
+      pickDay:
+        '{n} voyageurs simulés de cette paire ; transports publics seuls {pt}, {t2} min ; voiture {c}, {t3} min',
+      p1: 'P-1 usagers sur 100',
+      p1Day: '{m} ({f1} au tarif unique de {f})',
+      p2: 'P-2 a le plus changé les usagers',
+      p2Day: '{dStar} : de {x1} à {x2} sur 100',
+      p3: 'P-3 qui paie plus',
+      p3Day: '{tone} : {more} plus, {less} moins, depuis {k} lieux',
+      p3Same: 'la même chose',
+      p3Other: 'autre chose',
+      p3NotAsked: 'non posée : pas séparable par lieu ce jour-là',
+      noResult: 'aucun résultat enregistré',
+      prices: 'Prix :',
+      totals: 'Totaux :',
+      carCost: 'Coût de la voiture :',
+      riders: 'Usagers, stations, résultats :',
+    },
+    poll: {
+      question: 'Si vous gériez les vélos, combien vaudrait pour vous un voyageur de plus ?',
+      answer:
+        "Il n'y a pas de bonne réponse. Le modèle pèse les usagers contre le profit à la valeur que vous lui donnez ; le prix de chaque trajet en découle.",
+    },
+    takeAway:
+      "Ici, des prix fixés trajet par trajet par un modèle qui prévoit le choix des voyageurs ont mis plus de voyageurs sur vélo + transports publics qu'un tarif unique de CHF 2, et chaque décision avait un coût.",
+    takePages: '22–23, 28',
+    playAgain: 'Rejouer',
+    home: 'Accueil',
+    integrated: 'Rejouer avec un billet combiné',
+    deeper: {
+      summary: 'Aller plus loin',
+      summaryNote: '(Résumé, pas une citation.)',
+      modelPage: '28',
+      model: "Le modèle d'un pas de {m} minutes",
+      modelText:
+        '(projet SUM, livré le 2026-12-15) : pour un pas de {m} minutes, chaque paire de pôles reçoit un menu de trajets vélo + transports publics à des prix fixés trajet par trajet ; les voyageurs choisissent entre le menu, les seuls transports publics et la voiture.',
+      defaults:
+        "Valeur d'un usager CHF 8, jusqu'à 10 trajets montrés, prix le plus bas CHF 0.60 et récompense d'équilibre 0.5 sont les valeurs du paquet.",
+      values: "Tarif {fare}, coût de la voiture, coût d'une course {cost} :",
+      chained: "C'est une règle du démonstrateur ; le modèle est inchangé.",
+      ruleTitle: 'La règle des deux côtés.',
+      rule: 'Chaque compte de Jouer, votre journée comme celle au tarif unique, utilise la règle simplifiée du démonstrateur {rule}, pas le modèle de choix du chercheur. La recherche a fait sa comparaison avec un tarif unique de CHF 2 avec son propre modèle de choix.',
+      ruleUnknown: 'la simulation',
+      codeTitle: 'Les pourquoi, lus dans le code du modèle',
+      codeNote: "(chacun retiré, non reformulé, si l'auteur du modèle dit qu'il est faux) :",
+      code: {
+        c1: 'p_off.py (p_needed) ; solver.py:365-374, :440-557',
+        c2: 'solver.py:440-557 (niveau inférieur) ; p_off.py (plafond). Des prix fixés sans les choix des voyageurs, comme dans la recherche, ne sont pas dans le paquet ; le paquet plafonne chaque prix juste au-dessus de son prix de bascule.',
+        c3: 'solver.py:373 ; p_off.py (max(P_bar, p_needed))',
+        c4: 'solver.py:655-667. Les poids des calculs de la recherche ne sont pas connus.',
+        c6: 'solver.py:655-667 ; instance/delta.py',
+      },
+      ledgerTitle: 'Registre de fidélité :',
+      ledger:
+        "25 lignes, en attente auprès de l'auteur du modèle (GAME-DESIGN.md § 9) : chaque pas tarifé seul ; les vélos au début de chaque pas ; la règle simplifiée ; les seuils vide/plein ; la journée au tarif unique simulée ; les trajets sans voyageur laissés de côté ; pas de « ne voyage pas » ; pas de camions ; les niveaux de demande fixés dans le Lab ; le modèle de choix de la recherche venu d'Allemagne ; une demande aléatoire ; la seule période {from}–{to} de la recherche ; le profit calculé par le démonstrateur ; vide ou plein est le compte de Jouer ; le rapport précède le modèle livré ; les valeurs par défaut du prix le plus bas ; la valeur d'un usager en francs ; les trajets montrés ; la taille de la récompense ; la journée enchaînée (b) ; les lectures du code ; le prix de bascule ; quitté la voiture / quitté les transports publics comptés en net ; les totaux de la journée.",
+      lab: 'Ouvrir le Lab (en anglais) →',
+    },
+  },
   claim: {
     public:
       "Chaque trajet a un prix au-dessus duquel son voyageur prend le tram ou la voiture. L'opérateur décide ce que vaut un usager et jusqu'où un prix peut descendre ; le modèle fixe alors le prix de chaque trajet sous cette limite, si bien que des voyageurs d'une même heure paient des prix différents, et davantage d'entre eux ont pris un vélo avec les transports publics qu'au tarif unique de CHF 2.",

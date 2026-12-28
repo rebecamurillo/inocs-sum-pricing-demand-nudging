@@ -21,9 +21,11 @@ import type {
   PlayIndex,
   PlayLazyFile,
   PlayManifestRecord,
+  PlayWhoPays,
   StopInputs,
+  WhoPaysDay,
 } from '../../domain/play-bundle';
-import { DocumentRefused, documentKind, parseDocument, type Roots } from './bundle-schema';
+import { DocumentRefused, parseDocument, type Roots } from './bundle-schema';
 import type { components } from './generated/play-bundle';
 
 type Wire = components['schemas'];
@@ -342,6 +344,27 @@ function geometry(wire: Wire['Geometry']): PlayGeometry {
   };
 }
 
+type WireWhoPaysDay = Wire['WhoPays']['days'][string];
+
+function whoPaysDay(wire: WireWhoPaysDay): WhoPaysDay {
+  if ('not_separable' in wire && wire.not_separable === true) return { kind: 'not_separable' };
+  const hubs = wire as Readonly<Record<string, Wire['HubPays']>>;
+  return {
+    kind: 'hubs',
+    hubs: mapValues(hubs, (hub) => ({
+      name: hub.name,
+      meanDiffVsFlatChf: figure(hub.mean_diff_vs_flat_chf),
+      payMore: figure(hub.pay_more),
+      payLess: figure(hub.pay_less),
+    })),
+  };
+}
+
+/** `who-pays.json`: per day id, its hubs or not separable (S-7). */
+function whoPays(wire: Wire['WhoPays']): PlayWhoPays {
+  return { days: mapValues(wire.days, whoPaysDay) };
+}
+
 /**
  * The Play bundle as static files on the site's own origin (PI-1: never `/api`). Every document
  * is checked against `contracts/play-bundle.schema.json` before it is mapped; an HTTP error, a
@@ -423,8 +446,7 @@ export class HttpPlayBundleSource implements PlayBundleSource {
       return { name, geometry: geometry(await this.file(bundleId, name, 'geometry.json')) };
     }
     if (name === 'who-pays.json') {
-      await this.file(bundleId, name, documentKind(name));
-      return { name };
+      return { name, whoPays: whoPays(await this.file(bundleId, name, 'who-pays.json')) };
     }
     return { name, day: dayFile(await this.file(bundleId, name, 'day.json')) };
   }

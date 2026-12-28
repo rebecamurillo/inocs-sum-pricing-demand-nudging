@@ -121,6 +121,16 @@ describe('the Play dictionaries', () => {
     );
   });
 
+  it('debrief · S-7 names the model by its step length, never "the one-hour model" (PI-6)', () => {
+    expect(keyPaths(fr.debrief)).toEqual(keyPaths(en.debrief));
+    for (const leaf of [...leaves(en.debrief), ...leaves(fr.debrief)]) {
+      expect(String(leaf)).not.toMatch(/one[- ]hour|une heure/i);
+      expect(String(leaf)).not.toMatch(/\bpeak\b|rush hour/i);
+    }
+    expect(en.debrief.deeper.model).toContain('{m}');
+    expect(fr.debrief.deeper.model).toContain('{m}');
+  });
+
   it('have the same keys in English and French', () => {
     expect(keyPaths(fr)).toEqual(keyPaths(en));
   });

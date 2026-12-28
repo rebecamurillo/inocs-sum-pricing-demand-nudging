@@ -14,6 +14,7 @@ import type {
   PlayIndex,
   PlayLazyFile,
   PlayManifestRecord,
+  PlayWhoPays,
 } from '../../domain/play-bundle';
 import { PlayLoadFailed } from '../errors';
 import type { PlayBundleSource, PlayCoreFiles } from './play-bundle-source';
@@ -477,6 +478,32 @@ export const sampleDayFiles: Readonly<Record<string, PlayDayFileRecord>> = {
   'd1-8_d3-yes': cellDay,
 };
 
+const hubPays = (name: string, mean: number, more: number, less: number) => ({
+  name,
+  meanDiffVsFlatChf: simulated(mean),
+  payMore: simulated(more),
+  payLess: simulated(less),
+});
+
+/**
+ * `who-pays.json`, mapped: on the visitor's day some pay more from Cornavin and everyone pays
+ * less from Plainpalais; on `d1-0_d3-no` everyone pays more; the flat day is not separable and
+ * the city card's day is missing (read as not separable).
+ */
+export const sampleWhoPays: PlayWhoPays = {
+  days: {
+    flat: { kind: 'not_separable' },
+    'd1-8_d3-yes': {
+      kind: 'hubs',
+      hubs: {
+        H1: hubPays('Cornavin', 0.25, 30, 20),
+        H2: hubPays('Plainpalais', -0.6, 0, 40),
+      },
+    },
+    'd1-0_d3-no': { kind: 'hubs', hubs: { H1: hubPays('Cornavin', 0.4, 12, 0) } },
+  },
+};
+
 const LAZY_FILES: readonly PlayFileName[] = [
   'pairs.json',
   'geometry.json',
@@ -487,10 +514,10 @@ const LAZY_FILES: readonly PlayFileName[] = [
 
 const DAY_FILE = /^day-(.+)\.json$/;
 
-function lazyFile(name: PlayFileName): PlayLazyFile {
+function lazyFile(name: PlayFileName, whoPays: PlayWhoPays): PlayLazyFile {
   if (name === 'pairs.json') return { name, pairs: samplePairs };
   if (name === 'geometry.json') return { name, geometry: sampleGeometry };
-  if (name === 'who-pays.json') return { name };
+  if (name === 'who-pays.json') return { name, whoPays };
   const day = sampleDayFiles[DAY_FILE.exec(name)?.[1] ?? ''] ?? { steps: [] };
   return { name, day };
 }
@@ -506,6 +533,7 @@ export function fakePlayBundleSource(
   files: {
     readonly manifest?: PlayManifestRecord;
     readonly days?: PlayDays<PlayDayCompareRecord>;
+    readonly whoPays?: PlayWhoPays;
   } = {},
 ) {
   const failing = new Set<string>();
@@ -541,7 +569,7 @@ export function fakePlayBundleSource(
       if (bundleId !== SAMPLE_BUNDLE_ID || !LAZY_FILES.includes(name)) {
         return Promise.reject(new PlayLoadFailed(name, 'not in the bundle'));
       }
-      return Promise.resolve(lazyFile(name));
+      return Promise.resolve(lazyFile(name, files.whoPays ?? sampleWhoPays));
     },
   };
 
