@@ -37,6 +37,8 @@ STEP_NAMES = (
 BUILD_STEP_NAMES = ("area", "hubs", "routes", "travellers_and_bikes")
 ARTIFACT_STEP_NAMES = (*BUILD_STEP_NAMES, "pricing_model")
 SOLVE_ROW_TYPES = ("PT+Bike", "PT-Only", "Car")
+# The best other option of an offered bike option (`domain/tipping_prices.py`).
+BEST_OTHERS = ("pt_only", "car")
 PRICE_SCHEMES = ("model_prices", "flat")
 SIMULATION_ADAPTERS = ("domain", "package")
 ROUTE_MODES = ("pt_bike", "pt_only", "car")
@@ -653,6 +655,25 @@ solve_ods = Table(
     Column("destination_hub", Text, nullable=False),
     Column("gamma", Double, nullable=False),
     PrimaryKeyConstraint("solve_key", "origin_hub", "destination_hub", name="pk_solve_ods"),
+)
+
+# The tipping price and the best other option of each offered bike option of a solve (rule
+# `tipping-price v1`), stored with the solve and gone with its artefact; the export reads them.
+option_tipping_prices = Table(
+    "option_tipping_prices",
+    metadata,
+    _solve_key(),
+    Column("origin_hub", Text, nullable=False),
+    Column("destination_hub", Text, nullable=False),
+    Column("arc_id", Text, nullable=False),
+    # May be negative; null when the package disabled the arc, skipped its pair or clamped it.
+    Column("tipping_price_chf", Double),
+    Column("best_other", Text),
+    Column("rule_id", Text, nullable=False),
+    PrimaryKeyConstraint(
+        "solve_key", "origin_hub", "destination_hub", "arc_id", name="pk_option_tipping_prices"
+    ),
+    CheckConstraint(one_of("best_other", BEST_OTHERS), name="best_other"),
 )
 
 # A simulation is content-keyed: its key hashes what it read, so a row is never overwritten and

@@ -81,6 +81,7 @@ from pricing_demo.infrastructure.fakes.graph_fingerprints import (
 from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPRINT
 from pricing_demo.infrastructure.fakes.pricing_solver import FakePricingSolver
 from pricing_demo.infrastructure.fakes.simulation_rule import FakeSimulationRule
+from pricing_demo.infrastructure.fakes.tipping_prices import FakeTippingPrices
 from pricing_demo.infrastructure.fakes.waiter import FakeWaiter
 from pricing_demo.infrastructure.ids import UuidV7Source
 from pricing_demo.infrastructure.persistence.artifacts import PostgresArtifacts
@@ -259,6 +260,7 @@ def rig(migrated_database: Engine, tmp_path: Path) -> Rig:
         sources,
         clock,
         read_model,
+        tipping_prices=FakeTippingPrices(),
     )
     rule_source = FakeSimulationRule(settings).current
     simulation = TravellerSimulationStepExecutor(

@@ -7,6 +7,10 @@ import pytest
 from pricing_demo.application.ports.artifacts import Artifact
 from pricing_demo.application.ports.pricing_solver import PricingSolver, SolveOutcome, SolveRequest
 from pricing_demo.application.ports.step_executor import StopSignal
+from pricing_demo.application.ports.tipping_prices import (
+    TippingPriceOutcome,
+    TippingPriceRequest,
+)
 from pricing_demo.domain.build_plan import graph_manifest_sha256
 from pricing_demo.domain.day_runs import slot_failure_code
 from pricing_demo.domain.derived_result import DERIVATION_VERSION
@@ -18,9 +22,11 @@ from pricing_demo.domain.pricing_keys import KEPT_SOLVE_REASON
 from pricing_demo.domain.pricing_versions import AlreadyRun, new_draft_goals
 from pricing_demo.domain.run_recovery import STAGE_ERROR
 from pricing_demo.domain.runs import RunKind, RunState, StepName, StepState
-from pricing_demo.domain.solves import Solve
+from pricing_demo.domain.solves import PT_BIKE, Solve
 from pricing_demo.domain.system_status import ComponentName, ComponentState, ComponentStatus
+from pricing_demo.domain.tipping_prices import TIPPING_PRICE_RULE
 from pricing_demo.infrastructure.fakes.solves import InMemorySolves
+from pricing_demo.infrastructure.fakes.tipping_prices import FakeTippingPrices
 from tests.support.builds import MANIFEST
 from tests.support.pricing_runs import (
     SLOT,
@@ -411,3 +417,96 @@ def test_the_pricing_model_step_of_a_slot_sends_that_slots_time(rig: PricingRig)
     rig.run(rig.version())
 
     assert [request.slot for request in solver.requests] == ["0830"]
+
+
+class TippingCalls:
+    """The fake tipping prices, recording each request, or answering with `outcome`."""
+
+    def __init__(self, outcome: TippingPriceOutcome | None = None) -> None:
+        self.outcome = outcome
+        self.requests: list[TippingPriceRequest] = []
+
+    def compute(self, request: TippingPriceRequest, stop: StopSignal) -> TippingPriceOutcome:
+        self.requests.append(request)
+        # The working directory still holds the slot's instance: the files have not moved.
+        assert (request.working_dir / "Instance_1.json").is_file()
+        return self.outcome or FakeTippingPrices().compute(request, stop)
+
+
+def test_a_solve_stores_one_tipping_price_per_offered_option_at_the_slots_fares(
+    rig: PricingRig,
+) -> None:
+    calls = TippingCalls()
+    rig.model._tipping_prices = calls
+    version = rig.version(car_parking_fee_chf=5.0)
+
+    run = rig.run(version)
+
+    assert model_step(run).state is StepState.DONE
+    key = solve_key(rig, version)
+    offered = sorted(
+        (row.origin_hub, row.destination_hub, row.arc_id)
+        for row in rig.rig.solves.rows(key)
+        if row.type == PT_BIKE
+    )
+    stored = rig.rig.solves.tipping_prices_of(key)
+    assert offered
+    assert [(p.origin_hub, p.destination_hub, p.arc_id) for p in stored] == offered
+    assert {p.rule_id for p in stored} == {TIPPING_PRICE_RULE}
+    (request,) = calls.requests
+    assert (request.pt_fare_chf, request.car_parking_fee_chf, request.dep_cost) == (
+        new_draft_goals(None).pt_fare_chf,
+        5.0,
+        0.0,
+    )
+    assert sorted(request.offered) == offered
+
+
+def test_a_failure_of_the_tipping_prices_fails_the_step_and_stores_no_solve(
+    rig: PricingRig, tmp_path: Path
+) -> None:
+    rig.model._tipping_prices = TippingCalls(
+        TippingPriceOutcome(failure_code=STAGE_ERROR, failure_reason="no file", log_excerpt="x")
+    )
+    version = rig.version()
+
+    run = rig.run(version)
+
+    assert (run.state, model_step(run).state) == (RunState.FAILED, StepState.FAILED)
+    assert model_step(run).failure_code == STAGE_ERROR
+    assert model_step(run).reason == "no file"
+    assert rig.rig.solves.solve_key_of(version, slot_id_of(version)) is None
+    assert rig.rig.artifacts.stored_keys([model_step(run).input_key or ""]) == set()
+    assert (tmp_path / "runs" / run.id / "pricing_model" / "Instance_1.json").exists()
+
+
+def test_a_stop_during_the_tipping_prices_stores_nothing(rig: PricingRig, tmp_path: Path) -> None:
+    rig.model._tipping_prices = TippingCalls(TippingPriceOutcome(stopped=True))
+    version = rig.version()
+    queued = rig.rig.run_pricing.execute(version)
+    rig.prepare_slot(queued.id)
+
+    outcome = rig.model.execute(queued, model_step(queued), threading.Event())
+
+    assert outcome.stopped is True
+    assert rig.rig.solves.solve_key_of(version, slot_id_of(version)) is None
+    assert not (tmp_path / "runs" / queued.id / "pricing_model").exists()
+
+
+def test_a_stored_solve_without_tipping_prices_is_solved_again_then_kept(rig: PricingRig) -> None:
+    first, second, third = (
+        rig.version(),
+        rig.version(flat_price_per_ride_chf=2.5),
+        rig.version(flat_price_per_ride_chf=3.5),
+    )
+    rig.run(first)
+    key = solve_key(rig, first)
+    # A solve stored before the tipping prices existed.
+    rig.rig.solves._tipping.clear()
+
+    again = rig.run(second)
+
+    assert model_step(again).state is StepState.DONE
+    assert solve_key(rig, second) == key
+    assert rig.rig.solves.has_tipping_prices(key)
+    assert model_step(rig.run(third)).state is StepState.KEPT

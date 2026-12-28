@@ -29,6 +29,7 @@ from pricing_demo.infrastructure.fakes.component_probe import FakeProbe
 from pricing_demo.infrastructure.fakes.component_reports import InMemoryComponentReports
 from pricing_demo.infrastructure.fakes.fake_settings import InMemoryFakeSettings
 from pricing_demo.infrastructure.fakes.pricing_solver import FakePricingSolver
+from pricing_demo.infrastructure.fakes.tipping_prices import FakeTippingPrices
 from pricing_demo.infrastructure.fakes.waiter import FakeWaiter
 from pricing_demo.infrastructure.fakes.worker_registry import InMemoryWorkerRegistry
 from tests.support.builds import SLUG, MemoryBuilds, build_fake_city
@@ -130,6 +131,7 @@ class PricingRig:
             ),
             # The solve reads the chain of the rule the simulation step links under.
             rule=lambda: self._rule(),
+            tipping_prices=FakeTippingPrices(),
         )
         self.registry.register(StepName.PRICING_MODEL, self.model, self.model)
         self.use_rule(rule or BalancedScore())

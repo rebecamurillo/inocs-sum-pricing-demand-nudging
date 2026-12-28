@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
@@ -7,6 +7,7 @@ from pricing_demo.application.ports.artifacts import Artifact
 from pricing_demo.domain.derived_result import ResultNumbers
 from pricing_demo.domain.slot_states import SlotSimulation
 from pricing_demo.domain.solves import Solve, SolveProvenance, SolveQuality, SolveRow
+from pricing_demo.domain.tipping_prices import TippingPrice
 
 
 @dataclass(frozen=True)
@@ -69,11 +70,22 @@ class Solves(Protocol):
         slot_id: str,
         created_at: datetime,
         summary: StoredResultSummary | None = None,
+        tipping_prices: Sequence[TippingPrice] = (),
     ) -> None:
         """In one transaction: the artefact when none has the key, its rows and hub-pair
         gammas when none are stored, the result summary when none is stored for its key and
-        derivation version, and the version's `solves` row for the slot (replacing an earlier
-        solve of the same version and slot). Nothing is stored when any part fails."""
+        derivation version, the tipping prices of its offered options when none are stored
+        for its key, and the version's `solves` row for the slot (replacing an earlier solve of
+        the same version and slot). Nothing is stored when any part fails."""
+        ...
+
+    def tipping_prices_of(self, key: str) -> tuple[TippingPrice, ...]:
+        """The solve's tipping prices (rule `tipping-price v1`), ordered by origin hub,
+        destination hub and arc id."""
+        ...
+
+    def has_tipping_prices(self, key: str) -> bool:
+        """True when the solve's tipping prices are stored."""
         ...
 
     def store_summary(self, summary: StoredResultSummary) -> None:

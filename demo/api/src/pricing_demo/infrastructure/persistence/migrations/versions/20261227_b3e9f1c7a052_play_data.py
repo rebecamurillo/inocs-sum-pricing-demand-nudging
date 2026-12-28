@@ -5,8 +5,13 @@ The upgrade adds `stock_rule` (text, `seeded` or `chained-stock`, default `seede
 defaults, with their two checks; and adds both to the columns the seal trigger freezes once a
 version is sealed, beside its goals and its day.
 
-The downgrade restores the seal trigger of the goals and the day, then drops the checks and the
-columns.
+It also creates `option_tipping_prices` (story p1-4): the tipping price and the best other
+option of each offered bike option of a solve, keyed by the solve's key and the option's origin
+hub, destination hub and arc id, its best other `pt_only`, `car` or null, its rows deleted with
+the solve's artefact.
+
+The downgrade drops `option_tipping_prices` first, restores the seal trigger of the goals and
+the day, then drops the checks and the columns.
 
 Revision ID: b3e9f1c7a052
 Revises: d4a8b6e1f372
@@ -41,6 +46,7 @@ STOCK = ("stock_rule", "stock_scale")
 SEALED_FUNCTION = "pricing_versions_sealed_goals"
 STOCK_RULE_CHECK = "stock_rule IN ('seeded', 'chained-stock')"
 STOCK_SCALE_CHECK = "stock_scale >= 1 AND stock_scale <= 2"
+BEST_OTHER_CHECK = "best_other IN ('pt_only', 'car')"
 
 
 def _sealed_function(columns: Sequence[str], what: str) -> str:
@@ -74,9 +80,34 @@ def upgrade() -> None:
         op.f("ck_pricing_versions_stock_scale"), "pricing_versions", STOCK_SCALE_CHECK
     )
     op.execute(_sealed_function((*GOALS, *DAY, *STOCK), "goals, the day and the stock"))
+    op.create_table(
+        "option_tipping_prices",
+        sa.Column("solve_key", sa.Text, nullable=False),
+        sa.Column("origin_hub", sa.Text, nullable=False),
+        sa.Column("destination_hub", sa.Text, nullable=False),
+        sa.Column("arc_id", sa.Text, nullable=False),
+        sa.Column("tipping_price_chf", sa.Double),
+        sa.Column("best_other", sa.Text),
+        sa.Column("rule_id", sa.Text, nullable=False),
+        sa.PrimaryKeyConstraint(
+            "solve_key",
+            "origin_hub",
+            "destination_hub",
+            "arc_id",
+            name="pk_option_tipping_prices",
+        ),
+        sa.ForeignKeyConstraint(
+            ["solve_key"],
+            ["artifacts.input_key"],
+            name="fk_option_tipping_prices_solve_key_artifacts",
+            ondelete="CASCADE",
+        ),
+        sa.CheckConstraint(BEST_OTHER_CHECK, name=op.f("ck_option_tipping_prices_best_other")),
+    )
 
 
 def downgrade() -> None:
+    op.drop_table("option_tipping_prices")
     op.execute(_sealed_function((*GOALS, *DAY), "goals and the day"))
     op.drop_constraint(op.f("ck_pricing_versions_stock_scale"), "pricing_versions", type_="check")
     op.drop_constraint(op.f("ck_pricing_versions_stock_rule"), "pricing_versions", type_="check")

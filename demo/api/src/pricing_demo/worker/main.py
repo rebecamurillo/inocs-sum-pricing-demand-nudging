@@ -46,6 +46,7 @@ from pricing_demo.application.ports.feed_shapes import FeedShapes
 from pricing_demo.application.ports.package_fingerprints import PackageFingerprintReader
 from pricing_demo.application.ports.pricing_solver import PricingSolver
 from pricing_demo.application.ports.step_executor import StepExecutor
+from pricing_demo.application.ports.tipping_prices import TippingPrices
 from pricing_demo.application.ports.waiter import Waiter
 from pricing_demo.application.ports.worker_registry import WorkerIdentity
 from pricing_demo.application.start_stocks import StartStocks
@@ -103,6 +104,7 @@ from pricing_demo.infrastructure.fakes.hold import HoldingStepExecutor
 from pricing_demo.infrastructure.fakes.package_fingerprints import FakePackageFingerprintReader
 from pricing_demo.infrastructure.fakes.pricing_solver import FakePricingSolver
 from pricing_demo.infrastructure.fakes.simulation_rule import FakeSimulationRule
+from pricing_demo.infrastructure.fakes.tipping_prices import FakeTippingPrices
 from pricing_demo.infrastructure.persistence.artifacts import PostgresArtifacts
 from pricing_demo.infrastructure.persistence.city_datasets import PostgresCityDatasets
 from pricing_demo.infrastructure.persistence.city_instances import PostgresCityInstances
@@ -131,6 +133,7 @@ from pricing_demo.infrastructure.pricing_model.package_probe import PackageProbe
 from pricing_demo.infrastructure.pricing_model.pricing_solver import PackagePricingSolver
 from pricing_demo.infrastructure.pricing_model.solver_probe import SolverProbe
 from pricing_demo.infrastructure.pricing_model.stage_child import StageChild
+from pricing_demo.infrastructure.pricing_model.tipping_prices import PackageTippingPrices
 from pricing_demo.infrastructure.shape_matching.pfaedle import DockerPfaedleMatcher
 from pricing_demo.infrastructure.trip_planner.graph_builder import ComposeGraphBuilder
 from pricing_demo.infrastructure.trip_planner.graph_fingerprints import FileGraphFingerprints
@@ -294,6 +297,15 @@ def build_pricing_solver(
     )
 
 
+def build_tipping_prices(fake_settings: PostgresFakeSettings | None) -> TippingPrices:
+    """The adapter of the tipping prices, in the same adapter set as the solver: the fake's
+    deterministic values beside the fake solver, the package's in a stage child beside the
+    real one."""
+    if fake_settings is not None:
+        return FakeTippingPrices()
+    return PackageTippingPrices(StageChild())
+
+
 def register_pricing_steps(
     settings: Settings,
     registry: StepRegistry,
@@ -337,6 +349,8 @@ def register_pricing_steps(
         # traveller simulation links under (story p1-3).
         start_stocks=StartStocks(pricing_versions, artifacts, read_model, simulations),
         rule=rule,
+        # Each offered option's tipping price, stored with the solve (story p1-4).
+        tipping_prices=build_tipping_prices(fake_settings),
     )
     registry.register(StepName.PRICING_MODEL, pricing_model, pricing_model)
     simulation = TravellerSimulationStepExecutor(

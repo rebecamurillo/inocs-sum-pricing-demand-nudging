@@ -32,6 +32,7 @@ from pricing_demo.infrastructure.pricing_model.stage_spec import (
     PACKAGE_SUMMARY_FILE,
     PROGRESS_FILE,
     SOLVE_FACTS_FILE,
+    TIPPING_PRICES_FILE,
     StageSpec,
 )
 
@@ -136,6 +137,8 @@ def run(spec: StageSpec) -> dict[str, Any]:
     logger.addHandler(ProgressHandler(folder / PROGRESS_FILE))
     if spec.step == "candidate_pairs":
         return run_candidate_pairs(spec, folder)
+    if spec.step == "tipping_prices":
+        return run_tipping_prices(spec, folder)
     fields = dict(spec.pipeline)
     for name in ("gtfs_path", "gbfs_path"):
         if fields.get(name) is not None:
@@ -200,6 +203,60 @@ def run_candidate_pairs(spec: StageSpec, folder: Path) -> dict[str, Any]:
     pairs = generate_od_pairs(hubs, float(spec.instance["min_distance_m"]))
     found = [[str(origin["hub_id"]), str(destination["hub_id"])] for origin, destination in pairs]
     (folder / CANDIDATE_PAIRS_FILE).write_text(json.dumps(found), encoding="utf-8")
+    return {"status": "done", "counts": {}}
+
+
+# The settings of `compute_p_off` (`optimizer/p_off.py:5-6`) the tipping prices step passes,
+# every one from the spec: no default of the package is used.
+TIPPING_SETTINGS = ("P_bar", "tol", "pt_price", "parking_fee", "pt_price_intermodal", "dep_cost")
+
+
+def plain_p_off(found: dict[str, Any]) -> dict[str, Any]:
+    """A `compute_p_off` result in JSON: arcs keyed `{o}_{d}_{arc}`, pairs `{o}_{d}`."""
+    return {
+        "p_off": {f"{o}_{d}_{a}": float(value) for (o, d, a), value in found["p_off"].items()},
+        "disable": sorted(f"{o}_{d}_{a}" for o, d, a in found["disable"]),
+        "skipped": sorted(f"{o}_{d}" for o, d in found["skipped_ods"]),
+    }
+
+
+def run_tipping_prices(spec: StageSpec, folder: Path) -> dict[str, Any]:
+    """Rule `tipping-price v1` (model-notes): the package's per-arc bound `p_needed` and `off`
+    (`optimizer/p_off.py:79-80`) of the slot's instance, by the package's own `compute_p_off`
+    with the spec's settings, on the full instance and on two copies: without its car paths
+    (`pt_only`) and without its public-transport-only arcs (`car`). For the arcs the full run
+    disables, both copies are run once more with those arcs' `k_bike_legs` set to 1 (an input
+    override of the rule), so that their best other option is known. The child only copies the
+    parsed dict and calls the package; the adapter reads the file."""
+    import copy
+
+    from sum_nsm_dynamic_pricing.optimizer.p_off import compute_p_off
+    from sum_nsm_dynamic_pricing.optimizer.parser import parse_json_instance
+
+    settings = {name: spec.tipping[name] for name in TIPPING_SETTINGS}
+    parsed = parse_json_instance(str(folder / INSTANCE_FILE))
+
+    def without(source: dict[str, Any], name: str) -> dict[str, Any]:
+        found: dict[str, Any] = copy.deepcopy(source)
+        found[name] = {}
+        return found
+
+    def restrictions(source: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "pt_only": plain_p_off(compute_p_off(without(source, "car_paths"), **settings)),
+            "car": plain_p_off(compute_p_off(without(source, "arcs_pt_only"), **settings)),
+        }
+
+    full = compute_p_off(parsed, **settings)
+    overridden = copy.deepcopy(parsed)
+    for arc in full["disable"]:
+        overridden["k_bike_legs"][arc] = 1
+    written = {
+        "full": plain_p_off(full),
+        **restrictions(parsed),
+        "disabled_order": restrictions(overridden) if full["disable"] else {},
+    }
+    (folder / TIPPING_PRICES_FILE).write_text(json.dumps(written, sort_keys=True), "utf-8")
     return {"status": "done", "counts": {}}
 
 

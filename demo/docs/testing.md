@@ -70,6 +70,11 @@ package and change only with a change of the package or the feed, the reason in 
 pinned prices were run again on 2026-12-15, when the model was updated from the author's delivery
 (`model-notes.md`, header and entry 38). The real `CityPreparation` joins the port's contract suite
 under this marker (the `port` fixture of `contract/test_city_preparation.py`).
+Rule `tipping-price v1` (`test_tipping_price.py`) runs the real `TippingPrices` adapter on the
+committed tiny instance and on copies of it, with the package's `compute_p_off` as the oracle
+(imported inside the test, never at collection); the real adapter also joins the port's
+contract suite under this marker (`contract/test_tipping_price_port.py`, whose `test_real` pins
+the three tipping prices of the tiny instance; its fake half runs in `make check`).
 
 ## Integration tests
 

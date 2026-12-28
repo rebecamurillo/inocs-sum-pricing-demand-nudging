@@ -101,3 +101,22 @@ showed entry 39; entry 35 (the price of an option that is not offered) and entry
 the code, and the recorded output of entry 26 was not recorded again. Each is to be reported to
 the model's author; entries 33 to 38 are the author's own changes, listed for what they change
 here.
+
+## Numbers the adapter reads from the package besides the solve
+
+After each successful solve of a slot, and before its files move to the artefact store, the
+adapter runs one more stage child in the solve's working directory (step `tipping_prices`,
+`pricing_model/stage_runner.py` `run_tipping_prices`, port `TippingPrices`). It edits nothing:
+it calls the package's functions on the slot's `Instance_1.json` and the rule in
+`domain/tipping_prices.py` only compares the numbers they return. The rows are stored in
+`option_tipping_prices` with the solve, keyed by the solve's key and the option; the rule id is
+not part of the solve key.
+
+| Rule id | Package file and line | What the adapter does | Pinned by |
+| --- | --- | --- | --- |
+| `tipping-price v1` | `optimizer/p_off.py` lines 79-80 (`p_needed = (best_comp - C) / α`, `off = max(P_bar, p_needed) + tol`), through `compute_p_off` on the output of `optimizer/parser.py` `parse_json_instance` | For each offered bike option (each `PT+Bike` row of the solve): `compute_p_off` with `P_bar` −1000 and `tol` 0, so that `off` is `p_needed` itself, on the full instance, on a copy without its car paths (`pt_only`) and on a copy without its public-transport-only arcs (`car`). Fares, all the slot's own and none of the package's defaults: `pt_price` = the version's `pt_fare_chf`, `parking_fee` = its `car_parking_fee_chf`, `pt_price_intermodal` = `pt_fare_chf` (the package's `solve` passes no intermodal fare, `optimizer/__init__.py:39-46`, so the model's PT+Bike fare is the PT fare), `dep_cost` = the solver's fixed `dep_cost`. The bike cost (`cost_bike_chf`) is not passed: it is the operator's cost in the solver (`optimizer/solver.py:258`) and no parameter of `compute_p_off` (`p_off.py:5-10`). The tipping price is the full run's `off`; null when the package disables the arc (α ≤ 0, `p_off.py:73-77`), skips its pair (no competitor, `:67-69`) or the value is clamped at −1000. The best other option is the restriction with the lower value (`pt_only` on a tie, the one present when the pair has one competitor kind, null when none). For a disabled arc, both copies are run once more with that arc's `k_bike_legs` set to 1 (an input override of this rule, on the parsed dict): α is the same in both, so the order of their two values is the order of the two competitors | `tests/characterisation/test_tipping_price.py`, `tests/contract/test_tipping_price_port.py::test_real` |
+
+`verify-solve` re-solves only: it neither recomputes nor compares the tipping prices. A solve
+stored before this rule existed is not kept: the pricing step solves it again once and adds its
+tipping prices, those of the offered options already stored (the stored rows stay; a re-solve
+may offer other options without travellers, entry 39).

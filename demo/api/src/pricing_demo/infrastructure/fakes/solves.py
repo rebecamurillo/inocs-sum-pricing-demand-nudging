@@ -1,5 +1,5 @@
 import threading
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 
 from pricing_demo.application.ports.artifacts import Artifact
@@ -11,12 +11,17 @@ from pricing_demo.application.ports.solves import (
 )
 from pricing_demo.domain.slot_states import SlotSimulation
 from pricing_demo.domain.solves import Solve, SolveOd, SolveRow
+from pricing_demo.domain.tipping_prices import TippingPrice
 from pricing_demo.infrastructure.fakes.artifacts import InMemoryArtifacts
 from pricing_demo.infrastructure.fakes.simulations import InMemorySimulations
 
 
 def _simulation_order(item: SlotSimulation) -> tuple[str, str, int]:
     return (item.price_scheme, item.rule_id, item.rule_version)
+
+
+def _tipping_order(item: TippingPrice) -> tuple[str, str, str]:
+    return (item.origin_hub, item.destination_hub, item.arc_id)
 
 
 class InMemorySolves:
@@ -29,6 +34,7 @@ class InMemorySolves:
         self._rows: dict[str, tuple[tuple[SolveRow, ...], tuple[SolveOd, ...]]] = {}
         self._versions: dict[tuple[str, str], SolveRecord] = {}
         self._summaries: dict[tuple[str, int], StoredResultSummary] = {}
+        self._tipping: dict[str, tuple[TippingPrice, ...]] = {}
         self._lock = threading.Lock()
         self._simulations: InMemorySimulations | None = None
         artifacts.attach_solves(self)
@@ -50,6 +56,7 @@ class InMemorySolves:
         slot_id: str,
         created_at: datetime,
         summary: StoredResultSummary | None = None,
+        tipping_prices: Sequence[TippingPrice] = (),
     ) -> None:
         ids = [row.arc_id for row in solve.rows]
         if len(set(ids)) != len(ids):
@@ -59,9 +66,21 @@ class InMemorySolves:
             self._rows.setdefault(artifact.input_key, (tuple(solve.rows), tuple(solve.ods)))
             if summary is not None:
                 self._summaries.setdefault((summary.solve_key, summary.derivation_version), summary)
+            if tipping_prices and artifact.input_key not in self._tipping:
+                self._tipping[artifact.input_key] = tuple(
+                    sorted(tipping_prices, key=_tipping_order)
+                )
             self._versions[(pricing_version_id, slot_id)] = SolveRecord(
                 artifact.input_key, solve.quality, solve.provenance, created_at
             )
+
+    def tipping_prices_of(self, key: str) -> tuple[TippingPrice, ...]:
+        with self._lock:
+            return self._tipping.get(key, ())
+
+    def has_tipping_prices(self, key: str) -> bool:
+        with self._lock:
+            return key in self._tipping
 
     def store_summary(self, summary: StoredResultSummary) -> None:
         with self._lock:
@@ -170,6 +189,7 @@ class InMemorySolves:
     def drop_key(self, key: str) -> None:
         with self._lock:
             self._rows.pop(key, None)
+            self._tipping.pop(key, None)
             for item in [item for item in self._summaries if item[0] == key]:
                 del self._summaries[item]
 

@@ -1,6 +1,8 @@
 """The revision of epic p1's data (`b3e9f1c7a052`): a pricing version's stock rule and stock
 scale (story p1-3, AC8). Existing rows become `seeded` at scale 1 and are kept both ways; the
-checks refuse what the domain refuses; the seal trigger freezes both on a sealed version."""
+checks refuse what the domain refuses; the seal trigger freezes both on a sealed version. And
+the table of the tipping prices (story p1-4): keyed by solve and arc, its best other checked,
+gone with its artefact and with the downgrade."""
 
 import pytest
 from alembic import command
@@ -8,8 +10,15 @@ from alembic.config import Config
 from sqlalchemy import Engine, inspect, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
+from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPRINT
+from pricing_demo.infrastructure.persistence.artifacts import PostgresArtifacts
+from pricing_demo.infrastructure.persistence.package_fingerprints import (
+    PostgresPackageFingerprints,
+)
+from tests.contract.test_solves import artifact
 from tests.support.database import ALEMBIC_INI
 from tests.support.instances import ensure_instance_versions
+from tests.support.runs import T0
 
 pytestmark = pytest.mark.integration
 
@@ -147,3 +156,55 @@ def test_the_downgrade_drops_the_columns_and_keeps_the_rows(before: Engine) -> N
 
     assert {"stock_rule", "stock_scale"} <= columns(before)
     assert count(before) == 2
+
+
+def tables(engine: Engine) -> set[str]:
+    return set(inspect(engine).get_table_names())
+
+
+def insert_artifact(engine: Engine, key: str) -> None:
+    PostgresPackageFingerprints(engine).record(FAKE_FINGERPRINT, T0)
+    PostgresArtifacts(engine).add(artifact(key))
+
+
+def test_the_upgrade_creates_the_tipping_prices_with_their_key_and_check(before: Engine) -> None:
+    assert "option_tipping_prices" not in tables(before)
+
+    command.upgrade(config(), PLAY_DATA)
+
+    assert "option_tipping_prices" in tables(before)
+    found = inspect(before)
+    key = found.get_pk_constraint("option_tipping_prices")
+    assert (key["name"], key["constrained_columns"]) == (
+        "pk_option_tipping_prices",
+        ["solve_key", "origin_hub", "destination_hub", "arc_id"],
+    )
+    assert {key["name"] for key in found.get_foreign_keys("option_tipping_prices")} == {
+        "fk_option_tipping_prices_solve_key_artifacts"
+    }
+    insert_artifact(before, "k1")
+    values = "('k1', '1', '0', 'a1b', {price}, {best}, 'tipping-price v1')"
+    statement = (
+        "INSERT INTO option_tipping_prices (solve_key, origin_hub, destination_hub, arc_id, "
+        "tipping_price_chf, best_other, rule_id) VALUES "
+    )
+    execute(before, statement + values.format(price="-0.5", best="'car'"))
+    with pytest.raises(IntegrityError):
+        execute(before, statement + values.format(price="1", best="'car'"))
+    with pytest.raises(IntegrityError):
+        execute(before, statement + values.format(price="1", best="'bus'").replace("a1b", "a2b"))
+    execute(before, statement + values.format(price="NULL", best="NULL").replace("a1b", "a3b"))
+
+    execute(before, "DELETE FROM artifacts WHERE input_key = 'k1'")
+
+    with before.connect() as connection:
+        left = connection.execute(text("SELECT count(*) FROM option_tipping_prices")).scalar_one()
+    assert left == 0
+
+
+def test_the_downgrade_drops_the_tipping_prices(before: Engine) -> None:
+    command.upgrade(config(), PLAY_DATA)
+
+    command.downgrade(config(), BEFORE)
+
+    assert "option_tipping_prices" not in tables(before)

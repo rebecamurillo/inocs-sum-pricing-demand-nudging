@@ -187,6 +187,13 @@ directory is deleted. The run step stores `log_excerpt` (the whole log up to 256
 first and last 128 KiB) and `peak_rss_bytes`. Step 4 also writes `option_bike_legs.json`, the
 bike-leg count of each option from the package's own parser.
 
+Besides the build steps and the solve (`pricing_model`), the child runs two steps of its own:
+`candidate_pairs` (the hub pairs of a hubs file, for the per-pair constants) and
+`tipping_prices` (after a solve, in the solve's working directory: rule `tipping-price v1`, the
+package's `compute_p_off` on the slot's instance at the slot's fares, settings in the spec's
+`tipping`; it writes `tipping_prices.json`, which the `TippingPrices` adapter reads and which
+is not one of the solve's files; see [`model-notes.md`](model-notes.md)).
+
 Step 3 (routes) runs in the same child. The worker writes `otp_timestamp` (the slot's date
 and time from the request's `SlotMoment`, local wall clock with a `Z` suffix), `otp_url`, `otp_workers` and the version's
 minimum trip distance into the spec; the child sets the route builder's logger to DEBUG and the
@@ -555,7 +562,15 @@ step's keeper.
   movements, stations, hubs and hub pairs), each under a `derived_*` name, and the package's own
   `optimizer.summarize` record is stored beside it as it was written. A kept solve adds a summary
   only when none exists for its derivation version. A failed store or computation is
-  `stage_error`; the working directory stays after a failure.
+  `stage_error`; the working directory stays after a failure. After the solve and before its
+  files move, the `TippingPrices` port computes the tipping price and the best other option of
+  each offered option (its `PT+Bike` rows) from the working `Instance_1.json` at the version's
+  `pt_fare_chf` and `car_parking_fee_chf` (rule `tipping-price v1`, `domain/tipping_prices.py`;
+  the fake in the fake set, the package in a stage child in the real one); the same transaction
+  stores them in `option_tipping_prices`, keyed by the solve's key and the option, deleted with
+  the artefact. A failure fails the step with its code and stores nothing; a stop stops it. A
+  stored solve that has `PT+Bike` rows and no tipping prices is not kept: the step solves it
+  again and adds them. No route reads them; the export does (epic p2).
 - `TravellerSimulationStepExecutor` builds the simulation's instance from the read model
   (`domain/simulation_inputs.py`), runs the rule behind the `TravellerSimulation` port
   (`BalancedScore`, `balanced-score` v1, provisional until Q-39) with the model's prices and with

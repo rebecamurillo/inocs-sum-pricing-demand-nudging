@@ -15,6 +15,7 @@ from pricing_demo.application.ports.read_model import ReadModel
 from pricing_demo.application.ports.run_queue import RunQueue
 from pricing_demo.application.ports.solves import Solves, StoredResultSummary
 from pricing_demo.application.ports.step_executor import StepOutcome, StopSignal
+from pricing_demo.application.ports.tipping_prices import TippingPriceRequest, TippingPrices
 from pricing_demo.application.ports.traveller_simulation import TravellerSimulation
 from pricing_demo.application.run_step_writes import write_kept, write_key
 from pricing_demo.application.start_stocks import PreviousSlotMissing, StartStocks
@@ -83,6 +84,11 @@ class PricingModelStepExecutor:
     links under): in the key, in the instance file the solver reads, and in the result
     summary. A chained slot whose previous slot left no end stock fails
     `previous_slot_missing` before anything is probed or copied.
+
+    After a solve, and before its files move, the tipping price and the best other option of
+    each offered bike option (`TippingPrices`, rule `tipping-price v1`) are computed from the
+    working instance at the slot's fares and stored with the solve; a stored solve without them
+    is not kept but solved again.
     """
 
     def __init__(
@@ -102,8 +108,10 @@ class PricingModelStepExecutor:
         *,
         start_stocks: StartStocks | None = None,
         rule: Callable[[], TravellerSimulation] | None = None,
+        tipping_prices: TippingPrices,
     ) -> None:
         self._solver = solver
+        self._tipping_prices = tipping_prices
         self._probe = probe
         self._reports = reports
         self._worker_id = worker_id
@@ -126,6 +134,10 @@ class PricingModelStepExecutor:
         if not isinstance(found, _StepInputs) or not self._solves.is_stored(found.key):
             return False
         key = found.key
+        offers = any(row.type == PT_BIKE for row in self._solves.rows(key))
+        if offers and not self._solves.has_tipping_prices(key):
+            # A solve stored before its tipping prices existed: solved again, they are added.
+            return False
         try:
             self._solves.link_stored(key, version.id, slot_id, self._clock.now())
         except KeyError:
@@ -198,6 +210,34 @@ class PricingModelStepExecutor:
                 outcome.failure_reason or "the solver returned no solve",
                 log_excerpt=outcome.log_excerpt,
             )
+        # A key stored before its tipping prices existed keeps its first rows (`Solves.store`),
+        # and a re-solve may offer other options without travellers: price the stored ones.
+        stored_rows = self._solves.rows(key)
+        offered = [
+            (row.origin_hub, row.destination_hub, row.arc_id)
+            for row in (stored_rows or outcome.solve.rows)
+            if row.type == PT_BIKE
+        ]
+        tipping = self._tipping_prices.compute(
+            TippingPriceRequest(
+                run.id,
+                working,
+                offered,
+                values["pt_fare_chf"],
+                values["car_parking_fee_chf"],
+                float(FIXED_SOLVER_INPUTS["dep_cost"]),  # type: ignore[arg-type]
+            ),
+            stop,
+        )
+        if tipping.stopped:
+            self._files.discard(working)
+            return StepOutcome.stopped_on_signal()
+        if tipping.failure_code is not None:
+            return StepOutcome.failed(
+                tipping.failure_code,
+                tipping.failure_reason or "the tipping prices could not be computed",
+                log_excerpt=tipping.log_excerpt,
+            )
         counts = solve_counts(list(outcome.solve.rows), outcome.solve.quality.solver_status_name)
         try:
             # Computed before the files move, so a failure leaves the working directory intact.
@@ -225,7 +265,9 @@ class PricingModelStepExecutor:
                 run.id,
                 counts,
             )
-            self._solves.store(artifact, outcome.solve, version.id, slot_id, now, summary)
+            self._solves.store(
+                artifact, outcome.solve, version.id, slot_id, now, summary, tipping.prices
+            )
         except Exception as error:
             logger.exception("The storing of the solve of run %s failed", run.id)
             return StepOutcome.failed(

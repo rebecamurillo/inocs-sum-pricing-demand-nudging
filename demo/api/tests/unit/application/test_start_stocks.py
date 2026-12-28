@@ -27,6 +27,7 @@ from pricing_demo.domain.start_stock import CHAINED_STOCK_RULE, StartStock
 from pricing_demo.domain.system_status import ComponentName
 from pricing_demo.infrastructure.fakes.component_probe import FakeProbe
 from pricing_demo.infrastructure.fakes.simulations import InMemorySimulations
+from pricing_demo.infrastructure.fakes.tipping_prices import FakeTippingPrices
 from tests.support.runs import T0
 from tests.unit.application.test_chained_stock import ChainRig, ShiftRule
 
@@ -112,6 +113,7 @@ def test_a_worker_without_the_start_stock_rule_runs_only_plain_seeded_versions(
         base.sources,
         base.clock,
         base.read_model,
+        tipping_prices=FakeTippingPrices(),
     )
     rig.registry.register(StepName.PRICING_MODEL, model, model)
     plain = rig.day_version()

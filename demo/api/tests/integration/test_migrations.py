@@ -76,6 +76,7 @@ def test_the_head_creates_the_tables_of_the_runs(migrated_database: Engine) -> N
         *DAY_TABLES,
         *NEW_TABLES,
         "slot_summaries",
+        "option_tipping_prices",
     }
 
 
@@ -112,6 +113,7 @@ def test_the_migration_goes_down_and_up_again(migrated_database: Engine) -> None
         *DAY_TABLES,
         *NEW_TABLES,
         "slot_summaries",
+        "option_tipping_prices",
     }
     assert StorageProbe(migrated_database).check().state is ComponentState.AVAILABLE
 
