@@ -4,6 +4,11 @@ the traveller view (ARCHITECTURE.md § 6.2).
 The package writes `Total Price = p + pt_price` whatever the number of bike legs; what a
 two-leg option costs stays provisional (Q-17), so `k x p + fare` is the demonstrator's own
 make-up, named here and used everywhere.
+
+The integrated bike + public transport fare (`pt_fare_intermodal_chf`, story p5-1), when set,
+replaces the PT fare on PT + bike options only; PT alone keeps the PT fare. This is the
+package's own rule for `pt_price_intermodal` (`optimizer/p_off.py`: "PT fare on PT+Bike arcs
+(None = pt_price); PT-only keeps pt_price"); None charges the PT fare, as before.
 """
 
 from pricing_demo.domain.read_model import RouteMode
@@ -16,11 +21,15 @@ def option_price(
     pt_fare_chf: float,
     car_cost_chf: float,
     car_parking_fee_chf: float,
+    *,
+    pt_fare_intermodal_chf: float | None = None,
 ) -> float:
-    """PT + bike: `bike_legs x bike_price + fare`; PT alone: `fare`; car: `car cost + parking
-    fee`. The arguments a mode does not use are ignored."""
+    """PT + bike: `bike_legs x bike_price + fare`, the fare the integrated fare when it is set;
+    PT alone: `fare`; car: `car cost + parking fee`. The arguments a mode does not use are
+    ignored."""
     if mode == "pt_bike":
-        return bike_legs * bike_price + pt_fare_chf
+        fare = pt_fare_chf if pt_fare_intermodal_chf is None else pt_fare_intermodal_chf
+        return bike_legs * bike_price + fare
     if mode == "pt_only":
         return pt_fare_chf
     return car_cost_chf + car_parking_fee_chf

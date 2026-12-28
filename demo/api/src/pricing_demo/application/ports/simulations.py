@@ -29,6 +29,8 @@ class StoredSimulation:
     created_at: datetime
     adapter: Literal["domain", "package"] = "domain"
     package_fingerprint: str | None = None
+    # The integrated bike + PT fare the simulation charged; None: the PT fare.
+    pt_fare_intermodal_chf: float | None = None
 
 
 @dataclass(frozen=True)
@@ -72,6 +74,7 @@ class StoredSimulationRows:
     pt_fare_chf: float
     car_parking_fee_chf: float
     rows: SimulationRows
+    pt_fare_intermodal_chf: float | None = None
 
 
 class Simulations(Protocol):

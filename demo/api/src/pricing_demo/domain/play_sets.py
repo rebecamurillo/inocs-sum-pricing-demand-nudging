@@ -24,6 +24,7 @@ from pricing_demo.domain.errors import DomainError
 from pricing_demo.domain.pricing_versions import (
     DEFAULT_STOCK_SCALE,
     GOAL_NAMES,
+    INTERMODAL_FARE,
     LEVEL_MAX,
     LEVEL_MIN,
     LEVEL_STEP,
@@ -236,8 +237,13 @@ class _Reader:
         return value
 
     def goals(self, value: object, field: str) -> Goals:
-        raw = self.mapping(value, field, GOAL_NAMES)
-        return _frozen({name: self.number(raw[name], f"{field}.{name}") for name in raw})
+        """The goals a set holds: the eight of `GOAL_NAMES` and the optional integrated fare (a
+        number 0 or more), which a board decision never sets."""
+        raw = self.mapping(value, field, (*GOAL_NAMES, INTERMODAL_FARE))
+        goals = {name: self.number(raw[name], f"{field}.{name}") for name in raw}
+        if INTERMODAL_FARE in goals and goals[INTERMODAL_FARE] < 0:
+            self.refuse(f"{field}.{INTERMODAL_FARE}", goals[INTERMODAL_FARE], "it is not 0 or more")
+        return _frozen(goals)
 
     def segment(self, value: object, field: str) -> str:
         if not isinstance(value, str) or not _SEGMENT.fullmatch(value):

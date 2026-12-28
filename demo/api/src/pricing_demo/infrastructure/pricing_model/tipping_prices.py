@@ -79,9 +79,14 @@ class PackageTippingPrices:
                 "tol": TIPPING_TOL,
                 "pt_price": float(request.pt_fare_chf),
                 "parking_fee": float(request.car_parking_fee_chf),
-                # The fare the package's `solve` gives the model on PT+Bike arcs: it passes no
-                # intermodal fare (`optimizer/__init__.py:39-46`), so it is the PT fare.
-                "pt_price_intermodal": float(request.pt_fare_chf),
+                # The fare the solve gave the model on PT+Bike arcs (`p_off.py` says it must be
+                # the value given to the model): the integrated fare when set; None, the
+                # package's own "the PT fare" (`p_off.py:21`), when the solve had none.
+                "pt_price_intermodal": (
+                    None
+                    if request.pt_fare_intermodal_chf is None
+                    else float(request.pt_fare_intermodal_chf)
+                ),
                 "dep_cost": float(request.dep_cost),
             },
         )

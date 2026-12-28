@@ -68,6 +68,7 @@ def _version(row) -> PricingVersion:  # type: ignore[no-untyped-def]
         goals=PricingGoals(
             **{name: getattr(row, name) for name in GOAL_NAMES},
             flat_price_kind=row.flat_price_kind,
+            pt_fare_intermodal_chf=row.pt_fare_intermodal_chf,
         ),
         created_at=row.created_at,
         sealed_at=row.sealed_at,
@@ -103,6 +104,7 @@ def pricing_version_values(version: PricingVersion) -> dict[str, object]:
         "kept_from_id": version.kept_from_id,
         **version.goals.as_dict(),
         "flat_price_kind": version.goals.flat_price_kind,
+        "pt_fare_intermodal_chf": version.goals.pt_fare_intermodal_chf,
         "created_at": version.created_at,
         "sealed_at": version.sealed_at,
         "origin": version.origin,
@@ -274,7 +276,7 @@ class PostgresPricingVersions:
     def update_draft(
         self,
         version_id: str,
-        changes: Mapping[str, Number],
+        changes: Mapping[str, Number | None],
         name: str | None = None,
         day: DraftDay | None = None,
         stock_rule: StockRule | None = None,

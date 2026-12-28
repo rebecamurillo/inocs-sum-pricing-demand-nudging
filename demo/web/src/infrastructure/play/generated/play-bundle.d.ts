@@ -78,6 +78,8 @@ export interface components {
                 [key: string]: components["schemas"]["Figure"];
             };
             pt_fare_chf: components["schemas"]["Figure"];
+            /** @default null */
+            pt_fare_intermodal_chf?: components["schemas"]["Figure"] | null;
             radius_km: components["schemas"]["Figure"];
             ride_cost_chf: components["schemas"]["Figure"];
             /** Sources */

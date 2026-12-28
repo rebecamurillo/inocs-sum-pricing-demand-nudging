@@ -184,6 +184,9 @@ class FakePricingSolver:
         shown = int(goals["max_displayed_options"])
         parking = float(goals["car_parking_fee_chf"])
         fare = float(goals["pt_fare_chf"])
+        # The integrated fare, when the request carries it, on PT + bike rows only (as the
+        # package's `pt_price_intermodal`); PT alone keeps the fare.
+        bike_fare = float(goals.get("pt_fare_intermodal_chf", fare))
         rows: list[SolveRow] = []
         ods: list[SolveOd] = []
         for pair in instance["OD_pairs"]:
@@ -219,7 +222,7 @@ class FakePricingSolver:
                         1.0,
                         flow,
                         price,
-                        price + fare,
+                        price + bike_fare,
                         0.0,
                         0.0,
                     )

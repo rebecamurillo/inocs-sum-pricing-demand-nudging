@@ -210,6 +210,7 @@ class TravellerSimulationStepExecutor:
                         demonstrator_version=self._demonstrator_version,
                         duration_s=(self._clock.now() - started).total_seconds(),
                         created_at=self._clock.now(),
+                        pt_fare_intermodal_chf=goals.intermodal_fare(),
                     )
                 )
                 counts[name] = {
@@ -252,11 +253,17 @@ class TravellerSimulationStepExecutor:
     def _scheme(self, name: str, context: _Context) -> PriceScheme:
         goals = context.version.goals
         fare, parking = float(goals.pt_fare_chf), float(goals.car_parking_fee_chf)
+        intermodal = goals.intermodal_fare()
         if name == "model_prices":
             return ModelPrices(
-                model_bike_prices(self._solves.rows(context.solve_key)), fare, parking
+                model_bike_prices(self._solves.rows(context.solve_key)),
+                fare,
+                parking,
+                pt_fare_intermodal_chf=intermodal,
             )
-        return FlatPrice(float(goals.flat_price_per_ride_chf), fare, parking)
+        return FlatPrice(
+            float(goals.flat_price_per_ride_chf), fare, parking, pt_fare_intermodal_chf=intermodal
+        )
 
     def _linked_under_rule(self, context: _Context) -> list[SimulationLink] | None:
         """The slot's links of both schemes under the current rule, as stored, or None."""
@@ -324,6 +331,7 @@ class TravellerSimulationStepExecutor:
             "rule_parameters": rule.parameters,
             "pt_fare_chf": float(goals.pt_fare_chf),
             "car_parking_fee_chf": float(goals.car_parking_fee_chf),
+            "pt_fare_intermodal_chf": goals.intermodal_fare(),
         }
         keys = {
             "model_prices": simulation_key(

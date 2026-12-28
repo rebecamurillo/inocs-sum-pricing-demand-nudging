@@ -1116,3 +1116,50 @@ def test_missing_steps_are_gaps_in_the_stops_and_the_totals() -> None:
     assert empty.totals.riders_of_100.value is None
     assert empty.totals.mean_bike_price_chf.value is None
     assert empty.totals.steps_present == ()
+
+
+INTERMODAL = 1.2
+
+
+def test_price_vs_flat_intermodal() -> None:
+    from pricing_demo.domain.play_export import choice_price_vs_flat, step_price_vs_flat
+
+    # A bike + PT trip of one leg at 1.0 under the integrated fare pays 1.0 + 1.2; against the
+    # flat price it differs by the bike price only: the fare actually charged is subtracted.
+    trip = replace(choice("a1b", 1, 1.0), price_paid_chf=1.0 + INTERMODAL)
+    assert choice_price_vs_flat(trip, FLAT_PRICE, INTERMODAL) == pytest.approx(1.0 - FLAT_PRICE)
+    step = replace(model_step("0900"), choices=(replace(trip, travellers=2),))
+    with_fare = replace(step, pt_fare_intermodal_chf=INTERMODAL)
+    assert step_price_vs_flat(with_fare, FLAT_PRICE) == pytest.approx(1.0 - FLAT_PRICE)
+    # Without the integrated fare the PT fare is what the trip was charged.
+    assert step_price_vs_flat(step, FLAT_PRICE) == pytest.approx(1.0 + INTERMODAL - 2 - FARE)
+
+    document = a_document()
+    document["scenario"] = 2
+    document["fixed_goals"]["pt_fare_intermodal_chf"] = INTERMODAL
+    play_set = a_set(document)
+    days = tuple(
+        replace(day, goals={**day.goals, "pt_fare_intermodal_chf": INTERMODAL})
+        for day in all_days(play_set)
+    )
+    city = bundle_of(play_set, days).manifest.city
+    assert city.pt_fare_intermodal_chf == Figure(INTERMODAL, "lab_input")
+    assert city.pt_fare_chf == Figure(FARE, "lab_input")
+    assert bundle_of(a_set(), all_days(a_set())).manifest.city.pt_fare_intermodal_chf is None
+
+
+def test_a_null_intermodal_fare_keeps_the_bundle_id() -> None:
+    from pricing_demo.domain.play_export import bundle_id_of
+
+    play_set = a_set()
+    bundle = bundle_of(play_set, all_days(play_set))
+    assert bundle.manifest.city.pt_fare_intermodal_chf is None
+    with_fare = replace(
+        bundle,
+        manifest=replace(
+            bundle.manifest,
+            city=replace(bundle.manifest.city, pt_fare_intermodal_chf=Figure(1.2, "lab_input")),
+        ),
+    )
+
+    assert bundle_id_of(with_fare) != bundle_id_of(bundle)

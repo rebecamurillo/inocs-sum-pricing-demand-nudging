@@ -33,6 +33,7 @@ from pricing_demo.domain.city_instances import (
     CityInstance,
     InstanceParameters,
     InstanceVersion,
+    Number,
     instance_slug,
 )
 from pricing_demo.domain.errors import DomainError
@@ -47,7 +48,7 @@ from pricing_demo.domain.play_data import (
     play_version_name,
 )
 from pricing_demo.domain.play_sets import FIRST_TUESDAY, PlayDay, PlaySet, days_of
-from pricing_demo.domain.pricing_versions import PricingVersion, VersionDay
+from pricing_demo.domain.pricing_versions import INTERMODAL_FARE, PricingVersion, VersionDay
 from pricing_demo.domain.runs import FINISHED_STATES, Run, RunNotFound, RunState
 from pricing_demo.domain.slot_states import day_run_of
 
@@ -272,9 +273,11 @@ class RunPlaySet:
         self, version_id: str, day: PlayDay, version: PricingVersion | None = None
     ) -> str:
         """Give a draft the day's goals (the Lab's save; the same values again are harmless)
-        and queue its day run."""
+        and queue its day run. The integrated fare is always sent, null when the day has none:
+        a draft keeps the last sealed version's, which a scenario-1 day must not carry."""
         if version is None or version.status == "draft":
-            self._update_pricing_version.execute(version_id, dict(day.goals))
+            goals: dict[str, Number | None] = {INTERMODAL_FARE: None, **day.goals}
+            self._update_pricing_version.execute(version_id, goals)
         return self._run_pricing_version.execute(version_id).id
 
     def _rerun_unpriced(self, version_id: str) -> str | None:

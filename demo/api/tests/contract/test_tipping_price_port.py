@@ -38,6 +38,7 @@ class Rig:
         pt_fare_chf: float = 2.0,
         car_parking_fee_chf: float = 2.8,
         stop: threading.Event | None = None,
+        pt_fare_intermodal_chf: float | None = None,
     ) -> TippingPriceOutcome:
         return self.port.compute(
             TippingPriceRequest(
@@ -47,6 +48,7 @@ class Rig:
                 pt_fare_chf,
                 car_parking_fee_chf,
                 DEP_COST,
+                pt_fare_intermodal_chf,
             ),
             stop or threading.Event(),
         )
@@ -129,6 +131,17 @@ def test_the_fake_moves_with_the_days_fares(tmp_path: Path) -> None:
     assert at_default != at_five
     assert at_default != other_fare
     assert [p.best_other for p in at_default] == [p.best_other for p in at_five]
+
+
+def test_a_set_integrated_fare_moves_the_tipping_prices(rig: Rig) -> None:
+    """Story p5-1: the integrated fare reaches the computation (the fake's shift, the package's
+    `pt_price_intermodal`), and a null one is the request without it."""
+    plain = computed(rig).prices
+    with_fare = computed(rig, pt_fare_intermodal_chf=1.0).prices
+
+    assert [(p.origin_hub, p.destination_hub, p.arc_id) for p in with_fare] == OFFERED
+    assert [p.tipping_price_chf for p in with_fare] != [p.tipping_price_chf for p in plain]
+    assert rig.compute(pt_fare_intermodal_chf=None).prices == plain
 
 
 @pytest.mark.characterisation

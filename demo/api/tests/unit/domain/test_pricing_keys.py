@@ -240,3 +240,50 @@ def test_another_start_stock_gives_other_keys() -> None:
     assert simulation_key(*SIMULATION_ARGS, start_stock=other) != simulation_key(
         *SIMULATION_ARGS, start_stock=STOCK
     )
+
+
+# Recorded from the code before story p5-1 added the integrated fare: a null value keeps them.
+RECORDED_SOLVE_KEY = "0f4a30187b72654d891127bbaf610fe3e61a97283fe36b70b3175fe048caaa74"
+RECORDED_MODEL_SIMULATION_KEY = "160091f0ab6e965ebc99c87e04827c2d9065ca658a52fba95e4b0b169f2b7692"
+RECORDED_FLAT_SIMULATION_KEY = "ea13dddffd6bbee9e1263d54b0367b4ab57e5ade43ff6d21601f80e4746686cb"
+FLAT_SCHEME: dict[str, object] = {
+    "scheme_kind": "flat",
+    "solve_key": None,
+    "flat_price_kind": "per_ride",
+    "flat_price_amount_chf": 1.0,
+}
+
+
+def test_null_intermodal_keeps_key() -> None:
+    assert GOALS.pt_fare_intermodal_chf is None
+    assert a_solve_key() == RECORDED_SOLVE_KEY
+    assert "pt_fare_intermodal_chf" not in solve_inputs(GOALS, INSTANCE, FINGERPRINT)["goals"]
+
+    with_fare = GOALS.replacing({"pt_fare_intermodal_chf": 2.5})
+
+    assert solve_inputs(with_fare, INSTANCE, FINGERPRINT)["goals"]["pt_fare_intermodal_chf"] == 2.5
+    assert a_solve_key(with_fare) != RECORDED_SOLVE_KEY
+    assert a_solve_key(GOALS.replacing({"pt_fare_intermodal_chf": 3.0})) != a_solve_key(with_fare)
+    # 3 and 3.0 are one value, as for every other goal.
+    assert a_solve_key(GOALS.replacing({"pt_fare_intermodal_chf": 3})) == a_solve_key(
+        GOALS.replacing({"pt_fare_intermodal_chf": 3.0})
+    )
+
+
+def test_simulation_key_intermodal() -> None:
+    assert a_simulation_key() == RECORDED_MODEL_SIMULATION_KEY
+    assert a_simulation_key(**FLAT_SCHEME) == RECORDED_FLAT_SIMULATION_KEY
+    assert a_simulation_key(pt_fare_intermodal_chf=None) == RECORDED_MODEL_SIMULATION_KEY
+    assert (
+        a_simulation_key(**FLAT_SCHEME, pt_fare_intermodal_chf=None) == RECORDED_FLAT_SIMULATION_KEY
+    )
+    assert "pt_fare_intermodal_chf" not in simulation_inputs(*SIMULATION_ARGS)
+
+    model = a_simulation_key(pt_fare_intermodal_chf=2.5)
+    flat = a_simulation_key(**FLAT_SCHEME, pt_fare_intermodal_chf=2.5)
+
+    assert model != RECORDED_MODEL_SIMULATION_KEY
+    assert flat != RECORDED_FLAT_SIMULATION_KEY
+    assert a_simulation_key(pt_fare_intermodal_chf=3.0) != model
+    inputs = simulation_inputs(*SIMULATION_ARGS, pt_fare_intermodal_chf=2.5)
+    assert inputs["pt_fare_intermodal_chf"] == 2.5

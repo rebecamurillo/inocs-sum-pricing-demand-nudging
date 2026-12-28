@@ -221,6 +221,17 @@
         "pt_fare_chf": {
           "$ref": "#/$defs/Figure"
         },
+        "pt_fare_intermodal_chf": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Figure"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "radius_km": {
           "$ref": "#/$defs/Figure"
         },

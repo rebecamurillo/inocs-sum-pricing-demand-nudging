@@ -192,6 +192,9 @@ class CityFacts:
     # Day id -> the car parking fee of that day.
     parking_fee_chf: Mapping[str, Figure]
     sources: tuple[Source, ...]
+    # The integrated bike + public transport fare of a scenario-2 set; null on scenario 1,
+    # where bike + PT trips pay `pt_fare_chf`.
+    pt_fare_intermodal_chf: Figure | None = None
 
 
 @dataclass(frozen=True)

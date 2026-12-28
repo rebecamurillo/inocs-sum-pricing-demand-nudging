@@ -263,8 +263,10 @@ class StockScaleNotAllowed(DomainError):
 
 @dataclass(frozen=True)
 class PricingGoals:
-    """The eight values of a pricing version. Whatever was sent is kept: a value that breaks a
-    rule is reported by `check_pricing_rules`, never corrected."""
+    """The eight values of a pricing version, and the optional integrated bike + public
+    transport fare (None: the public transport fare applies to bike + PT trips, as the
+    package's `pt_price_intermodal=None` does). Whatever was sent is kept: a value that breaks
+    a rule is reported by `check_pricing_rules`, never corrected."""
 
     cost_bike_chf: Number
     lowest_price_chf: Number
@@ -275,11 +277,18 @@ class PricingGoals:
     max_displayed_options: Number
     flat_price_per_ride_chf: Number
     flat_price_kind: Literal["per_ride"] = "per_ride"
+    # Out of `GOAL_NAMES`: optional, and read by the solver and the simulation only when set.
+    pt_fare_intermodal_chf: Number | None = None
 
     def as_dict(self) -> dict[str, Number]:
         return {name: getattr(self, name) for name in GOAL_NAMES}
 
-    def replacing(self, changes: dict[str, Number]) -> "PricingGoals":
+    def intermodal_fare(self) -> float | None:
+        """The integrated fare as a float, None when the PT fare applies to bike + PT trips."""
+        value = self.pt_fare_intermodal_chf
+        return None if value is None else float(value)
+
+    def replacing(self, changes: Mapping[str, Number | None]) -> "PricingGoals":
         return replace(self, **changes)  # type: ignore[arg-type]
 
 
@@ -293,6 +302,9 @@ GOAL_NAMES = (
     "max_displayed_options",
     "flat_price_per_ride_chf",
 )
+
+# The optional goal: the fare of a bike + public transport trip, None when the PT fare applies.
+INTERMODAL_FARE = "pt_fare_intermodal_chf"
 
 
 @dataclass(frozen=True)
@@ -404,9 +416,11 @@ def city_instance_of(instance_version_id: str) -> str:
 
 
 def new_draft_goals(previous_sealed: PricingGoals | None) -> PricingGoals:
-    """The four goals start from the defaults; the fare, parking fee, options shown and flat
-    price are kept from the last sealed pricing version of the instance version."""
+    """The four goals start from the defaults; the fare, the integrated fare, parking fee,
+    options shown and flat price are kept from the last sealed pricing version of the instance
+    version."""
     cost, lowest, ridership, balance = DEFAULT_GOALS
+    intermodal: Number | None = None
     if previous_sealed is None:
         fare, parking, options, flat = FALLBACK_KEPT
     else:
@@ -414,7 +428,18 @@ def new_draft_goals(previous_sealed: PricingGoals | None) -> PricingGoals:
         parking = previous_sealed.car_parking_fee_chf
         options = previous_sealed.max_displayed_options
         flat = previous_sealed.flat_price_per_ride_chf
-    return PricingGoals(cost, lowest, ridership, balance, fare, parking, options, flat)
+        intermodal = previous_sealed.pt_fare_intermodal_chf
+    return PricingGoals(
+        cost,
+        lowest,
+        ridership,
+        balance,
+        fare,
+        parking,
+        options,
+        flat,
+        pt_fare_intermodal_chf=intermodal,
+    )
 
 
 def duplicated_goals(source: PricingGoals) -> PricingGoals:

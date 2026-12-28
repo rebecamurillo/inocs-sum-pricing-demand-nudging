@@ -15,7 +15,8 @@ class SolveRequest:
 
     run_id: str
     working_dir: Path
-    goals: Mapping[str, Number]  # the seven solver goals (`SOLVER_GOALS`)
+    # The seven solver goals (`SOLVER_GOALS`), and `pt_fare_intermodal_chf` only when it is set.
+    goals: Mapping[str, Number]
     fixed_inputs: Mapping[str, object]  # `FIXED_SOLVER_INPUTS`
     package_fingerprint: str
     # The `HHMM` of the slot a day run's step solves; None for a solve that belongs to no slot

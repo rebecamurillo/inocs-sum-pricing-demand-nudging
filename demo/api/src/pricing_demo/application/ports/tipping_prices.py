@@ -20,6 +20,8 @@ class TippingPriceRequest:
     pt_fare_chf: Number
     car_parking_fee_chf: Number
     dep_cost: float
+    # The integrated bike + PT fare the solve was given; None: the PT fare applies to bike + PT.
+    pt_fare_intermodal_chf: Number | None = None
 
 
 @dataclass(frozen=True)

@@ -26,7 +26,8 @@ class UpdatePricingVersion:
     nothing; the dates offered are read only when the request sets a date other than the
     stored one, so a save of the levels, the times or the goals works while the trip planner
     is down. A stock rule or stock scale is checked after the seal (`VersionSealed` answers
-    first) and before anything is stored."""
+    first) and before anything is stored. Only the integrated fare
+    (`pt_fare_intermodal_chf`) may be changed to None: the PT fare then applies again."""
 
     def __init__(
         self,
@@ -43,7 +44,7 @@ class UpdatePricingVersion:
     def execute(
         self,
         version_id: str,
-        changes: Mapping[str, Number],
+        changes: Mapping[str, Number | None],
         name: str | None = None,
         day: VersionDay | None = None,
         levels: Mapping[str, int] | None = None,

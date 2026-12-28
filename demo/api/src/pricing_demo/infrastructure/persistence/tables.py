@@ -332,6 +332,8 @@ pricing_versions = Table(
     # Lab; a version stored before them is `seeded` at scale 1.
     Column("stock_rule", Text, nullable=False, server_default="seeded"),
     Column("stock_scale", Double, nullable=False, server_default="1"),
+    # The integrated bike + PT fare (story p5-1); null: the PT fare applies to bike + PT trips.
+    Column("pt_fare_intermodal_chf", Double),
     UniqueConstraint(
         "instance_version_id", "letter", name="uq_pricing_versions_instance_version_id"
     ),
@@ -704,6 +706,8 @@ simulations = Table(
     Column("demonstrator_version", Text, nullable=False),
     Column("duration_s", Double, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
+    # The integrated bike + PT fare the simulation charged; null: the PT fare.
+    Column("pt_fare_intermodal_chf", Double),
     CheckConstraint(one_of("price_scheme", PRICE_SCHEMES), name="price_scheme"),
     CheckConstraint(one_of("adapter", SIMULATION_ADAPTERS), name="adapter"),
 )

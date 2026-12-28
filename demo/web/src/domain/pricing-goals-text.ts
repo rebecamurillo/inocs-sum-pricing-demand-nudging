@@ -142,6 +142,33 @@ export const KEPT_FIELDS: readonly GoalField[] = [
   },
 ];
 
+/** The optional goal of step 4: empty, bike + public transport trips pay the public transport fare. */
+export const INTERMODAL_FIELD = {
+  name: 'pt_fare_intermodal_chf',
+  label: 'Integrated bike + public transport fare (CHF)',
+  packageName: 'pt_price_intermodal',
+  digits: 2,
+  empty: 'the public transport fare applies',
+  sentence:
+    'Price of the public transport part of a combined trip, in place of the public transport fare; public transport alone keeps its fare. Also used by the traveller simulation.',
+} as const;
+
+/** The integrated fare as the input shows it: empty when it is not set. */
+export function intermodalText(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '';
+  const decimals = String(value).split('.')[1]?.length ?? 0;
+  return value.toFixed(Math.max(decimals, INTERMODAL_FIELD.digits));
+}
+
+/**
+ * What the integrated fare input sends: `null` when it is emptied, the number when it is one,
+ * `undefined` (nothing sent) while it is neither.
+ */
+export function parseIntermodalInput(text: string): number | null | undefined {
+  if (text.trim() === '') return null;
+  return parseGoalInput(text) ?? undefined;
+}
+
 export const ALL_FIELDS: readonly GoalField[] = [
   COST_FIELD,
   LOWEST_FIELD,

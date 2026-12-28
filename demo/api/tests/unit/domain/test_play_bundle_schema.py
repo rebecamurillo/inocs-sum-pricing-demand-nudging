@@ -637,3 +637,29 @@ def test_main_writes_both_files_and_refuses_wrong_arguments(
     assert wrapper.read_text(encoding="utf-8") == render_openapi_wrapper()
     assert main([str(schema)]) == 2
     assert "usage:" in capsys.readouterr().err
+
+
+def test_city_intermodal_fare() -> None:
+    scenario_1 = bundle()
+    assert scenario_1.manifest.city.pt_fare_intermodal_chf is None
+    assert as_json(scenario_1.manifest)["city"]["pt_fare_intermodal_chf"] is None
+
+    city = dataclasses.replace(
+        scenario_1.manifest.city, pt_fare_intermodal_chf=Figure(3.4, "lab_input")
+    )
+    scenario_2 = with_manifest(scenario=2, city=city)
+    check_bundle(scenario_2)
+    written = as_json(scenario_2.manifest)["city"]
+
+    assert written["pt_fare_intermodal_chf"] == {
+        "value": 3.4,
+        "producer": "lab_input",
+        "rule": None,
+    }
+    assert written["pt_fare_intermodal_chf"].keys() == written["pt_fare_chf"].keys()
+    assert parse_document("manifest.json", dump_document(scenario_2.manifest)) == (
+        scenario_2.manifest
+    )
+    definition = json.loads(render_schema())["$defs"]["CityFacts"]["properties"]
+    assert {"$ref": "#/$defs/Figure"} in definition["pt_fare_intermodal_chf"]["anyOf"]
+    assert {"type": "null"} in definition["pt_fare_intermodal_chf"]["anyOf"]

@@ -207,7 +207,7 @@ class FakePricingVersions:
     def update_draft(
         self,
         version_id: str,
-        changes: Mapping[str, Number],
+        changes: Mapping[str, Number | None],
         name: str | None = None,
         day: DraftDay | None = None,
         stock_rule: StockRule | None = None,

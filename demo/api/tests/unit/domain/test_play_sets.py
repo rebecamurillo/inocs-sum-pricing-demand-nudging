@@ -737,3 +737,29 @@ def test_first_tuesday_resolution() -> None:
     with pytest.raises(NoTuesdayOffered) as empty:
         first_tuesday([])
     assert empty.value.dates_count == 0
+
+
+def test_intermodal_goal_accepted() -> None:
+    document = changed(set_value("fixed_goals/pt_fare_intermodal_chf", 3.4))
+
+    play_set = play_set_from_mapping(document, "fixture")
+
+    assert play_set.fixed_goals["pt_fare_intermodal_chf"] == 3.4
+    days = days_of(play_set)
+    assert days
+    assert all(day.goals["pt_fare_intermodal_chf"] == 3.4 for day in days)
+    # An extra day may set it too; it is never a board decision's goal.
+    extra = changed(add_extra_day(goals={"pt_fare_intermodal_chf": 0}))
+    assert days_of(play_set_from_mapping(extra, "fixture"))[-1].goals["pt_fare_intermodal_chf"] == 0
+    below = refusal(changed(set_value("fixed_goals/pt_fare_intermodal_chf", -1)))
+    assert (below.field, below.value) == ("fixed_goals.pt_fare_intermodal_chf", -1)
+    as_text = refusal(changed(set_value("fixed_goals/pt_fare_intermodal_chf", "3")))
+    assert as_text.field == "fixed_goals.pt_fare_intermodal_chf"
+    as_decision = refusal(changed(set_value("board/decisions/0/goal", "pt_fare_intermodal_chf")))
+    assert as_decision.field == "board.decisions[0].goal"
+
+
+def test_no_committed_set_is_a_scenario_2_set() -> None:
+    for path in sorted(SETS.glob("*.yaml")):
+        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+        assert "pt_fare_intermodal_chf" not in document["fixed_goals"]

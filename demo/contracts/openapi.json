@@ -1074,6 +1074,23 @@
             ],
             "title": "Name"
           },
+          "pt_fare_intermodal_chf": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740992.0,
+                "minimum": -9007199254740992.0,
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The integrated bike + public transport fare (CHF): what a bike + PT trip pays for public transport, given to the model as `pt_price_intermodal`; public transport alone keeps `pt_fare_chf`. Null: the public transport fare applies to bike + PT trips. Absent or null: the value kept from the last saved version, or `based_on`'s.",
+            "title": "Pt Fare Intermodal Chf"
+          },
           "stock_rule": {
             "anyOf": [
               {
@@ -3655,6 +3672,18 @@
             "title": "Pt Fare Chf",
             "type": "number"
           },
+          "pt_fare_intermodal_chf": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The integrated bike + public transport fare (CHF): what a bike + PT trip pays for public transport, given to the model as `pt_price_intermodal`; public transport alone keeps `pt_fare_chf`. Null: the public transport fare applies to bike + PT trips.",
+            "title": "Pt Fare Intermodal Chf"
+          },
           "ridership_weight": {
             "title": "Ridership Weight",
             "type": "number"
@@ -3673,7 +3702,8 @@
           "car_parking_fee_chf",
           "max_displayed_options",
           "flat_price_kind",
-          "flat_price_per_ride_chf"
+          "flat_price_per_ride_chf",
+          "pt_fare_intermodal_chf"
         ],
         "title": "PricingGoalsResource",
         "type": "object"
@@ -3906,7 +3936,7 @@
       },
       "PricingVersionPatch": {
         "additionalProperties": false,
-        "description": "Any subset of the eight goal values, the name, the day and the slots' levels. A goal is\nstored as sent: a rule it breaks is reported in the answer, never corrected. A day or levels\nbreaking a rule of the day is refused (422) and nothing is stored.",
+        "description": "Any subset of the eight goal values, the integrated fare, the name, the day and the\nslots' levels. A goal is\nstored as sent: a rule it breaks is reported in the answer, never corrected. A day or levels\nbreaking a rule of the day is refused (422) and nothing is stored.",
         "properties": {
           "car_parking_fee_chf": {
             "anyOf": [
@@ -4011,6 +4041,23 @@
               }
             ],
             "title": "Pt Fare Chf"
+          },
+          "pt_fare_intermodal_chf": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740992.0,
+                "minimum": -9007199254740992.0,
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The integrated bike + public transport fare (CHF): what a bike + PT trip pays for public transport, given to the model as `pt_price_intermodal`; public transport alone keeps `pt_fare_chf`. Null: the public transport fare applies to bike + PT trips. Absent: unchanged.",
+            "title": "Pt Fare Intermodal Chf"
           },
           "ridership_weight": {
             "anyOf": [

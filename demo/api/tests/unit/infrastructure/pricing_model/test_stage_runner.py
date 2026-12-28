@@ -156,3 +156,70 @@ def test_the_package_summary_record_has_plain_values_with_nan_as_null() -> None:
         "Used": None,
     }
     assert json.loads(json.dumps(found, allow_nan=False)) == found
+
+
+def test_the_intermodal_fare_solve_reproduces_the_wrapper_with_the_fare(tmp_path: Path) -> None:
+    """Rule `intermodal-fare v1`: the calls of `optimizer.solve`, argument for argument, with
+    the integrated fare given to `compute_p_off` and to the inner solver."""
+    from types import SimpleNamespace
+    from typing import Any
+
+    from pricing_demo.infrastructure.pricing_model.stage_runner import (
+        solve_with_intermodal_fare,
+    )
+
+    calls: dict[str, Any] = {}
+    parsed: dict[str, list[object]] = {"OD_pairs": []}
+    pinfo = {"p_off": {("1", "0", "a1b"): 1.5}, "disable": {("0", "1", "a3b")}, "global_p_off": 4}
+
+    def parse_json_instance(path: str) -> dict[str, Any]:
+        calls["parse"] = path
+        return parsed
+
+    def compute_p_off(data: object, **settings: object) -> dict[str, Any]:
+        calls["p_off"] = (data, settings)
+        return pinfo
+
+    def inner(data: object, **arguments: object) -> tuple[None, dict[str, Any], str]:
+        calls["inner"] = (data, arguments)
+        return None, {"Objective Value": 1.0}, "elsewhere.json"
+
+    package = SimpleNamespace(
+        parse_json_instance=parse_json_instance,
+        compute_p_off=compute_p_off,
+        solve_bilevel_model__margarita_choice_params_pertrip_surge_curation_poff=inner,
+    )
+    params = SimpleNamespace(
+        max_displayed_alternatives=10, mult_A1=1, capacity=None, inventory_level=None,
+        dep_cost=0.0, cost_bike=0.6, parking_fee=2.8, P_bar=0.6, pt_price=2.0, theta=0.5,
+        ridership_weight=8.0, sol_method=-1, verbose=False, verbose2=False,
+    )  # fmt: skip
+    instance = tmp_path / "Instance_1.json"
+
+    results = solve_with_intermodal_fare(package, params, instance, tmp_path / "out", 1.2)
+
+    assert calls["parse"] == str(instance)
+    assert calls["p_off"] == (
+        parsed,
+        {
+            "P_bar": 0.6,
+            "pt_price": 2.0,
+            "parking_fee": 2.8,
+            "dep_cost": 0.0,
+            "tol": 0.2,
+            "pt_price_intermodal": 1.2,
+        },
+    )
+    data, arguments = calls["inner"]
+    assert data is parsed
+    assert arguments == {
+        "json_file_path": str(instance),
+        "save_folder": str(tmp_path / "out"),
+        **vars(params),
+        "p_off_map": pinfo["p_off"],
+        "disable_set": pinfo["disable"],
+        "global_p_off": 4,
+        "pt_price_intermodal": 1.2,
+    }
+    assert results == tmp_path / "out" / "optimization_instance_results.json"
+    assert json.loads(results.read_text(encoding="utf-8")) == {"Objective Value": 1.0}

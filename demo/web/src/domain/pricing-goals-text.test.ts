@@ -13,8 +13,11 @@ import {
   failedFields,
   goalBars,
   goalText,
+  INTERMODAL_FIELD,
+  intermodalText,
   numberLine,
   parseGoalInput,
+  parseIntermodalInput,
   pricingBannerSentences,
   pricingBreadcrumb,
   pricingMenuState,
@@ -491,5 +494,29 @@ describe('menu rows', () => {
     expect(pricingBreadcrumb('Geneva 3 km', 1, 'New version')).toBe(
       'Geneva 3 km v1 › Pricing versions › New version',
     );
+  });
+});
+
+describe('the integrated bike + public transport fare', () => {
+  it('is labelled, says what its empty state means and names the package argument', () => {
+    expect(INTERMODAL_FIELD.label).toBe('Integrated bike + public transport fare (CHF)');
+    expect(INTERMODAL_FIELD.empty).toBe('the public transport fare applies');
+    expect(INTERMODAL_FIELD.name).toBe('pt_fare_intermodal_chf');
+    expect(INTERMODAL_FIELD.packageName).toBe('pt_price_intermodal');
+  });
+
+  it('shows an unset fare as empty and a set one with two digits at least', () => {
+    expect(intermodalText(null)).toBe('');
+    expect(intermodalText(undefined)).toBe('');
+    expect(intermodalText(3)).toBe('3.00');
+    expect(intermodalText(2.125)).toBe('2.125');
+  });
+
+  it('sends null for an emptied input, the number for a number, nothing otherwise', () => {
+    expect(parseIntermodalInput('')).toBeNull();
+    expect(parseIntermodalInput('   ')).toBeNull();
+    expect(parseIntermodalInput('3,4')).toBe(3.4);
+    expect(parseIntermodalInput('0')).toBe(0);
+    expect(parseIntermodalInput('abc')).toBeUndefined();
   });
 });

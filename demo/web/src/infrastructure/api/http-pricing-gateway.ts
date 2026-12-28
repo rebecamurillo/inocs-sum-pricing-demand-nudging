@@ -34,6 +34,7 @@ import {
 import {
   PRICING_GOAL_NAMES,
   type PricingChanges,
+  type PricingGoalName,
   type PricingGoals,
   type PricingVersion,
   type PricingVersionSlots,
@@ -61,7 +62,11 @@ type Schemas = components['schemas'];
 const apiRoot = '/api/v1';
 
 function toGoals(wire: Schemas['PricingGoalsResource']): PricingGoals {
-  return Object.fromEntries(PRICING_GOAL_NAMES.map((name) => [name, wire[name]])) as PricingGoals;
+  const goals = Object.fromEntries(PRICING_GOAL_NAMES.map((name) => [name, wire[name]])) as Record<
+    PricingGoalName,
+    number
+  >;
+  return { ...goals, pt_fare_intermodal_chf: wire.pt_fare_intermodal_chf };
 }
 
 function toVersion(wire: Schemas['PricingVersionResource']): PricingVersion {

@@ -399,3 +399,17 @@ def test_a_second_store_of_the_same_summary_key_changes_nothing(env: Env) -> Non
     )
 
     assert summaries_of(env, slot) == {slot: summary_row(slot)}
+
+
+def test_a_stored_simulation_gives_back_its_integrated_fare(env: Env) -> None:
+    version = env.new_version("A")
+    charged = replace(stored("sim-intermodal"), pt_fare_intermodal_chf=3.4)
+    env.simulations.store([charged, stored("sim-flat")], [link(version, "sim-intermodal")])
+
+    with_fare = env.simulations.stored_of("sim-intermodal")
+    without = env.simulations.stored_of("sim-flat")
+
+    assert with_fare is not None
+    assert without is not None
+    assert with_fare.pt_fare_intermodal_chf == 3.4
+    assert without.pt_fare_intermodal_chf is None

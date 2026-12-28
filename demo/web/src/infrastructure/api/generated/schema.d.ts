@@ -1105,6 +1105,11 @@ export interface components {
             /** Name */
             name?: string | null;
             /**
+             * Pt Fare Intermodal Chf
+             * @description The integrated bike + public transport fare (CHF): what a bike + PT trip pays for public transport, given to the model as `pt_price_intermodal`; public transport alone keeps `pt_fare_chf`. Null: the public transport fare applies to bike + PT trips. Absent or null: the value kept from the last saved version, or `based_on`'s.
+             */
+            pt_fare_intermodal_chf?: number | null;
+            /**
              * Stock Rule
              * @description How each slot's start stock is made: `seeded`, every slot from its own seeded draw; `chained-stock`, every slot after the first from the bikes the previous slot left (rule `chained-stock v1`). Set by `play-data`; the Lab does not show it. Another value is 422 `stock_rule_not_allowed`. Absent: `based_on`'s, else `seeded`.
              */
@@ -2089,6 +2094,11 @@ export interface components {
             max_displayed_options: number;
             /** Pt Fare Chf */
             pt_fare_chf: number;
+            /**
+             * Pt Fare Intermodal Chf
+             * @description The integrated bike + public transport fare (CHF): what a bike + PT trip pays for public transport, given to the model as `pt_price_intermodal`; public transport alone keeps `pt_fare_chf`. Null: the public transport fare applies to bike + PT trips.
+             */
+            pt_fare_intermodal_chf: number | null;
             /** Ridership Weight */
             ridership_weight: number;
             /** Station Balance Weight */
@@ -2195,7 +2205,8 @@ export interface components {
         };
         /**
          * PricingVersionPatch
-         * @description Any subset of the eight goal values, the name, the day and the slots' levels. A goal is
+         * @description Any subset of the eight goal values, the integrated fare, the name, the day and the
+         *     slots' levels. A goal is
          *     stored as sent: a rule it breaks is reported in the answer, never corrected. A day or levels
          *     breaking a rule of the day is refused (422) and nothing is stored.
          */
@@ -2226,6 +2237,11 @@ export interface components {
             name?: string | null;
             /** Pt Fare Chf */
             pt_fare_chf?: number;
+            /**
+             * Pt Fare Intermodal Chf
+             * @description The integrated bike + public transport fare (CHF): what a bike + PT trip pays for public transport, given to the model as `pt_price_intermodal`; public transport alone keeps `pt_fare_chf`. Null: the public transport fare applies to bike + PT trips. Absent: unchanged.
+             */
+            pt_fare_intermodal_chf?: number | null;
             /** Ridership Weight */
             ridership_weight?: number;
             /** Station Balance Weight */

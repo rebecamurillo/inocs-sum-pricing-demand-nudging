@@ -28,9 +28,9 @@ from pricing_demo.domain.failure_codes import (
 from pricing_demo.domain.pricing_keys import (
     FIXED_SOLVER_INPUTS,
     KEPT_SOLVE_REASON,
-    SOLVER_GOALS,
     solve_inputs,
     solve_key,
+    solver_goals,
 )
 from pricing_demo.domain.pricing_versions import SEEDED, PricingVersion, PricingVersionNotFound
 from pricing_demo.domain.run_recovery import STAGE_ERROR
@@ -191,7 +191,7 @@ class PricingModelStepExecutor:
             SolveRequest(
                 run.id,
                 working,
-                {name: values[name] for name in SOLVER_GOALS},
+                solver_goals(version.goals),
                 dict(FIXED_SOLVER_INPUTS),
                 fingerprint,
                 slot_time(slot_id),
@@ -226,6 +226,7 @@ class PricingModelStepExecutor:
                 values["pt_fare_chf"],
                 values["car_parking_fee_chf"],
                 float(FIXED_SOLVER_INPUTS["dep_cost"]),  # type: ignore[arg-type]
+                version.goals.pt_fare_intermodal_chf,
             ),
             stop,
         )

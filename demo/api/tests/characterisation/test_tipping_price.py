@@ -163,3 +163,39 @@ def test_disabled_arc_stored_null(tmp_path: Path) -> None:
     for name in ("a1b", "a2b"):
         assert (found[name].tipping_price_chf, found[name].best_other) == (None, "car")
     assert found["a3b"].tipping_price_chf is not None
+
+
+def test_intermodal_fare_passed(tmp_path: Path) -> None:
+    """Story p5-1, AC9: `compute_p_off` receives the integrated fare as `pt_price_intermodal`
+    when the goal is set, and None (the package's own "the PT fare") when it is null."""
+
+    def run(folder: Path, intermodal: float | None) -> tuple[dict[str, Any], dict[str, Any]]:
+        folder.mkdir(parents=True)
+        (folder / "Instance_1.json").write_text(json.dumps(committed()), encoding="utf-8")
+        outcome = PackageTippingPrices(StageChild()).compute(
+            TippingPriceRequest("run-1", folder, OFFERED, 2.0, 2.8, 0.0, intermodal),
+            threading.Event(),
+        )
+        assert outcome.failure_code is None, (outcome.failure_reason, outcome.log_excerpt)
+        spec = json.loads((folder / SPEC_FILE).read_text(encoding="utf-8"))
+        prices = {price.arc_id: price.tipping_price_chf for price in outcome.prices}
+        return spec["tipping"], prices
+
+    set_spec, set_prices = run(tmp_path / "set", 1.0)
+    null_spec, null_prices = run(tmp_path / "null", None)
+
+    assert set_spec["pt_price_intermodal"] == 1.0
+    assert set_spec["pt_price"] == 2.0
+    assert null_spec["pt_price_intermodal"] is None
+    at_set = oracle(
+        committed(), tmp_path, P_bar=-1000, tol=0, pt_price=2.0, parking_fee=2.8,
+        pt_price_intermodal=1.0,
+    )["p_off"]  # fmt: skip
+    # The package's default `pt_price_intermodal` is None.
+    at_null = oracle(committed(), tmp_path, P_bar=-1000, tol=0, pt_price=2.0, parking_fee=2.8)[
+        "p_off"
+    ]
+    for o, d, arc in OFFERED:
+        assert set_prices[arc] == at_set[(int(o), int(d), arc)]
+        assert null_prices[arc] == at_null[(int(o), int(d), arc)]
+        assert set_prices[arc] != null_prices[arc]

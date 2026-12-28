@@ -144,6 +144,7 @@ def build_pricing_versions_router(
             request.levels,
             request.stock_rule,
             request.stock_scale,
+            request.pt_fare_intermodal_chf,
         )
         response.headers["Location"] = f"/api/v1/pricing-versions/{view.version.id}"
         return PricingVersionResource.from_view(view)

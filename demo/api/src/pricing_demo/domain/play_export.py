@@ -111,7 +111,7 @@ from pricing_demo.domain.play_bundle import (
 )
 from pricing_demo.domain.play_sets import PlayDay, PlaySet, days_of
 from pricing_demo.domain.polyline import route_polyline
-from pricing_demo.domain.pricing_versions import CHAINED, DEFAULT_STOCK_SCALE
+from pricing_demo.domain.pricing_versions import CHAINED, DEFAULT_STOCK_SCALE, INTERMODAL_FARE
 from pricing_demo.domain.read_model import (
     HubPairRow,
     HubRow,
@@ -320,6 +320,15 @@ class StepRead:
     tipping: tuple[TippingRead, ...] = ()
     # The key of the step's instance; "" when unknown (not compared).
     instance_key: str = ""
+    # The integrated bike + PT fare the step's simulation charged; None: `pt_fare_chf`.
+    pt_fare_intermodal_chf: float | None = None
+
+    @property
+    def bike_pt_fare_chf(self) -> float:
+        """The fare a bike + PT trip of the step was charged (`domain/option_prices.py`)."""
+        if self.pt_fare_intermodal_chf is None:
+            return self.pt_fare_chf
+        return self.pt_fare_intermodal_chf
 
 
 @dataclass(frozen=True)
@@ -466,7 +475,7 @@ def step_mean_bike_price(step: StepRead) -> float | None:
 
 def choice_price_vs_flat(item: ChoiceRead, flat_price_chf: float, pt_fare_chf: float) -> float:
     """G-11 for one traveller of a bike + PT choice: price paid - bike legs x flat price - the
-    PT fare charged."""
+    fare the trip was charged (`StepRead.bike_pt_fare_chf`: the integrated fare when set)."""
     return item.price_paid_chf - item.bike_legs * flat_price_chf - pt_fare_chf
 
 
@@ -478,7 +487,7 @@ def step_price_vs_flat(step: StepRead, flat_price_chf: float) -> float | None:
         return None
     return (
         sum(
-            item.travellers * choice_price_vs_flat(item, flat_price_chf, step.pt_fare_chf)
+            item.travellers * choice_price_vs_flat(item, flat_price_chf, step.bike_pt_fare_chf)
             for item in carried
         )
         / total
@@ -776,6 +785,7 @@ def city_facts(
 ) -> CityFacts:
     by_id = {day.day.id: day for day in days}
     reference = by_id[play_set.reference_day_id]
+    intermodal = reference.goals.get(INTERMODAL_FARE)
     parking = {day_id: day.goals["car_parking_fee_chf"] for day_id, day in by_id.items()}
     for group in groups.groups:
         parking[group.id] = by_id[group.members[0]].goals["car_parking_fee_chf"]
@@ -799,6 +809,7 @@ def city_facts(
         ride_cost_chf=Figure(reference.goals["cost_bike_chf"], "lab_input"),
         parking_fee_chf={day_id: Figure(fee, "lab_input") for day_id, fee in parking.items()},
         sources=SOURCES,
+        pt_fare_intermodal_chf=None if intermodal is None else Figure(intermodal, "lab_input"),
     )
 
 
@@ -1140,7 +1151,7 @@ def who_pays_document(
             if step is None:
                 continue
             for item in _carried_bike(step):
-                diff = choice_price_vs_flat(item, flat_price_chf, step.pt_fare_chf)
+                diff = choice_price_vs_flat(item, flat_price_chf, step.bike_pt_fare_chf)
                 trips.setdefault(item.origin_hub, []).append((item.travellers, diff))
         hubs = {
             hub_id: HubPays(
@@ -1177,14 +1188,24 @@ def _plain(value: object) -> object:
 
 
 def _digest(value: object) -> str:
-    canonical = json.dumps(_plain(value), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return _digest_plain(_plain(value))
+
+
+def _digest_plain(plain: object) -> str:
+    canonical = json.dumps(plain, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return hashlib.sha256(canonical.encode("ascii")).hexdigest()[:BUNDLE_HASH_LENGTH]
 
 
 def bundle_id_of(bundle: PlayBundle) -> str:
-    """`{set}-{first 12 hex of the sha256 of the content without bundle_id and exported_at}`."""
+    """`{set}-{first 12 hex of the sha256 of the content without bundle_id and exported_at}`.
+    A null integrated fare (`manifest.city.pt_fare_intermodal_chf`, story p5-1) is left out
+    of the content hashed too, so a bundle exported before the field existed keeps its id."""
     blank = replace(bundle, manifest=replace(bundle.manifest, bundle_id="", exported_at=""))
-    return f"{bundle.manifest.set}-{_digest(blank)}"
+    plain = _plain(blank)
+    if bundle.manifest.city.pt_fare_intermodal_chf is None:
+        city = plain["manifest"]["city"]  # type: ignore[index]
+        del city[INTERMODAL_FARE]
+    return f"{bundle.manifest.set}-{_digest_plain(plain)}"
 
 
 def _start_stock(

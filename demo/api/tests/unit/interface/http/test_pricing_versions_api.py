@@ -82,3 +82,53 @@ def test_a_copy_keeps_the_stock_rule_and_scale_unless_it_sets_them(
 
     assert stock(copied.json()) == ("chained-stock", 1.5)
     assert stock(changed.json()) == ("chained-stock", 1)
+
+
+def intermodal(body: dict[str, Any]) -> object:
+    return body["goals"]["pt_fare_intermodal_chf"]
+
+
+def test_create_with_intermodal_fare(instances_app: CityInstancesApp) -> None:
+    built_in_memory(instances_app.rig)
+    client = instances_app.client
+
+    plain = client.post(LIST, json={})
+    assert plain.status_code == 201
+    assert intermodal(plain.json()) is None
+    created = client.post(LIST, json={"pt_fare_intermodal_chf": 3.4})
+    assert created.status_code == 201
+    assert intermodal(client.get(created.headers["Location"]).json()) == 3.4
+    # A copy keeps it.
+    copied = client.post(LIST, json={"based_on": created.json()["id"]})
+    assert intermodal(copied.json()) == 3.4
+    # Not a number: refused, nothing created.
+    refused = client.post(LIST, json={"pt_fare_intermodal_chf": "3.4"})
+    assert (refused.status_code, refused.json()["code"]) == (422, "validation_failed")
+    assert len(client.get(LIST).json()["items"]) == 3
+
+
+def test_patch_sets_and_clears_the_intermodal_fare(instances_app: CityInstancesApp) -> None:
+    built_in_memory(instances_app.rig)
+    client = instances_app.client
+    path = client.post(LIST, json={}).headers["Location"]
+
+    patched = client.patch(path, json={"pt_fare_intermodal_chf": 2.5})
+    assert patched.status_code == 200
+    assert intermodal(patched.json()) == 2.5
+    rules = {item["rule"]: item for item in patched.json()["rules"]}
+    assert rules["pt_fare_intermodal_chf_zero_or_more"]["passed"] is True
+    # Absent leaves it; a value below 0 is stored and reported, never corrected.
+    assert intermodal(client.patch(path, json={"pt_fare_chf": 3}).json()) == 2.5
+    below = client.patch(path, json={"pt_fare_intermodal_chf": -1}).json()
+    assert intermodal(below) == -1
+    assert {item["rule"]: item["passed"] for item in below["rules"]}[
+        "pt_fare_intermodal_chf_zero_or_more"
+    ] is False
+    # `null` clears it: the public transport fare applies again.
+    cleared = client.patch(path, json={"pt_fare_intermodal_chf": None})
+    assert cleared.status_code == 200
+    assert intermodal(cleared.json()) is None
+    assert intermodal(client.get(path).json()) is None
+    assert "pt_fare_intermodal_chf_zero_or_more" not in {
+        item["rule"] for item in cleared.json()["rules"]
+    }

@@ -12,6 +12,7 @@ from pricing_demo.application.use_cases.list_service_dates import ListServiceDat
 from pricing_demo.domain.city_instances import InstanceVersionNotFound, Number
 from pricing_demo.domain.pricing_versions import (
     DEFAULT_STOCK_SCALE,
+    INTERMODAL_FARE,
     SEEDED,
     DateNotOffered,
     InstanceNotBuilt,
@@ -66,7 +67,10 @@ class CreatePricingVersion:
         levels: Mapping[str, int] | None = None,
         stock_rule: str | None = None,
         stock_scale: Number | None = None,
+        pt_fare_intermodal_chf: Number | None = None,
     ) -> PricingVersionView:
+        """`pt_fare_intermodal_chf`, when given, replaces the integrated fare the draft kept
+        or duplicated (a scenario-2 day of `play-data` is created with it)."""
         if stock_rule is not None:
             check_stock_rule(stock_rule)
         if stock_scale is not None:
@@ -98,6 +102,8 @@ class CreatePricingVersion:
             kept_from_id = previous.id if previous else None
             base = default_day()
             rule, scale = SEEDED, DEFAULT_STOCK_SCALE
+        if pt_fare_intermodal_chf is not None:
+            goals = goals.replacing({INTERMODAL_FARE: pt_fare_intermodal_chf})
         new_day = next_day(base, day, levels) if day is not None or levels is not None else base
         if day is not None and date_changed(base.date, day):
             assert day.date is not None

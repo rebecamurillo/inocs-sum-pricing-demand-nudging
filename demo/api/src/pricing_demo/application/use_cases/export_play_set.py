@@ -19,6 +19,7 @@ from pricing_demo.application.ports.simulations import LinkedSimulation, Simulat
 from pricing_demo.application.ports.slot_summaries import SlotSummaries
 from pricing_demo.application.ports.solves import Solves
 from pricing_demo.application.start_stocks import Scheme, SlotInstanceMissing, StartStocks
+from pricing_demo.domain.city_instances import Number
 from pricing_demo.domain.derived_result import station_is_empty, station_is_full
 from pricing_demo.domain.play_bundle import Mode
 from pricing_demo.domain.play_data import day_inputs_hash, play_version_name
@@ -41,7 +42,7 @@ from pricing_demo.domain.play_export import (
     updated_index,
 )
 from pricing_demo.domain.play_sets import FIRST_TUESDAY, PlayDay, PlaySet, days_of
-from pricing_demo.domain.pricing_versions import PricingVersion, Slot
+from pricing_demo.domain.pricing_versions import INTERMODAL_FARE, PricingGoals, PricingVersion, Slot
 from pricing_demo.domain.read_model import RouteOptionRow, StationBikesRow
 from pricing_demo.domain.runs import FINISHED_STATES, StepName
 from pricing_demo.domain.slot_states import FLAT, MODEL_PRICES, day_run_of
@@ -234,7 +235,7 @@ class ExportPlaySet:
         times = list(play_set.day.levels)
         read = DayRead(
             day=day,
-            goals=version.goals.as_dict(),
+            goals=_goals_read(version.goals),
             model={time: slots[time].model if time in slots else None for time in times},
             flat={time: slots[time].flat if time in slots else None for time in times},
         )
@@ -361,6 +362,7 @@ class ExportPlaySet:
             start_stock=None if stock is None else dict(stock.bikes),
             tipping=self._tipping_of(solve_key),
             instance_key=instance_key,
+            pt_fare_intermodal_chf=stored.pt_fare_intermodal_chf,
         )
 
     def _options_of(self, instance_key: str) -> tuple[RouteOptionRow, ...]:
@@ -394,3 +396,11 @@ class ExportPlaySet:
             for found in item.slots.values():
                 return _First(item.version.id, found)
         raise PlayDayNotStored(reference.read.day.id, reference.version.name)
+
+
+def _goals_read(goals: PricingGoals) -> dict[str, Number]:
+    """The version's goals, with the integrated fare only when it is set (a scenario-2 day)."""
+    found = goals.as_dict()
+    if goals.pt_fare_intermodal_chf is not None:
+        found[INTERMODAL_FARE] = goals.pt_fare_intermodal_chf
+    return found

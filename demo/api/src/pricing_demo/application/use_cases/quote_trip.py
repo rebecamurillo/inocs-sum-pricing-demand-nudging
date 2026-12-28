@@ -154,7 +154,11 @@ class QuoteTrip:
         if pair is not None and status in ("priced", "no_bike_option"):
             goals = found.version.goals
             options = quoted_options(
-                pair.options, rows, float(goals.pt_fare_chf), float(goals.car_parking_fee_chf)
+                pair.options,
+                rows,
+                float(goals.pt_fare_chf),
+                float(goals.car_parking_fee_chf),
+                pt_fare_intermodal_chf=goals.intermodal_fare(),
             )
             no_car_option = pair.car_failed or not has_car_option(pair.options)
         minimum = (

@@ -78,13 +78,14 @@ class PricingVersions(Protocol):
     def update_draft(
         self,
         version_id: str,
-        changes: Mapping[str, Number],
+        changes: Mapping[str, Number | None],
         name: str | None = None,
         day: DraftDay | None = None,
         stock_rule: StockRule | None = None,
         stock_scale: Number | None = None,
     ) -> PricingVersion:
-        """Set the named goals, leaving the others as stored, and the name, the stock rule and
+        """Set the named goals (the integrated fare may be set to None), leaving the others as
+        stored, and the name, the stock rule and
         the stock scale when given (None: unchanged); when
         `day` is given, set the day's date, from, to and every and replace the version's slots
         by `day.slots`, in the same transaction under the version's row lock. Raises
