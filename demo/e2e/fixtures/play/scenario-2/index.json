@@ -1,0 +1,23 @@
+{
+  "bundles": [
+    {
+      "board_hash": "219e3f241e3d",
+      "data": "sample",
+      "exported_at": "2026-12-28T05:21:56.843564+00:00",
+      "id": "sample-9266f0eb36a5",
+      "pairs_with": "sample-9266f0eb36a5-scenario-2",
+      "scenario": 1,
+      "set": "sample"
+    },
+    {
+      "board_hash": "219e3f241e3d",
+      "data": "sample",
+      "exported_at": "2026-12-28T05:21:56.843564+00:00",
+      "id": "sample-9266f0eb36a5-scenario-2",
+      "pairs_with": "sample-9266f0eb36a5",
+      "scenario": 2,
+      "set": "sample"
+    }
+  ],
+  "default": "sample-9266f0eb36a5-scenario-2"
+}

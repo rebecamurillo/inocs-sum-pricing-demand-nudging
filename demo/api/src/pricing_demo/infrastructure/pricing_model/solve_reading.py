@@ -15,7 +15,9 @@ from pricing_demo.domain.failure_codes import (
     SOLVER_SIZE_LIMITED,
     failure_reason,
 )
+from pricing_demo.domain.pricing_keys import INTERMODAL_PACKAGE_NAME
 from pricing_demo.domain.pricing_keys import PACKAGE_GOAL_NAMES as PACKAGE_GOAL_NAMES
+from pricing_demo.domain.pricing_versions import INTERMODAL_FARE
 from pricing_demo.domain.solves import (
     Solve,
     SolveOd,
@@ -63,12 +65,16 @@ RESULTS_FILE = "optimization_instance_results.json"
 
 
 def optimizer_fields(goals: Mapping[str, Any], fixed_inputs: Mapping[str, Any]) -> dict[str, Any]:
-    """The keyword arguments of the package's `OptimizerParams` for a solve."""
+    """The keyword arguments of the package's `OptimizerParams` for a solve, and the
+    integrated fare as `pt_price_intermodal` when the goals carry it (not an `OptimizerParams`
+    field: the stage child gives it to the inner solver, rule `intermodal-fare v1`)."""
     fields: dict[str, Any] = {
         PACKAGE_GOAL_NAMES[name]: value
         for name, value in goals.items()
         if name in PACKAGE_GOAL_NAMES
     }
+    if goals.get(INTERMODAL_FARE) is not None:
+        fields[INTERMODAL_PACKAGE_NAME] = float(goals[INTERMODAL_FARE])
     fields.update(fixed_inputs)
     for name in INTEGER_FIELDS & fields.keys():
         fields[name] = int(fields[name])
@@ -79,7 +85,8 @@ def package_parameters(goals: Mapping[str, Any]) -> dict[str, Any]:
     """The goals a solve ran with under the package's names (the goal subset of
     `optimizer_fields`)."""
     fields = optimizer_fields(goals, {})
-    return {name: fields[name] for name in PACKAGE_GOAL_NAMES.values() if name in fields}
+    names = (*PACKAGE_GOAL_NAMES.values(), INTERMODAL_PACKAGE_NAME)
+    return {name: fields[name] for name in names if name in fields}
 
 
 def size_limited(stdout: str) -> bool:

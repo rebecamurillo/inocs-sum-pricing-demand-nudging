@@ -14,6 +14,7 @@ import {
   BALANCE_FIELD,
   COST_FIELD,
   EXPLAIN_LABEL,
+  INTERMODAL_FIELD,
   KEPT_FIELDS,
   LOWEST_FIELD,
   NAME_LABEL,
@@ -37,7 +38,9 @@ import {
   failedFields,
   goalBars,
   goalText,
+  intermodalText,
   parseGoalInput,
+  parseIntermodalInput,
   pricingBannerSentences,
   pricingPrimaryState,
   rankingLine,
@@ -147,6 +150,8 @@ function Editor({
 
   const [goals, setGoals] = useState<PricingGoals>(version.goals);
   const [texts, setTexts] = useState<Partial<Record<PricingGoalName, string>>>({});
+  // The integrated fare's input while it is typed; null shows the stored value.
+  const [intermodalTyped, setIntermodalTyped] = useState<string | null>(null);
   const [nameText, setNameText] = useState(!sealed && isDefaultName(version) ? '' : version.name);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [panel, setPanel] = useState<ExplainTopic | null>(null);
@@ -311,6 +316,16 @@ function Editor({
     setRunNote(null);
     autosave.schedule({ [name]: typed });
   };
+  const onIntermodal = (text: string) => {
+    if (readOnly) return;
+    setIntermodalTyped(text);
+    // Emptied: `null`, the public transport fare applies again.
+    const sent = parseIntermodalInput(text);
+    if (sent === undefined) return;
+    setGoals((previous) => ({ ...previous, pt_fare_intermodal_chf: sent }));
+    setRunNote(null);
+    autosave.schedule({ pt_fare_intermodal_chf: sent });
+  };
   const endTyping = (name: PricingGoalName) => {
     setTexts((previous) => {
       const rest = { ...previous };
@@ -468,6 +483,33 @@ function Editor({
     );
   };
 
+  const renderIntermodal = () => (
+    <div className={styles.field} role="group" aria-label={INTERMODAL_FIELD.label}>
+      <span className={styles.label}>
+        {INTERMODAL_FIELD.label}
+        {advancedView && <code className={styles.package}>{INTERMODAL_FIELD.packageName}</code>}
+      </span>
+      <span className={styles.inputs}>
+        <input
+          className={styles.input}
+          inputMode="decimal"
+          aria-label={INTERMODAL_FIELD.label}
+          aria-invalid={failed.has(INTERMODAL_FIELD.name)}
+          placeholder={INTERMODAL_FIELD.empty}
+          readOnly={readOnly}
+          value={intermodalTyped ?? intermodalText(goals.pt_fare_intermodal_chf)}
+          onChange={(event) => {
+            onIntermodal(event.target.value);
+          }}
+          onBlur={() => {
+            setIntermodalTyped(null);
+          }}
+        />
+      </span>
+      <p className={styles.sentence}>{INTERMODAL_FIELD.sentence}</p>
+    </div>
+  );
+
   const renderWeight = (field: GoalField, share: number) => {
     const before = previous(field);
     return (
@@ -600,6 +642,7 @@ function Editor({
             <section aria-label={step4Heading(version.keptFrom)}>
               <StepHead step={{ number: 4, unit: null }} heading={step4Heading(version.keptFrom)} />
               {KEPT_FIELDS.map(renderField)}
+              {renderIntermodal()}
             </section>
             <section className={styles.rulesBox} aria-label={RULES_BEFORE_RUNNING}>
               <h3>{RULES_BEFORE_RUNNING}</h3>

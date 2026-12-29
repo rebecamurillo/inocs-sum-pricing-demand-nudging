@@ -1,6 +1,7 @@
 import { ApiProblemError } from '../../application/errors';
 import type { TripGateway } from '../../application/ports/trip-gateway';
 import type { GeoPoint } from '../../domain/map';
+import { sitePath } from '../../domain/site';
 import type {
   PlaceLine,
   QuotedHub,
@@ -15,7 +16,7 @@ import type { components } from './generated/schema';
 
 type Schemas = components['schemas'];
 
-const apiRoot = '/api/v1';
+const API_ROOT = '/api/v1';
 
 function toPoint(wire: Schemas['QuotedPointResource'] | null): QuotedPoint | null {
   if (wire === null) return null;
@@ -138,14 +139,18 @@ const latLon = (point: GeoPoint) => `${String(point.lat)},${String(point.lon)}`;
 export class HttpTripGateway implements TripGateway {
   private readonly fetchImpl: typeof fetch;
 
-  constructor(fetchImpl: typeof fetch) {
+  private readonly apiRoot: string;
+
+  /** `base` is the path the site is served under; the API is on the same origin, below it. */
+  constructor(fetchImpl: typeof fetch, base = '/') {
     this.fetchImpl = fetchImpl;
+    this.apiRoot = sitePath(base, API_ROOT);
   }
 
   async placeNames(instanceVersionId: string, text: string): Promise<PlaceLine[]> {
     const query = new URLSearchParams({ instance_version: instanceVersionId, q: text });
     const body = await this.read<Schemas['PlaceNameList']>(
-      `${apiRoot}/place-names?${query.toString()}`,
+      `${this.apiRoot}/place-names?${query.toString()}`,
     );
     return body.items.map((item) => ({
       name: item.name,
@@ -167,7 +172,7 @@ export class HttpTripGateway implements TripGateway {
     if (from !== null) query.set('from', latLon(from));
     if (to !== null) query.set('to', latLon(to));
     const body = await this.read<Schemas['TripQuoteResponse']>(
-      `${apiRoot}/trip-quotes?${query.toString().replaceAll('%2C', ',')}`,
+      `${this.apiRoot}/trip-quotes?${query.toString().replaceAll('%2C', ',')}`,
     );
     return toQuote(body);
   }
@@ -181,7 +186,7 @@ export class HttpTripGateway implements TripGateway {
     if (from !== null) query.set('from', latLon(from));
     if (to !== null) query.set('to', latLon(to));
     const body = await this.read<Schemas['TripDayQuoteResponse']>(
-      `${apiRoot}/trip-quotes/day?${query.toString().replaceAll('%2C', ',')}`,
+      `${this.apiRoot}/trip-quotes/day?${query.toString().replaceAll('%2C', ',')}`,
     );
     return toDayQuote(body);
   }
@@ -199,7 +204,7 @@ export class HttpTripGateway implements TripGateway {
     });
     if (period !== null) query.set('period', period);
     const body = await this.read<Schemas['RouteOptionList']>(
-      `${apiRoot}/route-options?${query.toString()}`,
+      `${this.apiRoot}/route-options?${query.toString()}`,
     );
     return { busShapes: body.bus_shapes, items: body.items.map(toRouteOption) };
   }

@@ -2,7 +2,7 @@
 what a stored solve means for the artefacts (never collected while referenced) and for the
 deletion of a pricing version."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 
@@ -31,6 +31,7 @@ from pricing_demo.domain.solves import (
     SolveQuality,
     SolveRow,
 )
+from pricing_demo.domain.tipping_prices import TIPPING_PRICE_RULE, TippingPrice
 from pricing_demo.domain.traveller_simulation import BalancedScore
 from pricing_demo.infrastructure.fakes.artifacts import InMemoryArtifacts
 from pricing_demo.infrastructure.fakes.package_fingerprints import FAKE_FINGERPRINT
@@ -66,8 +67,12 @@ class Env:
         solve: Solve | None = None,
         at: datetime = T0,
         summary: StoredResultSummary | None = None,
+        tipping_prices: Sequence[TippingPrice] = (),
     ) -> None:
-        self.solves.store(artifact(key), solve or a_solve(), version, slot_of(version), at, summary)
+        self.solves.store(
+            artifact(key), solve or a_solve(), version, slot_of(version), at, summary,
+            tipping_prices,
+        )  # fmt: skip
 
 
 def artifact(key: str = KEY) -> Artifact:
@@ -367,3 +372,47 @@ def test_the_priced_inputs_of_a_version_give_each_solved_slot_and_its_simulation
     assert env.solves.priced_inputs_of(unsolved) == {slot_of(unsolved): SlotPricedInputs(False, ())}
     # A slot with simulations and no solve is absent: the caller reads it as not solved.
     assert env.solves.priced_inputs_of(none) == {}
+
+
+# Out of order on purpose: they are read back by origin, destination and arc.
+TIPPING = (
+    TippingPrice("B", "A", "3b", None, None),
+    TippingPrice("A", "B", "1b", -0.25, "car"),
+    TippingPrice("A", "B", "0b", None, "pt_only"),
+)
+
+
+def test_tipping_prices_stored_with_the_solve_are_read_back_in_order(env: Env) -> None:
+    version = env.new_version("A")
+    assert env.solves.has_tipping_prices(KEY) is False
+
+    env.store(version, tipping_prices=TIPPING)
+
+    assert env.solves.has_tipping_prices(KEY) is True
+    assert env.solves.tipping_prices_of(KEY) == (TIPPING[2], TIPPING[1], TIPPING[0])
+    assert {item.rule_id for item in env.solves.tipping_prices_of(KEY)} == {TIPPING_PRICE_RULE}
+    assert env.solves.tipping_prices_of("other") == ()
+    assert env.solves.has_tipping_prices("other") is False
+
+
+def test_a_solve_stored_without_tipping_prices_has_none_and_gets_them_once(env: Env) -> None:
+    first, second, third = env.new_version("A"), env.new_version("B"), env.new_version("C")
+    env.store(first)
+    assert env.solves.has_tipping_prices(KEY) is False
+
+    env.store(second, tipping_prices=TIPPING)
+    env.store(third, tipping_prices=[replace(TIPPING[1], tipping_price_chf=9.0)])
+
+    assert env.solves.tipping_prices_of(KEY) == (TIPPING[2], TIPPING[1], TIPPING[0])
+    assert len(env.solves.rows(KEY)) == 3
+
+
+def test_tipping_prices_go_with_their_artefact(env: Env) -> None:
+    version = env.new_version("A")
+    env.store(version, tipping_prices=TIPPING)
+    env.pricing.delete(version)
+
+    assert env.artifacts.remove(KEY) is True
+
+    assert env.solves.has_tipping_prices(KEY) is False
+    assert env.solves.tipping_prices_of(KEY) == ()

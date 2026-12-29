@@ -166,6 +166,12 @@ describe('slotFailureReason', () => {
     );
   });
 
+  it('writes the slot of a chained day whose previous slot left no end stock', () => {
+    expect(slotFailureReason(failure('previous_slot_missing'), null)).toBe(
+      'the previous slot of the chained day has no end stock',
+    );
+  });
+
   it('writes the first clause of the built reason of a slot stopped by its own step', () => {
     const stopped = failure('stopped', {
       reason: 'the traveller simulation broke its check: the travellers of a pair do not add up',

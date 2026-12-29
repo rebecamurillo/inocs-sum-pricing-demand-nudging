@@ -19,6 +19,7 @@ import type {
   MapStyleSpec,
   MarkerHandle,
   MarkerOptions,
+  ScreenPoint,
 } from '../presentation/map/map-factory';
 
 // MapLibre looks for its worker next to its own script, where neither Vite's dev server nor the
@@ -145,6 +146,10 @@ class MapLibreHandle implements MapHandle {
     return () => {
       this.listeners.delete(callback);
     };
+  }
+  project(point: GeoPoint): ScreenPoint {
+    const at = this.map.project([point.lon, point.lat]);
+    return { x: at.x, y: at.y };
   }
   onClick(callback: (point: GeoPoint) => void): () => void {
     const listener = (event: { lngLat: { lat: number; lng: number } }) => {

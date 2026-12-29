@@ -14,12 +14,19 @@ export const PRICING_GOAL_NAMES = [
 ] as const;
 
 export type PricingGoalName = (typeof PRICING_GOAL_NAMES)[number];
-export type PricingGoals = Readonly<Record<PricingGoalName, number>>;
+/** The optional goal: the integrated bike + public transport fare; null, the PT fare applies. */
+export const INTERMODAL_FARE = 'pt_fare_intermodal_chf';
+export type PricingGoals = Readonly<Record<PricingGoalName, number>> & {
+  /** Absent or null: bike + public transport trips pay the public transport fare. */
+  readonly pt_fare_intermodal_chf?: number | null;
+};
 /**
  * What one `PATCH` sends: goals and the name, or the day, or the levels. The day writes of S-1
  * send `day` or `levels` alone; the goals' autosave never sends either.
  */
 export type PricingChanges = Partial<Record<PricingGoalName, number>> & {
+  /** `null` clears the integrated fare. */
+  pt_fare_intermodal_chf?: number | null;
   name?: string;
   day?: PricingDay;
   /** The level of every slot of the day's grid, by its `HHMM`: complete, as the API reads it. */

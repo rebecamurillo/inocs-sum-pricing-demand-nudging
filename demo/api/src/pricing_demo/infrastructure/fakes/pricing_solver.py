@@ -19,6 +19,7 @@ from pricing_demo.application.ports.step_executor import StopSignal
 from pricing_demo.application.ports.waiter import Waiter
 from pricing_demo.domain.failure_codes import failure_reason
 from pricing_demo.domain.package_metrics import INSTANCE_NAME, PACKAGE_METRIC_UNITS
+from pricing_demo.domain.run_recovery import STAGE_ERROR
 from pricing_demo.domain.runs import StepName
 from pricing_demo.domain.solves import (
     Solve,
@@ -29,6 +30,7 @@ from pricing_demo.domain.solves import (
 )
 from pricing_demo.infrastructure.fakes.component_probe import FakeSettingsSource
 from pricing_demo.infrastructure.fakes.hold import acts_on_slot, hold_until_released
+from pricing_demo.infrastructure.pricing_model.slot_instance import write_start_stock
 from pricing_demo.infrastructure.pricing_model.solve_reading import package_parameters
 
 SOLUTION_FILE = "solution.json"
@@ -124,6 +126,14 @@ class FakePricingSolver:
             return SolveOutcome(
                 failure_code=code, failure_reason=failure_reason(code, **FAKE_REASON_VALUES)
             )
+        if request.station_inventory is not None:
+            # As the real adapter: the start stock is written before the solve reads the file.
+            try:
+                write_start_stock(request.working_dir, request.station_inventory)
+            except (OSError, KeyError, TypeError, ValueError) as error:
+                return SolveOutcome(
+                    failure_code=STAGE_ERROR, failure_reason=f"{type(error).__name__}: {error}"
+                )
         instance = json.loads((request.working_dir / "Instance_1.json").read_text(encoding="utf-8"))
         goals = request.goals
         rows, ods = self._rows(instance, goals)
@@ -174,6 +184,9 @@ class FakePricingSolver:
         shown = int(goals["max_displayed_options"])
         parking = float(goals["car_parking_fee_chf"])
         fare = float(goals["pt_fare_chf"])
+        # The integrated fare, when the request carries it, on PT + bike rows only (as the
+        # package's `pt_price_intermodal`); PT alone keeps the fare.
+        bike_fare = float(goals.get("pt_fare_intermodal_chf", fare))
         rows: list[SolveRow] = []
         ods: list[SolveOd] = []
         for pair in instance["OD_pairs"]:
@@ -209,7 +222,7 @@ class FakePricingSolver:
                         1.0,
                         flow,
                         price,
-                        price + fare,
+                        price + bike_fare,
                         0.0,
                         0.0,
                     )

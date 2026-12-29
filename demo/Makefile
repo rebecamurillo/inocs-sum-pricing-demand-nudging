@@ -37,7 +37,7 @@ WORKER_ENV = $(if $(PRICING_DEMO_DATA_DIR),PRICING_DEMO_DATA_DIR=$(PRICING_DEMO_
 # with this.
 ON_SIGNAL = trap 'exit 130' INT; trap 'exit 143' TERM
 
-.PHONY: help install check test test-model test-integration e2e contract format dev worker city-data otp-graph basemap up down live-smoke
+.PHONY: help install check test test-model test-integration e2e contract format dev worker play-data city-data otp-graph basemap up down live-smoke
 
 help: ## Show this list
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -50,7 +50,7 @@ install: ## Install the API, the web app, the e2e suite and the Playwright brows
 		set -x; npm --prefix e2e exec -- playwright install $(PLAYWRIGHT_ARGS); \
 	fi
 
-check: ## The quality gate: formats, lint, types, layers, tests, contract freshness, web build
+check: ## The quality gate: formats, lint, types, layers, tests, API contract and Play bundle schema freshness, web build
 	uv --directory api run ruff format --check
 	uv --directory api run ruff check
 	uv --directory api run mypy
@@ -67,6 +67,17 @@ check: ## The quality gate: formats, lint, types, layers, tests, contract freshn
 		exit 1; \
 	fi; \
 	echo "Contract is fresh."
+	@set -e; \
+	$(ON_SIGNAL); \
+	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	uv --directory api run python -m pricing_demo.infrastructure.play_bundle.schema "$$tmp/play-bundle.schema.json" "$$tmp/play-wrapper.json"; \
+	npm --prefix web exec -- openapi-typescript "$$tmp/play-wrapper.json" --default-non-nullable false -o "$$tmp/play-bundle.d.ts" > /dev/null; \
+	if ! cmp -s "$$tmp/play-bundle.schema.json" contracts/play-bundle.schema.json \
+	  || ! cmp -s "$$tmp/play-bundle.d.ts" web/src/infrastructure/play/generated/play-bundle.d.ts; then \
+		echo "The Play bundle schema is stale: contracts/play-bundle.schema.json or the web Play bundle types differ from what api/src/pricing_demo/domain/play_bundle.py generates. Run 'make contract'." >&2; \
+		exit 1; \
+	fi; \
+	echo "Play bundle schema is fresh."
 	npm --prefix web run check
 	npm --prefix web run lint
 	npm --prefix web run format:check
@@ -105,9 +116,15 @@ e2e: ## Build the e2e stack, run the Playwright scenarios, remove the stack (its
 	$(E2E) up --build --detach --wait --wait-timeout 300; \
 	E2E_BASE_URL=http://localhost:$(E2E_WEB_PORT) E2E_COMPOSE="docker compose -f $(CURDIR)/compose.e2e.yaml" npm --prefix e2e test
 
-contract: ## Regenerate contracts/openapi.json and the web API types
+contract: ## Regenerate contracts/openapi.json, contracts/play-bundle.schema.json and the web types of both
 	uv --directory api run python -m pricing_demo.export_openapi ../contracts/openapi.json
 	npm --prefix web run generate:api
+	@set -e; \
+	$(ON_SIGNAL); \
+	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	uv --directory api run python -m pricing_demo.infrastructure.play_bundle.schema ../contracts/play-bundle.schema.json "$$tmp/play-wrapper.json"; \
+	mkdir -p web/src/infrastructure/play/generated; \
+	npm --prefix web exec -- openapi-typescript "$$tmp/play-wrapper.json" --default-non-nullable false -o "$(CURDIR)/web/src/infrastructure/play/generated/play-bundle.d.ts"
 
 format: ## Rewrite files to the formatters' output (ruff format, prettier)
 	uv --directory api run ruff format
@@ -142,6 +159,28 @@ worker: ## The worker on the host (real adapters unless ADAPTERS says otherwise)
 		PRICING_DEMO_OTP_URL=http://localhost:$(OTP_PORT)/otp/gtfs/v1; \
 	uv --directory api run alembic upgrade head; \
 	exec env $(WORKER_ENV) uv --directory api run pricing-demo-worker
+
+# Progress goes to stderr, one line per day that ends, with the time since the start. With no
+# worker reporting for NO_WORKER_AFTER seconds (default 60) it says so and waits on;
+# NO_WORKER=stop makes it exit 4 instead. Stopped (that way, or by Ctrl-C) or ended with failed
+# days (exit 3), the same command resumes: the queued runs stay queued, a finished day is not
+# computed again, and only the unpriced slots of a failed day are run again.
+# OUT_DIR and BUNDLE_DIR (paths from demo/) move runs.json and the bundle elsewhere: a probe is
+# exported outside web/public/play/, e.g. BUNDLE_DIR=play/out/probe-bundle. The command reads
+# the database only, so it takes none of the worker's settings (WORKER_ENV).
+play-data: ## Create and run every day of a Play set through the running worker (SET=<set>; make worker beside it; NO_WORKER=stop exits when no worker reports for NO_WORKER_AFTER seconds; run it again to resume or to retry the failed days); writes play/out/<set>/runs.json (OUT_DIR=<folder> for another) and, when every day succeeded, the Play bundle under web/public/play/ (BUNDLE_DIR=<folder> for another; pricing-demo-worker play-export <set> writes it again)
+	@set -e; \
+	if [ -z "$(SET)" ]; then \
+		echo "SET is not given: make play-data SET=<set>, a file name of play/sets/ without .yaml." >&2; exit 1; \
+	fi; \
+	docker compose up --detach --wait db; \
+	export PRICING_DEMO_DATABASE_URL=$(DB_URL) PRICING_DEMO_ADAPTERS=$(ADAPTERS); \
+	uv --directory api run alembic upgrade head; \
+	uv --directory api run pricing-demo-worker play-data $(SET) \
+		$(if $(OUT_DIR),--out-dir "$(abspath $(OUT_DIR))") \
+		$(if $(BUNDLE_DIR),--bundle-dir "$(abspath $(BUNDLE_DIR))") \
+		$(if $(NO_WORKER_AFTER),--no-worker-after $(NO_WORKER_AFTER)) \
+		$(if $(filter stop,$(NO_WORKER)),--stop-without-worker)
 
 city-data: ## Import the Geneva timetable, the bus legs drawn on the streets and the first bike-station snapshot as a city data set (Docker, internet)
 	@set -e; \

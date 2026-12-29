@@ -11,7 +11,7 @@ from pricing_demo.application.ports.read_model import ReadModel
 from pricing_demo.application.ports.simulations import Simulations, StoredSimulationRows
 from pricing_demo.application.ports.solves import Solves
 from pricing_demo.application.ports.step_executor import StopSignal
-from pricing_demo.domain.pricing_keys import FIXED_SOLVER_INPUTS, SOLVER_GOALS
+from pricing_demo.domain.pricing_keys import FIXED_SOLVER_INPUTS, solver_goals
 from pricing_demo.domain.run_recovery import STAGE_ERROR
 from pricing_demo.domain.runs import StepName
 from pricing_demo.domain.simulation_inputs import simulation_instance_from
@@ -98,13 +98,12 @@ class VerifySolve:
             self._files.copy_upstream(
                 StepName.TRAVELLERS_AND_BIKES, instance_key, [INSTANCE_FILE], working
             )
-            values = version.goals.as_dict()
             started = self._clock.now()
             outcome = self._solver.solve(
                 SolveRequest(
                     run_id,
                     working,
-                    {name: values[name] for name in SOLVER_GOALS},
+                    solver_goals(version.goals),
                     dict(FIXED_SOLVER_INPUTS),
                     record.provenance.package_fingerprint,
                     None,
@@ -176,7 +175,13 @@ class VerifySolve:
                 model_bike_prices(self._solves.rows(item.solve_key)),
                 item.pt_fare_chf,
                 item.car_parking_fee_chf,
+                pt_fare_intermodal_chf=item.pt_fare_intermodal_chf,
             )
         if item.flat_price_amount_chf is None:
             raise SolveNotVerifiable(solve_id, "a flat simulation names no price")
-        return FlatPrice(item.flat_price_amount_chf, item.pt_fare_chf, item.car_parking_fee_chf)
+        return FlatPrice(
+            item.flat_price_amount_chf,
+            item.pt_fare_chf,
+            item.car_parking_fee_chf,
+            pt_fare_intermodal_chf=item.pt_fare_intermodal_chf,
+        )

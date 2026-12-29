@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import type { PlayRoute } from '../../domain/play-route';
 import { parseRoute, serialiseAppRoute, type AppRoute, type LabRoute } from '../../domain/route';
 
 const LAB = '#/lab';
@@ -53,7 +54,10 @@ export function useHashRoute(): {
   return { route, navigate, replace };
 }
 
-/** The same hook for the Lab, which renders only on Lab routes: Home reads as the Lab's own page. */
+/**
+ * The same hook for the Lab, which renders only on Lab routes: Home and Play read as the Lab's own
+ * page.
+ */
 export function useLabRoute(): {
   route: LabRoute;
   navigate: (route: LabRoute) => void;
@@ -61,7 +65,21 @@ export function useLabRoute(): {
 } {
   const { route, navigate, replace } = useHashRoute();
   return {
-    route: route.kind === 'home' ? { kind: 'lab', period: null } : route,
+    route: route.kind === 'home' || route.kind === 'play' ? { kind: 'lab', period: null } : route,
+    navigate,
+    replace,
+  };
+}
+
+/** The same hook for Play, which renders only on Play routes: any other route reads as S-2. */
+export function usePlayRoute(): {
+  route: PlayRoute;
+  navigate: (route: PlayRoute) => void;
+  replace: (route: PlayRoute) => void;
+} {
+  const { route, navigate, replace } = useHashRoute();
+  return {
+    route: route.kind === 'play' ? route : { kind: 'play', step: 0 },
     navigate,
     replace,
   };

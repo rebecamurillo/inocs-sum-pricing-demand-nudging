@@ -1,10 +1,15 @@
 """The slot's travellers and parking times in the package's instance file (rule
-`baseline-per-pair v1`, model-notes "Input overrides of the adapter").
+`baseline-per-pair v1`), and the slot's start stock (rules `chained-stock v1` and
+`more-bikes v1`), model-notes "Input overrides of the adapter".
 
 The package draws each pair's demand and each car arc's parking time from its seeded generator
 (`instance/generator.py:110-115`, `:159-161`); the demonstrator replaces both with the pair's
 stored constants at the slot's level, after the package wrote the file and before anything reads
-it. Standard library only: the stage child and the fake city preparation both use it.
+it. The package reads each station's start stock from `bike_stations.station_inventory`
+(`optimizer/parser.py:31`) and keeps it because the demonstrator passes `inventory_level`
+None (`optimizer/solver.py:63-70`); a slot with a start stock of its own has it written there
+in the solve's working directory. Standard library only: the stage child, the fake city
+preparation and the fake solver use it.
 """
 
 import copy
@@ -12,6 +17,8 @@ import json
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
+
+INSTANCE_FILE = "Instance_1.json"
 
 
 class BaselineMissing(Exception):
@@ -54,6 +61,31 @@ def rewrite_slot_instance(
             arc["parking_time_min"] = parking_time
             arc["total_travel_and_parking_time_min"] = parking_time + arc["total_travel_time_min"]
     return rewritten
+
+
+def rewrite_station_inventory(
+    instance: Mapping[str, Any], stock: Mapping[str, float]
+) -> dict[str, Any]:
+    """A copy of `instance` whose `bike_stations.station_inventory[s]` is `stock[s]` for every
+    station `s` of `bike_stations.station_list` (keyed as the file writes them, `str`).
+    Everything else, the capacities included, is the package's. Raises `ValueError` naming a
+    station of the list that has no stock."""
+    rewritten = copy.deepcopy(dict(instance))
+    stations = rewritten["bike_stations"]
+    keys = [str(station) for station in stations["station_list"]]
+    missing = [key for key in keys if key not in stock]
+    if missing:
+        raise ValueError(f"no start stock for the stations {', '.join(missing)}")
+    stations["station_inventory"] = {key: stock[key] for key in keys}
+    return rewritten
+
+
+def write_start_stock(working_dir: Path, stock: Mapping[str, float]) -> None:
+    """Write the slot's start stock into the working directory's `Instance_1.json`, before the
+    solve reads it."""
+    path = working_dir / INSTANCE_FILE
+    instance = json.loads(path.read_text(encoding="utf-8"))
+    write_instance(path, rewrite_station_inventory(instance, stock))
 
 
 def write_instance(path: Path, instance: Mapping[str, Any]) -> None:

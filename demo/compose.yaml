@@ -67,6 +67,9 @@ services:
   web:
     build:
       context: ./web
+      # Play checks its bundle against contracts/play-bundle.schema.json, inlined at build.
+      additional_contexts:
+        contracts: ./contracts
     ports:
       - '127.0.0.1:${WEB_PORT:-4400}:8080'
     # nginx resolves `api` once, at start: when the API container is recreated the web

@@ -7,7 +7,18 @@ import type {
   MapSourceSpec,
   MarkerHandle,
   MarkerOptions,
+  ScreenPoint,
 } from './map-factory';
+
+/** The fake map's view: these bounds fill an 800 × 600 container. */
+export const FAKE_VIEW = {
+  west: 6.0,
+  south: 46.1,
+  east: 6.3,
+  north: 46.3,
+  width: 800,
+  height: 600,
+};
 
 /** A marker the fake map holds; tests move it with `drag` and `dragEnd`. */
 export class FakeMarker implements MarkerHandle {
@@ -50,6 +61,8 @@ export class FakeMap implements MapHandle {
   readonly fits: { bounds: readonly number[]; animate: boolean; padding?: number }[] = [];
   readonly styles: MapOptions['style'][] = [];
   readonly markers: FakeMarker[] = [];
+  /** Every point a view asked the pixel of. */
+  readonly projected: GeoPoint[] = [];
   removed = false;
   private readonly listeners = new Set<() => void>();
   private readonly clickListeners = new Set<(point: GeoPoint) => void>();
@@ -124,6 +137,15 @@ export class FakeMap implements MapHandle {
     if (this.styleLoaded) callback();
     return () => {
       this.listeners.delete(callback);
+    };
+  }
+  /** Projects linearly from {@link FAKE_VIEW}. */
+  project(point: GeoPoint): ScreenPoint {
+    this.projected.push(point);
+    const { west, south, east, north, width, height } = FAKE_VIEW;
+    return {
+      x: ((point.lon - west) / (east - west)) * width,
+      y: ((north - point.lat) / (north - south)) * height,
     };
   }
   onClick(callback: (point: GeoPoint) => void): () => void {

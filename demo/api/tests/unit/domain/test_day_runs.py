@@ -236,7 +236,7 @@ def test_each_step_code_has_its_slot_code(step_code: str | None, slot_code: str)
     assert slot_failure_code(step_code) in SLOT_FAILURE_CODES
 
 
-def test_the_slot_codes_are_the_six_of_the_architecture() -> None:
+def test_the_slot_codes_are_the_seven_of_the_architecture() -> None:
     assert SLOT_FAILURE_CODES == (
         "trip_planner_failures",
         "solver_no_solution",
@@ -244,6 +244,7 @@ def test_the_slot_codes_are_the_six_of_the_architecture() -> None:
         "date_not_served",
         "graph_changed",
         "baseline_missing",
+        "previous_slot_missing",
     )
 
 

@@ -7,7 +7,10 @@ from sqlalchemy.exc import IntegrityError
 from pricing_demo.domain.builds import DraftChanged, RunActive
 from pricing_demo.domain.city_instances import InstanceVersionNotFound, Number, VersionSealed
 from pricing_demo.domain.pricing_versions import (
+    DEFAULT_STOCK_SCALE,
     GOAL_NAMES,
+    INTERMODAL_FARE,
+    SEEDED,
     DraftDay,
     DraftSlot,
     IsShowcase,
@@ -17,6 +20,7 @@ from pricing_demo.domain.pricing_versions import (
     PricingVersionNotFound,
     PricingVersionSummary,
     Slot,
+    StockRule,
     UnknownBasedOn,
     VersionDay,
     VersionState,
@@ -65,11 +69,14 @@ def _version(row) -> PricingVersion:  # type: ignore[no-untyped-def]
         goals=PricingGoals(
             **{name: getattr(row, name) for name in GOAL_NAMES},
             flat_price_kind=row.flat_price_kind,
+            pt_fare_intermodal_chf=row.pt_fare_intermodal_chf,
         ),
         created_at=row.created_at,
         sealed_at=row.sealed_at,
         origin=row.origin,
         day=VersionDay(row.date, getattr(row, "from"), row.to, row.every),
+        stock_rule=row.stock_rule,
+        stock_scale=row.stock_scale,
     )
 
 
@@ -98,9 +105,12 @@ def pricing_version_values(version: PricingVersion) -> dict[str, object]:
         "kept_from_id": version.kept_from_id,
         **version.goals.as_dict(),
         "flat_price_kind": version.goals.flat_price_kind,
+        "pt_fare_intermodal_chf": version.goals.pt_fare_intermodal_chf,
         "created_at": version.created_at,
         "sealed_at": version.sealed_at,
         "origin": version.origin,
+        "stock_rule": version.stock_rule,
+        "stock_scale": version.stock_scale,
         **(
             {}
             if version.day is None
@@ -127,6 +137,8 @@ class PostgresPricingVersions:
         based_on_id: str | None,
         created_at: datetime,
         kept_from_id: str | None = None,
+        stock_rule: StockRule = SEEDED,
+        stock_scale: Number = DEFAULT_STOCK_SCALE,
     ) -> PricingVersion:
         with self._engine.begin() as connection:
             # The row lock serialises two drafts of one instance version, and a deletion of it:
@@ -178,6 +190,8 @@ class PostgresPricingVersions:
                 created_at=created_at,
                 origin="day",
                 day=VersionDay(day.date, day.from_, day.to, day.every),
+                stock_rule=stock_rule,
+                stock_scale=stock_scale,
             )
             connection.execute(insert(pricing_versions).values(pricing_version_values(version)))
             connection.execute(insert(pricing_version_slots), slot_values(version.id, day.slots))
@@ -263,9 +277,11 @@ class PostgresPricingVersions:
     def update_draft(
         self,
         version_id: str,
-        changes: Mapping[str, Number],
+        changes: Mapping[str, Number | None],
         name: str | None = None,
         day: DraftDay | None = None,
+        stock_rule: StockRule | None = None,
+        stock_scale: Number | None = None,
     ) -> PricingVersion:
         with self._engine.begin() as connection:
             status = connection.execute(
@@ -278,6 +294,10 @@ class PostgresPricingVersions:
             if status == "sealed":
                 raise VersionSealed(version_id)
             values: dict[str, object] = {**changes, **({} if name is None else {"name": name})}
+            if stock_rule is not None:
+                values["stock_rule"] = stock_rule
+            if stock_scale is not None:
+                values["stock_scale"] = stock_scale
             if day is not None:
                 values.update(date=day.date, to=day.to, every=day.every)
                 values["from"] = day.from_
@@ -382,7 +402,11 @@ class PostgresPricingVersions:
                             *(
                                 pricing_versions.c[name] == value
                                 for name, value in checked.as_dict().items()
-                            )
+                            ),
+                            # Nullable, so not in `as_dict()`: null must match null.
+                            pricing_versions.c[INTERMODAL_FARE].is_not_distinct_from(
+                                checked.pt_fare_intermodal_chf
+                            ),
                         )
                     sealed = connection.execute(seal.values(status="sealed", sealed_at=seal_at))
                     if sealed.rowcount == 0:

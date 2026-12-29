@@ -1073,6 +1073,52 @@
               }
             ],
             "title": "Name"
+          },
+          "pt_fare_intermodal_chf": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740992.0,
+                "minimum": -9007199254740992.0,
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The integrated bike + public transport fare (CHF): what a bike + PT trip pays for public transport, given to the model as `pt_price_intermodal`; public transport alone keeps `pt_fare_chf`. Null: the public transport fare applies to bike + PT trips. Absent or null: the value kept from the last saved version, or `based_on`'s.",
+            "title": "Pt Fare Intermodal Chf"
+          },
+          "stock_rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How each slot's start stock is made: `seeded`, every slot from its own seeded draw; `chained-stock`, every slot after the first from the bikes the previous slot left (rule `chained-stock v1`). Set by `play-data`; the Lab does not show it. Another value is 422 `stock_rule_not_allowed`. Absent: `based_on`'s, else `seeded`.",
+            "title": "Stock Rule"
+          },
+          "stock_scale": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740992.0,
+                "minimum": -9007199254740992.0,
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The factor on the seeded start stock, capped at each station's capacity (rule `more-bikes v1`): 1 to 2. Set by `play-data`; the Lab does not show it. Another value is 422 `stock_scale_not_allowed`. Absent: `based_on`'s, else 1.",
+            "title": "Stock Scale"
           }
         },
         "title": "CreatePricingVersionRequest",
@@ -3626,6 +3672,18 @@
             "title": "Pt Fare Chf",
             "type": "number"
           },
+          "pt_fare_intermodal_chf": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The integrated bike + public transport fare (CHF): what a bike + PT trip pays for public transport, given to the model as `pt_price_intermodal`; public transport alone keeps `pt_fare_chf`. Null: the public transport fare applies to bike + PT trips.",
+            "title": "Pt Fare Intermodal Chf"
+          },
           "ridership_weight": {
             "title": "Ridership Weight",
             "type": "number"
@@ -3644,7 +3702,8 @@
           "car_parking_fee_chf",
           "max_displayed_options",
           "flat_price_kind",
-          "flat_price_per_ride_chf"
+          "flat_price_per_ride_chf",
+          "pt_fare_intermodal_chf"
         ],
         "title": "PricingGoalsResource",
         "type": "object"
@@ -3877,7 +3936,7 @@
       },
       "PricingVersionPatch": {
         "additionalProperties": false,
-        "description": "Any subset of the eight goal values, the name, the day and the slots' levels. A goal is\nstored as sent: a rule it breaks is reported in the answer, never corrected. A day or levels\nbreaking a rule of the day is refused (422) and nothing is stored.",
+        "description": "Any subset of the eight goal values, the integrated fare, the name, the day and the\nslots' levels. A goal is\nstored as sent: a rule it breaks is reported in the answer, never corrected. A day or levels\nbreaking a rule of the day is refused (422) and nothing is stored.",
         "properties": {
           "car_parking_fee_chf": {
             "anyOf": [
@@ -3983,6 +4042,23 @@
             ],
             "title": "Pt Fare Chf"
           },
+          "pt_fare_intermodal_chf": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740992.0,
+                "minimum": -9007199254740992.0,
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The integrated bike + public transport fare (CHF): what a bike + PT trip pays for public transport, given to the model as `pt_price_intermodal`; public transport alone keeps `pt_fare_chf`. Null: the public transport fare applies to bike + PT trips. Absent: unchanged.",
+            "title": "Pt Fare Intermodal Chf"
+          },
           "ridership_weight": {
             "anyOf": [
               {
@@ -4008,6 +4084,25 @@
               }
             ],
             "title": "Station Balance Weight"
+          },
+          "stock_rule": {
+            "description": "How each slot's start stock is made: `seeded`, every slot from its own seeded draw; `chained-stock`, every slot after the first from the bikes the previous slot left (rule `chained-stock v1`). Set by `play-data`; the Lab does not show it. Another value is 422 `stock_rule_not_allowed`. Absent: unchanged.",
+            "title": "Stock Rule",
+            "type": "string"
+          },
+          "stock_scale": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740992.0,
+                "minimum": -9007199254740992.0,
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "description": "The factor on the seeded start stock, capped at each station's capacity (rule `more-bikes v1`): 1 to 2. Set by `play-data`; the Lab does not show it. Another value is 422 `stock_scale_not_allowed`. Absent: unchanged.",
+            "title": "Stock Scale"
           }
         },
         "title": "PricingVersionPatch",
@@ -4208,6 +4303,20 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "stock_rule": {
+            "description": "How each slot's start stock is made: `seeded`, every slot from its own seeded draw; `chained-stock`, every slot after the first from the bikes the previous slot left (rule `chained-stock v1`). Set by `play-data`; the Lab does not show it. Another value is 422 `stock_rule_not_allowed`.",
+            "enum": [
+              "seeded",
+              "chained-stock"
+            ],
+            "title": "Stock Rule",
+            "type": "string"
+          },
+          "stock_scale": {
+            "description": "The factor on the seeded start stock, capped at each station's capacity (rule `more-bikes v1`): 1 to 2. Set by `play-data`; the Lab does not show it. Another value is 422 `stock_scale_not_allowed`.",
+            "title": "Stock Scale",
+            "type": "number"
           }
         },
         "required": [
@@ -4232,7 +4341,9 @@
           "day",
           "origin",
           "slots",
-          "rules"
+          "rules",
+          "stock_rule",
+          "stock_scale"
         ],
         "title": "PricingVersionResource",
         "type": "object"
@@ -5886,7 +5997,7 @@
         "description": "Why a slot failed, read from its failed step; never stored on the slot.",
         "properties": {
           "code": {
-            "description": "The slot code: `trip_planner_failures`, `solver_no_solution`, `stopped`, `date_not_served`, `graph_changed` or `baseline_missing`.",
+            "description": "The slot code: `trip_planner_failures`, `solver_no_solution`, `stopped`, `date_not_served`, `graph_changed`, `baseline_missing` or `previous_slot_missing`.",
             "title": "Code",
             "type": "string"
           },

@@ -1,30 +1,44 @@
 import { useRef } from 'react';
-import { limitsLine } from '../../domain/home-text';
 import { RUN_UNMODIFIED_CONFIRMED } from '../../domain/footer';
+import { fill } from '../../domain/play-text';
+import { LAB_GUIDE_LINK, LAB_STATIC_NOTICE } from '../../domain/site';
+import type { PlayText } from '../play/i18n/en';
+import { SourceTag as ReportTag } from '../play/SourceTag';
 import { useHashRoute } from '../hooks/useHashRoute';
+import { useHomePlay } from '../hooks/useHomePlay';
+import { useShowcase } from '../hooks/useShowcase';
+import { useSite } from '../hooks/site';
 import { Footer } from './Footer';
 import styles from './Home.module.css';
 import { HomeVisual } from './HomeVisual';
 
-const POINTS = [
-  {
-    title: 'The problem',
-    text: 'For each trip, people compare time, price and changes. Too often the car wins, and a flat bike price is the same on every trip.',
-  },
-  {
-    title: 'The idea',
-    text: "You say what matters: more riders, the operator's profit, bikes where they are needed. The model chooses a price for each trip, lower where a bike can replace a car. Nobody is forced: travellers still choose.",
-  },
-  {
-    title: 'A familiar lever, a different goal',
-    text: 'Plane tickets move with demand to fill the plane. Here the price moves with the trip, to take cars off the street.',
-  },
-] as const;
+/** The limits line under the cards, in Home's language. */
+function limitsText(text: PlayText['home']['limits'], runUnmodified: boolean): string {
+  return fill(text.text, { run: runUnmodified ? text.runUnmodified : text.run });
+}
 
+/** Home (S-1): in English and French from Play's keys and preference; the Lab card in English. */
 export function Home() {
   const { navigate } = useHashRoute();
+  const { t, lang, setLang, sample, index } = useHomePlay();
+  const home = t.home;
   const section2 = useRef<HTMLElement>(null);
-  const limits = limitsLine(RUN_UNMODIFIED_CONFIRMED);
+  // The box beside the title exists only for a showcase or a failed read of it. While it loads
+  // and when none is set (also a page served with no API) section 1 takes the whole width.
+  // A static site serves no API: the showcase is not asked for, and none is set.
+  const { staticSite, labGuideUrl } = useSite();
+  const showcase = useShowcase(!staticSite);
+  const shown = showcase.data ?? null;
+  const showcaseState = staticSite
+    ? 'none'
+    : shown !== null
+      ? 'set'
+      : showcase.isPending
+        ? 'loading'
+        : showcase.isError
+          ? 'error'
+          : 'none';
+  const boxed = showcaseState === 'set' || showcaseState === 'error';
 
   const tryIt = () => {
     // The hash stays: the router owns it. Smooth scrolling is off under reduced motion.
@@ -38,26 +52,41 @@ export function Home() {
         <div className={[styles.wrap, styles.headerRow].join(' ')}>
           <span className={styles.logo} aria-hidden="true" />
           <span className={styles.logoName}>SUM</span>
-          <b className={styles.headerTitle}>Dynamic pricing</b>
+          <b className={styles.headerTitle}>{home.header.title}</b>
+          <span className={styles.spacer} />
+          <span className={styles.segment} role="group" aria-label={t.top.language}>
+            {(['en', 'fr'] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                lang={option}
+                aria-pressed={lang === option}
+                onClick={() => {
+                  setLang(option);
+                }}
+              >
+                {option.toUpperCase()}
+              </button>
+            ))}
+          </span>
           <button type="button" className={styles.tryIt} onClick={tryIt}>
-            Try it
+            {home.header.tryIt}
           </button>
         </div>
       </header>
       <main>
-        <section className={styles.hero} aria-label="Understand it">
-          <div className={[styles.wrap, styles.heroGrid].join(' ')}>
-            <div>
-              <p className={styles.eyebrow}>For cities and public transport operators</p>
-              <h1 className={styles.title}>
-                Price shared bikes by the trip, and fewer people take the car.
-              </h1>
-              <p className={styles.lead}>
-                A research model from the SUM project sets the bike price of each trip, to nudge
-                travellers from the car to shared bikes and public transport.
-              </p>
+        <section className={styles.hero} aria-label={home.hero.label} data-showcase={showcaseState}>
+          <div
+            className={[styles.wrap, styles.heroGrid, boxed ? '' : styles.heroAlone]
+              .filter((name) => name !== '')
+              .join(' ')}
+          >
+            <div className={styles.heroText}>
+              <p className={styles.eyebrow}>{home.hero.eyebrow}</p>
+              <h1 className={styles.title}>{home.hero.title}</h1>
+              <p className={styles.lead}>{home.hero.lead}</p>
               <ol className={styles.points}>
-                {POINTS.map((point, at) => (
+                {home.hero.points.map((point, at) => (
                   <li key={point.title}>
                     <span className={styles.number} aria-hidden="true">
                       {at + 1}
@@ -69,68 +98,80 @@ export function Home() {
                   </li>
                 ))}
               </ol>
+              <p className={styles.source} data-testid="home-source">
+                <span>{home.hero.source.note}</span>{' '}
+                <ReportTag
+                  kind="report"
+                  text={fill(t.source.report, { n: home.hero.source.page })}
+                />
+              </p>
             </div>
-            <HomeVisual />
+            {boxed ? <HomeVisual showcase={shown} text={home.visual} /> : null}
           </div>
         </section>
         <section ref={section2} className={styles.try} aria-labelledby="home-try">
           <div className={styles.wrap}>
             <h2 id="home-try" className={styles.eyebrow}>
-              Try it
+              {home.try.title}
             </h2>
-            <p className={styles.sectionTitle}>Two ways in. Choose by what you want to do.</p>
+            <p className={styles.sectionTitle}>{home.try.section}</p>
             <div className={styles.cards}>
-              <article className={[styles.card, styles.play].join(' ')}>
-                <p className={styles.who}>5 minutes · for everyone</p>
-                <h3>Play: take the operator&apos;s seat</h3>
-                <p className={styles.cardText}>
-                  One mission: get travellers out of their cars without losing revenue. Three
-                  choices, three tries, then watch your prices at work over one day.
-                </p>
-                <span className={styles.soon}>Coming after the proof of concept</span>
-                <button
-                  type="button"
-                  className={styles.secondary}
-                  aria-disabled="true"
-                  title="Play is designed and is built after the proof of concept."
-                >
-                  Play the game →
-                </button>
-              </article>
-              <article className={[styles.card, styles.lab].join(' ')}>
-                <p className={styles.who}>For analysts and researchers</p>
-                <h3>Lab: run the model yourself</h3>
-                <p className={styles.cardText}>
-                  Prepare a city instance, set the pricing goals, run the model live for one morning
-                  hour, then compare versions and the price of any trip.
-                </p>
+              {/* `data-index` says how the read of Play's index stands: "no chip" is read after it. */}
+              <article className={[styles.card, styles.play].join(' ')} data-index={index}>
+                <div className={styles.cardHead}>
+                  <p className={styles.who}>{home.play.who}</p>
+                  {sample ? <span className={styles.chip}>{t.top.sample}</span> : null}
+                </div>
+                <h3>{home.play.title}</h3>
+                <p className={styles.cardText}>{t.claim.home}</p>
+                {/* Play is the way in for most visitors: the page's one primary button. */}
                 <button
                   type="button"
                   className={styles.primary}
                   data-primary="true"
                   onClick={() => {
-                    navigate({ kind: 'lab', period: null });
+                    navigate({ kind: 'play', step: 0 });
                   }}
                 >
-                  Open the Lab →
+                  {home.play.button}
                 </button>
+              </article>
+              {/* The Lab is English only (BR-13): its card keeps its strings here. */}
+              <article className={[styles.card, styles.lab].join(' ')} lang="en">
+                <p className={styles.who}>For analysts and researchers</p>
+                <h3>Lab: run the model yourself</h3>
+                <p className={styles.cardText}>
+                  Prepare a city instance, set the pricing goals, run the model live for the time
+                  slots of a day, each slot priced on its own, then compare versions and the price
+                  of any trip.
+                </p>
+                {staticSite ? (
+                  <>
+                    <p className={styles.cardText}>{LAB_STATIC_NOTICE}</p>
+                    <a className={styles.secondary} href={labGuideUrl}>
+                      {LAB_GUIDE_LINK}
+                    </a>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className={styles.secondary}
+                    onClick={() => {
+                      navigate({ kind: 'lab', period: null });
+                    }}
+                  >
+                    Open the Lab →
+                  </button>
+                )}
               </article>
             </div>
             <p className={styles.fine} data-testid="limits-line">
-              {limits.before}
-              {limits.authorIsPlaceholder ? (
-                <mark className={styles.placeholder} title="The author's name is not supplied yet">
-                  {limits.author}
-                </mark>
-              ) : (
-                limits.author
-              )}
-              {limits.after}
+              {limitsText(home.limits, RUN_UNMODIFIED_CONFIRMED)}
             </p>
           </div>
         </section>
       </main>
-      <Footer />
+      <Footer text={home.footer} />
     </div>
   );
 }

@@ -37,11 +37,15 @@ STEP_NAMES = (
 BUILD_STEP_NAMES = ("area", "hubs", "routes", "travellers_and_bikes")
 ARTIFACT_STEP_NAMES = (*BUILD_STEP_NAMES, "pricing_model")
 SOLVE_ROW_TYPES = ("PT+Bike", "PT-Only", "Car")
+# The best other option of an offered bike option (`domain/tipping_prices.py`).
+BEST_OTHERS = ("pt_only", "car")
 PRICE_SCHEMES = ("model_prices", "flat")
 SIMULATION_ADAPTERS = ("domain", "package")
 ROUTE_MODES = ("pt_bike", "pt_only", "car")
 VERSION_STATUSES = ("draft", "sealed")
 ORIGINS = ("one_period", "day")
+# A pricing version's stock rule (`domain/start_stock.py`); its stock scale is 1 to 2.
+STOCK_RULES = ("seeded", "chained-stock")
 SLOT_STEP_NAMES = ("routes", "travellers_and_bikes")
 PRICING_GOAL_COLUMNS = (
     "cost_bike_chf",
@@ -324,6 +328,12 @@ pricing_versions = Table(
     Column("to", Text, nullable=False),
     Column("every", Integer, nullable=False),
     Column("origin", Text, nullable=False),
+    # How each slot's start stock is made (story p1-3): set by `play-data`, not shown by the
+    # Lab; a version stored before them is `seeded` at scale 1.
+    Column("stock_rule", Text, nullable=False, server_default="seeded"),
+    Column("stock_scale", Double, nullable=False, server_default="1"),
+    # The integrated bike + PT fare (story p5-1); null: the PT fare applies to bike + PT trips.
+    Column("pt_fare_intermodal_chf", Double),
     UniqueConstraint(
         "instance_version_id", "letter", name="uq_pricing_versions_instance_version_id"
     ),
@@ -331,6 +341,8 @@ pricing_versions = Table(
     CheckConstraint(one_of("flat_price_kind", FLAT_PRICE_KINDS), name="flat_price_kind"),
     CheckConstraint("every IN (15, 30, 60, 120)", name="every"),
     CheckConstraint(one_of("origin", ORIGINS), name="origin"),
+    CheckConstraint(one_of("stock_rule", STOCK_RULES), name="stock_rule"),
+    CheckConstraint("stock_scale >= 1 AND stock_scale <= 2", name="stock_scale"),
 )
 
 # The slots of a pricing version's day: id `{pricing_version_id}.{HHMM}`.
@@ -647,6 +659,25 @@ solve_ods = Table(
     PrimaryKeyConstraint("solve_key", "origin_hub", "destination_hub", name="pk_solve_ods"),
 )
 
+# The tipping price and the best other option of each offered bike option of a solve (rule
+# `tipping-price v1`), stored with the solve and gone with its artefact; the export reads them.
+option_tipping_prices = Table(
+    "option_tipping_prices",
+    metadata,
+    _solve_key(),
+    Column("origin_hub", Text, nullable=False),
+    Column("destination_hub", Text, nullable=False),
+    Column("arc_id", Text, nullable=False),
+    # May be negative; null when the package disabled the arc, skipped its pair or clamped it.
+    Column("tipping_price_chf", Double),
+    Column("best_other", Text),
+    Column("rule_id", Text, nullable=False),
+    PrimaryKeyConstraint(
+        "solve_key", "origin_hub", "destination_hub", "arc_id", name="pk_option_tipping_prices"
+    ),
+    CheckConstraint(one_of("best_other", BEST_OTHERS), name="best_other"),
+)
+
 # A simulation is content-keyed: its key hashes what it read, so a row is never overwritten and
 # no foreign key points at the keys it names. The links say which pricing version uses it.
 simulations = Table(
@@ -675,6 +706,8 @@ simulations = Table(
     Column("demonstrator_version", Text, nullable=False),
     Column("duration_s", Double, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
+    # The integrated bike + PT fare the simulation charged; null: the PT fare.
+    Column("pt_fare_intermodal_chf", Double),
     CheckConstraint(one_of("price_scheme", PRICE_SCHEMES), name="price_scheme"),
     CheckConstraint(one_of("adapter", SIMULATION_ADAPTERS), name="adapter"),
 )

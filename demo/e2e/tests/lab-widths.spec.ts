@@ -30,10 +30,46 @@ const viewports = [
   { width: 1280, height: 720 },
 ];
 
+type Card = ReturnType<Page['getByRole']> | null;
+
+/** The current size, with Aa on (`large`) or off: no page scroll, and the card, map, footer and run line in view. */
+async function sizeHolds(
+  page: Page,
+  card: Card,
+  runLine: string | RegExp,
+  withMap: boolean,
+  large: boolean,
+) {
+  const aa = page.getByRole('button', { name: 'Larger text for a projector' });
+  await expect(aa).toHaveAttribute('aria-pressed', String(large));
+
+  const size = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    scrollHeight: document.documentElement.scrollHeight,
+    innerWidth: window.innerWidth,
+    innerHeight: window.innerHeight,
+    baseFont: getComputedStyle(document.body).fontSize,
+    rootFont: getComputedStyle(document.documentElement).fontSize,
+  }));
+  expect(size.scrollWidth).toBeLessThanOrEqual(size.innerWidth);
+  expect(size.scrollHeight).toBeLessThanOrEqual(size.innerHeight);
+  expect(size.rootFont).toBe(large ? '20.8px' : '16px');
+  expect(size.baseFont).toBe(large ? '16.9px' : '13px');
+  // The body does not scroll, so clipped content would not show in the sizes above.
+  await expect(page.getByRole('contentinfo')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText(runLine)).toBeInViewport({ ratio: 1 });
+  await expect(aa).toBeInViewport({ ratio: 1 });
+  // The map pane is part of the held view (the e2e stack has no basemap file: ground colour).
+  if (withMap) {
+    await expect(page.getByRole('region', { name: 'Map' })).toBeInViewport({ ratio: 1 });
+  }
+  if (card !== null) await expect(card).toBeInViewport();
+}
+
 /** Every size with and without Aa: no page scroll, and the card, map, footer and run line in view. */
 async function holdsAtEverySize(
   page: Page,
-  card: ReturnType<Page['getByRole']> | null,
+  card: Card,
   runLine: string | RegExp = 'No run in progress',
   // L-2 has no map: its card takes the full width.
   withMap = true,
@@ -43,31 +79,45 @@ async function holdsAtEverySize(
   for (const viewport of viewports) {
     await page.setViewportSize(viewport);
     for (const large of [false, true]) {
-      await expect(aa).toHaveAttribute('aria-pressed', String(large));
-
-      const size = await page.evaluate(() => ({
-        scrollWidth: document.documentElement.scrollWidth,
-        scrollHeight: document.documentElement.scrollHeight,
-        innerWidth: window.innerWidth,
-        innerHeight: window.innerHeight,
-        baseFont: getComputedStyle(document.body).fontSize,
-        rootFont: getComputedStyle(document.documentElement).fontSize,
-      }));
-      expect(size.scrollWidth).toBeLessThanOrEqual(size.innerWidth);
-      expect(size.scrollHeight).toBeLessThanOrEqual(size.innerHeight);
-      expect(size.rootFont).toBe(large ? '20.8px' : '16px');
-      expect(size.baseFont).toBe(large ? '16.9px' : '13px');
-      // The body does not scroll, so clipped content would not show in the sizes above.
-      await expect(page.getByRole('contentinfo')).toBeInViewport({ ratio: 1 });
-      await expect(page.getByText(runLine)).toBeInViewport({ ratio: 1 });
-      await expect(aa).toBeInViewport({ ratio: 1 });
-      // The map pane is part of the held view (the e2e stack has no basemap file: ground colour).
-      if (withMap) {
-        await expect(page.getByRole('region', { name: 'Map' })).toBeInViewport({ ratio: 1 });
-      }
-      if (card !== null) await expect(card).toBeInViewport();
+      await sizeHolds(page, card, runLine, withMap, large);
       await aa.click();
     }
+  }
+}
+
+/** One of the sizes S-3, S-4 and S-5 are held at: 1440 px, 1024 px and 1024 px with Aa. */
+interface HeldSize {
+  viewport: { width: number; height: number };
+  large: boolean;
+}
+
+const AT_1440: HeldSize = { viewport: { width: 1440, height: 900 }, large: false };
+const AT_1024: HeldSize = { viewport: { width: 1024, height: 768 }, large: false };
+const AT_1024_AA: HeldSize = { viewport: { width: 1024, height: 768 }, large: true };
+
+/** Sets the size, Aa on if it says so, runs `check`, and turns Aa off again. */
+async function atSize(page: Page, size: HeldSize, check: () => Promise<void>) {
+  const aa = page.getByRole('button', { name: 'Larger text for a projector' });
+  await page.setViewportSize(size.viewport);
+  if (size.large) await aa.click();
+  await check();
+  if (size.large) {
+    await aa.click();
+    await expect(aa).toHaveAttribute('aria-pressed', 'false');
+  }
+}
+
+/** `holdsAtEverySize` at the sizes of `viewports` with Aa on (`large`) or off only. */
+async function holdsAtSizes(
+  page: Page,
+  card: Card,
+  sizes: { width: number; height: number }[],
+  large: boolean,
+) {
+  for (const viewport of sizes) {
+    await atSize(page, { viewport, large }, () =>
+      sizeHolds(page, card, 'No run in progress', true, large),
+    );
   }
 }
 
@@ -82,11 +132,21 @@ async function twoTravellerVersions(
   return version;
 }
 
-/** Sets the two points of the traveller view by typing their stop names. */
+/**
+ * Sets the two points of the traveller view by typing their stop names.
+ *
+ * Between the two, it waits until Point A shows the hub of its stop. The field is empty while
+ * the trip's day quote of the new point is read, and that quote redraws both fields when it
+ * arrives. A fill of Point B that starts before it is typed after the label the quote puts
+ * back in Point B (`hub H4 · Fake stop H4-1Fake stop H1-2`), and no name matches that text.
+ * Point A's hub label comes from the same answer: once it shows, Point B has its own.
+ */
 async function chooseTrip(page: Page, from: PlaceLine, to: PlaceLine): Promise<void> {
   const main = page.getByRole('main');
-  await main.getByRole('combobox', { name: 'Point A' }).fill(from.name);
+  const fieldA = main.getByRole('combobox', { name: 'Point A' });
+  await fieldA.fill(from.name);
   await main.getByRole('listbox').getByRole('option').first().click();
+  await expect(fieldA).toHaveValue(new RegExp(`^hub ${from.hub_id} · .+`));
   await main.getByRole('combobox', { name: 'Point B' }).fill(to.name);
   await main.getByRole('listbox').getByRole('option').first().click();
 }
@@ -202,44 +262,63 @@ function s3Holds(page: Page) {
       .toBe(true);
   };
 
-  /** At 1440 px, 1024 px and 1024 px with Aa: no page scroll, the card, the footer and the run line in view, the charts as `chartHolds`. */
+  /** The current size: no page scroll, the card, the footer and the run line in view, the charts as `chartHolds`. */
+  const holds = async (
+    runLine: string | RegExp,
+    count: number,
+    scrolls: boolean,
+    large: boolean,
+    wide: boolean,
+  ) => {
+    await expect(aa).toHaveAttribute('aria-pressed', String(large));
+    const size = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      scrollHeight: document.documentElement.scrollHeight,
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+    }));
+    expect(size.scrollWidth).toBeLessThanOrEqual(size.innerWidth);
+    expect(size.scrollHeight).toBeLessThanOrEqual(size.innerHeight);
+    await expect(page.getByRole('contentinfo')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText(runLine)).toBeInViewport({ ratio: 1 });
+    await expect(heading).toBeInViewport();
+    // 25 slots fit at 1440 px; they scroll sideways at 1024 px.
+    await chartHolds(count, scrolls && !wide);
+  };
+
+  /** At 1440 px, 1024 px and 1024 px with Aa, as `holds` says. */
   const holdsAtS3Sizes = async (runLine: string | RegExp, count: number, scrolls: boolean) => {
-    const holds = async (large: boolean, wide: boolean) => {
-      await expect(aa).toHaveAttribute('aria-pressed', String(large));
-      const size = await page.evaluate(() => ({
-        scrollWidth: document.documentElement.scrollWidth,
-        scrollHeight: document.documentElement.scrollHeight,
-        innerWidth: window.innerWidth,
-        innerHeight: window.innerHeight,
-      }));
-      expect(size.scrollWidth).toBeLessThanOrEqual(size.innerWidth);
-      expect(size.scrollHeight).toBeLessThanOrEqual(size.innerHeight);
-      await expect(page.getByRole('contentinfo')).toBeInViewport({ ratio: 1 });
-      await expect(page.getByText(runLine)).toBeInViewport({ ratio: 1 });
-      await expect(heading).toBeInViewport();
-      // 25 slots fit at 1440 px; they scroll sideways at 1024 px.
-      await chartHolds(count, scrolls && !wide);
-    };
     await page.setViewportSize({ width: 1440, height: 900 });
-    await holds(false, true);
+    await holds(runLine, count, scrolls, false, true);
     await page.setViewportSize({ width: 1024, height: 768 });
-    await holds(false, false);
+    await holds(runLine, count, scrolls, false, false);
     await aa.click();
-    await holds(true, false);
+    await holds(runLine, count, scrolls, true, false);
     await aa.click();
     await expect(aa).toHaveAttribute('aria-pressed', 'false');
   };
 
-  return { main, lead, heading, holdsAtS3Sizes };
+  /** At one of the three sizes only, as `holds` says. */
+  const holdsAtS3Size = (
+    runLine: string | RegExp,
+    count: number,
+    scrolls: boolean,
+    size: HeldSize,
+  ) =>
+    atSize(page, size, () =>
+      holds(runLine, count, scrolls, size.large, size.viewport.width === 1440),
+    );
+
+  return { main, lead, heading, holdsAtS3Sizes, holdsAtS3Size };
 }
 
 /**
- * S-4 with the slot selector's list open, at 1440 px, 1024 px and 1024 px with Aa: no page scroll;
- * the footer, the run line, the selector, the title and the selected option in view, that option
- * within its list (a 25-slot list scrolls to it). The list closes on any click outside it, Aa
- * included: it is opened again at each size and closed after.
+ * S-4 with the slot selector's list open, at one of 1440 px, 1024 px and 1024 px with Aa: no page
+ * scroll; the footer, the run line, the selector, the title and the selected option in view, that
+ * option within its list (a 25-slot list scrolls to it). The list closes on any click outside it,
+ * Aa included: it is opened once the size is set and closed after.
  */
-async function s4HoldsWithListOpen(page: Page, slot: string) {
+async function s4HoldsWithListOpen(page: Page, slot: string, at: HeldSize) {
   const aa = page.getByRole('button', { name: 'Larger text for a projector' });
   const selector = page.getByRole('group', { name: 'Time slot' });
   const list = page.getByRole('listbox', { name: 'Time slot' });
@@ -279,23 +358,16 @@ async function s4HoldsWithListOpen(page: Page, slot: string) {
     await page.keyboard.press('Escape');
     await expect(list).toHaveCount(0);
   };
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await holds(false);
-  await page.setViewportSize({ width: 1024, height: 768 });
-  await holds(false);
-  await aa.click();
-  await holds(true);
-  await aa.click();
-  await expect(aa).toHaveAttribute('aria-pressed', 'false');
+  await atSize(page, at, () => holds(at.large));
 }
 
 /**
- * S-5 at 1440 px, 1024 px and 1024 px with Aa: no page scroll; the footer and the run line in
- * view; the day lines' axis on one line, scrolling sideways (`scrolls`) with the green slot line
+ * S-5 at one of 1440 px, 1024 px and 1024 px with Aa: no page scroll; the footer and the run line
+ * in view; the day lines' axis on one line, scrolling sideways (`scrolls`) with the green slot line
  * in view; at 1024 px (without Aa) the five-second test: the day lines with their flat line and
  * the insight title (when `titled`) in view without scrolling the card.
  */
-async function s5Holds(page: Page, scrolls: boolean, titled: boolean) {
+async function s5Holds(page: Page, scrolls: boolean, titled: boolean, at: HeldSize) {
   const aa = page.getByRole('button', { name: 'Larger text for a projector' });
   const main = page.getByRole('main');
   const dayLines = main.getByTestId('compare-day-lines');
@@ -346,15 +418,177 @@ async function s5Holds(page: Page, scrolls: boolean, titled: boolean) {
         await expect(main.getByRole('heading', { level: 2 })).toBeInViewport({ ratio: 1 });
     }
   };
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await holds(false, true);
-  await page.setViewportSize({ width: 1024, height: 768 });
-  await holds(false, false);
-  await aa.click();
-  await holds(true, false);
-  await aa.click();
-  await expect(aa).toHaveAttribute('aria-pressed', 'false');
+  await atSize(page, at, () => holds(at.large, at.viewport.width === 1440));
 }
+
+/**
+ * S-3's 13-slot data: two versions on one date, the second's routes kept ("reused") and its 09:00
+ * failing at the pricing model ("failed"); returns the second's letter.
+ */
+async function s3AdvancedVersions(
+  request: APIRequestContext,
+  control: TestControl,
+): Promise<{ version: string; letter: string }> {
+  const { version } = await buildFakeInstance(request, control, 985);
+  const thirteenSlots = { date: '2025-03-10', from: '0600', to: '1800', every: 60 };
+  const first = await createPricingVersion(request, version, { day: thirteenSlots });
+  const firstRun = (await (
+    await request.post(`/api/v1/pricing-versions/${first.id}/runs`)
+  ).json()) as { id: string };
+  await waitForRun(request, firstRun.id, 'succeeded');
+  await control.setPricingModel({
+    fail_at: { step: 'pricing_model', code: 'solver_no_solution', slot: '0900' },
+  });
+  const second = await createPricingVersion(request, version, { day: thirteenSlots });
+  const changed = await request.patch(`/api/v1/pricing-versions/${second.id}`, {
+    data: { lowest_price_chf: 0.5 },
+  });
+  expect(changed.status()).toBe(200);
+  const secondRun = (await (
+    await request.post(`/api/v1/pricing-versions/${second.id}/runs`)
+  ).json()) as { id: string };
+  await waitForRun(request, secondRun.id, 'succeeded');
+  await control.setPricingModel({});
+  return { version, letter: second.letter };
+}
+
+/**
+ * S-3's Advanced tables at one size. At 1024 px: the header cells on one line, the slot-by-slot
+ * table in its box, the page held; the reliability table (one column per slot) keeps 13 slots in
+ * its box and scrolls sideways with 25; with Aa, its slots stay on one line and only its box may
+ * scroll. At 1440 px the tables are not checked.
+ */
+async function s3TablesHoldAt(page: Page, at: HeldSize, slots: 13 | 25) {
+  if (at.viewport.width !== 1024) return;
+  const aa = page.getByRole('button', { name: 'Larger text for a projector' });
+  const main = page.getByRole('main');
+  const slotBySlot = main.getByRole('table', { name: 'Slot by slot' });
+  const reliability = main.getByRole('table', { name: 'Reliability' });
+  const overflowOf = (table: typeof reliability) =>
+    table.evaluate((element) =>
+      element.parentElement === null
+        ? 0
+        : element.parentElement.scrollWidth - element.parentElement.clientWidth,
+    );
+  await atSize(page, at, async () => {
+    await expect(aa).toHaveAttribute('aria-pressed', String(at.large));
+    for (const table of [slotBySlot, reliability]) {
+      const tops = await table
+        .getByRole('row')
+        .first()
+        .getByRole('columnheader')
+        .evaluateAll((cells) => cells.map((cell) => Math.round(cell.getBoundingClientRect().top)));
+      expect(new Set(tops).size).toBe(1);
+    }
+    expect(await overflowOf(slotBySlot)).toBe(0);
+    const size = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(size.scrollWidth).toBeLessThanOrEqual(size.innerWidth);
+    if (!at.large) expect((await overflowOf(reliability)) > 0).toBe(slots === 25);
+  });
+}
+
+/**
+ * One size of S-4: `list`, the size the slot selector's list is held at open (null: none);
+ * `views`, the sizes of `holdsAtEverySize` held with Aa on (`large`) or off.
+ */
+interface S4Size {
+  name: string;
+  list: HeldSize | null;
+  views: { width: number; height: number }[];
+  large: boolean;
+}
+
+const S4_SIZES: S4Size[] = [
+  { name: '1440 px', list: AT_1440, views: [AT_1440.viewport], large: false },
+  { name: '1440 px with Aa', list: null, views: [AT_1440.viewport], large: true },
+  { name: '1280 px and 1280 × 720', list: null, views: viewports.slice(1), large: false },
+  { name: '1280 px and 1280 × 720 with Aa', list: null, views: viewports.slice(1), large: true },
+  { name: '1024 px', list: AT_1024, views: [], large: false },
+  { name: '1024 px with Aa', list: AT_1024_AA, views: [], large: true },
+];
+
+/** S-4's data: 13 slots, 06:00 to 18:00 every hour, with 09:00 failed. */
+async function s4Version(
+  request: APIRequestContext,
+  control: TestControl,
+): Promise<{ version: string; letter: string }> {
+  const { version } = await buildFakeInstance(request, control, 933);
+  const thirteen = await runDayWithFailedSlot(request, control, version, { name: 'Day' });
+  return { version, letter: thirteen.letter };
+}
+
+/** S-4 at the slot shown, at one of its sizes: the views, then the list open. */
+async function s4Holds(page: Page, size: S4Size, slot: string) {
+  await holdsAtSizes(page, page.getByRole('main'), size.views, size.large);
+  if (size.list !== null) await s4HoldsWithListOpen(page, slot, size.list);
+}
+
+/**
+ * At 1024 px without Aa, with 08:00 shown: "not priced" struck through and written, never colour
+ * alone; the five-second test, the insight title and both simulated bars in view.
+ */
+async function s4FiveSecondHolds(page: Page, size: S4Size) {
+  if (size.list !== AT_1024) return;
+  // "not priced" is struck through and written, never colour alone.
+  await page
+    .getByRole('group', { name: 'Time slot' })
+    .getByRole('button', { name: '08:00' })
+    .click();
+  const notPriced = page.getByRole('option', { name: '09:00 · not priced' });
+  expect(await notPriced.evaluate((item) => getComputedStyle(item).textDecorationLine)).toBe(
+    'line-through',
+  );
+  await page.keyboard.press('Escape');
+  // The five-second test at 1024 px: the insight title and both simulated bars in view.
+  await page.setViewportSize(AT_1024.viewport);
+  const simulation = page.getByTestId('simulation-group');
+  await expect(simulation.getByRole('heading', { level: 2 })).toBeInViewport({ ratio: 1 });
+  for (const bar of await simulation.getByRole('img').all()) {
+    await expect(bar).toBeInViewport({ ratio: 1 });
+  }
+}
+
+/**
+ * S-5's data: A, 13 slots every hour on a Tuesday, 09:00 failed; B, every 30 min on a Saturday
+ * (13 + 5 slot times); with `withC`, C, every 15 min on the Tuesday from 08:15 to 11:45, so the
+ * three together have more than 25 slot times (26) and all three have 11:00. C is run only for the
+ * states that read it: each run costs the fake worker about 0.4 s per slot.
+ */
+async function s5Versions(
+  request: APIRequestContext,
+  control: TestControl,
+  withC: boolean,
+): Promise<string> {
+  const { version } = await buildFakeInstance(request, control, 988);
+  await runDayWithFailedSlot(request, control, version, {
+    name: 'Day',
+    day: { date: '2025-03-11', from: '0600', to: '1800', every: 60 },
+  });
+  await finishVersionOn(request, version, {
+    date: '2025-03-15',
+    from: '0700',
+    to: '1200',
+    every: 30,
+  });
+  if (withC) {
+    await finishVersionOn(request, version, {
+      date: '2025-03-11',
+      from: '0815',
+      to: '1145',
+      every: 15,
+    });
+  }
+  return version;
+}
+
+const HELD_SIZES = [
+  { name: '1440 px', at: AT_1440 },
+  { name: '1024 px', at: AT_1024 },
+  { name: '1024 px with Aa', at: AT_1024_AA },
+];
 
 // One scenario per group of states, each with its own data: a scenario that held every view
 // grew with each story past the 30 s test timeout on CI.
@@ -1479,232 +1713,157 @@ test.describe('Lab', () => {
     await holds(25, false);
   });
 
-  test('Lab · Results for full day with the Advanced view holds at 1440 px, 1024 px and 1024 px with Aa +30 %', async ({
-    page,
-    request,
-    control,
-  }) => {
-    const { version } = await buildFakeInstance(request, control, 985);
-    const { main, heading, holdsAtS3Sizes } = s3Holds(page);
-    const thirteenSlots = { date: '2025-03-10', from: '0600', to: '1800', every: 60 };
+  // The three scenarios below each held three widths and Aa in one test, after running every
+  // version their states read: on CI they reached the 30 s test timeout while a run was still
+  // awaited or an assertion still retried. They are split per width and Aa state, every check
+  // kept, each test running only the versions it reads.
+  const S3 =
+    'Lab · Results for full day with the Advanced view holds at 1440 px, 1024 px and 1024 px with Aa +30 %';
 
-    // Two 13-slot versions on one date: the second's routes are kept ("reused") and its 09:00
-    // fails at the pricing model ("failed"); a 25-slot version for the tables that scroll.
-    const first = await createPricingVersion(request, version, { day: thirteenSlots });
-    const firstRun = (await (
-      await request.post(`/api/v1/pricing-versions/${first.id}/runs`)
-    ).json()) as { id: string };
-    await waitForRun(request, firstRun.id, 'succeeded');
-    await control.setPricingModel({
-      fail_at: { step: 'pricing_model', code: 'solver_no_solution', slot: '0900' },
-    });
-    const second = await createPricingVersion(request, version, { day: thirteenSlots });
-    const changed = await request.patch(`/api/v1/pricing-versions/${second.id}`, {
-      data: { lowest_price_chf: 0.5 },
-    });
-    expect(changed.status()).toBe(200);
-    const many = await createPricingVersion(request, version, {
-      day: { date: '2025-03-10', from: '0600', to: '1800', every: 30 },
-    });
-    const secondRun = (await (
-      await request.post(`/api/v1/pricing-versions/${second.id}/runs`)
-    ).json()) as { id: string };
-    const manyRun = (await (
-      await request.post(`/api/v1/pricing-versions/${many.id}/runs`)
-    ).json()) as { id: string };
-    await waitForRun(request, secondRun.id, 'succeeded');
-    await waitForRun(request, manyRun.id, 'succeeded');
-    await control.setPricingModel({});
+  for (const { name, at } of HELD_SIZES) {
+    test(`${S3} · ${name}`, async ({ page, request, control }) => {
+      const { version, letter } = await s3AdvancedVersions(request, control);
+      const { main, heading, holdsAtS3Size } = s3Holds(page);
+      const compute = main.getByRole('region', { name: 'Compute time, every run' });
 
-    const slotBySlot = main.getByRole('table', { name: 'Slot by slot' });
-    const reliability = main.getByRole('table', { name: 'Reliability' });
-    const compute = main.getByRole('region', { name: 'Compute time, every run' });
-    const overflowOf = (table: typeof reliability) =>
-      table.evaluate((element) =>
-        element.parentElement === null
-          ? 0
-          : element.parentElement.scrollWidth - element.parentElement.clientWidth,
+      await page.goto(`/#/lab/${version}/day/${letter}`);
+      await page.reload();
+      await expect(heading).toBeVisible();
+      await page.getByRole('switch', { name: 'Advanced view' }).click();
+      await expect(main.getByRole('region', { name: 'Modal split over the day' })).toBeVisible();
+      await expect(
+        main.getByRole('region', { name: 'The day against the flat price' }),
+      ).toBeVisible();
+      await expect(
+        main.getByRole('region', { name: 'Stations empty or full, per slot' }),
+      ).toBeVisible();
+      await expect(compute.getByRole('row').filter({ hasText: 'reused' }).first()).toBeAttached();
+      await expect(compute.getByRole('row').filter({ hasText: 'failed' }).first()).toBeAttached();
+      await main
+        .getByRole('button', { name: /^Mean bike price per hub pair and slot \(\d/ })
+        .click();
+      await expect(
+        main.getByRole('table', { name: 'Mean bike price per hub pair and slot' }),
+      ).toBeAttached();
+      // The card scrolled to the panel; its head is read from the top again.
+      await heading.scrollIntoViewIfNeeded();
+      await holdsAtS3Size('No run in progress', 13, false, at);
+      await s3TablesHoldAt(page, at, 13);
+    });
+  }
+
+  // 25 slots: the reliability table scrolls sideways at 1024 px.
+  for (const { name, at } of HELD_SIZES.slice(1)) {
+    test(`${S3} · 25 slots at ${name}`, async ({ page, request, control }) => {
+      const { version } = await buildFakeInstance(request, control, 985);
+      const many = await runDayWithFailedSlot(request, control, version, {
+        day: { date: '2025-03-10', from: '0600', to: '1800', every: 30 },
+      });
+      const { main, heading } = s3Holds(page);
+
+      await page.goto(`/#/lab/${version}/day/${many.letter}`);
+      await page.reload();
+      await expect(heading).toBeVisible();
+      await page.getByRole('switch', { name: 'Advanced view' }).click();
+      await expect(
+        main.getByRole('table', { name: 'Reliability' }).getByRole('columnheader'),
+      ).toHaveCount(26);
+      await s3TablesHoldAt(page, at, 25);
+    });
+  }
+
+  const S4 =
+    'Lab · S-4 results per time slot and the slot selector hold at 1440, 1024 and 1024 with Aa';
+
+  for (const size of S4_SIZES) {
+    test(`${S4} · ${size.name}`, async ({ page, request, control }) => {
+      const { version, letter } = await s4Version(request, control);
+      const main = page.getByRole('main');
+      const notes = main.getByRole('note');
+      const base = `/#/lab/${version}/result/${letter}`;
+
+      // 08:00 chosen.
+      await page.goto(`${base}?period=0800`);
+      await page.reload();
+      await expect(main.getByText('Results per time slot · pipeline step 6')).toBeVisible();
+      await expect(page.getByRole('group', { name: 'Time slot' })).toHaveText(
+        'Mon 10 Mar 2025 · ‹08:00 ▾›',
       );
-    /** The tables' header cells on one line, the slot-by-slot table in its box, the page held. */
-    const tableHolds = async () => {
-      for (const table of [slotBySlot, reliability]) {
-        const tops = await table
-          .getByRole('row')
-          .first()
-          .getByRole('columnheader')
-          .evaluateAll((cells) =>
-            cells.map((cell) => Math.round(cell.getBoundingClientRect().top)),
-          );
-        expect(new Set(tops).size).toBe(1);
-      }
-      expect(await overflowOf(slotBySlot)).toBe(0);
-      const size = await page.evaluate(() => ({
-        scrollWidth: document.documentElement.scrollWidth,
-        innerWidth: window.innerWidth,
-      }));
-      expect(size.scrollWidth).toBeLessThanOrEqual(size.innerWidth);
-    };
-    const aa = page.getByRole('button', { name: 'Larger text for a projector' });
-    /**
-     * At 1024 px: the reliability table (one column per slot) keeps 13 slots in its box and scrolls
-     * sideways with 25; with Aa, its slots stay on one line and only its box may scroll.
-     */
-    const tablesHoldAt1024 = async (slots: 13 | 25) => {
-      await page.setViewportSize({ width: 1024, height: 768 });
-      await tableHolds();
-      expect((await overflowOf(reliability)) > 0).toBe(slots === 25);
-      await aa.click();
-      await expect(aa).toHaveAttribute('aria-pressed', 'true');
-      await tableHolds();
-      await aa.click();
-      await expect(aa).toHaveAttribute('aria-pressed', 'false');
-    };
+      await s4Holds(page, size, '0800');
+      await s4FiveSecondHolds(page, size);
 
-    await page.goto(`/#/lab/${version}/day/${second.letter}`);
-    await page.reload();
-    await expect(heading).toBeVisible();
-    await page.getByRole('switch', { name: 'Advanced view' }).click();
-    await expect(main.getByRole('region', { name: 'Modal split over the day' })).toBeVisible();
-    await expect(
-      main.getByRole('region', { name: 'The day against the flat price' }),
-    ).toBeVisible();
-    await expect(
-      main.getByRole('region', { name: 'Stations empty or full, per slot' }),
-    ).toBeVisible();
-    await expect(compute.getByRole('row').filter({ hasText: 'reused' }).first()).toBeAttached();
-    await expect(compute.getByRole('row').filter({ hasText: 'failed' }).first()).toBeAttached();
-    await main.getByRole('button', { name: /^Mean bike price per hub pair and slot \(\d/ }).click();
-    await expect(
-      main.getByRole('table', { name: 'Mean bike price per hub pair and slot' }),
-    ).toBeAttached();
-    // The card scrolled to the panel; its head is read from the top again.
-    await heading.scrollIntoViewIfNeeded();
-    await holdsAtS3Sizes('No run in progress', 13, false);
-    await tablesHoldAt1024(13);
+      // The last slot, 18:00, with its info line.
+      await page.goto(`${base}?period=1800`);
+      await page.reload();
+      await expect(notes).toHaveText([
+        '18:00 is the last slot of the day: its prices cover departures at 18:00 only.',
+      ]);
+      await s4Holds(page, size, '1800');
 
-    // 25 slots: the reliability table scrolls sideways at 1024 px.
-    await page.goto(`/#/lab/${version}/day/${many.letter}`);
-    await page.reload();
-    await expect(heading).toBeVisible();
-    await expect(reliability.getByRole('columnheader')).toHaveCount(26);
-    await tablesHoldAt1024(25);
-  });
-
-  test('Lab · S-4 results per time slot and the slot selector hold at 1440, 1024 and 1024 with Aa', async ({
-    page,
-    request,
-    control,
-  }) => {
-    const { version } = await buildFakeInstance(request, control, 933);
-    // 13 slots, 06:00 to 18:00 every hour, and 25 every 30 min, each with 09:00 failed.
-    const thirteen = await runDayWithFailedSlot(request, control, version, { name: 'Day' });
-    const many = await runDayWithFailedSlot(request, control, version, {
-      name: 'Half-hourly',
-      day: { date: '2025-03-10', from: '0600', to: '1800', every: 30 },
+      // A link without a slot.
+      await page.goto(base);
+      await page.reload();
+      await expect(notes).toHaveText([
+        'The link names no time slot: this is 06:00, the first priced slot of the version. Choose another in the bar above.',
+      ]);
+      await s4Holds(page, size, '0600');
     });
-    const main = page.getByRole('main');
-    const notes = main.getByRole('note');
-    const base = `/#/lab/${version}/result/${thirteen.letter}`;
+  }
 
-    // 08:00 chosen.
-    await page.goto(`${base}?period=0800`);
-    await page.reload();
-    await expect(main.getByText('Results per time slot · pipeline step 6')).toBeVisible();
-    await expect(page.getByRole('group', { name: 'Time slot' })).toHaveText(
-      'Mon 10 Mar 2025 · ‹08:00 ▾›',
-    );
-    await holdsAtEverySize(page, main);
-    await s4HoldsWithListOpen(page, '0800');
-    // "not priced" is struck through and written, never colour alone.
-    await page
-      .getByRole('group', { name: 'Time slot' })
-      .getByRole('button', { name: '08:00' })
-      .click();
-    const notPriced = page.getByRole('option', { name: '09:00 · not priced' });
-    expect(await notPriced.evaluate((item) => getComputedStyle(item).textDecorationLine)).toBe(
-      'line-through',
-    );
-    await page.keyboard.press('Escape');
-    // The five-second test at 1024 px: the insight title and both simulated bars in view.
-    await page.setViewportSize({ width: 1024, height: 768 });
-    const simulation = page.getByTestId('simulation-group');
-    await expect(simulation.getByRole('heading', { level: 2 })).toBeInViewport({ ratio: 1 });
-    for (const bar of await simulation.getByRole('img').all()) {
-      await expect(bar).toBeInViewport({ ratio: 1 });
-    }
+  // 25 slots, every 30 min with 09:00 failed: the list keeps the selected slot, the last, in view.
+  for (const { name, at } of HELD_SIZES) {
+    test(`${S4} · 25 slots at ${name}`, async ({ page, request, control }) => {
+      const { version } = await buildFakeInstance(request, control, 933);
+      const many = await runDayWithFailedSlot(request, control, version, {
+        name: 'Half-hourly',
+        day: { date: '2025-03-10', from: '0600', to: '1800', every: 30 },
+      });
 
-    // The last slot, 18:00, with its info line.
-    await page.goto(`${base}?period=1800`);
-    await page.reload();
-    await expect(notes).toHaveText([
-      '18:00 is the last slot of the day: its prices cover departures at 18:00 only.',
-    ]);
-    await holdsAtEverySize(page, main);
-    await s4HoldsWithListOpen(page, '1800');
-
-    // A link without a slot.
-    await page.goto(base);
-    await page.reload();
-    await expect(notes).toHaveText([
-      'The link names no time slot: this is 06:00, the first priced slot of the version. Choose another in the bar above.',
-    ]);
-    await holdsAtEverySize(page, main);
-    await s4HoldsWithListOpen(page, '0600');
-
-    // 25 slots: the list keeps the selected slot, the last, in view.
-    await page.goto(`/#/lab/${version}/result/${many.letter}?period=1800`);
-    await page.reload();
-    await expect(page.getByRole('group', { name: 'Time slot' })).toHaveText(
-      'Mon 10 Mar 2025 · ‹18:00 ▾›',
-    );
-    await s4HoldsWithListOpen(page, '1800');
-  });
-
-  test('Lab · S-5 compare at a slot, with and without the slot, holds at 1440, 1024 and 1024 with Aa', async ({
-    page,
-    request,
-    control,
-  }) => {
-    const { version } = await buildFakeInstance(request, control, 988);
-    // A: 13 slots every hour on a Tuesday, 09:00 failed; B: every 30 min on a Saturday; C: every
-    // 15 min on the Tuesday morning, so the three together have more than 25 slot times.
-    await runDayWithFailedSlot(request, control, version, {
-      name: 'Day',
-      day: { date: '2025-03-11', from: '0600', to: '1800', every: 60 },
+      await page.goto(`/#/lab/${version}/result/${many.letter}?period=1800`);
+      await page.reload();
+      await expect(page.getByRole('group', { name: 'Time slot' })).toHaveText(
+        'Mon 10 Mar 2025 · ‹18:00 ▾›',
+      );
+      await s4HoldsWithListOpen(page, '1800', at);
     });
-    await finishVersionOn(request, version, {
-      date: '2025-03-15',
-      from: '0700',
-      to: '1200',
-      every: 30,
+  }
+
+  const S5 =
+    'Lab · S-5 compare at a slot, with and without the slot, holds at 1440, 1024 and 1024 with Aa';
+
+  // Split by the versions each state reads as well: A and B, or A, B and C.
+  for (const { name, at } of HELD_SIZES) {
+    test(`${S5} · A and B at ${name}`, async ({ page, request, control }) => {
+      const version = await s5Versions(request, control, false);
+      const main = page.getByRole('main');
+
+      // 08:00, both versions, on two dates: 13 + 5 slot times fit on one line.
+      await page.goto(`/#/lab/${version}/compare/A,B?period=0800`);
+      await page.reload();
+      await expect(main.getByText(/^Versions A and B are on different dates: /)).toBeVisible();
+      await expect(main.getByRole('heading', { level: 2 })).toHaveText(/^At 08:00, /);
+      await s5Holds(page, false, true, at);
+
+      // 07:30, one version has no slot: its panel under the table.
+      await page.goto(`/#/lab/${version}/compare/A,B?period=0730`);
+      await page.reload();
+      await expect(main.getByText(/^No slot at 07:30 in Version A: /)).toBeVisible();
+      await s5Holds(page, false, false, at);
     });
-    await finishVersionOn(request, version, {
-      date: '2025-03-11',
-      from: '0600',
-      to: '1200',
-      every: 15,
+  }
+
+  for (const { name, at } of HELD_SIZES) {
+    test(`${S5} · A, B and C at ${name}`, async ({ page, request, control }) => {
+      const version = await s5Versions(request, control, true);
+      const main = page.getByRole('main');
+
+      // Three versions: 26 slot times, the axis scrolls sideways with the slot kept in view.
+      await page.goto(`/#/lab/${version}/compare/A,B,C?period=1100`);
+      await page.reload();
+      await expect(main.getByRole('heading', { level: 2 })).toHaveText(/^At 11:00, /);
+      await s5Holds(page, true, true, at);
     });
-    const main = page.getByRole('main');
-
-    // 08:00, both versions, on two dates: 13 + 5 slot times fit on one line.
-    await page.goto(`/#/lab/${version}/compare/A,B?period=0800`);
-    await page.reload();
-    await expect(main.getByText(/^Versions A and B are on different dates: /)).toBeVisible();
-    await expect(main.getByRole('heading', { level: 2 })).toHaveText(/^At 08:00, /);
-    await s5Holds(page, false, true);
-
-    // 07:30, one version has no slot: its panel under the table.
-    await page.goto(`/#/lab/${version}/compare/A,B?period=0730`);
-    await page.reload();
-    await expect(main.getByText(/^No slot at 07:30 in Version A: /)).toBeVisible();
-    await s5Holds(page, false, false);
-
-    // Three versions: 31 slot times, the axis scrolls sideways with the slot kept in view.
-    await page.goto(`/#/lab/${version}/compare/A,B,C?period=1100`);
-    await page.reload();
-    await expect(main.getByRole('heading', { level: 2 })).toHaveText(/^At 11:00, /);
-    await s5Holds(page, true, true);
-  });
+  }
 
   test('Lab · under reduced motion the shell has no transition or animation time', async ({
     browser,

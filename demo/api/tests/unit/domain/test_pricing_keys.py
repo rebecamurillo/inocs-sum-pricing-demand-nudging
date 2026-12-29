@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from pricing_demo.domain.pricing_keys import (
@@ -12,6 +14,7 @@ from pricing_demo.domain.pricing_keys import (
     solve_key,
 )
 from pricing_demo.domain.pricing_versions import PricingGoals, new_draft_goals
+from pricing_demo.domain.start_stock import CHAINED_STOCK_RULE, StartStock
 
 GOALS = new_draft_goals(None)
 INSTANCE = "i" * 64
@@ -203,3 +206,84 @@ def test_the_flat_amount_changes_the_flat_simulation_key_and_a_goal_does_not() -
     assert a_simulation_key(**{**flat, "flat_price_amount_chf": 1.5}) != a_simulation_key(**flat)
     # A flat simulation does not read the solve: two versions of other goals share it.
     assert a_simulation_key(**{**flat, "solve_key": "x"}) == a_simulation_key(**flat)
+
+
+STOCK = StartStock({"s1": 4, "s2": 7.0}, (CHAINED_STOCK_RULE,), None, None)
+SIMULATION_ARGS: tuple[Any, ...] = (INSTANCE, "r", 1, {}, "flat", None, "per_ride", 1.0, 2.0, 2.8)
+
+
+def test_no_start_stock_leaves_the_inputs_as_they_were() -> None:
+    assert solve_inputs(GOALS, INSTANCE, FINGERPRINT, start_stock=None) == solve_inputs(
+        GOALS, INSTANCE, FINGERPRINT
+    )
+    assert "start_stock" not in solve_inputs(GOALS, INSTANCE, FINGERPRINT)
+    assert "start_stock" not in simulation_inputs(*SIMULATION_ARGS)
+    assert simulation_key(*SIMULATION_ARGS, start_stock=None) == simulation_key(*SIMULATION_ARGS)
+    assert solve_key(GOALS, INSTANCE, FINGERPRINT, start_stock=None) == a_solve_key()
+
+
+def test_a_start_stock_adds_its_rules_and_hash_to_both_keys() -> None:
+    expected = {"rules": ["chained-stock v1"], "sha256": STOCK.sha256}
+
+    assert solve_inputs(GOALS, INSTANCE, FINGERPRINT, start_stock=STOCK)["start_stock"] == expected
+    assert simulation_inputs(*SIMULATION_ARGS, start_stock=STOCK)["start_stock"] == expected
+    assert solve_key(GOALS, INSTANCE, FINGERPRINT, start_stock=STOCK) != a_solve_key()
+    assert simulation_key(*SIMULATION_ARGS, start_stock=STOCK) != simulation_key(*SIMULATION_ARGS)
+
+
+def test_another_start_stock_gives_other_keys() -> None:
+    other = StartStock({"s1": 5, "s2": 7}, (CHAINED_STOCK_RULE,), None, None)
+
+    assert solve_key(GOALS, INSTANCE, FINGERPRINT, start_stock=other) != solve_key(
+        GOALS, INSTANCE, FINGERPRINT, start_stock=STOCK
+    )
+    assert simulation_key(*SIMULATION_ARGS, start_stock=other) != simulation_key(
+        *SIMULATION_ARGS, start_stock=STOCK
+    )
+
+
+# Recorded from the code before story p5-1 added the integrated fare: a null value keeps them.
+RECORDED_SOLVE_KEY = "0f4a30187b72654d891127bbaf610fe3e61a97283fe36b70b3175fe048caaa74"
+RECORDED_MODEL_SIMULATION_KEY = "160091f0ab6e965ebc99c87e04827c2d9065ca658a52fba95e4b0b169f2b7692"
+RECORDED_FLAT_SIMULATION_KEY = "ea13dddffd6bbee9e1263d54b0367b4ab57e5ade43ff6d21601f80e4746686cb"
+FLAT_SCHEME: dict[str, object] = {
+    "scheme_kind": "flat",
+    "solve_key": None,
+    "flat_price_kind": "per_ride",
+    "flat_price_amount_chf": 1.0,
+}
+
+
+def test_null_intermodal_keeps_key() -> None:
+    assert GOALS.pt_fare_intermodal_chf is None
+    assert a_solve_key() == RECORDED_SOLVE_KEY
+    assert "pt_fare_intermodal_chf" not in solve_inputs(GOALS, INSTANCE, FINGERPRINT)["goals"]
+
+    with_fare = GOALS.replacing({"pt_fare_intermodal_chf": 2.5})
+
+    assert solve_inputs(with_fare, INSTANCE, FINGERPRINT)["goals"]["pt_fare_intermodal_chf"] == 2.5
+    assert a_solve_key(with_fare) != RECORDED_SOLVE_KEY
+    assert a_solve_key(GOALS.replacing({"pt_fare_intermodal_chf": 3.0})) != a_solve_key(with_fare)
+    # 3 and 3.0 are one value, as for every other goal.
+    assert a_solve_key(GOALS.replacing({"pt_fare_intermodal_chf": 3})) == a_solve_key(
+        GOALS.replacing({"pt_fare_intermodal_chf": 3.0})
+    )
+
+
+def test_simulation_key_intermodal() -> None:
+    assert a_simulation_key() == RECORDED_MODEL_SIMULATION_KEY
+    assert a_simulation_key(**FLAT_SCHEME) == RECORDED_FLAT_SIMULATION_KEY
+    assert a_simulation_key(pt_fare_intermodal_chf=None) == RECORDED_MODEL_SIMULATION_KEY
+    assert (
+        a_simulation_key(**FLAT_SCHEME, pt_fare_intermodal_chf=None) == RECORDED_FLAT_SIMULATION_KEY
+    )
+    assert "pt_fare_intermodal_chf" not in simulation_inputs(*SIMULATION_ARGS)
+
+    model = a_simulation_key(pt_fare_intermodal_chf=2.5)
+    flat = a_simulation_key(**FLAT_SCHEME, pt_fare_intermodal_chf=2.5)
+
+    assert model != RECORDED_MODEL_SIMULATION_KEY
+    assert flat != RECORDED_FLAT_SIMULATION_KEY
+    assert a_simulation_key(pt_fare_intermodal_chf=3.0) != model
+    inputs = simulation_inputs(*SIMULATION_ARGS, pt_fare_intermodal_chf=2.5)
+    assert inputs["pt_fare_intermodal_chf"] == 2.5

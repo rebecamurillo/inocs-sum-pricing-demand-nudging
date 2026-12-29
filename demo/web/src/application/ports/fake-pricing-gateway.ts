@@ -23,6 +23,7 @@ import {
   pricingVersionId,
   type PricingChanges,
   type PricingDay,
+  type PricingGoalName,
   type PricingGoals,
   type PricingRule,
   type PricingSlot,
@@ -121,6 +122,7 @@ export const samplePricingGoals: PricingGoals = {
   car_parking_fee_chf: 2.8,
   max_displayed_options: 10,
   flat_price_per_ride_chf: 1,
+  pt_fare_intermodal_chf: null,
 };
 
 const AMOUNT_NAMES: Readonly<Record<string, string>> = {
@@ -136,7 +138,7 @@ const AMOUNT_NAMES: Readonly<Record<string, string>> = {
 /** The rules the API reports: every amount 0 or more, bike options shown at least 1. */
 export function pricingRulesOf(goals: PricingGoals): PricingRule[] {
   const amounts = Object.entries(AMOUNT_NAMES).map(([field, name]) => {
-    const value = goals[field as keyof PricingGoals];
+    const value = goals[field as PricingGoalName];
     return {
       rule: `${field}_zero_or_more`,
       field,
@@ -145,6 +147,7 @@ export function pricingRulesOf(goals: PricingGoals): PricingRule[] {
     };
   });
   const options = goals.max_displayed_options;
+  const intermodal = goals.pt_fare_intermodal_chf ?? null;
   return [
     ...amounts,
     {
@@ -153,6 +156,17 @@ export function pricingRulesOf(goals: PricingGoals): PricingRule[] {
       passed: options >= 1,
       message: `Bike options shown per hub pair must be at least 1: now ${String(options)}`,
     },
+    // Checked only when it is set, as the API does.
+    ...(intermodal === null
+      ? []
+      : [
+          {
+            rule: 'pt_fare_intermodal_chf_zero_or_more',
+            field: 'pt_fare_intermodal_chf',
+            passed: intermodal >= 0,
+            message: `Integrated bike + public transport fare must be 0 or more: now ${String(intermodal)}`,
+          },
+        ]),
   ];
 }
 
@@ -773,7 +787,7 @@ export function fakeComparison(
       best: key === 'ridership' ? best(numeric, 'highest') : [],
     };
   };
-  const goalNumber = (version: PricingVersion, name: keyof PricingGoals): ResultNumber =>
+  const goalNumber = (version: PricingVersion, name: PricingGoalName): ResultNumber =>
     n(version.goals[name], 'input', name.endsWith('_chf') ? 'chf' : 'none');
   const goalRows: ComparisonRow[] = (
     [
@@ -1536,10 +1550,13 @@ export function fakePricing(
       const found = stored.find((version) => version.id === id);
       if (found === undefined) return Promise.reject(new Error(`No pricing version ${id}.`));
       if (found.status === 'sealed') return Promise.reject(new Error('The version is saved.'));
-      const goals: Record<string, number> = { ...found.goals };
+      const goals: Record<string, number | null> = { ...found.goals };
       for (const name of PRICING_GOAL_NAMES) {
         const value = changes[name];
         if (value !== undefined) goals[name] = value;
+      }
+      if (changes.pt_fare_intermodal_chf !== undefined) {
+        goals.pt_fare_intermodal_chf = changes.pt_fare_intermodal_chf;
       }
       // The day and the levels as the API stores them: a new grid keeps the level of each time
       // still on it; given levels are complete, a slot absent from them is at 100.

@@ -14,6 +14,18 @@ goes and what may import what. Decisions and their reasons are in
 
 - The web app is a static build. It reaches the API on the same origin under `/api`: the dev
   server proxies it, and in Docker the web container's nginx does. There is no CORS set-up.
+  That nginx also serves Play's bundle under `/play/` gzip-compressed (`web/nginx.conf`); another
+  host for Play must compress JSON too, or a visitor downloads the bundle raw (about 50 times more).
+- The same web app is also built as a site with no API, for GitHub Pages: Home and Play only.
+  Two build-time settings make it: `PUBLIC_BASE_PATH` (Astro's `base`, default `/`) and
+  `PUBLIC_STATIC_SITE=1`. `web/src/composition/site.ts` reads them once into a `Site`
+  (`domain/site.ts`); the adapters take the base and write every address on the site's origin
+  (`/api/v1`, `/play`, `/basemap`) through `sitePath`, and the components read the `Site` from a
+  React context (`presentation/hooks/site.tsx`). On a static site Home asks for no showcase and
+  `#/lab…` shows a notice instead of the Lab. The workflow `.github/workflows/pages.yml` publishes
+  it as the landing page of the Pages site (base `/<repository>/`), with `site/`'s static demos
+  beside it and `site/index.html` as `mockups.html`; while Play's default bundle is sample data
+  it publishes `site/` alone. See [`run-live.md`](run-live.md) § Publishing Play on GitHub Pages.
 - The API touches only the database. The worker is the process that runs the package and
   reaches the trip planner: it claims queued runs from PostgreSQL, one at a time, and executes
   their steps ([D-12](decisions.md)). The API and the worker share only PostgreSQL, so the API
@@ -67,6 +79,13 @@ goes and what may import what. Decisions and their reasons are in
   `graph_changed`. A simulation run makes no date check; builds keep the first-failure rule.
 - `contracts/openapi.json` is generated from the API and the web's API types are generated
   from it, so a mismatch between the two is a build failure, not a runtime surprise.
+- `contracts/play-bundle.schema.json`, the shape of every file of a Play bundle and of
+  `index.json`, has one definition: `api/src/pricing_demo/domain/play_bundle.py`. Its types
+  are standard-library frozen dataclasses, because the domain imports no third-party package;
+  `infrastructure/play_bundle/` validates JSON against them and renders their JSON Schema with
+  Pydantic, which reads such dataclasses natively. `make contract` writes the schema and the
+  web's types in `web/src/infrastructure/play/generated/`; `make check` fails when either
+  differs from what the definition generates. It is not part of the HTTP API.
 
 ## The four roles
 
@@ -187,6 +206,13 @@ directory is deleted. The run step stores `log_excerpt` (the whole log up to 256
 first and last 128 KiB) and `peak_rss_bytes`. Step 4 also writes `option_bike_legs.json`, the
 bike-leg count of each option from the package's own parser.
 
+Besides the build steps and the solve (`pricing_model`), the child runs two steps of its own:
+`candidate_pairs` (the hub pairs of a hubs file, for the per-pair constants) and
+`tipping_prices` (after a solve, in the solve's working directory: rule `tipping-price v1`, the
+package's `compute_p_off` on the slot's instance at the slot's fares, settings in the spec's
+`tipping`; it writes `tipping_prices.json`, which the `TippingPrices` adapter reads and which
+is not one of the solve's files; see [`model-notes.md`](model-notes.md)).
+
 Step 3 (routes) runs in the same child. The worker writes `otp_timestamp` (the slot's date
 and time from the request's `SlotMoment`, local wall clock with a `Z` suffix), `otp_url`, `otp_workers` and the version's
 minimum trip distance into the spec; the child sets the route builder's logger to DEBUG and the
@@ -264,6 +290,82 @@ linked to the version and period from what it stored (`Simulations.stored_of`: r
 with the stored solve's rows or the flat price. `domain/solve_verification.py` compares the rows
 table by table (exact floats, a row on one side only is a difference). It writes no row. Exit
 status: 0 match, 1 differ, 2 the solve cannot be verified or the new solve failed or was stopped.
+
+A sixth worker command, `pricing-demo-worker play-data {set}` (`make play-data SET={set}`),
+turns a Play set into stored days. `RunPlaySet` (`application/use_cases/run_play_set.py`)
+composes the Lab's own use cases and never runs a step: it queues runs and reads them every
+`PLAY_DATA_POLL_S` seconds, and the running worker executes them (AD-3). It resolves the data set
+once (`latest`: the newest `created_at`), finds the instance version whose data set is that one
+and whose parameters are the package defaults with each parameter the set names, or creates and
+builds it, resolves the date (`first-tuesday`: the first Tuesday among the dates offered), then
+creates one pricing version per day named `play/{set}/{day id}/{inputs hash}` and queues its day
+run. The inputs hash (`domain/play_data.py`) is the first 12 hex of the sha256 of the day's goals,
+stock rule, stock scale, day, date, levels and instance version id: a version is reused only
+under that exact name, a day whose inputs changed gets a new version, and the old one is kept,
+never changed. A second call queues nothing for a finished day and runs the unpriced slots of an
+ended day again, one at a time in time order (`RunPricingSlot`). It writes
+`play/out/{set}/runs.json` (`infrastructure/play_sets/runs_report.py`): the data set id, the
+instance version, the date and per day its version, latest run, state and failed slots with their
+codes. A slot run it cannot queue again (the graph changed since the day run, for
+instance) stops that day's re-run and its reason is printed on stderr; the other days are still
+reported. Exit status: 0 every day succeeded, 3 a slot failed, 1 a refusal (no report). When
+every day succeeded, `play-data` then runs the export below with its own folders (`--sets-dir`,
+`--out-dir` as the play-data root, `--bundle-dir`) and prints the bundle's folder as its last
+line; a refused export goes to stderr and `play-data` exits 1. Exit 3 exports nothing.
+
+A seventh worker command, `pricing-demo-worker play-export {set}`, writes the Play bundle's core
+files from the set's stored days (story p2-2, PA-6). `ExportPlaySet`
+(`application/use_cases/export_play_set.py`) reads only what `play-data` stored for the set as
+it is now: the data set id of `{play-data root}/{set}/runs.json` (never `latest`, so a data set
+imported between the two commands changes nothing), the built instance version of that data set
+with the set's parameters (`application/play_instance_lookup.py`, the lookup `play-data` uses;
+never created), the date `runs.json` resolved when the set says `first-tuesday`, and for each day
+the finished version named after the hash of its current inputs; a stale version is never read.
+Every figure is computed in `domain/play_export.py` under the conventions of the epic's SPEC:
+riders of 100, the till, the mean bike price on carried trips, the price against the flat price,
+the totals over the steps present, the stops on the reference day, the traveller's pair, the
+board of the computed days only, the city facts and the provenance. The flat days group the days
+by the key of their `flat` simulation at each step: `flat` is the reference day's, a day whose key
+differs has its own `flat-{id}`, and the export refuses (`FlatKeysDiffer`) when two days it groups
+together disagree. The car cost per km of the city facts is a demonstrator figure (rule
+`car-cost-per-km v1`: the least-squares slope of the stored car options' cost against their
+distance), read from the model's output. `FilePlayBundles` (`infrastructure/play_bundle/files.py`)
+writes `manifest.json`, `city.json`, `days.json`, `pairs.json`, `geometry.json`, `who-pays.json`
+and one `day-{id}.json` per day (every flat day included) into a temporary folder, renames it to `{bundle root}/{bundle_id}/` and updates
+`{bundle root}/index.json`; it writes nothing outside the bundle root (default
+`web/public/play/`, `--bundle-dir`; the play-data root is `--play-data-dir`, default `play/out/`).
+Exit status: 0 with the bundle's folder printed, 1 a refusal on stderr (nothing written).
+Until the real bundle is exported (Q-A6), the committed `web/public/play/` holds the sample
+bundle (`data: sample`), the export of `play/sets/sample.yaml` on the fake adapters, which
+`tests/integration/test_sample_bundle.py` reproduces and regenerates with
+`PLAY_SAMPLE_BUNDLE=write make test-integration` (story p2-4).
+
+The export also writes `pairs.json`, `geometry.json` and `who-pays.json` (story p2-3); their
+content enters the `bundle_id` hash. `pairs.json.traveller` and `.worked_example` are both the
+pair `traveller_pair` returns for the traveller stop. For every day id (every flat day included)
+and step, each bike + PT option of the pair is listed with a status (G-27): `carried` when the
+step offers it and travellers take it, `offered_nobody` when offered with no traveller,
+`not_offered` when the step's offers do not hold it. An offer whose option the city does not hold
+appears in the day file but not in `pairs.json`, which lists the city's options. The tipping price
+and the best other option are read from the solve's stored `tipping-price v1` (p1-4);
+`minutes_saved_vs_best_other` is a demonstrator figure (rule `minutes-saved v1`: the fastest
+option of the best other mode minus the offer's minutes, the time rule of
+`option_prices.option_travel_time_s`). `trip_key` is the offer's legs (mode and from/to stop
+names), so the same trip has one key at every step. `split` counts the pair's simulated
+travellers per option on the day and on its flat day (a flat day is compared with itself; a
+missing flat step is a gap). PT alone costs the fare; a car option costs its stored car cost,
+without the parking fee, which is per day (`manifest.city.parking_fee_chf`). `geometry.json` holds,
+under `{HHMM}/{arc_id}`, the stored `route_options.geometry` of every option the day files and
+`pairs.json` name and of every PT alone and car option, simplified to at most 10 m of deviation
+(Douglas-Peucker, `domain/polyline.py`), rounded to 5 decimals and kept `[lat, lon]` as stored;
+an option with no stored line has an empty polyline, so the key exists. `who-pays.json` gives per
+day and origin hub the traveller-weighted mean of the price against flat (the per-trip
+difference of `price_vs_flat_same_trips_chf`) over the day's `steps_present`, and the travellers
+paying more and less (simulation figures); a flat day, a day with no carried trip and a day whose
+hubs are all within CHF 0.05 of zero is `{"not_separable": true}`. The export refuses when two
+days were priced on different instances at a step (`InstanceKeysDiffer`,
+`play_instance_keys_differ`), and when two bike + PT options of the pair at one step have the
+same `trip_key`, or both have no legs (`TripKeyNotUnique`, `play_trip_key_not_unique`).
 
 The GTFS copy is shaped: after copying, the import hands the copy and the `.osm.pbf` to the
 `BusShapeMatcher` port, and `ZipTimetableShapes` writes the tool's `shapes.txt` and the
@@ -384,6 +486,48 @@ its slots, which do not cascade), finished runs and their steps in one transacti
 version or of a city instance answers 409 `has_pricing_versions` (with `pricing_version_ids`)
 while pricing versions exist, unless `?including_pricing_versions=true` is sent.
 
+A version also holds a stock rule and a stock scale (story p1-3; `pricing_versions.stock_rule`,
+text, check `seeded` or `chained-stock`, default `seeded`; `stock_scale`, double, check 1 to 2,
+default 1; rows stored before them are `seeded` at 1, revision `b3e9f1c7a052`). `POST` sets them
+(absent: `based_on`'s, else `seeded` and 1) and `PATCH` on a draft changes them (absent:
+unchanged; `null` is `validation_failed`); the domain refuses another value with 422
+`stock_rule_not_allowed` or `stock_scale_not_allowed` before anything is stored, after
+`version_sealed` on a sealed version. `GET` answers both. They are set by `play-data`; the Lab's
+screens do not show them. The seal trigger freezes both on a sealed version, beside the goals
+and the day. What they do to a slot is under "Pricing runs" (the start stock of a slot).
+
+### Play sets
+
+The days Play needs are written in one committed file per set, `play/sets/{set}.yaml`
+(`working-day.yaml`, `sample.yaml` for the fake city's full Play, `fixture.yaml` for the
+tests). The radius, the board, D3's value and the levels live only in the set file; the pilot
+G-3 decides them (ARCHITECTURE.md § 12), and no value of a set is repeated in code. A set holds
+`set` (its id, equal to the file name), `scenario` (1 or 2), `data` (`sample` or `computed`),
+`instance` (`name`, `dataset` = `latest` or a data set id, and any of the 14 city-instance
+parameters by their API names; absent ones stay at the package defaults), `day` (`from`, `to`,
+`every`, `date` = `first-tuesday` or `YYYY-MM-DD`, `levels` by `HHMM`), `fixed_goals` (pricing
+goals held in every day), `stock_rule` (`seeded` or `chained-stock`), `board` (`decisions`, each
+with `id`, `label_key`, `goal` or `stock_scale: true`, `options` of `{id, value}` and
+`optional`; `cells`: `all` for the product, or a list of maps of decision id to option id) and
+`extra_days` (each with `id`, `kind` = `model_default` or `city_card`, `label_key`, `goals`, an
+optional `based_on` another extra day and `reference: true` on exactly one of them). Every `HHMM`
+and the date are quoted: unquoted, YAML reads `0600` as the octal integer 384, and the loader
+refuses it. A key written twice in one map, or a file that is not UTF-8 YAML, is refused too
+(PyYAML alone would keep the last value of a repeated key).
+
+`domain/play_sets.py` is pure: `play_set_from_mapping` turns a parsed document into a frozen
+`PlaySet` or raises `PlaySetRefused` (422 `play_set_refused`), naming the field as a dotted path
+(`board.cells[3].d2`, `extra_days[1].based_on`, `day.levels.0830`) and the value. `days_of`
+lists the cells in board order, then the extra days; a cell's id is
+`d1-{option}_d2-{option}_…`, one segment per decision that is not optional or has more than one
+option (so `_d5-` appears only when D5 offers a choice); an extra day keeps its own id. A day's
+goals are the fixed goals, then the cell's options, or the `based_on` chain from its root down
+and the day's own; its stock scale is the cell's `stock_scale` option, else 1. The `PlaySets`
+port (`load(set_id)`) has the adapter `infrastructure/play_sets/yaml_files.py` (`YamlPlaySets`,
+the only module that imports `yaml`; an id other than `[a-z0-9-]+` or a missing file is
+`PlaySetNotFound`, 404 `play_set_not_found`) and the fake `InMemoryPlaySets`; one contract suite
+runs against both. The worker command `play-data` (below) is what reads it.
+
 ### Slot summaries
 
 Each priced slot's numbers (ARCHITECTURE.md § 6.1 of the initiative) are stored once in
@@ -404,6 +548,14 @@ priced slot with both simulations under the worker's current rule and no current
 worker's start before its first claim (`RunWorker`'s `backfill_slot_summaries`; an unreadable
 slot is logged and skipped) and in `pricing-demo-worker backfill-slot-summaries` (exit 1 when a
 slot was skipped, each on stderr with its id). The Alembic revision writes no row.
+The station figures of a row (`stations_empty_start`, `stations_full_start` and the balance
+term) read the slot's actual start stock: `SlotSummaryInputs` passes the instance's stations
+with the `model_prices` start stock of the slot (`StartStocks`, `start_stock.with_start`), and
+the row holds `bikes_added` and `bikes_not_fitted` (unit `bikes`, source `derived`; 0 and 0 for
+a slot with no start stock of its own, null for a chained slot after the first) from
+`more-bikes v1`. These two names were added without a change of formula: the derivation stays
+1 and a row stored before them reads them as absent. A chained slot whose previous slot has no
+end stock under the rule gets no row (`SlotInputsMissing`).
 
 ### The day of a version
 
@@ -505,7 +657,15 @@ step's keeper.
   movements, stations, hubs and hub pairs), each under a `derived_*` name, and the package's own
   `optimizer.summarize` record is stored beside it as it was written. A kept solve adds a summary
   only when none exists for its derivation version. A failed store or computation is
-  `stage_error`; the working directory stays after a failure.
+  `stage_error`; the working directory stays after a failure. After the solve and before its
+  files move, the `TippingPrices` port computes the tipping price and the best other option of
+  each offered option (its `PT+Bike` rows) from the working `Instance_1.json` at the version's
+  `pt_fare_chf` and `car_parking_fee_chf` (rule `tipping-price v1`, `domain/tipping_prices.py`;
+  the fake in the fake set, the package in a stage child in the real one); the same transaction
+  stores them in `option_tipping_prices`, keyed by the solve's key and the option, deleted with
+  the artefact. A failure fails the step with its code and stores nothing; a stop stops it. A
+  stored solve that has `PT+Bike` rows and no tipping prices is not kept: the step solves it
+  again and adds them. No route reads them; the export does (epic p2).
 - `TravellerSimulationStepExecutor` builds the simulation's instance from the read model
   (`domain/simulation_inputs.py`), runs the rule behind the `TravellerSimulation` port
   (`BalancedScore`, `balanced-score` v1, provisional until Q-39) with the model's prices and with
@@ -525,6 +685,31 @@ step's keeper.
   solve stays. A car option needs its cost and parking time, which step 4's ingestion now stores
   in `route_options`; an artefact ingested earlier has nulls, and its simulation fails with
   `stage_error`.
+
+**The start stock of a slot** (story p1-3; `domain/start_stock.py`, `application/start_stocks.py`
+`StartStocks`). A version with the stock rule `seeded` at scale 1 has none: its keys, its
+instance file and its results are those of a version before stock rules existed. Otherwise
+every slot has one, by station: `seeded` at a scale above 1 gives each slot its seeded draw
+under `more-bikes v1` (min(capacity, round half up(scale × seeded)), capacities unchanged);
+`chained-stock` gives slot 1 its seeded draw (× the scale, rules `chained-stock v1` and
+`more-bikes v1`) and slot n > 1 the end stock (`simulation_stations.bikes_end`) its version's
+simulation of slot n − 1 left, capped at capacity (`chained-stock v1`). The previous slot is the
+one before in the version's slot order and its link is the one of the same scheme under the
+rule the simulation step uses: the solve and the `model_prices` simulation read the
+`model_prices` chain, the `flat` simulation the `flat` chain. The stock reaches the solve
+(`SolveRequest.station_inventory`: both solver adapters write it into the working
+`Instance_1.json`, model-notes "Input overrides of the adapter"), each scheme's simulation
+instance, the result summary and the slot summary; its rules and sha256 are in the solve key
+and both simulation keys (`"start_stock": {rules, sha256}`, absent without one), so a chained
+slot never reuses a seeded result and versions with the same flat key and flat start stock
+share their `flat` simulations. A chained slot whose previous slot has no end stock (it failed,
+or is not simulated under the current rule) fails its `pricing_model` or `traveller_simulation`
+step with `previous_slot_missing` (slot code `previous_slot_missing`) before anything is probed
+or copied: the slot only fails and the run goes on; a later run of the unpriced slots, in time
+order, heals the chain. A `simulation` run under another rule makes no solve: a chained slot
+keeps the solve made from the `model_prices` chain of the rule it was priced under, while its
+two simulations and its slot summary start from the chain of the new rule (a limit, left as
+it is).
 
 A run succeeds only when both steps are done or kept. The `pricing_model` step has an executor in
 both sets: the fake `PricingSolver` in the fake set, and in the real set `PackagePricingSolver`
@@ -839,9 +1024,12 @@ web/
       use-cases/               plain functions that take their ports as arguments
     infrastructure/
       api/                     HTTP adapters; generated/ holds the types from the contract
-      storage/                 the browser-storage adapter of the layout preferences
+      play/                    http-play-bundle-source.ts, the schema check (bundle-schema.ts)
+      play/generated/          the Play bundle's types, from contracts/play-bundle.schema.json's definition
+      storage/                 the browser-storage adapters: layout preferences, play-progress.ts
     presentation/
       assets/  components/  hooks/  layouts/  map/  styles/
+      play/                    Play's shell and screens (PlayCity S-3, PlayDecisions and DecisionCard S-4, PlayMap, PlayDay S-5 with PlayDayMap, PlayPlayer, DayCharts, PlayDayStop, PlayDayEnd, usePlayClock, PlayCompare S-6 with CompareCharts and CompareMap, PlayDebrief S-7 with DebriefResearch and DebriefTicket); i18n/ holds en.ts and fr.ts
     composition/               builds the adapters once; one island per page wraps its components in the provider
     pages/                     Astro routes: a layout and one island each
 ```
@@ -880,13 +1068,132 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   goes through TanStack Query hooks in `presentation/hooks/` that call the use cases.
 - The router is the URL hash: `domain/route.ts` parses and serialises `#/lab…` routes
   (`#/lab/{instance version}/pricing|day|result/{letter}`, `compare/{letters}`,
-  `traveller/{instance version}/{letter}`, each with an optional `?period=`), and
-  `presentation/hooks/useHashRoute.ts` follows `hashchange`. A hash that is not a Lab link (none,
-  `#/`, `#/play`, `#/labx`) parses to Home and is kept; only a malformed `#/lab…` link is replaced
+  `traveller/{instance version}/{letter}`, each with an optional `?period=`) and, through
+  `domain/play-route.ts`, exactly `#/play` and `#/play/1` … `#/play/5` as Play; and
+  `presentation/hooks/useHashRoute.ts` follows `hashchange` (`useLabRoute` reads Home and Play as
+  `#/lab`, `usePlayRoute` any other route as S-2). A hash that is neither (none, `#/`,
+  `#/play/later`, `#/labx`) parses to Home and is kept; only a malformed `#/lab…` link is replaced
   by `#/lab`. Home reads `GET /api/v1/showcase` through `getShowcase` (the pricing gateway),
-  `loadShowcase` and `useShowcase`. With a showcase Home draws the stat tile and its own
-  non-interactive map (`HomeMap`, created through the injected map factory, `homeLayers`);
-  it is the one view that creates a map besides the Lab's pane.
+  `loadShowcase` and `useShowcase`. With a showcase Home draws its own non-interactive map
+  (`HomeMap`, created through the injected map factory, `homeLayers`); with Play's `PlayMap`, it
+  is one of the two views that create a map besides the Lab's pane. The stat tile
+  (`ShowcaseTile`) is kept in code but not rendered (D-4, story p4-1). Home is in English and
+  French from Play's dictionaries (`home.*`) and Play's stored preference (`useHomePlay`, which
+  reads Play's gateways, and only `index.json` for the Play card's "Sample data" chip); its Lab
+  card stays English.
+- Play (`presentation/play/`, story p3-1). `App` renders `PlayShell` on a Play route: one shell
+  (top bar with "← Home", the guarded tracker, EN | FR, Aa and the "Sample data" chip; the stage;
+  the footer) around S-2 (`PlayEntry`) or the step card of S-3 … S-7 (`PlayStepCard`, the slot the
+  screen stories fill, ending with `TicketStrip` on S-3 … S-6) beside the map region. Play reads only
+  its bundle, never `/api` (PI-1): the `PlayBundleSource` port (`HttpPlayBundleSource` reads
+  `/play/index.json` and `/play/{bundle id}/{file}` and checks every document with `parseDocument`
+  against `contracts/play-bundle.schema.json`, which it imports as raw text through
+  `import.meta.glob` so that Vite inlines it at build — the web image gets `contracts/` as an
+  additional build context — and maps it to `domain/play-bundle.ts`; no generated type leaves
+  `infrastructure/play/`) feeds `loadPlayBundle` (the index's default bundle or the bundle on screen, then `manifest.json`,
+  `city.json`, `days.json` and `day-flat.json`, once per source), and `usePlayFile` reads the lazy
+  files (`pairs.json` and `geometry.json` on steps 1 … 5, `who-pays.json` on step 5, `day-{id}.json`
+  when a screen asks). A failed file shows "Play could not load its results. Try again." and its
+  Try again reads the failed files again; the progress is not touched. The `PlayProgressStore` port
+  (`LocalStoragePlayProgress` in `infrastructure/storage/play-progress.ts`) keeps the progress
+  under `play.v1.{bundle_id}` and the language and Aa under `play.v1.prefs`; progress it cannot read,
+  or whose decisions and options are not on `manifest.board`, is removed, and without storage it
+  keeps both in memory for the visit. A deep link above `max(1, furthest)` is replaced (no history
+  entry) by that step. `PlayGatewaysProvider` hands both ports to Play (`composition/gateways.ts`,
+  `createPlayGateways`; the Lab's `Gateways` is not extended). Every string comes from
+  `presentation/play/i18n/en.ts` (the key type) or `fr.ts` (typed by it, so a missing key fails
+  `astro check`), with the fixed claims under `claim.*`; the language sets `<html lang>` (`en` again
+  when Play is left), and Play's Aa sets its own root to 20 px instead of 15 px, apart from the
+  Lab's Aa. Text rules (hour sentence, city sentence, pills from producer ids with the "Sample data
+  ·" prefix, missing step) are pure functions of `domain/play-text.ts` and `domain/play-states.ts`.
+- Play's S-3 and S-4 (story p3-2). `PlayCity` (S-3) states the city's facts, the flat day (its
+  problem sentence, the bar of 100 travellers, the till and the stations empty or full) and one
+  traveller's trip from `pairs.json`'s worked example with a slider that is not scored;
+  `PlayDecisions` (S-4) draws one `DecisionCard` per decision of `manifest.board` in the drawn
+  order (D2, D1, D3, D4, D5), "Your plan", the P-1 slider and "Start the day →". The rules are
+  pure functions of `domain/play-board.ts` (the drawn order, the greyed D1 and the one option it
+  resolves to, the cell lookup whose `day_id` names the day, never built from the decisions) and
+  `domain/play-city.ts` (the flat day's facts, each station's state at a step, the worked example
+  and the demonstrator's car cost of the trip, named so). `PlayMap` creates its own
+  non-interactive map through the injected map factory with `presentation/map/play-layers.ts`
+  (lines, hubs, stations, and rings on the stations empty or full at the end of the traveller
+  stop's step) and names those stations in `data-empty-stations` and `data-full-stations`.
+  `TicketStrip` reads the flat day in one line on S-3 and the decisions in drawn order on S-4 …
+  S-6. The e2e test bundles live in `e2e/fixtures/play/` (no D3, with D5, who-pays separable and
+  not, scenario 2): `e2e/support/play-fixtures.ts` routes each scenario's files with
+  `page.route` over the committed sample bundle, which stays unchanged, and `bundle.test.ts`
+  checks every fixture file against the schema.
+- Play's S-5 (story p3-3). `PlayDayStage` reads the visitor's day (`day-{id}.json`) and the flat
+  day through `usePlayFile` when the visitor presses Start, then plays the day: `usePlayClock`
+  (3 s per 60 minutes at 1×, one step at a time under reduced motion, Space and the arrow keys)
+  drives `PlayPlayer` (clock, play/pause, speed, previous/next, the timeline with the demand line
+  and the stop marks), `PlayDayMap` (one non-interactive map per view through the injected map
+  factory with `presentation/map/play-day-layers.ts`; an SVG overlay places the travellers' marks,
+  or the line flows under reduced motion, and the station gauges through `MapHandle.project`;
+  line and station popovers) and the side panel (counters, "This step", `DayCharts`, the drawer
+  that opens at the end). The rules are pure functions of `domain/play-clock.ts` (positions,
+  stepping, seeking, the clock label, ticks and stop marks), `domain/play-counters.ts` (the
+  counters as sums of the steps played and present in both days, the "This step" line, the
+  drawer's series) and `domain/play-marks.ts` (marks per 10 travellers, line flows, each station's
+  stock at a step, a null step keeping the last stock, the popovers). The fixture
+  `e2e/fixtures/play/flat-null-step/` gives the flat day a step with no stored result.
+- S-5's stops and the end of the day (story p3-4). The adapter maps the manifest's stops with
+  their `inputs` and the evening's `stations` per day id (`PlayStopRecord`), the traveller's
+  block of `pairs.json` with each trip's legs and the split (`PlayPairsRecord`), and
+  `geometry.json`'s routes by `{HHMM}/{arc_id}` (`PlayGeometry`); `PlayDayStage` reads both
+  lazy files before it starts. The stop rule is in `domain/play-clock.ts` (`stopIndices`,
+  `stopReached`): a frame or a → step that reaches a stop's step start holds the day there, and
+  each stop opens once per visit (`usePlayClock` keeps the opened stops, never stored; its
+  controls are inert while a stop is open; `resume()` plays on). `PlayDayStop` shows the open
+  stop in the side panel (a bottom sheet below 980 px): the traveller's menu, pick
+  (`usePlay().setPick` into `progress.pick0800`), consequence, D-2 and R-1, the quiet step's
+  R-3, the evening's R-4, filled from `domain/play-menu.ts`; `PlayDayMap` marks the stop's pair,
+  rings the evening's stations and draws the picked trip's route. At the end, `PlayDayEnd` holds
+  the end-of-day sentences, the P-1 answer line and T-S5 from `domain/play-end-of-day.ts`, the
+  demonstrator's reading of `days.json` (signs of `net_change_vs_flat`, the till from the
+  counters, the stations as a range over the stored steps, never summed).
+- S-6, compare by one lever (story p3-5). The adapter also maps each day's
+  `totals.mean_bike_price_chf` and `more_bikes` (null when absent), the manifest's
+  `extra_days` and the index's `scenario` and `pairs_with`; `loadPlayBundle` keeps every index
+  entry as `core.bundles`. `PlayCompare` asks P-2 first, then shows one row per option of the
+  chosen lever with the other decisions held at the visitor's, through `CompareCharts` (who
+  rides, the bike price, the till, the stations per step, never summed), R-2, the city cards
+  (and an integrated-ticket card when a scenario-2 bundle pairs with this one, below) and Go deeper;
+  `CompareMap` shows one compared row's day on the map, its day file read lazily. The rules
+  are pure functions of `domain/play-compare.ts` (rows, P-2's answer, R-2's variant, the added
+  bikes, city cards, Go deeper's dots and table) and `domain/play-charts.ts` (stacked segments,
+  bar scales from zero, station series and their shared top).
+- S-7, what it means (story p3-6). The adapter now maps `who-pays.json` per day id: a day's
+  hubs (`HubPays`: name, mean price against the flat price, riders paying more and less) or
+  not separable (`WhoPaysDay`); a day the file does not hold reads as not separable. `PlayDebrief`
+  asks P-3 (kept as `predictions.p3`), then shows who pays more or less from the five starting
+  places of the visitor's own day with the most riders (or, on a day not separable, no P-3 and
+  real cities first); `DebriefResearch` holds what the research found (each report sentence with
+  its page, its why apart under it, Play's own lines from `days.json`, T-3, the R4 note, the HAL
+  line) and Go deeper (the model named by `manifest.step_minutes`); `DebriefTicket` sets each
+  decision, the pick and P-1 … P-3 beside what the stored days give; then the poll (kept as
+  `predictions.poll`, no right answer), T-S7 and Play again · Home. S-7 keeps no ticket strip.
+  The rules are pure functions of `domain/play-debrief.ts` (places and their sums, P-3's result
+  and tone, the signs at CHF precision, limit (b), whether C-4 and the menu line were seen on the
+  stored D2 and D4 rows, the research groups, the ticket's cells).
+- Scenario 2 in Play (story p5-2, AC-10). The adapter maps the index's `board_hash` as
+  `boardHash`. `scenarioPartner` (`domain/play-compare.ts`) is the pairing rule: from a scenario-1
+  bundle (or one without a scenario), the scenario-2 entry whose `pairs_with` names it; from a
+  scenario-2 bundle, the scenario-1 entry its `pairs_with` names; in both cases only with the same
+  `board_hash` and the same `data`. Without a partner (the committed index) no screen of Play or
+  Home names scenario 2. `PlayProvider` holds the bundle on screen for the visit (the index
+  default on arrival and after a reload): `loadPlayBundle(source, bundleId?)` loads the default
+  or that bundle of the index, once per source and per bundle, and the progress, the lazy files
+  and Play again follow `core.indexEntry.id`. `ScenarioSwitch` ("A working day | An integrated
+  ticket", two native radios) sits on S-5 and S-6; it reads the partner's core ahead
+  (`usePartnerCore`) and shows only when `canSwitch` (`domain/play-progress.ts`) finds the
+  visitor's cell on the partner's board. Choosing the other option writes `switchProgress` (the
+  decisions, predictions and 08:00 pick, the furthest step at least the one on screen) under
+  `play.v1.{partner id}` and puts the partner on screen at the same step; the bundle left keeps
+  its own progress. On a scenario-1 bundle with a partner, S-6's integrated-ticket card shows
+  (its title and line) and S-7's "Play again with an integrated ticket" clears the partner's
+  progress and opens its entry, in the order of Play again. The scenario-2 test bundle is the
+  `e2e/fixtures/play/scenario-2/` fixture; none is committed under `web/public/play/`.
 - The layout the visitor chooses (menu, map, share per view, Advanced view, Aa) goes through the
   `LayoutPreferences` port; `infrastructure/storage/` holds the one `localStorage` adapter and
   `composition/gateways.ts` hands it `window.localStorage`.
@@ -1227,8 +1534,9 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   note)`, `LegendEntry.dash`, `straightLegsSentence(busShapes)`). The map fits the route and the
   pins with 40 px padding (`useMapFit(bounds, padding)`; a jump under reduced motion, through
   `MapPane`'s one rule).
-- The footer's statement, the model's author and the "Run unmodified." switch are constants of
-  `domain/footer.ts`; the funding mark is a bundled file in `presentation/assets/`.
+- The footer's statement, the model's source line and the "Run unmodified." switch are in
+  `domain/footer.ts` (Home and Play read their English and French from the i18n keys); the
+  funding mark is a bundled file in `presentation/assets/`.
 - Styling is plain CSS on the SUM tokens in `presentation/styles/tokens.css` (light mode
   only), with a CSS module per component. Fonts are bundled; nothing is loaded from a CDN.
 

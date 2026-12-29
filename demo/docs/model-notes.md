@@ -60,24 +60,36 @@ files.
 | 38 | **Since the update:** strong duality is one equality per hub pair (one for all pairs before), the planes that bound `z = p * q` no longer use `nu`, and the variable `w` is gone | `optimizer/solver.py:491-557, 559-573` | The shapes read are the same. On the tiny instance under the goals of the pinned solve the flows and the objective (590.870827) are the same as before and the three bike prices are not (0.072569, 0.145138, 0.145138; before 0.240502, 0.304533, 0.308808): `test_pricing_model.py::test_the_solve_of_the_tiny_instance_is_pinned`, pinned again by a run of the package on 2026-12-15 |
 | 39 | **Observed on 2026-12-15, to report:** nothing in the model decides the `nu` or the price of a PT+Bike option that carries no traveller: `nu` has no cost in the objective and, since the update, no lower bound on its sum, and the price of an option without flow is in no term of the objective. On the tiny instance the option `a2b` carries nobody and is written as offered at 0.145138 | `optimizer/solver.py:334-345, 365-374, 655-667` | "Offered" means "has a row": the set of offered options without travellers, and their prices, are the solver's choice among equal solutions and may differ on another host or Gurobi version. A lowest or highest offered price can be the price of such an option |
 | 40 | **Read in the code, to report:** with `cut_dominated=True` the cut is written on the flow (`cut_coeff * q <= 0`; the line on `nu` is a comment), so a dominated option keeps a free `nu` and may still be written as offered, without flow. The result key `Dominated Arcs (nu fixed to 0)` and the printed line say that `nu` is forced to 0 | `optimizer/solver.py:321-322, 329-330, 870` | None while the cut is off (entry 36). If the cut becomes an input, a dominated option can appear as offered |
+| 41 | **Read in the code (story p5-1):** the package's `optimizer.solve` takes no intermodal fare and gives `compute_p_off` none, though the inner solver and `compute_p_off` both take `pt_price_intermodal` ("PT fare on PT+Bike arcs (None = pt_price); PT-only keeps pt_price"); `OptimizerParams` has no such field, and `p_off.py` says the value must be the one given to the model | `optimizer/__init__.py:15-77`, `optimizer/solver.py:24,42`, `optimizer/p_off.py:6,21-24`, `config.py:40-54` | A version's integrated bike + public transport fare reaches the model through rule `intermodal-fare v1` (below); null, the adapter calls `pipeline.optimize` as before |
 
 ## Input overrides of the adapter
 
-Three run-time overrides change what the package reads or writes for a slot of a day run. None
-edits the package: each is done by the adapter in the stage child (`pricing_model/stage_runner.py`),
-in its own process, and carries a rule id that is part of the step's input key (`domain/build_plan.py`).
+Five run-time overrides change what the package reads or writes for a slot of a day run. None
+edits the package. The first three are done by the adapter in the stage child
+(`pricing_model/stage_runner.py`), in its own process, and carry a rule id that is part of the
+step's input key (`domain/build_plan.py`). The two start stock overrides (story p1-3) are done by
+the pricing solver adapter (`pricing_model/pricing_solver.py`, `slot_instance.py`
+`rewrite_station_inventory`) in the solve's working directory, before the stage child starts;
+their rule ids and the hash of the start stock are part of the solve's and the simulations'
+keys (`domain/pricing_keys.py`). A seeded version at scale 1 has neither: its solve reads the
+instance file as step 4 built it.
 
 | Override | Package file and line it overrides | Rule id | What the adapter does | Pinned by |
 | --- | --- | --- | --- | --- |
 | Depart-at | `utils/constants.py:9` and `:22` (`"arriveBy": True` in `DEFAULT_OTP_PARAMS` and `DEFAULT_CAR_OTP_PARAMS`), read at `routing/route_builder.py:264,317-318` | `depart-at v1` | When the routes stage spec says `direction: "depart_at"` (every slot), `ask_as_departures` sets `arriveBy` to `False` on the package's two dicts before `compute_routes()`: the keys are assigned, the names never rebound, so the route builder's import at `:264` reads the changed dicts. The slot's time is a departure time (BR-6) | `tests/characterisation/test_stages.py::test_the_routes_child_asks_the_stub_as_depart_at_at_the_slots_date_and_time` |
 | Each pair's demand | `instance/generator.py:110-115` (`random.randint(min_demand, max_demand)` per pair, in the order of the routes) | `baseline-per-pair v1` | After the package wrote its file and it is renamed `Instance_1.json`, and before `parse_json_instance` and the bike-legs file, `rewrite_slot_instance` (`pricing_model/slot_instance.py`) sets each `OD_pairs[].demand` to the slot's travellers, `slot_travellers(baseline, level)` of the pair's stored constants, and `info.total_demand` to their sum. A pair without a constant writes no file and fails the step `baseline_missing`; no default is used | `tests/characterisation/test_stages.py::test_the_travellers_child_rewrites_demand_total_demand_and_car_parking_times_from_the_spec`, `::test_a_pair_without_a_baseline_fails_baseline_missing_and_leaves_no_instance` |
 | Each car option's parking time | `instance/generator.py:159-161` (`random.uniform(min_park_time, max_park_time)` per car arc, and the arc's `total_travel_and_parking_time_min`) | `baseline-per-pair v1` | In the same rewrite, every car arc of `car_paths["{origin}_{destination}"]` gets the pair's stored `parking_time_min` and `total_travel_and_parking_time_min` = that + `total_travel_time_min`; `total_travel_cost` and every other field stay the package's | `tests/characterisation/test_stages.py::test_the_travellers_child_rewrites_demand_total_demand_and_car_parking_times_from_the_spec` |
+| Each slot's start stock, chained | `optimizer/solver.py:63-70` (the start stock is `parsed_data["station_inventory"]` because the demonstrator passes `inventory_level` None), read from `bike_stations.station_inventory` at `optimizer/parser.py:31` | `chained-stock v1` | For a version with the stock rule `chained-stock`, slot n > 1: the end stock (`simulation_stations.bikes_end`) of the version's `model_prices` simulation of slot n − 1, under the rule the traveller simulation links under, capped at each station's capacity, is written into `bike_stations.station_inventory` of the slot's `Instance_1.json` in the solve's working directory; the capacities and every other field stay the package's, `inventory_level` stays None. Slot 1 starts from its seeded draw (× the scale). A slot whose previous slot left no end stock fails `previous_slot_missing`. The `flat` simulation's chain (slot n starts from the `flat` end stock of slot n − 1) is the demonstrator's own simulation, not the package's | `tests/characterisation/test_station_inventory_override.py::test_stock_changes_result`, `tests/contract/test_pricing_solver.py::test_a_start_stock_is_written_into_the_working_instance_before_the_solve` |
+| Each slot's start stock, more bikes | `optimizer/solver.py:63-70`, `optimizer/parser.py:31` | `more-bikes v1` | For a version with a stock scale above 1: each station's seeded stock becomes min(capacity, round half up(scale × seeded)), written the same way; the slot summary records the bikes added and the bikes that did not fit (`bikes_added`, `bikes_not_fitted`) | `tests/characterisation/test_station_inventory_override.py::test_stock_changes_result` |
 
 The artefact hash, the read model and `verify-build` see the rewritten file. The unit tests of
 the rewrite (`tests/unit/infrastructure/pricing_model/test_slot_instance.py`) read the file the
 package writes in the characterisation rig, committed unchanged as
 `tests/unit/infrastructure/pricing_model/fixtures/Instance_1.json`;
 `test_the_package_writes_the_unit_fixture_before_the_rewrite` keeps it equal to the package's.
+`verify-solve` re-solves a slot from its stored instance only: it does not write the start
+stock of a chained or scaled slot, so it re-solves such a slot from the seeded stock (a limit,
+left as it is).
 
 Entries 1, 2, 5, 13, 14, 16, 18, 19, 21 and 22 were read in the code and not yet reproduced by a run on
 this set-up (18 was re-checked on 2026-11-25). Entries 4, 8, 9, 10, 11, 12, 15, 17, 20 and 23 to 29 were
@@ -107,3 +119,35 @@ entries it changes.
 | A-6 | Which value of `pt_price_intermodal` represents Geneva's integrated ticket? | Entry 36 | The fare is not an input; every solve uses one public-transport fare |
 | A-7 | Which station-balance indicator (the thresholds for a station counted empty or full) and which traveller simulation rule would the author validate? | `domain/traveller_simulation.py`; the indicators derived in `domain/` | The demonstrator's own rules, shown on screen as simulation and not as the model's output |
 | A-8 | Can a reference "no pricing, trucks rebalance the bikes" be produced, and which starting number of bikes per station should replace the random placement? | The reference a pricing result is compared with | Results are compared with a flat price only; the starting bikes are the package's random placement |
+
+## The integrated fare (rule `intermodal-fare v1`)
+
+A pricing version's optional goal `pt_fare_intermodal_chf` (story p5-1, scenario 2's integrated
+ticket) is what a bike + public transport trip pays for public transport; public transport alone
+keeps `pt_fare_chf`. Null, nothing changes: the solve key, both simulation keys, the stored rows
+and the call of the package are those of before the goal existed.
+
+| Where | What the adapter does | Pinned by |
+| --- | --- | --- |
+| The solve, `pricing_model/stage_runner.py` `run_pricing_model` and `solve_with_intermodal_fare` | Null: `pipeline.optimize(OptimizerParams(**fields), Instance_1.json)`, unchanged. Set: the wrapper `optimizer.solve` (`optimizer/__init__.py:15-77`) is reproduced argument for argument, with no setting of its own: `parse_json_instance`, then `compute_p_off(parsed, P_bar, pt_price, parking_fee, dep_cost, tol=0.2)` with `pt_price_intermodal` = the goal, then the inner solver `solve_bilevel_model__margarita_choice_params_pertrip_surge_curation_poff` with every argument the wrapper passes (`json_file_path`, `save_folder`, the `OptimizerParams` values, `p_off_map`, `disable_set`, `global_p_off`) and `pt_price_intermodal` = the goal; the solution is written to `optimization_instance_results.json` as the wrapper writes it. The solve records the value under `pt_price_intermodal` (`solve_reading.package_parameters`) | `tests/characterisation/test_intermodal_fare.py`, `tests/unit/infrastructure/pricing_model/test_stage_runner.py`, `tests/contract/test_pricing_solver.py` |
+| The tipping prices, `pricing_model/tipping_prices.py` | `pt_price_intermodal` = the goal when set; `None` when null, the package's own meaning of "the PT fare" (`p_off.py:21`), the same number as the PT fare passed before | `tests/characterisation/test_tipping_price.py::test_intermodal_fare_passed` |
+| The traveller simulation, `domain/option_prices.py` | A bike + PT option costs `bike legs x bike price + pt_fare_intermodal_chf`, PT alone `pt_fare_chf`, for the model and the flat schemes alike; the goal is an input of the simulation key only when set | `tests/unit/domain/test_intermodal_simulation.py` |
+
+## Numbers the adapter reads from the package besides the solve
+
+After each successful solve of a slot, and before its files move to the artefact store, the
+adapter runs one more stage child in the solve's working directory (step `tipping_prices`,
+`pricing_model/stage_runner.py` `run_tipping_prices`, port `TippingPrices`). It edits nothing:
+it calls the package's functions on the slot's `Instance_1.json` and the rule in
+`domain/tipping_prices.py` only compares the numbers they return. The rows are stored in
+`option_tipping_prices` with the solve, keyed by the solve's key and the option; the rule id is
+not part of the solve key.
+
+| Rule id | Package file and line | What the adapter does | Pinned by |
+| --- | --- | --- | --- |
+| `tipping-price v1` | `optimizer/p_off.py` lines 79-80 (`p_needed = (best_comp - C) / α`, `off = max(P_bar, p_needed) + tol`), through `compute_p_off` on the output of `optimizer/parser.py` `parse_json_instance` | For each offered bike option (each `PT+Bike` row of the solve): `compute_p_off` with `P_bar` −1000 and `tol` 0, so that `off` is `p_needed` itself, on the full instance, on a copy without its car paths (`pt_only`) and on a copy without its public-transport-only arcs (`car`). Fares, all the slot's own and none of the package's defaults: `pt_price` = the version's `pt_fare_chf`, `parking_fee` = its `car_parking_fee_chf`, `pt_price_intermodal` = the version's integrated fare `pt_fare_intermodal_chf` when it is set (the fare the solve gave the model, rule `intermodal-fare v1`), and `None` when it is null (the package's "the PT fare", `p_off.py:21`; before story p5-1 the adapter passed `pt_fare_chf` itself, the same number), `dep_cost` = the solver's fixed `dep_cost`. The bike cost (`cost_bike_chf`) is not passed: it is the operator's cost in the solver (`optimizer/solver.py:258`) and no parameter of `compute_p_off` (`p_off.py:5-10`). The tipping price is the full run's `off`; null when the package disables the arc (α ≤ 0, `p_off.py:73-77`), skips its pair (no competitor, `:67-69`) or the value is clamped at −1000. The best other option is the restriction with the lower value (`pt_only` on a tie, the one present when the pair has one competitor kind, null when none). For a disabled arc, both copies are run once more with that arc's `k_bike_legs` set to 1 (an input override of this rule, on the parsed dict): α is the same in both, so the order of their two values is the order of the two competitors | `tests/characterisation/test_tipping_price.py`, `tests/contract/test_tipping_price_port.py::test_real` |
+
+`verify-solve` re-solves only: it neither recomputes nor compares the tipping prices. A solve
+stored before this rule existed is not kept: the pricing step solves it again once and adds its
+tipping prices, those of the offered options already stored (the stored rows stay; a re-solve
+may offer other options without travellers, entry 39).

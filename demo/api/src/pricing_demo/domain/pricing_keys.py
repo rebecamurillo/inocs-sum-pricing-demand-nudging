@@ -9,8 +9,10 @@ from collections.abc import Mapping
 from typing import Any
 
 from pricing_demo.domain.build_plan import input_key
-from pricing_demo.domain.pricing_versions import PricingGoals
+from pricing_demo.domain.city_instances import Number
+from pricing_demo.domain.pricing_versions import INTERMODAL_FARE, PricingGoals
 from pricing_demo.domain.runs import StepName
+from pricing_demo.domain.start_stock import StartStock
 
 # The goals the solver reads: the flat price is read by the traveller simulation only.
 SOLVER_GOALS = (
@@ -33,6 +35,10 @@ PACKAGE_GOAL_NAMES: Mapping[str, str] = {
     "car_parking_fee_chf": "parking_fee",
     "max_displayed_options": "max_displayed_alternatives",
 }
+
+# The optional integrated fare under the package's name: not an `OptimizerParams` field, the
+# argument of the inner solver and of the tipping bound (`optimizer/solver.py:42`, `p_off.py:21`).
+INTERMODAL_PACKAGE_NAME = "pt_price_intermodal"
 
 # What the demonstrator always passes the solver, the same way (ARCHITECTURE.md § 4.1).
 FIXED_SOLVER_INPUTS: Mapping[str, object] = {
@@ -58,23 +64,50 @@ def _normal(value: Any) -> Any:
     return value
 
 
+def solver_goals(goals: PricingGoals) -> dict[str, Number]:
+    """The goals a solve request carries: `SOLVER_GOALS`, and the integrated fare only when it
+    is set (the adapter then gives it to the package as `pt_price_intermodal`)."""
+    values = goals.as_dict()
+    found: dict[str, Number] = {name: values[name] for name in SOLVER_GOALS}
+    if goals.pt_fare_intermodal_chf is not None:
+        found[INTERMODAL_FARE] = goals.pt_fare_intermodal_chf
+    return found
+
+
 def solve_inputs(
-    goals: PricingGoals, instance_key: str, package_fingerprint: str
+    goals: PricingGoals,
+    instance_key: str,
+    package_fingerprint: str,
+    *,
+    start_stock: StartStock | None = None,
 ) -> dict[str, Any]:
     """What the solve of a slot reads: the goals except the flat price, the fixed solver
-    inputs, the slot's step-4 artefact and the package."""
-    values = goals.as_dict()
-    return {
+    inputs, the slot's step-4 artefact and the package; and the slot's own start stock, its
+    rules and hash, when it has one (`domain/start_stock.py`). Without one the inputs are those
+    of a solve before stock rules existed: no `start_stock` entry, not even a null. The
+    integrated fare joins the goals only when it is set, so a null keeps every key."""
+    inputs: dict[str, Any] = {
         "step": StepName.PRICING_MODEL.value,
-        "goals": {name: _normal(values[name]) for name in SOLVER_GOALS},
+        "goals": {name: _normal(value) for name, value in solver_goals(goals).items()},
         "fixed": {name: _normal(value) for name, value in FIXED_SOLVER_INPUTS.items()},
         "upstream": {StepName.TRAVELLERS_AND_BIKES.value: instance_key},
         "package_fingerprint": package_fingerprint,
     }
+    if start_stock is not None:
+        inputs["start_stock"] = start_stock.key_part()
+    return inputs
 
 
-def solve_key(goals: PricingGoals, instance_key: str, package_fingerprint: str) -> str:
-    return input_key(solve_inputs(goals, instance_key, package_fingerprint))
+def solve_key(
+    goals: PricingGoals,
+    instance_key: str,
+    package_fingerprint: str,
+    *,
+    start_stock: StartStock | None = None,
+) -> str:
+    return input_key(
+        solve_inputs(goals, instance_key, package_fingerprint, start_stock=start_stock)
+    )
 
 
 def solve_id(pricing_version_id: str, slot_time: str) -> str:
@@ -93,19 +126,25 @@ def simulation_inputs(
     flat_price_amount_chf: float | None,
     pt_fare_chf: float,
     car_parking_fee_chf: float,
+    *,
+    start_stock: StartStock | None = None,
+    pt_fare_intermodal_chf: float | None = None,
 ) -> dict[str, Any]:
     """What a simulation reads. The scheme names the solve (model prices) or the flat price,
     never both: pricing versions of one instance with the same instance key, flat price, fare
     and parking fee share one flat simulation. Version 2 of these inputs hashes the instance
     key, which carries the slot's date, time and level, and no period; rows stored under
     version 1 (which named the period the slot was) keep their keys and their links, never
-    re-keyed."""
+    re-keyed. A slot's own start stock (`domain/start_stock.py`) adds its rules and hash;
+    without one the inputs have no `start_stock` entry, and version 2 keys stay as they were.
+    The integrated fare is an entry only when it is set, for both schemes: a null keeps every
+    stored key, a set value never reuses a simulation stored without it."""
     scheme: dict[str, Any] = {"kind": scheme_kind}
     if scheme_kind == "model_prices":
         scheme["solve_key"] = solve_key
     else:
         scheme["flat"] = {"kind": flat_price_kind, "amount_chf": _normal(flat_price_amount_chf)}
-    return {
+    inputs: dict[str, Any] = {
         "inputs_version": SIMULATION_INPUTS_VERSION,
         "instance_key": instance_key,
         "rule": {
@@ -117,6 +156,11 @@ def simulation_inputs(
         "pt_fare_chf": _normal(pt_fare_chf),
         "car_parking_fee_chf": _normal(car_parking_fee_chf),
     }
+    if pt_fare_intermodal_chf is not None:
+        inputs[INTERMODAL_FARE] = _normal(pt_fare_intermodal_chf)
+    if start_stock is not None:
+        inputs["start_stock"] = start_stock.key_part()
+    return inputs
 
 
 def simulation_key(
@@ -130,6 +174,9 @@ def simulation_key(
     flat_price_amount_chf: float | None,
     pt_fare_chf: float,
     car_parking_fee_chf: float,
+    *,
+    start_stock: StartStock | None = None,
+    pt_fare_intermodal_chf: float | None = None,
 ) -> str:
     return input_key(
         simulation_inputs(
@@ -143,5 +190,7 @@ def simulation_key(
             flat_price_amount_chf,
             pt_fare_chf,
             car_parking_fee_chf,
+            start_stock=start_stock,
+            pt_fare_intermodal_chf=pt_fare_intermodal_chf,
         )
     )

@@ -81,3 +81,6 @@ Thumbs.db
 # Local databases
 *.sqlite3
 *.db
+
+# Generated caches of a tool run from the repository root (never committed)
+/node_modules/

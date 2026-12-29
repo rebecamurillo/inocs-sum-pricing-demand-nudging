@@ -4,3 +4,5 @@ coverage
 .astro
 package-lock.json
 src/infrastructure/api/generated
+src/infrastructure/play/generated
+public/play

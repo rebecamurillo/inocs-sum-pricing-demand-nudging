@@ -20,11 +20,12 @@ import type {
 } from '../../domain/city-instance';
 import type { ComponentName } from '../../domain/system-status';
 import type { MapHubPair, MapStation } from '../../domain/map';
+import { sitePath } from '../../domain/site';
 import type { components } from './generated/schema';
 
 type Schemas = components['schemas'];
 
-const apiRoot = '/api/v1';
+const API_ROOT = '/api/v1';
 
 /** The query that makes a deletion take the pricing versions with it; none otherwise. */
 function including(includingPricingVersions: boolean): string {
@@ -179,12 +180,19 @@ function unexpected(answer: { status: number; body: unknown }, path: string): Ap
 export class HttpCityInstanceGateway implements CityInstanceGateway {
   private readonly fetchImpl: typeof fetch;
 
-  constructor(fetchImpl: typeof fetch) {
+  private readonly apiRoot: string;
+
+  /** `base` is the path the site is served under; the API is on the same origin, below it. */
+  constructor(fetchImpl: typeof fetch, base = '/') {
     this.fetchImpl = fetchImpl;
+    this.apiRoot = sitePath(base, API_ROOT);
   }
 
   async menu(): Promise<InstanceMenuEntry[]> {
-    const body = await this.read<Schemas['CityInstanceMenu']>(`${apiRoot}/city-instances`, false);
+    const body = await this.read<Schemas['CityInstanceMenu']>(
+      `${this.apiRoot}/city-instances`,
+      false,
+    );
     return (body?.items ?? []).map((item) => ({
       id: item.id,
       name: item.name,
@@ -202,14 +210,14 @@ export class HttpCityInstanceGateway implements CityInstanceGateway {
 
   async version(id: string): Promise<InstanceVersion | null> {
     const body = await this.read<Schemas['InstanceVersionResource']>(
-      `${apiRoot}/instance-versions/${encodeURIComponent(id)}`,
+      `${this.apiRoot}/instance-versions/${encodeURIComponent(id)}`,
       true,
     );
     return body === null ? null : toVersion(body);
   }
 
   async dates(versionId: string): Promise<ServiceDates> {
-    const path = `${apiRoot}/instance-versions/${encodeURIComponent(versionId)}/dates`;
+    const path = `${this.apiRoot}/instance-versions/${encodeURIComponent(versionId)}/dates`;
     const answer = await this.send('GET', path, undefined);
     // A 409 keeps its code: the screen words each reason the dates cannot be offered.
     if (answer.status !== 200) throw unexpected(answer, path);
@@ -218,7 +226,10 @@ export class HttpCityInstanceGateway implements CityInstanceGateway {
   }
 
   async dataset(id: string): Promise<DatasetInfo | null> {
-    const body = await this.read<Schemas['CityDatasetList']>(`${apiRoot}/city-datasets`, false);
+    const body = await this.read<Schemas['CityDatasetList']>(
+      `${this.apiRoot}/city-datasets`,
+      false,
+    );
     const found = body?.items.find((item) => item.id === id);
     if (found === undefined) return null;
     return {
@@ -233,7 +244,7 @@ export class HttpCityInstanceGateway implements CityInstanceGateway {
 
   async stations(versionId: string): Promise<MapStation[]> {
     const body = await this.read<Schemas['StationList']>(
-      `${apiRoot}/instance-versions/${encodeURIComponent(versionId)}/stations`,
+      `${this.apiRoot}/instance-versions/${encodeURIComponent(versionId)}/stations`,
       false,
     );
     return (body?.items ?? []).map((item) => ({
@@ -246,7 +257,7 @@ export class HttpCityInstanceGateway implements CityInstanceGateway {
 
   async hubs(versionId: string): Promise<InstanceHub[]> {
     const body = await this.read<Schemas['HubList']>(
-      `${apiRoot}/instance-versions/${encodeURIComponent(versionId)}/hubs`,
+      `${this.apiRoot}/instance-versions/${encodeURIComponent(versionId)}/hubs`,
       false,
     );
     return (body?.items ?? []).map((item) => ({
@@ -260,7 +271,7 @@ export class HttpCityInstanceGateway implements CityInstanceGateway {
 
   async hubPairs(versionId: string): Promise<MapHubPair[]> {
     const body = await this.read<Schemas['HubPairList']>(
-      `${apiRoot}/instance-versions/${encodeURIComponent(versionId)}/hub-pairs`,
+      `${this.apiRoot}/instance-versions/${encodeURIComponent(versionId)}/hub-pairs`,
       false,
     );
     return (body?.items ?? []).map((item) => ({
@@ -271,7 +282,7 @@ export class HttpCityInstanceGateway implements CityInstanceGateway {
 
   async routePairs(versionId: string): Promise<MapHubPair[]> {
     const body = await this.read<Schemas['RoutePairList']>(
-      `${apiRoot}/instance-versions/${encodeURIComponent(versionId)}/route-pairs`,
+      `${this.apiRoot}/instance-versions/${encodeURIComponent(versionId)}/route-pairs`,
       false,
     );
     return (body?.items ?? []).map((item) => ({
@@ -282,7 +293,7 @@ export class HttpCityInstanceGateway implements CityInstanceGateway {
 
   async routeFailures(runId: string): Promise<RouteFailure[]> {
     const body = await this.read<Schemas['RouteFailureList']>(
-      `${apiRoot}/runs/${encodeURIComponent(runId)}/route-failures`,
+      `${this.apiRoot}/runs/${encodeURIComponent(runId)}/route-failures`,
       false,
     );
     return (body?.items ?? []).map((item) => ({
@@ -300,7 +311,7 @@ export class HttpCityInstanceGateway implements CityInstanceGateway {
     datasetId: string,
     startFrom: StartFrom,
   ): Promise<CreatedInstance> {
-    const answer = await this.send('POST', `${apiRoot}/city-instances`, {
+    const answer = await this.send('POST', `${this.apiRoot}/city-instances`, {
       name,
       dataset_id: datasetId,
       start_from:
@@ -318,11 +329,11 @@ export class HttpCityInstanceGateway implements CityInstanceGateway {
     if (answer.status === 409 && problem?.code === 'name_taken') {
       return { kind: 'name_taken', detail: problem.detail };
     }
-    throw unexpected(answer, `${apiRoot}/city-instances`);
+    throw unexpected(answer, `${this.apiRoot}/city-instances`);
   }
 
   async createDraft(instanceId: string, basedOnId: string): Promise<CreatedDraft> {
-    const path = `${apiRoot}/city-instances/${encodeURIComponent(instanceId)}/versions`;
+    const path = `${this.apiRoot}/city-instances/${encodeURIComponent(instanceId)}/versions`;
     const answer = await this.send('POST', path, { based_on_id: basedOnId });
     if (answer.status === 201) {
       return {
@@ -338,27 +349,27 @@ export class HttpCityInstanceGateway implements CityInstanceGateway {
   }
 
   async patch(id: string, changes: ParameterChanges): Promise<InstanceVersion> {
-    const path = `${apiRoot}/instance-versions/${encodeURIComponent(id)}`;
+    const path = `${this.apiRoot}/instance-versions/${encodeURIComponent(id)}`;
     const answer = await this.send('PATCH', path, changes);
     if (answer.status !== 200) throw unexpected(answer, path);
     return toVersion(answer.body as Schemas['InstanceVersionResource']);
   }
 
   async discard(id: string): Promise<void> {
-    const path = `${apiRoot}/instance-versions/${encodeURIComponent(id)}`;
+    const path = `${this.apiRoot}/instance-versions/${encodeURIComponent(id)}`;
     const answer = await this.send('DELETE', path, undefined);
     if (answer.status !== 204) throw unexpected(answer, path);
   }
 
   async deleteVersion(id: string, includingPricingVersions: boolean): Promise<Deleted> {
     return this.delete(
-      `${apiRoot}/instance-versions/${encodeURIComponent(id)}${including(includingPricingVersions)}`,
+      `${this.apiRoot}/instance-versions/${encodeURIComponent(id)}${including(includingPricingVersions)}`,
     );
   }
 
   async deleteInstance(id: string, includingPricingVersions: boolean): Promise<Deleted> {
     return this.delete(
-      `${apiRoot}/city-instances/${encodeURIComponent(id)}${including(includingPricingVersions)}`,
+      `${this.apiRoot}/city-instances/${encodeURIComponent(id)}${including(includingPricingVersions)}`,
     );
   }
 
@@ -371,7 +382,7 @@ export class HttpCityInstanceGateway implements CityInstanceGateway {
   }
 
   async build(id: string): Promise<BuildQueued> {
-    const path = `${apiRoot}/instance-versions/${encodeURIComponent(id)}/builds`;
+    const path = `${this.apiRoot}/instance-versions/${encodeURIComponent(id)}/builds`;
     const answer = await this.send('POST', path, undefined);
     if (answer.status === 202) {
       return { kind: 'queued', runId: (answer.body as Schemas['RunResource']).id };

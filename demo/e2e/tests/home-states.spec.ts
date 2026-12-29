@@ -1,11 +1,18 @@
 import type { Page } from '@playwright/test';
 import { buildFakeInstance } from '../support/build';
 import { expect, test } from '../support/fixtures';
-import { createPricingVersion, putShowcase, readShowcase, runToResult } from '../support/pricing';
+import {
+  createPricingVersion,
+  finishVersion,
+  putShowcase,
+  readShowcase,
+  runToResult,
+} from '../support/pricing';
 
 // The states of Home and of L-3's "Use on the home page" that home.spec.ts does not reach:
 // the showcase loading or not answering, links outside `#/lab`, the hover text naming the
-// version in place, a failed `PUT /showcase` and choosing another version.
+// version in place, a failed `PUT /showcase`, choosing another version, and the stat tile hidden
+// while a showcase is set (D-4).
 const API_ERROR = "The result could not be loaded: the demonstrator's API did not answer.";
 const NOT_SET = "Not set: the demonstrator's API did not answer.";
 
@@ -19,10 +26,14 @@ async function expectSquareGroundVisual(page: Page) {
 }
 
 test.describe('Home states', () => {
-  test('Home · while the showcase loads the tile is a skeleton; when the API does not answer or errs, the visual keeps its size and says so', async ({
+  test('Home · while the showcase loads and when none is set there is no box; when the API does not answer or errs, the visual keeps its size and says so', async ({
     page,
   }) => {
-    // Loading: the answer is held until the skeleton has been seen.
+    // Loading: the answer is held until the page has been read. Design review of 2026-12-28
+    // (fix list item 17): the box shows only a showcase or a failed read, so the skeleton it
+    // held while loading is gone; a box that came and went on every load of a page with no
+    // showcase was the defect.
+    const hero = page.getByRole('region', { name: 'Understand it' });
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -32,10 +43,18 @@ test.describe('Home states', () => {
       await route.continue();
     });
     await page.goto('/#/');
-    await expect(page.getByTestId('home-skeleton')).toBeVisible();
-    await expectSquareGroundVisual(page);
-    release();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(hero).toHaveAttribute('data-showcase', 'loading');
+    await expect(page.getByTestId('home-visual')).toHaveCount(0);
     await expect(page.getByTestId('home-skeleton')).toHaveCount(0);
+    const loading = await page.getByRole('heading', { level: 1 }).boundingBox();
+    release();
+    // No showcase is set: still no box, and the title has not moved.
+    await expect(hero).toHaveAttribute('data-showcase', 'none');
+    await expect(page.getByTestId('home-visual')).toHaveCount(0);
+    await expect(page.getByTestId('home-skeleton')).toHaveCount(0);
+    await expect(page.getByText('No result on this page yet')).toHaveCount(0);
+    expect(await page.getByRole('heading', { level: 1 }).boundingBox()).toEqual(loading);
     await page.unrouteAll({ behavior: 'wait' });
 
     // No answer.
@@ -68,7 +87,7 @@ test.describe('Home states', () => {
     for (const hash of ['#/elsewhere', '#/play/later', '#nothing', '#/laboratory']) {
       await page.goto(`/${hash}`);
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-        'Price shared bikes by the trip, and fewer people take the car.',
+        'Bike prices per trip: research on bringing more travellers to bike and public transport.',
       );
       await expect(page.getByRole('button', { name: 'Open the Lab →' })).toBeVisible();
       expect(new URL(page.url()).hash).toBe(hash);
@@ -146,9 +165,61 @@ test.describe('Home states', () => {
     );
     await expect(onHome).toHaveCount(0);
 
-    // Home shows the version now chosen.
+    // The API holds the version now chosen; Home shows its visual, the tile hidden (D-4).
+    const chosen = await readShowcase(request);
+    expect(chosen.letter).toBe(second.letter);
     await page.goto('/#/');
     await page.reload();
-    await expect(page.getByTestId('home-tile')).toContainText(`Version ${second.letter} of`);
+    await expect(page.getByTestId('home-legend')).toBeVisible();
+    await expect(page.getByTestId('home-visual')).toBeVisible();
+    await expect(page.getByTestId('home-tile')).toHaveCount(0);
+  });
+
+  test('showcase tile hidden', async ({ page, request, control }) => {
+    const { version } = await buildFakeInstance(request, control);
+    const { id, letter } = await finishVersion(request, version, 'Showcased');
+    const result = (await (await request.get(`/api/v1/pricing-versions/${id}/result`)).json()) as {
+      slot: string;
+    };
+    await putShowcase(request, id, result.slot);
+
+    // GET /api/v1/showcase answers as before: 200 and the showcase's fields.
+    const answer = await request.get('/api/v1/showcase');
+    expect(answer.status()).toBe(200);
+    const body = (await answer.json()) as Record<string, unknown>;
+    for (const field of [
+      'letter',
+      'instance_version_name',
+      'slot',
+      'date',
+      'scope',
+      'car_share_difference',
+      'flat_price',
+      'rule',
+      'hubs',
+      'hub_pairs',
+    ]) {
+      expect(body, field).toHaveProperty(field);
+    }
+    expect(body.letter).toBe(letter);
+
+    // Home reads it and draws the map and its legend; the stat tile is never rendered.
+    const read = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === '/api/v1/showcase',
+    );
+    await page.goto('/#/');
+    expect((await read).status()).toBe(200);
+    await expect(page.getByTestId('home-legend')).toBeVisible();
+    await expect(page.getByTestId('home-visual')).toBeVisible();
+    await expect(page.getByTestId('home-map')).toBeAttached();
+    // The map is as high as its box (retro D1), not 0 px.
+    await expect(page.getByTestId('home-map')).toBeVisible();
+    const box = await page.getByTestId('home-visual').boundingBox();
+    const map = await page.getByTestId('home-map').boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThan(100);
+    expect(Math.abs((map?.height ?? 0) - (box?.height ?? -1))).toBeLessThanOrEqual(1);
+    await expect(page.getByTestId('home-tile')).toHaveCount(0);
+    await expect(page.getByTestId('home-figure')).toHaveCount(0);
+    await expect(page.getByText('SIMULATION', { exact: true })).toHaveCount(0);
   });
 });

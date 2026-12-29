@@ -1,0 +1,2484 @@
+/* Play's shell on the SUM tokens. Sizes are in em from the root: 15 px, 20 px with Aa
+   (constraint 10). The Lab's Aa (the html font size) is not read here. */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+.root[data-large='true'] {
+  font-size: 20px;
+}
+
+.root h1 {
+  margin: 0;
+  line-height: 1.15;
+}
+
+.root p {
+  margin: 0.4em 0;
+}
+
+.root button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.root :focus-visible {
+  outline: 3px solid var(--green);
+  outline-offset: 2px;
+}
+
+/* Top bar */
+
+.top {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line-2);
+}
+
+.home {
+  font-size: 0.9em;
+  color: var(--blue);
+  text-decoration: none;
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  color: var(--blue);
+}
+
+.logo i {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: linear-gradient(90deg, var(--green), var(--blue));
+}
+
+.title {
+  font-weight: 700;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.tracker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  font-size: 0.85em;
+  list-style: none;
+}
+
+.step > a,
+.step > span {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  color: var(--ink-2);
+  text-decoration: none;
+  border: 1px solid transparent;
+  border-radius: 99px;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.step > a:hover {
+  background: var(--tint-2);
+}
+
+.stepNumber {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  font-size: 0.85em;
+  color: var(--ink);
+  background: var(--tint);
+  border-radius: 50%;
+}
+
+.step[data-state='done'] .stepNumber {
+  color: #fff;
+  background: var(--green);
+}
+
+.step[data-state='current'] > a {
+  font-weight: 700;
+  color: var(--ink);
+  border-color: var(--blue);
+}
+
+.step[data-state='current'] .stepNumber {
+  color: #fff;
+  background: var(--blue);
+}
+
+.step[data-state='locked'] > span {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* The reason a step is locked, under its name on hover and focus (revision 4). */
+.reason {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 2;
+  display: none;
+  width: max-content;
+  max-width: 260px;
+  padding: 4px 8px;
+  font-size: 0.9em;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.step[data-state='locked'] > span:hover .reason,
+.step[data-state='locked'] > span:focus .reason {
+  display: block;
+}
+
+.short {
+  display: none;
+  font-size: 0.85em;
+  font-weight: 700;
+}
+
+.segment {
+  display: inline-flex;
+  overflow: hidden;
+  font-size: 0.85em;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+}
+
+.segment button {
+  padding: 3px 10px;
+  background: none;
+  border: 0;
+  transition: background-color 0.15s ease;
+}
+
+.segment button[aria-pressed='true'] {
+  font-weight: 700;
+  color: #fff;
+  background: var(--blue);
+}
+
+.aa {
+  padding: 2px 9px;
+  font-weight: 700;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  transition: background-color 0.15s ease;
+}
+
+.aa[aria-pressed='true'] {
+  color: #fff;
+  background: var(--ink);
+}
+
+.chip {
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: #6b5600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  background: #fff8d6;
+  border-radius: 99px;
+}
+
+/* S-2: the map ground behind the centred entry card, as drawn. Auto margins keep the top of a
+   card taller than the stage reachable. */
+
+.entryStage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--map-ground);
+}
+
+.entry {
+  max-width: 640px;
+  margin: auto;
+  padding: 24px 28px;
+  background: var(--surface);
+  border-radius: 14px;
+  box-shadow:
+    0 1px 2px rgb(46 45 41 / 5%),
+    0 6px 18px rgb(46 45 41 / 7%);
+}
+
+.entryHeading {
+  margin: 0.2em 0;
+  font-size: 1.7em;
+}
+
+.stake {
+  font-size: 1.1em;
+}
+
+.entrySteps {
+  margin: 0.6em 0;
+  padding-left: 1.2em;
+}
+
+.rhythm {
+  font-size: 0.72em;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--green-ink);
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+}
+
+.sub {
+  font-size: 0.92em;
+  color: var(--ink-2);
+}
+
+.note {
+  font-size: 0.85em;
+}
+
+.info {
+  padding: 8px 10px;
+  font-size: 0.9em;
+  color: var(--blue-d);
+  background: var(--blue-tint);
+  border-radius: 10px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.button {
+  display: inline-block;
+  padding: 9px 16px;
+  font-weight: 700;
+  color: #fff;
+  text-align: center;
+  text-decoration: none;
+  background: var(--blue);
+  border: 0;
+  border-radius: 10px;
+  transition: background-color 0.15s ease;
+}
+
+.button:hover {
+  background: var(--blue-d);
+}
+
+.root .button {
+  color: #fff;
+}
+
+.linkButton {
+  padding: 0;
+  color: var(--blue);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  transition: color 0.15s ease;
+}
+
+.failure {
+  padding: 10px 12px;
+  color: var(--ink-2);
+  background: var(--tint-2);
+  border-radius: 10px;
+}
+
+/* S-3 … S-7: the step card, 440 px, beside the map region. */
+
+.stage {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(440px, 560px) minmax(0, 1fr);
+  min-height: 0;
+}
+
+/* Positioned, so the absolute descendants (hidden legends, slider marks) scroll inside the card
+   instead of stretching the page. */
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 18px 20px 12px;
+  overflow: auto;
+  background: var(--surface);
+  border-right: 1px solid var(--line-2);
+}
+
+.stepHeading {
+  font-size: 1.45em;
+}
+
+.map {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--map-ground);
+}
+
+.ticket {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: auto;
+  padding-top: 8px;
+  font-size: 0.8em;
+  color: var(--ink-2);
+  border-top: 2px dashed var(--line);
+}
+
+.ticket b {
+  color: var(--ink);
+}
+
+.pill {
+  display: inline-block;
+  padding: 3px 8px;
+  font-size: 0.85em;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+  background: var(--tint);
+  border-radius: 99px;
+}
+
+.pill[data-producer='model'] {
+  color: var(--blue);
+  background: var(--blue-tint);
+}
+
+/* S-3 and S-4 (story p3-2), from the mockups' CSS on the tokens. */
+
+.frame {
+  font-size: 0.95em;
+}
+
+.zone {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+}
+
+.zoneHeading {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  font-size: 1.05em;
+}
+
+.zoneNumber {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  font-size: 0.8em;
+  color: #fff;
+  background: var(--ink);
+  border-radius: 50%;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  background: var(--tint-2);
+  border-radius: 10px;
+}
+
+.fact[data-wide='true'] {
+  grid-column: 1 / -1;
+}
+
+.factLabel {
+  font-size: 0.8em;
+  color: var(--ink-2);
+}
+
+.factValue {
+  font-size: 1.2em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.factDetail {
+  font-size: 0.8em;
+}
+
+.source {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 3px 8px;
+  font-size: 0.7em;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  color: #6a5a2c;
+  background: #f4efe4;
+  border-radius: 99px;
+}
+
+.source[data-kind='calc'] {
+  color: var(--ink-2);
+  background: var(--tint-2);
+  border: 1px solid var(--line);
+}
+
+.source[data-kind='code'] {
+  color: var(--ink-2);
+  background: #fff;
+  border: 1px solid var(--map-ref);
+}
+
+.source[data-kind='default'] {
+  color: var(--blue);
+  background: #fff;
+  border: 1px solid var(--blue);
+}
+
+.source[data-kind='flag'] {
+  color: #6b5600;
+  background: #fff8d6;
+}
+
+.demandChart {
+  width: 100%;
+  height: 40px;
+}
+
+.demandChart rect {
+  fill: var(--map-ref);
+}
+
+.demandChart line {
+  stroke: var(--ink);
+  stroke-width: 0.4;
+  stroke-dasharray: 2 1;
+}
+
+.problem {
+  font-weight: 600;
+}
+
+.bar {
+  display: flex;
+  height: 26px;
+  overflow: hidden;
+  border-radius: 8px;
+}
+
+.barSegment {
+  display: grid;
+  flex-basis: 0;
+  place-items: center;
+  min-width: 0;
+  font-size: 0.85em;
+  font-weight: 700;
+  color: #fff;
+}
+
+.barSegment[data-mode='ptBike'],
+.barSwatch[data-mode='ptBike'] {
+  background: #1baf7a;
+}
+
+.barSegment[data-mode='ptOnly'],
+.barSwatch[data-mode='ptOnly'] {
+  background: #8a6fb0;
+}
+
+.barSegment[data-mode='car'],
+.barSwatch[data-mode='car'] {
+  background: #eb6834;
+}
+
+.barLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0;
+  font-size: 0.8em;
+  list-style: none;
+}
+
+.barLegend li {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.barSwatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.kpis {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.kpi {
+  padding: 8px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+}
+
+.kpiValue {
+  font-size: 1.3em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.kpiValue small {
+  font-size: 0.6em;
+  font-weight: 400;
+}
+
+.kpiLabel {
+  font-size: 0.8em;
+  color: var(--ink-2);
+}
+
+.collapsed {
+  display: flex;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 0.85em;
+  background: var(--tint-2);
+  border-radius: 10px;
+}
+
+.done {
+  flex: none;
+  font-weight: 700;
+  color: var(--green-ink);
+}
+
+.secondaryButton {
+  padding: 8px 14px;
+  font-weight: 700;
+  color: var(--blue);
+  background: #fff;
+  border: 2px solid var(--blue);
+  border-radius: 10px;
+  transition: background-color 0.15s ease;
+}
+
+.secondaryButton:hover {
+  background: var(--blue-tint);
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  background: var(--map-ref);
+}
+
+.optionRow {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 12px;
+  align-items: center;
+  padding: 6px 10px;
+  border: 1px solid var(--line-2);
+  border-left: 5px solid #eb6834;
+  border-radius: 10px;
+}
+
+.optionRow[data-mode='ptOnly'] {
+  border-left-color: #8a6fb0;
+}
+
+.optionRow[data-mode='ptBike'] {
+  border-left-color: #1baf7a;
+}
+
+.optionRow small {
+  font-size: 0.75em;
+  color: var(--ink-2);
+}
+
+.priceSlider,
+.prediction {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  background: #fbfcff;
+  border: 1px dashed var(--blue);
+  border-radius: 12px;
+}
+
+.priceSlider h3,
+.prediction h3 {
+  margin: 0;
+  font-size: 0.95em;
+}
+
+.sliderValue {
+  font-weight: 700;
+}
+
+.range {
+  width: 100%;
+  accent-color: var(--ink);
+  transition: opacity 0.15s ease;
+}
+
+.scale,
+.p1Slider {
+  position: relative;
+  min-height: 1.6em;
+}
+
+.scaleMark,
+.todayMark {
+  position: absolute;
+  top: 0;
+  font-size: 0.72em;
+  color: var(--ink-2);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  border-left: 2px solid var(--map-ref);
+  padding-left: 3px;
+}
+
+.scaleMark[data-kind='model'] {
+  top: 1.2em;
+  color: var(--ink);
+  border-left-style: dashed;
+}
+
+.p1Slider .todayMark {
+  top: 1.6em;
+}
+
+.p1Slider {
+  padding-bottom: 1.4em;
+}
+
+.p1Value {
+  font-size: 0.9em;
+}
+
+.reckon {
+  padding: 8px 12px;
+  background: var(--blue-tint);
+  border-radius: 10px;
+}
+
+.take {
+  padding: 8px 12px;
+  background: var(--green-tint);
+  border-left: 4px solid var(--green);
+  border-radius: 0 10px 10px 0;
+}
+
+.take b {
+  display: block;
+  font-size: 0.72em;
+  color: var(--green-ink);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.take p {
+  font-weight: 600;
+}
+
+.decision {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.ask {
+  font-size: 0.8em;
+  color: var(--ink-2);
+}
+
+.root .ask,
+.root .why,
+.root .note,
+.root .greyNote {
+  margin: 0;
+}
+
+.ask b {
+  color: var(--ink);
+}
+
+.why {
+  font-size: 0.85em;
+  color: var(--ink-2);
+}
+
+.question {
+  margin: 0;
+  font-size: 1em;
+}
+
+.note {
+  font-size: 0.82em;
+  color: var(--ink-2);
+}
+
+.greyNote {
+  padding: 5px 9px;
+  font-size: 0.85em;
+  font-weight: 600;
+  background: var(--tint-2);
+  border-radius: 8px;
+}
+
+.decision[data-greyed='true'] .question,
+.decision[data-greyed='true'] .decisionFacts,
+.decision[data-greyed='true'] .options {
+  opacity: 0.45;
+}
+
+.decisionFacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.decisionFact {
+  flex: 1 1 200px;
+  padding: 5px 9px;
+  font-size: 0.82em;
+  background: var(--tint-2);
+  border-radius: 10px;
+}
+
+.options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.options[data-count='2'] {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.option {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.option:has(input:checked) {
+  background: var(--blue-tint);
+  border: 2px solid var(--blue);
+}
+
+.option:has(input:focus-visible) {
+  outline: 3px solid var(--green);
+  outline-offset: 2px;
+}
+
+.option:has(input:disabled) {
+  cursor: not-allowed;
+}
+
+.option input {
+  margin: 0;
+  accent-color: var(--blue);
+  transition: opacity 0.15s ease;
+}
+
+.what {
+  font-size: 0.85em;
+}
+
+.intends {
+  font-size: 0.78em;
+  color: var(--ink-2);
+}
+
+.intends i {
+  font-style: normal;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.deeper {
+  font-size: 0.85em;
+  color: var(--ink-2);
+}
+
+.deeper summary {
+  cursor: pointer;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.plan {
+  padding: 8px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+}
+
+.plan h3 {
+  margin: 0 0 4px;
+  font-size: 0.9em;
+}
+
+.planList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.planList li {
+  display: flex;
+  gap: 6px;
+  padding: 2px 10px;
+  font-size: 0.85em;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+}
+
+/* The map of S-3, S-4, S-6 and S-7: the canvas fills the region; caption and legend sit over it. */
+
+.mapCanvas {
+  position: absolute;
+  inset: 0;
+}
+
+/* Two classes: maplibre's own `.maplibregl-map { position: relative }` has one and would win by
+   source order, leaving the canvas 0 px high instead of filling the map (as `.dayMap` below). */
+.map > .mapCanvas {
+  position: absolute;
+  inset: 0;
+}
+
+.mapCaption,
+.legend {
+  position: absolute;
+  left: 12px;
+  z-index: 1;
+  max-width: 300px;
+  padding: 8px 10px;
+  font-size: 0.82em;
+  background: rgb(255 255 255 / 95%);
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgb(46 45 41 / 7%);
+}
+
+.mapCaption {
+  top: 12px;
+}
+
+.mapCaption b {
+  display: block;
+}
+
+.legend {
+  bottom: 12px;
+  margin: 0;
+  list-style: none;
+}
+
+.legend li {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.swatch {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.swatch[data-state='empty'] {
+  background: #fff;
+  border: 2.5px dashed var(--ink);
+}
+
+.swatch[data-state='full'] {
+  background: var(--ink);
+  border: 2.5px solid var(--ink);
+}
+
+.swatch[data-state='other'] {
+  width: 8px;
+  height: 8px;
+  background: var(--map-ref);
+}
+
+/* S-5 The day (story p3-3), from the mockup's CSS on the tokens: the map in about two thirds of
+   the width with the player on its lower edge, the step card as the side panel. */
+
+.dayStage {
+  display: grid;
+  flex: 1;
+  grid-template-areas: 'map side';
+  grid-template-columns: minmax(0, 2fr) minmax(340px, 1fr);
+  min-height: 0;
+}
+
+.dayStage > .card {
+  grid-area: side;
+  border-right: 0;
+  border-left: 1px solid var(--line-2);
+}
+
+.dayMapColumn {
+  display: flex;
+  flex-direction: column;
+  grid-area: map;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dayMaps {
+  position: relative;
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1fr;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--map-ground);
+}
+
+.dayMaps[data-two='true'] {
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  background: #fff;
+}
+
+.dayMap {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--map-ground);
+}
+
+/* Two classes: maplibre's own `.maplibregl-map { position: relative }` has one and would win by
+   source order, leaving the canvas at its content height instead of filling the map. */
+.dayMap > .mapCanvas {
+  position: absolute;
+  inset: 0;
+}
+
+.dayOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.gauge,
+.lineTarget {
+  position: absolute;
+  z-index: 2;
+  padding: 0;
+  transform: translate(-50%, -50%);
+}
+
+.gauge {
+  width: 10px;
+  height: 18px;
+  overflow: visible;
+  background: #fff;
+  border: 1px solid var(--ink-2);
+  border-radius: 2px;
+}
+
+.gaugeFill {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  left: 1px;
+  display: block;
+  max-height: calc(100% - 2px);
+  background: var(--ink-2);
+}
+
+.gaugeGlyph {
+  position: absolute;
+  top: -14px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* A line's handle shows under the pointer or the keyboard focus only: thirty of them at once hid
+   the travellers. It still takes a tap where it lies, at the middle of its line. */
+.lineTarget {
+  background: rgb(255 255 255 / 85%);
+  border: 1px solid var(--map-ref);
+  border-radius: 50%;
+  opacity: 0;
+}
+
+.lineTarget:hover,
+.lineTarget:focus,
+.lineTarget[data-highlight='true'] {
+  opacity: 1;
+}
+
+.lineTarget:hover,
+.lineTarget:focus,
+.gauge:hover {
+  outline: 2px solid var(--ink);
+}
+
+.hubName {
+  position: absolute;
+  z-index: 2;
+  max-width: 11em;
+  overflow: hidden;
+  font-size: 0.72em;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  text-shadow:
+    0 0 3px var(--map-ground),
+    0 0 3px var(--map-ground),
+    0 0 6px var(--map-ground);
+  transform: translate(-50%, 14px);
+}
+
+.hubName[data-side='left'] {
+  transform: translate(calc(-100% + 8px), 14px);
+}
+
+.hubName[data-side='right'] {
+  transform: translate(-8px, 14px);
+}
+
+.dayMapLabel {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 3;
+  padding: 2px 8px;
+  font-size: 0.8em;
+  font-weight: 700;
+  background: rgb(255 255 255 / 92%);
+  border-radius: 8px;
+}
+
+.dayMapMissing {
+  position: absolute;
+  top: 44px;
+  left: 10px;
+  z-index: 3;
+  padding: 4px 10px;
+  font-size: 0.85em;
+  background: var(--tint-2);
+  border-radius: 8px;
+}
+
+.popover {
+  position: absolute;
+  z-index: 5;
+  width: 280px;
+  max-height: calc(100% - 16px);
+  padding: 10px 12px;
+  overflow: auto;
+  font-size: 0.85em;
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 8px 26px rgb(46 45 41 / 22%);
+}
+
+.popover h3 {
+  margin: 0 24px 4px 0;
+  font-size: 1em;
+}
+
+.popover h4 {
+  margin: 8px 0 2px;
+  font-size: 0.95em;
+}
+
+.popoverClose {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  font-size: 1.3em;
+  line-height: 1;
+  color: var(--ink-2);
+  background: none;
+  border: 0;
+}
+
+.popoverNote {
+  font-size: 0.85em;
+  color: var(--ink-2);
+}
+
+.popoverTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.popoverTable th,
+.popoverTable td {
+  padding: 2px 4px;
+  text-align: left;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.offerList {
+  margin: 0;
+  padding-left: 1em;
+}
+
+.mapSwitch {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 0.85em;
+}
+
+.mapSwitch .segment {
+  background: #fff;
+}
+
+.sideBySide {
+  padding: 3px 10px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+}
+
+.sideBySide[aria-pressed='true'] {
+  font-weight: 700;
+  color: #fff;
+  background: var(--blue);
+}
+
+/* The legend is a strip along the maps' lower edge; each map fits its city above it. */
+.dayLegend {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  left: 10px;
+  z-index: 3;
+  padding: 5px 10px;
+  font-size: 0.75em;
+  background: rgb(255 255 255 / 94%);
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgb(46 45 41 / 7%);
+}
+
+.dayLegend:not([open]) {
+  right: auto;
+}
+
+.dayLegend summary {
+  font-weight: 700;
+  color: var(--blue);
+  cursor: pointer;
+}
+
+.dayLegend ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 3px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dayLegend p {
+  margin: 0 0 3px;
+}
+
+.dayLegend li {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.legendKey {
+  display: inline-block;
+  flex: none;
+  width: 11px;
+  height: 11px;
+}
+
+.legendKey[data-key='ptBike'] {
+  background: #1baf7a;
+  border-radius: 50%;
+}
+
+.legendKey[data-key='ptOnly'] {
+  background: #8a6fb0;
+}
+
+.legendKey[data-key='car'] {
+  background: #eb6834;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.legendKey[data-key='station'] {
+  width: 7px;
+  height: 13px;
+  background: linear-gradient(to top, var(--ink-2) 50%, #fff 50%);
+  border: 1px solid var(--ink-2);
+}
+
+.legendKey[data-key='empty'] {
+  background: var(--ink);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+.legendKey[data-key='full'] {
+  background: var(--ink);
+}
+
+/* The player on the map's lower edge. */
+
+.player {
+  flex: none;
+  padding: 6px 14px 4px;
+  background: var(--surface);
+  border-top: 1px solid var(--line-2);
+}
+
+.playerRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.clock {
+  min-width: 3.3em;
+  font-size: 2em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.playButton,
+.stepButton {
+  padding: 5px 12px;
+  font-weight: 700;
+  color: var(--blue);
+  background: #fff;
+  border: 1px solid var(--blue);
+  border-radius: 10px;
+}
+
+.root .playButton {
+  min-width: 52px;
+  color: #fff;
+  background: var(--blue);
+}
+
+.playButton:disabled,
+.stepButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.hourSentence {
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 440px;
+  padding: 4px 8px;
+  font-size: 0.78em;
+  color: var(--blue-d, var(--blue));
+  background: var(--blue-tint);
+  border-radius: 8px;
+}
+
+.root .hourSentence {
+  margin: 0 0 0 auto;
+}
+
+.timeline {
+  position: relative;
+  height: 50px;
+  margin: 4px 6px 0;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.timeline[aria-disabled='true'] {
+  cursor: default;
+}
+
+.demandLine {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  width: 100%;
+  height: 22px;
+}
+
+.demandLine path {
+  fill: none;
+  stroke: #94b8a4;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.track {
+  position: absolute;
+  top: 22px;
+  right: 0;
+  left: 0;
+  height: 7px;
+  overflow: hidden;
+  background: var(--line-2);
+  border-radius: 99px;
+}
+
+.trackFill {
+  height: 100%;
+  background: var(--ink-2);
+}
+
+.knob {
+  position: absolute;
+  top: 17px;
+  width: 4px;
+  height: 17px;
+  margin-left: -2px;
+  background: var(--blue);
+  border-radius: 2px;
+}
+
+.tick {
+  position: absolute;
+  top: 31px;
+  padding-top: 5px;
+  font-size: 0.68em;
+  line-height: 1.2;
+  color: var(--ink-2);
+  transform: translateX(-50%);
+}
+
+.tick::before {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: 4px;
+  content: '';
+  border-left: 1px solid var(--map-ref);
+}
+
+.stopMark {
+  position: absolute;
+  top: 2px;
+  width: 11px;
+  height: 11px;
+  background: #fff;
+  border: 2px solid var(--ink);
+  transform: translateX(-50%);
+}
+
+.stopMark[data-done='true'] {
+  background: var(--ink);
+}
+
+/* The side panel. */
+
+.daySee ul {
+  margin: 0.3em 0;
+  padding-left: 1.1em;
+  font-size: 0.92em;
+}
+
+.daySee h2 {
+  font-size: 1em;
+}
+
+.counters {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.countersHeading {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin: 0;
+  font-size: 0.9em;
+}
+
+.counter {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 4px 10px;
+  align-items: start;
+}
+
+.counter > .pill {
+  grid-column: 2 / -1;
+  justify-self: start;
+  font-size: 0.7em;
+}
+
+.counter[data-counter='till'] {
+  padding-top: 8px;
+  border-top: 1px solid var(--line-2);
+}
+
+.modeBadge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 32px;
+  height: 24px;
+  padding: 0 4px;
+  font-size: 0.68em;
+  font-weight: 700;
+  color: #fff;
+  border-radius: 6px;
+}
+
+.modeBadge[data-mode='ptBike'] {
+  background: #1baf7a;
+}
+
+.modeBadge[data-mode='ptOnly'] {
+  background: #8a6fb0;
+}
+
+.modeBadge[data-mode='car'] {
+  background: #eb6834;
+}
+
+.modeBadge[data-mode='till'] {
+  background: var(--ink);
+}
+
+.counterValue {
+  display: block;
+  font-size: 1.9em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+}
+
+.counterLabel {
+  display: block;
+  font-size: 0.78em;
+}
+
+.counterFlat {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.74em;
+  color: #6f766e;
+  text-align: right;
+}
+
+.counterFlat b {
+  font-size: 1.25em;
+  font-variant-numeric: tabular-nums;
+}
+
+.now {
+  padding: 8px 10px;
+  font-size: 0.86em;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+}
+
+.now h3 {
+  margin: 0 0 3px;
+  font-size: 0.95em;
+}
+
+.drawer {
+  padding-top: 6px;
+  border-top: 1px solid var(--line-2);
+}
+
+.drawerButton {
+  width: 100%;
+  padding: 6px 12px;
+  font-weight: 700;
+  color: var(--blue);
+  text-align: left;
+  background: #fff;
+  border: 1px solid var(--blue);
+  border-radius: 10px;
+}
+
+.chart {
+  margin: 6px 0 0;
+}
+
+.chart figcaption {
+  font-size: 0.8em;
+  font-weight: 700;
+}
+
+.chartKey {
+  font-size: 0.78em;
+  color: var(--ink-2);
+}
+
+.ticketWrap {
+  margin-top: auto;
+}
+
+.ticketButton {
+  padding: 0;
+  font-size: 0.88em;
+  font-weight: 700;
+  color: var(--blue);
+  background: none;
+  border: 0;
+}
+
+.ticketWrap .ticket {
+  margin-top: 6px;
+}
+
+.ticketWrap .ticket[hidden] {
+  display: none;
+}
+
+/* Below 980 px: the map on top, the counters as a strip, the player under the map, the drawer a
+   bottom sheet of the panel. */
+@media (max-width: 979px) {
+  .dayStage {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  .dayMapColumn {
+    flex: none;
+    order: -1;
+  }
+
+  .dayMaps {
+    flex: none;
+    height: 42vh;
+  }
+
+  .dayMaps[data-two='true'] {
+    grid-template-columns: 1fr;
+  }
+
+  .dayStage > .card {
+    flex: none;
+    overflow: visible;
+    border-left: 0;
+  }
+
+  .counters {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .countersHeading {
+    grid-column: 1 / -1;
+  }
+
+  .counter {
+    grid-template-columns: 1fr;
+    gap: 2px;
+    /* The cards stretch to the row's tallest; their own rows stay packed at the top. */
+    align-content: start;
+    padding: 5px;
+    border: 1px solid var(--line-2);
+    border-radius: 8px;
+  }
+
+  .counter[data-counter='till'] {
+    padding-top: 5px;
+    border-top: 1px solid var(--line-2);
+  }
+
+  .counter > .pill {
+    grid-column: auto;
+    padding: 2px 4px;
+    font-size: 0.55em;
+    letter-spacing: 0;
+    border-radius: 6px;
+  }
+
+  .counterValue {
+    font-size: 1.15em;
+  }
+
+  /* "CHF 4,326" in a quarter of a phone's width: one line, a size smaller. */
+  .counter[data-counter='till'] .counterValue {
+    font-size: 0.82em;
+    line-height: 1.5;
+    white-space: nowrap;
+  }
+
+  .counter[data-counter='till'] .counterFlat b {
+    font-size: 1em;
+    white-space: nowrap;
+  }
+
+  .counterLabel {
+    display: none;
+  }
+
+  .counterFlat {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 3px;
+    text-align: left;
+  }
+
+  .modeBadge {
+    width: max-content;
+    min-width: 0;
+    height: 18px;
+    font-size: 0.58em;
+  }
+
+  .clock {
+    font-size: 1.5em;
+  }
+
+  .root .hourSentence {
+    max-width: none;
+    margin: 0;
+  }
+
+  .dayLegend {
+    font-size: 0.66em;
+  }
+
+  /* Closed, the drawer's button stays at the foot of the screen; open, the charts take their
+     place in the card, under the counters and the end-of-day sentences, and cover nothing. */
+  .drawer {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    background: var(--surface);
+    box-shadow: 0 -6px 14px rgb(46 45 41 / 8%);
+  }
+
+  .drawer[data-open='true'] {
+    position: static;
+    box-shadow: none;
+  }
+
+  /* Fourteen clock labels do not fit a phone's width: every other one is written. */
+  .tick:nth-of-type(even) {
+    font-size: 0;
+  }
+
+  .popover {
+    width: min(280px, calc(100% - 16px));
+  }
+}
+
+/* Footer */
+
+.foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 16px;
+  font-size: 0.75em;
+  color: var(--ink-2);
+  background: var(--surface);
+  border-top: 1px solid var(--line-2);
+}
+
+.mark {
+  width: auto;
+  height: 17px;
+}
+
+/* Below 980 px down to 390 px (constraint 9): the map on top at 35 %, the card below with its
+   own scroll; the tracker of S-3 … S-7 is "Step n of 5 · {name}". */
+@media (max-width: 979px) {
+  .stage {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .map {
+    flex: none;
+    order: -1;
+    height: 35%;
+  }
+
+  .card {
+    flex: 1;
+    border-right: 0;
+  }
+
+  .legend {
+    top: 12px;
+    right: 12px;
+    bottom: auto;
+    left: auto;
+    font-size: 0.72em;
+  }
+
+  .options {
+    grid-template-columns: 1fr;
+  }
+
+  .options[data-count='2'] {
+    grid-template-columns: 1fr;
+  }
+
+  .root[data-screen='step'] .tracker {
+    display: none;
+  }
+
+  .root[data-screen='step'] .short {
+    display: block;
+  }
+}
+
+/* S-5's stops and the end of the day (story p3-4): the stop's panel in the side panel in place
+   of the counters, a bottom sheet below 980 px; the menu as radio rows; the answer, reflection and
+   take-away boxes; the map's highlighted pair, ringed stations and the picked trip. */
+.stopPanel,
+.dayEnd {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stopPanel h2 {
+  font-size: 1.05em;
+}
+
+.stopPanel h2:focus {
+  outline: none;
+}
+
+.stopPanel h2:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.stopHead {
+  font-size: 0.85em;
+  font-weight: 700;
+}
+
+.stopPin {
+  color: var(--ink);
+}
+
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.menuOption {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 2px 8px;
+  align-items: center;
+  padding: 8px 10px;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.menuOption[aria-checked='true'] {
+  border: 2px solid var(--blue);
+  background: var(--blue-tint);
+}
+
+.menuOption:disabled {
+  cursor: default;
+}
+
+.menuOption:disabled[aria-checked='false'] {
+  color: var(--ink-2);
+  background: var(--tint);
+}
+
+.menuOption:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.menuPrice {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.menuVs {
+  grid-column: 2 / -1;
+  font-size: 0.82em;
+}
+
+.answer {
+  padding: 8px 12px;
+  background: var(--tint);
+  border-radius: 10px;
+}
+
+.answer:focus {
+  outline: none;
+}
+
+.answer:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.reflection {
+  padding: 8px 12px;
+  background: var(--tint-2);
+  border-left: 4px solid var(--ink-2);
+  border-radius: 0 10px 10px 0;
+}
+
+.reflection b {
+  display: block;
+  font-size: 0.72em;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.sameTrip,
+.quietTrip {
+  font-size: 0.88em;
+}
+
+.quietTrip h3 {
+  font-size: 0.95em;
+}
+
+.endSentences {
+  font-weight: 600;
+}
+
+.footnote {
+  font-size: 0.78em;
+  color: var(--ink-2);
+}
+
+.lineTarget[data-highlight='true'] {
+  background: var(--blue);
+  border: 2px solid var(--ink);
+}
+
+.hubMark {
+  position: absolute;
+  z-index: 2;
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+  border: 3px solid var(--blue);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.gauge[data-ringed='true'] {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+  border-radius: 50%;
+}
+
+.pickedTrip {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (max-width: 979px) {
+  .stopPanel {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 5;
+    max-height: 46vh;
+    padding: 14px 16px;
+    overflow: auto;
+    background: var(--surface);
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -8px 30px rgb(46 45 41 / 18%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root *,
+  .root *::before,
+  .root *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* S-6 Compare by one lever (story p3-5), from the mockup's CSS on the tokens: P-2 and "Compare
+   by" as chips, the rows of each chart labelled on their own bar (yours highlighted), the
+   reflection, the city cards, Go deeper and its table. The charts are one column in the card. */
+
+.guardLine {
+  font-weight: 600;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choicesLabel {
+  float: left;
+  margin-right: 6px;
+  padding: 4px 0;
+  font-size: 0.85em;
+  font-weight: 700;
+}
+
+.choice {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 10px;
+  font-size: 0.88em;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  cursor: pointer;
+}
+
+.choice:has(input:checked) {
+  font-weight: 700;
+  background: var(--tint);
+  border-color: var(--ink);
+}
+
+.choice:has(input:focus-visible) {
+  outline: 3px solid var(--green);
+  outline-offset: 2px;
+}
+
+/* The scenario switch of S-5 and S-6 (story p5-2): the two options as the other choice pills. */
+.scenarioSwitch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.button[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.lever {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.held {
+  font-size: 0.85em;
+  color: var(--ink-2);
+}
+
+.compareCharts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.compareChart {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.chartTitle {
+  margin: 0;
+  font-size: 1em;
+}
+
+.root .chartAnswer {
+  margin: 0;
+  font-weight: 600;
+}
+
+.root .chartCaption {
+  margin: 0;
+  font-size: 0.78em;
+  color: var(--ink-2);
+}
+
+.compareRows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.compareRow {
+  display: grid;
+  grid-template-columns: minmax(0, 9em) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  padding: 3px 6px;
+  border-radius: 8px;
+}
+
+.compareRow[data-me='true'] {
+  background: var(--tint);
+  box-shadow: inset 3px 0 0 var(--ink);
+}
+
+.rowLabel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 0.8em;
+  line-height: 1.25;
+}
+
+.rowLabel small,
+.gapText,
+.added {
+  font-size: 0.9em;
+  color: var(--ink-2);
+}
+
+.rowMark {
+  min-width: 0;
+}
+
+.hbar {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hbarTrack {
+  position: relative;
+  display: block;
+  height: 14px;
+}
+
+.hbarFill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--ink-2);
+  border-radius: 4px;
+}
+
+.hbarFill[data-negative='true'] {
+  background: repeating-linear-gradient(135deg, var(--ink-2) 0 4px, var(--tint) 4px 7px);
+}
+
+.hbarReference {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  border-left: 2px dashed var(--ink);
+}
+
+.hbarValue {
+  font-size: 0.78em;
+}
+
+.stepLine {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.stepLine svg {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+}
+
+.stepLine small {
+  flex: none;
+  font-size: 0.75em;
+  color: var(--ink-2);
+}
+
+.cause {
+  font-size: 0.78em;
+  color: var(--ink-2);
+}
+
+.own {
+  font-size: 0.9em;
+}
+
+.tripLines {
+  margin: 4px 0;
+  padding-left: 1.2em;
+  font-size: 0.88em;
+}
+
+.cities {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cities h3 {
+  margin: 0;
+  font-size: 1em;
+}
+
+.cityCards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12em, 1fr));
+  gap: 8px;
+}
+
+.cityCard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  font-size: 0.88em;
+  border: 1px dashed var(--ink-2);
+  border-radius: 10px;
+}
+
+.cityCard small {
+  color: var(--ink-2);
+}
+
+.cityCharts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.deeper h4 {
+  margin: 8px 0 0;
+  font-size: 1em;
+  color: var(--ink);
+}
+
+.deeperPlot {
+  width: 100%;
+  max-width: 420px;
+  height: auto;
+}
+
+.tableWrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.deeperTable {
+  font-size: 0.85em;
+  border-collapse: collapse;
+}
+
+.deeperTable th,
+.deeperTable td {
+  padding: 3px 6px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+
+.mapTime select {
+  font: inherit;
+}
+
+.mapRows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+/* S-7 What it means (story p3-6), from the mockup's CSS on the tokens: panels, the who-pays and
+   ticket tables with neutral marks (ink and grey, never red or green, G-22), the why under each
+   research sentence with a dashed left rule, the real cities box, the poll and the buttons. */
+.panel,
+.research {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.research {
+  background: #fffdf8;
+  border: 2px solid #e6dcc4;
+}
+
+.panel h3,
+.research h2,
+.research h3,
+.realBox h3 {
+  margin: 0.3em 0 0;
+}
+
+.research h2 {
+  font-size: 1.15em;
+}
+
+.research h3,
+.panel h3,
+.realBox h3 {
+  font-size: 1em;
+}
+
+.choices[data-column='true'] {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.whoTable,
+.ticketTable {
+  width: 100%;
+  font-size: 0.88em;
+  border-collapse: collapse;
+}
+
+.whoTable th,
+.whoTable td,
+.ticketTable th,
+.ticketTable td {
+  padding: 4px 6px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.whoTable tfoot th,
+.whoTable tfoot td {
+  font-weight: 700;
+  border-bottom: 0;
+}
+
+.ticketTable tbody th {
+  font-weight: 600;
+  white-space: normal;
+}
+
+.markUp {
+  color: var(--ink);
+}
+
+.markDown {
+  color: #949c93;
+}
+
+.whyBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  margin: 4px 0 2px;
+  padding: 4px 0 4px 10px;
+  font-size: 0.88em;
+  color: var(--ink-2);
+  border-left: 2px dashed var(--map-ref);
+}
+
+.whyBlock i {
+  font-weight: 700;
+  font-style: normal;
+  color: var(--ink);
+}
+
+.researchList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0.2em 0;
+  padding-left: 1.2em;
+}
+
+.his {
+  font-weight: 600;
+}
+
+.realBox {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  background: var(--tint-2);
+  border-radius: 12px;
+}
+
+.source[data-kind='real'] {
+  color: var(--ink);
+  background: var(--tint);
+}
+
+.limits {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0.3em 0;
+  padding-left: 1.2em;
+}
+
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pollChoices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pollChoice {
+  padding: 6px 14px;
+  font-weight: 700;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+}
+
+.pollChoice[aria-pressed='true'] {
+  color: #fff;
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+.root .pollChoice[aria-pressed='true'] {
+  color: #fff;
+}
+
+.integrated {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.secondaryButton[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+a.secondaryButton {
+  text-decoration: none;
+}

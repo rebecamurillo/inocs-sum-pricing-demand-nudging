@@ -56,6 +56,8 @@ import {
   runnerSilentLine,
   subjectName,
 } from '../../domain/run-text';
+import { runLogPath } from '../../domain/site';
+import { useSite } from '../hooks/site';
 import { useInstanceMenu } from '../hooks/useCityInstances';
 import { usePricingActions, usePricingRunSync, usePricingSlots } from '../hooks/usePricingVersions';
 import { useActiveRuns, useNow, useRun, useRunActions, useRunsOf } from '../hooks/useRuns';
@@ -94,6 +96,7 @@ const seconds = (from: Date, to: Date) => (to.getTime() - from.getTime()) / 1000
 /** S-2: a day run (queued or running), one slot running again, the ended day and the cards of a failed or cancelled day. */
 export function DayRunView(props: DayRunViewProps) {
   const { version, instanceVersionId, instanceId, number, onNavigate } = props;
+  const siteBasePath = useSite().base;
   const { run, answeredAt, isError, error } = useRun(version.runId);
   // The day run, when a slot run again is the latest run: the failed or cancelled card reads
   // the day, never a slot re-run (retro H2 F-2).
@@ -609,7 +612,7 @@ export function DayRunView(props: DayRunViewProps) {
           {failure.reason}{' '}
           <a
             className={styles.link}
-            href={`/api/v1/runs/${encodeURIComponent(card.id)}/log`}
+            href={runLogPath(siteBasePath, card.id)}
             target="_blank"
             rel="noreferrer"
           >

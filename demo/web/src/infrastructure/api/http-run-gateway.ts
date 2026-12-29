@@ -1,11 +1,12 @@
 import { ApiProblemError } from '../../application/errors';
 import type { RunGateway } from '../../application/ports/run-gateway';
 import type { Run, SlotFailure } from '../../domain/run';
+import { sitePath } from '../../domain/site';
 import type { components } from './generated/schema';
 
 type Schemas = components['schemas'];
 
-const runsPath = '/api/v1/runs';
+const RUNS_PATH = '/api/v1/runs';
 
 const instant = (value: string | null): Date | null => (value === null ? null : new Date(value));
 
@@ -70,21 +71,27 @@ function problemOf(body: unknown): Schemas['ProblemDetails'] | null {
 export class HttpRunGateway implements RunGateway {
   private readonly fetchImpl: typeof fetch;
 
-  constructor(fetchImpl: typeof fetch) {
+  private readonly runsPath: string;
+
+  /** `base` is the path the site is served under; the API is on the same origin, below it. */
+  constructor(fetchImpl: typeof fetch, base = '/') {
     this.fetchImpl = fetchImpl;
+    this.runsPath = sitePath(base, RUNS_PATH);
   }
 
   async get(id: string): Promise<Run> {
-    return toRun(await this.call<Schemas['RunResource']>(`${runsPath}/${encodeURIComponent(id)}`));
+    return toRun(
+      await this.call<Schemas['RunResource']>(`${this.runsPath}/${encodeURIComponent(id)}`),
+    );
   }
 
   async listActive(): Promise<Run[]> {
-    const body = await this.call<Schemas['RunList']>(`${runsPath}?state=queued,running`);
+    const body = await this.call<Schemas['RunList']>(`${this.runsPath}?state=queued,running`);
     return body.items.map(toRun);
   }
 
   async cancel(id: string): Promise<Run> {
-    const path = `${runsPath}/${encodeURIComponent(id)}/cancellation`;
+    const path = `${this.runsPath}/${encodeURIComponent(id)}/cancellation`;
     return toRun(await this.call<Schemas['RunResource']>(path, 'PUT'));
   }
 

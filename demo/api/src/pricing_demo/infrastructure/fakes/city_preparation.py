@@ -6,7 +6,8 @@ of bikes or docks; all within 1 km of the Geneva preset centre (ARCHITECTURE.md 
 What it does besides is read from the `pricing_model` entry of the fake settings: fail a step
 with a code, hold a step until its run is released, pace the routes step pair by pair; a
 failure or a hold that names a slot (`fail_at.slot`, `hold_slot`, an `HHMM`) acts on that
-slot's step only. Each routes step records the query it would send the trip planner.
+slot's step only. Each routes step records the query it would send the trip planner. With
+`bikes_returned` true, each bike + PT option also returns its bike (see `_returned_deltas`).
 """
 
 import json
@@ -366,8 +367,34 @@ def _with_car_costs(arc: Mapping[str, Any], parameters: Any) -> dict[str, Any]:
     }
 
 
+def _returned_deltas(
+    origin: str, destination: str, arcs: Sequence[Mapping[str, Any]], first: int
+) -> dict[str, dict[str, int]]:
+    """The bike + PT options' station deltas when the fake returns the bikes (`bikes_returned`),
+    summed per station as the package's `compute_delta_ia` sums them: each BICYCLE leg takes a
+    bike (-1) where it starts and returns one (+1) where it ends, so each option sums to 0. The
+    fake legs name hubs and stops, not stations, so a leg starts at a bike station of the
+    origin hub and ends at one of the destination hub, two different stations: the station of
+    index `n % 2` of each hub, `n` the option's place among the instance's bike + PT options
+    (from `first`), a fixed rule with no draw. Without the key the fake only takes a bike, and
+    under a chained day each carried trip removes one for the rest of the day (story p2-4)."""
+    found: dict[str, dict[str, int]] = {}
+    for number, arc in enumerate(arcs, start=first):
+        index = number % BIKE_STATIONS_PER_HUB
+        delta: dict[str, int] = {}
+        for leg in arc["legs"]:
+            if leg["mode"] != "BICYCLE":
+                continue
+            taken = f"bss_fake_{origin}_{index}"
+            returned = f"bss_fake_{destination}_{index}"
+            delta[taken] = delta.get(taken, 0) - 1
+            delta[returned] = delta.get(returned, 0) + 1
+        found[arc["arc_id"]] = delta
+    return found
+
+
 def _instance(
-    request: PreparationRequest, routes: Mapping[str, Any]
+    request: PreparationRequest, routes: Mapping[str, Any], bikes_returned: bool = False
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     parameters = request.parameters
     rng = random.Random(int(parameters.seed))
@@ -385,11 +412,13 @@ def _instance(
     for station in bike_ids[2:4]:
         inventory[station] = capacity
     positions = hub_positions()
-    pairs, bike_arcs, public_arcs, car_arcs = [], [], [], []
+    pairs, public_arcs, car_arcs = [], [], []
+    bike_arcs: list[dict[str, Any]] = []
     # The package keeps the arcs of an instance per pair, keyed `{from}_{to}`.
     bike_by_pair: dict[str, Any] = {}
     public_by_pair: dict[str, Any] = {}
     car_by_pair: dict[str, Any] = {}
+    returned_deltas: dict[str, dict[str, int]] = {}
     for result in routes["od_results"]:
         # The package's own draw, replaced below by the slot's travellers as the real adapter
         # replaces it (`slot_instance.py`).
@@ -406,6 +435,11 @@ def _instance(
         )
         key = f"{result['from_id']}_{result['to_id']}"
         cars = [_with_car_costs(arc, parameters) for arc in result["arc_car"]]
+        returned_deltas.update(
+            _returned_deltas(
+                result["from_id"], result["to_id"], result["arc_pt_bike"], len(bike_arcs)
+            )
+        )
         bike_by_pair[key] = result["arc_pt_bike"]
         public_by_pair[key] = result["arc_pt_only"]
         car_by_pair[key] = cars
@@ -428,9 +462,9 @@ def _instance(
         "arcs_pt_bike": bike_by_pair,
         "arcs_pt_only": public_by_pair,
         "car_paths": car_by_pair,
-        "delta_ia": {
-            arc["arc_id"]: {bike_ids[i % len(bike_ids)]: -1} for i, arc in enumerate(bike_arcs)
-        },
+        "delta_ia": returned_deltas
+        if bikes_returned
+        else {arc["arc_id"]: {bike_ids[i % len(bike_ids)]: -1} for i, arc in enumerate(bike_arcs)},
     }
     instance = rewrite_slot_instance(instance, request.slot_demand, request.parking)
     counts = {
@@ -519,7 +553,9 @@ class FakeCityPreparation:
             json.loads(stored.read_text(encoding="utf-8")) if stored.is_file() else _routes()[0]
         )
         try:
-            instance, counts = _instance(request, routes)
+            instance, counts = _instance(
+                request, routes, bikes_returned=self._config().get("bikes_returned") is True
+            )
         except BaselineMissing as missing:
             # No default demand: the step fails and writes nothing (rule `baseline-per-pair v1`).
             return StepOutcome.failed(

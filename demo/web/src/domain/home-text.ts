@@ -1,16 +1,5 @@
 import { olderRuleSuffix } from './older-rule-text';
 import { roundHalfAway, SIMULATION_SOURCE } from './result-text';
-import { MODEL_AUTHOR, MODEL_AUTHOR_IS_PLACEHOLDER, type ModelSourceLine } from './footer';
-
-/** The line under Home's cards, in parts so the presentation can mark the author while it is a placeholder. */
-export function limitsLine(runUnmodified: boolean): ModelSourceLine {
-  return {
-    before: 'A research model by ',
-    author: MODEL_AUTHOR,
-    authorIsPlaceholder: MODEL_AUTHOR_IS_PLACEHOLDER,
-    after: `, Inria INOCS, ${runUnmodified ? 'run unmodified' : 'run'} on one zone of Geneva with simulated demand. The figure above comes from the model's prices and a simulation of travellers, not from a trial in the street.`,
-  };
-}
 
 /** The visual's text when no result is marked for the home page (the API's 404). */
 export const NO_SHOWCASE_TEXT =

@@ -1,7 +1,8 @@
 # API guidelines — the dynamic pricing demonstrator
 
 The conventions every route follows. The contract itself is `contracts/openapi.json`,
-generated from the code by `make contract`.
+generated from the code by `make contract`. The Play bundle's schema
+(`contracts/play-bundle.schema.json`) is generated the same way and is not part of the HTTP API.
 
 ## Resources and routes
 

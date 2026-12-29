@@ -92,7 +92,7 @@ from pricing_demo.domain.numbers import Number as DomainNumber
 from pricing_demo.domain.numbers import OptionalNumber
 from pricing_demo.domain.place_names import PlaceLine
 from pricing_demo.domain.pricing_rules import PricingRuleResult
-from pricing_demo.domain.pricing_versions import GOAL_NAMES, VersionDay
+from pricing_demo.domain.pricing_versions import GOAL_NAMES, INTERMODAL_FARE, VersionDay
 from pricing_demo.domain.read_model import (
     HubPairRow,
     HubRow,
@@ -374,7 +374,7 @@ class RunSlotFailureResource(BaseModel):
     step: str
     code: str = Field(
         description="The slot code: `trip_planner_failures`, `solver_no_solution`, `stopped`, "
-        "`date_not_served`, `graph_changed` or `baseline_missing`."
+        "`date_not_served`, `graph_changed`, `baseline_missing` or `previous_slot_missing`."
     )
     reason: str
     hub_pairs: int | None = Field(
@@ -1242,6 +1242,23 @@ LEVELS_DESCRIPTION = (
     "is 422 `slot_not_on_grid`."
 )
 
+STOCK_RULE_DESCRIPTION = (
+    "How each slot's start stock is made: `seeded`, every slot from its own seeded draw; "
+    "`chained-stock`, every slot after the first from the bikes the previous slot left (rule "
+    "`chained-stock v1`). Set by `play-data`; the Lab does not show it. Another value is 422 "
+    "`stock_rule_not_allowed`."
+)
+STOCK_SCALE_DESCRIPTION = (
+    "The factor on the seeded start stock, capped at each station's capacity (rule "
+    "`more-bikes v1`): 1 to 2. Set by `play-data`; the Lab does not show it. Another value is "
+    "422 `stock_scale_not_allowed`."
+)
+INTERMODAL_FARE_DESCRIPTION = (
+    "The integrated bike + public transport fare (CHF): what a bike + PT trip pays for public "
+    "transport, given to the model as `pt_price_intermodal`; public transport alone keeps "
+    "`pt_fare_chf`. Null: the public transport fare applies to bike + PT trips."
+)
+
 
 class CreatePricingVersionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -1256,10 +1273,23 @@ class CreatePricingVersionRequest(BaseModel):
         "day of `based_on` when it was set up as a day.",
     )
     levels: dict[str, int] | None = Field(default=None, description=LEVELS_DESCRIPTION)
+    stock_rule: str | None = Field(
+        default=None,
+        description=STOCK_RULE_DESCRIPTION + " Absent: `based_on`'s, else `seeded`.",
+    )
+    stock_scale: ParameterNumber | None = Field(
+        default=None, description=STOCK_SCALE_DESCRIPTION + " Absent: `based_on`'s, else 1."
+    )
+    pt_fare_intermodal_chf: ParameterNumber | None = Field(
+        default=None,
+        description=INTERMODAL_FARE_DESCRIPTION
+        + " Absent or null: the value kept from the last saved version, or `based_on`'s.",
+    )
 
 
 class PricingVersionPatch(BaseModel):
-    """Any subset of the eight goal values, the name, the day and the slots' levels. A goal is
+    """Any subset of the eight goal values, the integrated fare, the name, the day and the
+    slots' levels. A goal is
     stored as sent: a rule it breaks is reported in the answer, never corrected. A day or levels
     breaking a rule of the day is refused (422) and nothing is stored."""
 
@@ -1279,6 +1309,10 @@ class PricingVersionPatch(BaseModel):
     car_parking_fee_chf: ParameterNumber = _UNSET
     max_displayed_options: ParameterNumber = _UNSET
     flat_price_per_ride_chf: ParameterNumber = _UNSET
+    # The one nullable goal: `null` clears it, absent leaves it as stored.
+    pt_fare_intermodal_chf: ParameterNumber | None = Field(
+        default=None, description=INTERMODAL_FARE_DESCRIPTION + " Absent: unchanged."
+    )
     # Optional, yet not nullable: `null` is refused like a missing number; the default is
     # never read (`day_change()` and `levels_change()` look at the fields the request set).
     day: PricingDayRequest = Field(
@@ -1287,6 +1321,12 @@ class PricingVersionPatch(BaseModel):
         "still on the grid keeps its stored level and a new time is at 100.",
     )
     levels: dict[str, int] = Field(default_factory=_ABSENT, description=LEVELS_DESCRIPTION)
+    stock_rule: str = Field(
+        default_factory=_ABSENT, description=STOCK_RULE_DESCRIPTION + " Absent: unchanged."
+    )
+    stock_scale: ParameterNumber = Field(
+        default_factory=_ABSENT, description=STOCK_SCALE_DESCRIPTION + " Absent: unchanged."
+    )
 
     @field_validator("name")
     @classmethod
@@ -1298,8 +1338,9 @@ class PricingVersionPatch(BaseModel):
             raise ValueError("The name may not be blank.")
         return trimmed
 
-    def changes(self) -> dict[str, Number]:
-        return {name: getattr(self, name) for name in self.model_fields_set if name in GOAL_NAMES}
+    def changes(self) -> dict[str, Number | None]:
+        names = (*GOAL_NAMES, INTERMODAL_FARE)
+        return {name: getattr(self, name) for name in self.model_fields_set if name in names}
 
     def day_change(self) -> VersionDay | None:
         return self.day.as_domain() if "day" in self.model_fields_set else None
@@ -1307,8 +1348,22 @@ class PricingVersionPatch(BaseModel):
     def levels_change(self) -> dict[str, int] | None:
         return self.levels if "levels" in self.model_fields_set else None
 
+    def stock_change(self) -> tuple[str | None, Number | None]:
+        """The stock rule and the stock scale the request set; None for one it left out."""
+        return (
+            self.stock_rule if "stock_rule" in self.model_fields_set else None,
+            self.stock_scale if "stock_scale" in self.model_fields_set else None,
+        )
 
-assert set(PricingVersionPatch.model_fields) - {"name", "day", "levels"} == set(GOAL_NAMES)
+
+assert set(PricingVersionPatch.model_fields) - {
+    "name",
+    "day",
+    "levels",
+    "stock_rule",
+    "stock_scale",
+    INTERMODAL_FARE,
+} == set(GOAL_NAMES)
 
 
 class PricingGoalsResource(BaseModel):
@@ -1321,6 +1376,7 @@ class PricingGoalsResource(BaseModel):
     max_displayed_options: float
     flat_price_kind: Literal["per_ride"]
     flat_price_per_ride_chf: float
+    pt_fare_intermodal_chf: float | None = Field(description=INTERMODAL_FARE_DESCRIPTION)
 
 
 class PricingDayResource(BaseModel):
@@ -1407,6 +1463,8 @@ class PricingVersionResource(BaseModel):
     )
     slots: list[PricingSlotResource] = Field(description="In time order.")
     rules: list[PricingRuleResultResource]
+    stock_rule: Literal["seeded", "chained-stock"] = Field(description=STOCK_RULE_DESCRIPTION)
+    stock_scale: float = Field(description=STOCK_SCALE_DESCRIPTION)
 
     @classmethod
     def from_view(cls, view: PricingVersionView) -> "PricingVersionResource":
@@ -1434,7 +1492,9 @@ class PricingVersionResource(BaseModel):
             created_at=version.created_at,
             sealed_at=version.sealed_at,
             goals=PricingGoalsResource(
-                **version.goals.as_dict(), flat_price_kind=version.goals.flat_price_kind
+                **version.goals.as_dict(),
+                flat_price_kind=version.goals.flat_price_kind,
+                pt_fare_intermodal_chf=version.goals.pt_fare_intermodal_chf,
             ),
             day=PricingDayResource(
                 date=None if version.day is None else version.day.date,
@@ -1457,6 +1517,8 @@ class PricingVersionResource(BaseModel):
                 for item, travellers in zip(view.slots, view.travellers, strict=True)
             ],
             rules=[PricingRuleResultResource.from_domain(item) for item in view.rules],
+            stock_rule=version.stock_rule,
+            stock_scale=version.stock_scale,
         )
 
 

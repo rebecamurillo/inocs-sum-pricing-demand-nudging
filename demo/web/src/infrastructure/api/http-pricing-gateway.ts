@@ -34,6 +34,7 @@ import {
 import {
   PRICING_GOAL_NAMES,
   type PricingChanges,
+  type PricingGoalName,
   type PricingGoals,
   type PricingVersion,
   type PricingVersionSlots,
@@ -53,15 +54,20 @@ import type {
 import type { HubPairSlotPrices } from '../../domain/hub-pair-slot-table';
 import type { GeoPoint, MapHub } from '../../domain/map';
 import type { Showcase } from '../../domain/showcase';
+import { sitePath } from '../../domain/site';
 import type { components } from './generated/schema';
 import { toSlotFailure } from './http-run-gateway';
 
 type Schemas = components['schemas'];
 
-const apiRoot = '/api/v1';
+const API_ROOT = '/api/v1';
 
 function toGoals(wire: Schemas['PricingGoalsResource']): PricingGoals {
-  return Object.fromEntries(PRICING_GOAL_NAMES.map((name) => [name, wire[name]])) as PricingGoals;
+  const goals = Object.fromEntries(PRICING_GOAL_NAMES.map((name) => [name, wire[name]])) as Record<
+    PricingGoalName,
+    number
+  >;
+  return { ...goals, pt_fare_intermodal_chf: wire.pt_fare_intermodal_chf };
 }
 
 function toVersion(wire: Schemas['PricingVersionResource']): PricingVersion {
@@ -676,19 +682,23 @@ function unexpected(status: number, body: unknown, path: string): ApiProblemErro
 export class HttpPricingGateway implements PricingGateway {
   private readonly fetchImpl: typeof fetch;
 
-  constructor(fetchImpl: typeof fetch) {
+  private readonly apiRoot: string;
+
+  /** `base` is the path the site is served under; the API is on the same origin, below it. */
+  constructor(fetchImpl: typeof fetch, base = '/') {
     this.fetchImpl = fetchImpl;
+    this.apiRoot = sitePath(base, API_ROOT);
   }
 
   async list(instanceVersionId: string): Promise<PricingVersion[]> {
-    const path = `${apiRoot}/instance-versions/${encodeURIComponent(instanceVersionId)}/pricing-versions`;
+    const path = `${this.apiRoot}/instance-versions/${encodeURIComponent(instanceVersionId)}/pricing-versions`;
     const answer = await this.call('GET', path, undefined);
     if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
     return (answer.body as Schemas['PricingVersionList']).items.map(toVersion);
   }
 
   async get(id: string): Promise<PricingVersion | null> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}`;
+    const path = `${this.apiRoot}/pricing-versions/${encodeURIComponent(id)}`;
     const answer = await this.call('GET', path, undefined);
     if (answer.status === 404) return null;
     if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
@@ -696,7 +706,7 @@ export class HttpPricingGateway implements PricingGateway {
   }
 
   async getShowcase(): Promise<Showcase | null> {
-    const path = `${apiRoot}/showcase`;
+    const path = `${this.apiRoot}/showcase`;
     const answer = await this.call('GET', path, undefined);
     if (answer.status === 404) return null;
     if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
@@ -704,7 +714,7 @@ export class HttpPricingGateway implements PricingGateway {
   }
 
   async setShowcase(pricingVersionId: string, slot: string): Promise<void> {
-    const path = `${apiRoot}/showcase`;
+    const path = `${this.apiRoot}/showcase`;
     const answer = await this.call('PUT', path, { pricing_version_id: pricingVersionId, slot });
     if (answer.status < 200 || answer.status > 299) {
       throw unexpected(answer.status, answer.body, path);
@@ -712,7 +722,7 @@ export class HttpPricingGateway implements PricingGateway {
   }
 
   async result(id: string, period: string | null = null): Promise<PricingResult | null> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/result${periodQuery(period)}`;
+    const path = `${this.apiRoot}/pricing-versions/${encodeURIComponent(id)}/result${periodQuery(period)}`;
     const answer = await this.call('GET', path, undefined);
     if (answer.status === 404) return null;
     if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
@@ -720,7 +730,7 @@ export class HttpPricingGateway implements PricingGateway {
   }
 
   async day(id: string): Promise<Day | null> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/day`;
+    const path = `${this.apiRoot}/pricing-versions/${encodeURIComponent(id)}/day`;
     const answer = await this.call('GET', path, undefined);
     if (answer.status === 404) return null;
     if (answer.status === 409 && problemOf(answer.body)?.code === 'no_result') return null;
@@ -729,7 +739,7 @@ export class HttpPricingGateway implements PricingGateway {
   }
 
   async hubPairSlotPrices(id: string): Promise<HubPairSlotPrices | null> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/hub-pair-slot-prices`;
+    const path = `${this.apiRoot}/pricing-versions/${encodeURIComponent(id)}/hub-pair-slot-prices`;
     const answer = await this.call('GET', path, undefined);
     if (answer.status === 404) return null;
     if (answer.status === 409 && problemOf(answer.body)?.code === 'no_result') return null;
@@ -738,7 +748,7 @@ export class HttpPricingGateway implements PricingGateway {
   }
 
   async hubPairResults(id: string, period: string | null = null): Promise<HubPairResult[] | null> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/hub-pair-results${periodQuery(period)}`;
+    const path = `${this.apiRoot}/pricing-versions/${encodeURIComponent(id)}/hub-pair-results${periodQuery(period)}`;
     const answer = await this.call('GET', path, undefined);
     if (answer.status === 404) return null;
     if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
@@ -746,7 +756,7 @@ export class HttpPricingGateway implements PricingGateway {
   }
 
   async hubResults(id: string, period: string | null = null): Promise<HubResult[] | null> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/hub-results${periodQuery(period)}`;
+    const path = `${this.apiRoot}/pricing-versions/${encodeURIComponent(id)}/hub-results${periodQuery(period)}`;
     const answer = await this.call('GET', path, undefined);
     if (answer.status === 404) return null;
     if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
@@ -754,7 +764,7 @@ export class HttpPricingGateway implements PricingGateway {
   }
 
   async simulations(id: string): Promise<StoredSimulation[] | null> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/simulations`;
+    const path = `${this.apiRoot}/pricing-versions/${encodeURIComponent(id)}/simulations`;
     const answer = await this.call('GET', path, undefined);
     if (answer.status === 404) return null;
     if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
@@ -764,14 +774,14 @@ export class HttpPricingGateway implements PricingGateway {
   async compare(ids: readonly string[], period: string | null): Promise<Comparison> {
     const query = new URLSearchParams({ pricing_versions: ids.join(',') });
     if (period !== null) query.set('period', period);
-    const path = `${apiRoot}/comparisons?${query.toString().replaceAll('%2C', ',')}`;
+    const path = `${this.apiRoot}/comparisons?${query.toString().replaceAll('%2C', ',')}`;
     const answer = await this.call('GET', path, undefined);
     if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
     return toComparison(answer.body as Schemas['ComparisonResponse']);
   }
 
   async create(instanceVersionId: string, basedOn?: string): Promise<PricingVersion> {
-    const path = `${apiRoot}/instance-versions/${encodeURIComponent(instanceVersionId)}/pricing-versions`;
+    const path = `${this.apiRoot}/instance-versions/${encodeURIComponent(instanceVersionId)}/pricing-versions`;
     const answer = await this.call(
       'POST',
       path,
@@ -782,25 +792,25 @@ export class HttpPricingGateway implements PricingGateway {
   }
 
   async patch(id: string, changes: PricingChanges): Promise<PricingVersion> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}`;
+    const path = `${this.apiRoot}/pricing-versions/${encodeURIComponent(id)}`;
     const answer = await this.call('PATCH', path, changes);
     if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
     return toVersion(answer.body as Schemas['PricingVersionResource']);
   }
 
   async discard(id: string): Promise<void> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}`;
+    const path = `${this.apiRoot}/pricing-versions/${encodeURIComponent(id)}`;
     const answer = await this.call('DELETE', path, undefined);
     if (answer.status !== 204) throw unexpected(answer.status, answer.body, path);
   }
 
   async run(id: string): Promise<PricingRunQueued> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/runs`;
+    const path = `${this.apiRoot}/pricing-versions/${encodeURIComponent(id)}/runs`;
     return this.queued(await this.call('POST', path, undefined), path);
   }
 
   async slots(id: string): Promise<PricingVersionSlots | null> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/slots`;
+    const path = `${this.apiRoot}/pricing-versions/${encodeURIComponent(id)}/slots`;
     const answer = await this.call('GET', path, undefined);
     if (answer.status === 404) return null;
     if (answer.status !== 200) throw unexpected(answer.status, answer.body, path);
@@ -808,7 +818,7 @@ export class HttpPricingGateway implements PricingGateway {
   }
 
   async runSlot(id: string, slot: string): Promise<PricingSlotRunQueued> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/slots/${encodeURIComponent(slot)}/runs`;
+    const path = `${this.apiRoot}/pricing-versions/${encodeURIComponent(id)}/slots/${encodeURIComponent(slot)}/runs`;
     const answer = await this.call('POST', path, undefined);
     const queued = this.queued(answer, path);
     if (queued.kind === 'queued') return queued;
@@ -816,7 +826,7 @@ export class HttpPricingGateway implements PricingGateway {
   }
 
   async runUnpricedSlots(id: string): Promise<PricingSlotRunQueued> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/unpriced-slots/runs`;
+    const path = `${this.apiRoot}/pricing-versions/${encodeURIComponent(id)}/unpriced-slots/runs`;
     const answer = await this.call('POST', path, undefined);
     const queued = this.queued(answer, path);
     if (queued.kind === 'queued') return queued;
@@ -824,13 +834,13 @@ export class HttpPricingGateway implements PricingGateway {
   }
 
   async simulate(id: string): Promise<PricingSimulationQueued> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}/simulations`;
+    const path = `${this.apiRoot}/pricing-versions/${encodeURIComponent(id)}/simulations`;
     const answer = this.queued(await this.call('POST', path, undefined), path);
     return answer.kind === 'queued' ? answer : { kind: 'refused', detail: answer.detail };
   }
 
   async remove(id: string): Promise<PricingDeleted> {
-    const path = `${apiRoot}/pricing-versions/${encodeURIComponent(id)}`;
+    const path = `${this.apiRoot}/pricing-versions/${encodeURIComponent(id)}`;
     const answer = await this.call('DELETE', path, undefined);
     if (answer.status === 204) return { kind: 'deleted' };
     const code = answer.status === 409 ? problemOf(answer.body)?.code : undefined;

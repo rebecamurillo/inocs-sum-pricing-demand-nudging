@@ -72,6 +72,8 @@ class ModelPrices:
     bike_prices: Mapping[str, float]
     pt_fare_chf: float
     car_parking_fee_chf: float
+    # The fare of a bike + PT trip when set (`domain/option_prices.py`); None: `pt_fare_chf`.
+    pt_fare_intermodal_chf: float | None = None
     kind: ClassVar[Literal["model_prices"]] = "model_prices"
 
 
@@ -82,6 +84,7 @@ class FlatPrice:
     price_per_ride_chf: float
     pt_fare_chf: float
     car_parking_fee_chf: float
+    pt_fare_intermodal_chf: float | None = None
     kind: ClassVar[Literal["flat"]] = "flat"
 
 
@@ -164,6 +167,7 @@ def _offers(
             scheme.pt_fare_chf,
             option.car_cost_chf or 0.0,
             scheme.car_parking_fee_chf,
+            pt_fare_intermodal_chf=scheme.pt_fare_intermodal_chf,
         )
         offers.append(_Offer(option, bike_price, price))
     return offers

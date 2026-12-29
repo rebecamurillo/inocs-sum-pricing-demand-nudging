@@ -674,3 +674,33 @@ def test_deleting_a_version_removes_the_slot_steps_rows_of_its_slots(env: Env) -
 
     assert env.artifacts.links_of_slot(slot_of(version)) == {}
     assert env.artifacts.links_of_slot(slot_of(other)) == {StepName.ROUTES: "key-routes"}
+
+
+def test_the_integrated_fare_is_stored_set_and_cleared(env: Env) -> None:
+    version = env.draft()
+    assert stored(env, version).goals.pt_fare_intermodal_chf is None
+
+    updated = env.pricing.update_draft(version, {"pt_fare_intermodal_chf": 3.4})
+
+    assert updated.goals.pt_fare_intermodal_chf == 3.4
+    assert updated.goals.pt_fare_chf == GOALS.pt_fare_chf
+    assert env.pricing.get(version) == updated
+    cleared = env.pricing.update_draft(version, {"pt_fare_intermodal_chf": None})
+    assert cleared.goals.pt_fare_intermodal_chf is None
+    created = env.pricing.create_draft(
+        VERSION, None, replace(GOALS, pt_fare_intermodal_chf=2.5), ONE_SLOT_DAY, None, T0
+    )
+    assert stored(env, created.id).goals.pt_fare_intermodal_chf == 2.5
+
+
+def test_a_draft_whose_integrated_fare_changed_since_the_check_is_not_sealed(env: Env) -> None:
+    version = env.draft()
+    env.pricing.update_draft(version, {"pt_fare_intermodal_chf": 3.4})
+
+    with pytest.raises(DraftChanged):
+        env.pricing.queue_run(pricing_run(version), T0, GOALS)
+
+    assert stored(env, version).status == "draft"
+    assert env.runs.get("r-new") is None
+    env.pricing.queue_run(pricing_run(version), T0, replace(GOALS, pt_fare_intermodal_chf=3.4))
+    assert stored(env, version).status == "sealed"

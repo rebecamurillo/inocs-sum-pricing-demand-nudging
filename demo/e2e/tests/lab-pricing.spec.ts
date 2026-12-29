@@ -177,6 +177,46 @@ test.describe('Pricing · run', () => {
     await expect(menu.getByRole('button', { name: 'New version draft' })).toHaveCount(0);
   });
 
+  test('L-2 · integrated fare field', async ({ page, request, control }) => {
+    const built = await buildFakeInstance(request, control);
+    const draft = await createPricingVersion(request, built.version);
+    const read = async () =>
+      (
+        (await (await request.get(`/api/v1/pricing-versions/${draft.id}`)).json()) as {
+          goals: { pt_fare_intermodal_chf: number | null };
+        }
+      ).goals.pt_fare_intermodal_chf;
+    expect(await read()).toBeNull();
+
+    await page.goto(`/#/lab/${built.version}/pricing/${draft.letter}`);
+    await expect(page.getByRole('heading', { name: 'Pricing goals' })).toBeVisible();
+    // Empty, it says what applies instead.
+    const fare = page.getByRole('textbox', {
+      name: 'Integrated bike + public transport fare (CHF)',
+    });
+    await expect(fare).toHaveValue('');
+    await expect(fare).toHaveAttribute('placeholder', 'the public transport fare applies');
+
+    // A value is autosaved and read back.
+    await fare.fill('3.40');
+    await expect(page.getByText(/^Draft saved · \d{2}:\d{2}$/)).toBeVisible();
+    await expect.poll(read).toBe(3.4);
+    await page.reload();
+    await expect(fare).toHaveValue('3.40');
+
+    // Emptied, the PATCH sends null: the public transport fare applies again.
+    const cleared = page.waitForRequest(
+      (sent) =>
+        sent.method() === 'PATCH' &&
+        new URL(sent.url()).pathname === `/api/v1/pricing-versions/${draft.id}`,
+    );
+    await fare.fill('');
+    expect((await cleared).postDataJSON()).toEqual({ pt_fare_intermodal_chf: null });
+    await expect.poll(read).toBeNull();
+    await page.reload();
+    await expect(fare).toHaveValue('');
+  });
+
   test('Pricing · a run seals the version, runs the pricing model then the traveller simulation; a version differing only in its flat price keeps the pricing model', async ({
     request,
     control,

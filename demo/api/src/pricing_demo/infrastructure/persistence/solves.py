@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -15,9 +15,11 @@ from pricing_demo.application.ports.solves import (
 from pricing_demo.domain.derived_result import ResultNumbers
 from pricing_demo.domain.slot_states import SlotSimulation
 from pricing_demo.domain.solves import Solve, SolveProvenance, SolveQuality, SolveRow
+from pricing_demo.domain.tipping_prices import TippingPrice
 from pricing_demo.infrastructure.persistence.artifacts import PostgresArtifacts
 from pricing_demo.infrastructure.persistence.tables import (
     artifacts,
+    option_tipping_prices,
     pricing_version_simulations,
     result_summaries,
     solve_ods,
@@ -93,6 +95,7 @@ class PostgresSolves:
         slot_id: str,
         created_at: datetime,
         summary: StoredResultSummary | None = None,
+        tipping_prices: Sequence[TippingPrice] = (),
     ) -> None:
         key = artifact.input_key
         with self._engine.begin() as connection:
@@ -138,12 +141,64 @@ class PostgresSolves:
                 )
             if summary is not None:
                 self._insert_summary(connection, summary)
+            if tipping_prices and not self._has_tipping_prices(connection, key):
+                # Two runs that bring the same stored solve up to date both see none: the
+                # second's identical rows are skipped, its solve link still stored.
+                self._insert_all(
+                    connection,
+                    option_tipping_prices,
+                    [
+                        {
+                            "solve_key": key,
+                            "origin_hub": item.origin_hub,
+                            "destination_hub": item.destination_hub,
+                            "arc_id": item.arc_id,
+                            "tipping_price_chf": item.tipping_price_chf,
+                            "best_other": item.best_other,
+                            "rule_id": item.rule_id,
+                        }
+                        for item in tipping_prices
+                    ],
+                )
             self._upsert_version_row(
                 connection,
                 pricing_version_id,
                 slot_id,
                 SolveRecord(key, solve.quality, solve.provenance, created_at),
             )
+
+    def tipping_prices_of(self, key: str) -> tuple[TippingPrice, ...]:
+        table = option_tipping_prices.c
+        query = (
+            select(option_tipping_prices)
+            .where(table.solve_key == key)
+            .order_by(table.origin_hub, table.destination_hub, table.arc_id)
+        )
+        with self._engine.connect() as connection:
+            return tuple(
+                TippingPrice(
+                    row.origin_hub,
+                    row.destination_hub,
+                    row.arc_id,
+                    row.tipping_price_chf,
+                    row.best_other,
+                    row.rule_id,
+                )
+                for row in connection.execute(query)
+            )
+
+    def has_tipping_prices(self, key: str) -> bool:
+        with self._engine.connect() as connection:
+            return self._has_tipping_prices(connection, key)
+
+    @staticmethod
+    def _has_tipping_prices(connection: Any, key: str) -> bool:
+        query = (
+            select(option_tipping_prices.c.arc_id)
+            .where(option_tipping_prices.c.solve_key == key)
+            .limit(1)
+        )
+        return connection.execute(query).scalar() is not None
 
     def store_summary(self, summary: StoredResultSummary) -> None:
         with self._engine.begin() as connection:
@@ -292,8 +347,11 @@ class PostgresSolves:
 
     @staticmethod
     def _insert_all(connection: Any, table: Any, values: list[dict[str, Any]]) -> None:
+        statement = insert(table)
+        if table is option_tipping_prices:
+            statement = statement.on_conflict_do_nothing(constraint="pk_option_tipping_prices")
         for start in range(0, len(values), BATCH_SIZE):
-            connection.execute(insert(table), values[start : start + BATCH_SIZE])
+            connection.execute(statement, values[start : start + BATCH_SIZE])
 
     @staticmethod
     def _upsert_version_row(

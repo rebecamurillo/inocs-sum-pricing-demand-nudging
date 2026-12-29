@@ -19,6 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from pricing_demo.domain.pricing_keys import INTERMODAL_PACKAGE_NAME
 from pricing_demo.infrastructure.pricing_model.retry_policy import mounted_on_otp_clients
 from pricing_demo.infrastructure.pricing_model.routes_file import sorted_routes
 from pricing_demo.infrastructure.pricing_model.slot_instance import (
@@ -32,6 +33,7 @@ from pricing_demo.infrastructure.pricing_model.stage_spec import (
     PACKAGE_SUMMARY_FILE,
     PROGRESS_FILE,
     SOLVE_FACTS_FILE,
+    TIPPING_PRICES_FILE,
     StageSpec,
 )
 
@@ -136,6 +138,8 @@ def run(spec: StageSpec) -> dict[str, Any]:
     logger.addHandler(ProgressHandler(folder / PROGRESS_FILE))
     if spec.step == "candidate_pairs":
         return run_candidate_pairs(spec, folder)
+    if spec.step == "tipping_prices":
+        return run_tipping_prices(spec, folder)
     fields = dict(spec.pipeline)
     for name in ("gtfs_path", "gbfs_path"):
         if fields.get(name) is not None:
@@ -203,6 +207,60 @@ def run_candidate_pairs(spec: StageSpec, folder: Path) -> dict[str, Any]:
     return {"status": "done", "counts": {}}
 
 
+# The settings of `compute_p_off` (`optimizer/p_off.py:5-6`) the tipping prices step passes,
+# every one from the spec: no default of the package is used.
+TIPPING_SETTINGS = ("P_bar", "tol", "pt_price", "parking_fee", "pt_price_intermodal", "dep_cost")
+
+
+def plain_p_off(found: dict[str, Any]) -> dict[str, Any]:
+    """A `compute_p_off` result in JSON: arcs keyed `{o}_{d}_{arc}`, pairs `{o}_{d}`."""
+    return {
+        "p_off": {f"{o}_{d}_{a}": float(value) for (o, d, a), value in found["p_off"].items()},
+        "disable": sorted(f"{o}_{d}_{a}" for o, d, a in found["disable"]),
+        "skipped": sorted(f"{o}_{d}" for o, d in found["skipped_ods"]),
+    }
+
+
+def run_tipping_prices(spec: StageSpec, folder: Path) -> dict[str, Any]:
+    """Rule `tipping-price v1` (model-notes): the package's per-arc bound `p_needed` and `off`
+    (`optimizer/p_off.py:79-80`) of the slot's instance, by the package's own `compute_p_off`
+    with the spec's settings, on the full instance and on two copies: without its car paths
+    (`pt_only`) and without its public-transport-only arcs (`car`). For the arcs the full run
+    disables, both copies are run once more with those arcs' `k_bike_legs` set to 1 (an input
+    override of the rule), so that their best other option is known. The child only copies the
+    parsed dict and calls the package; the adapter reads the file."""
+    import copy
+
+    from sum_nsm_dynamic_pricing.optimizer.p_off import compute_p_off
+    from sum_nsm_dynamic_pricing.optimizer.parser import parse_json_instance
+
+    settings = {name: spec.tipping[name] for name in TIPPING_SETTINGS}
+    parsed = parse_json_instance(str(folder / INSTANCE_FILE))
+
+    def without(source: dict[str, Any], name: str) -> dict[str, Any]:
+        found: dict[str, Any] = copy.deepcopy(source)
+        found[name] = {}
+        return found
+
+    def restrictions(source: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "pt_only": plain_p_off(compute_p_off(without(source, "car_paths"), **settings)),
+            "car": plain_p_off(compute_p_off(without(source, "arcs_pt_only"), **settings)),
+        }
+
+    full = compute_p_off(parsed, **settings)
+    overridden = copy.deepcopy(parsed)
+    for arc in full["disable"]:
+        overridden["k_bike_legs"][arc] = 1
+    written = {
+        "full": plain_p_off(full),
+        **restrictions(parsed),
+        "disabled_order": restrictions(overridden) if full["disable"] else {},
+    }
+    (folder / TIPPING_PRICES_FILE).write_text(json.dumps(written, sort_keys=True), "utf-8")
+    return {"status": "done", "counts": {}}
+
+
 def plain_record(record: dict[Any, Any]) -> dict[str, Any]:
     """The package's summary record with Python values: numpy scalars become Python numbers
     and NaN becomes null, so the file is valid JSON."""
@@ -233,16 +291,88 @@ def write_package_summary(results: Path, folder: Path) -> None:
         logging.getLogger(PACKAGE_LOGGER).warning("The package could not summarise the solution")
 
 
+# The file the package's `optimizer.solve` writes the solution to (`optimizer/__init__.py`).
+RESULTS_FILE = "optimization_instance_results.json"
+# The tolerance the package's `optimizer.solve` gives `compute_p_off` (`optimizer/__init__.py`).
+WRAPPER_P_OFF_TOL = 0.2
+
+
+def solve_with_intermodal_fare(
+    optimizer: Any, params: Any, instance: Path, output_dir: Path, pt_price_intermodal: float
+) -> Path:
+    """Rule `intermodal-fare v1` (model-notes): the package's `optimizer.solve`
+    (`optimizer/__init__.py:15-77`) reproduced argument for argument, with the integrated fare
+    given to `compute_p_off` and to the inner solver as `pt_price_intermodal`: the wrapper and
+    `OptimizerParams` do not take it, the inner solver (`optimizer/solver.py:24,42`) does, and
+    `p_off.py` says it must be the value given to the model. `optimizer` is the package's
+    `sum_nsm_dynamic_pricing.optimizer`; the solution is written where the wrapper writes it,
+    and that path is returned, as `pipeline.optimize` returns it."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    parsed = optimizer.parse_json_instance(str(instance))
+    pinfo = optimizer.compute_p_off(
+        parsed,
+        P_bar=params.P_bar,
+        pt_price=params.pt_price,
+        parking_fee=params.parking_fee,
+        dep_cost=params.dep_cost,
+        tol=WRAPPER_P_OFF_TOL,
+        pt_price_intermodal=pt_price_intermodal,
+    )
+    _, solution, _ = (
+        optimizer.solve_bilevel_model__margarita_choice_params_pertrip_surge_curation_poff(
+            parsed,
+            json_file_path=str(instance),
+            save_folder=str(output_dir),
+            max_displayed_alternatives=params.max_displayed_alternatives,
+            mult_A1=params.mult_A1,
+            capacity=params.capacity,
+            inventory_level=params.inventory_level,
+            dep_cost=params.dep_cost,
+            cost_bike=params.cost_bike,
+            parking_fee=params.parking_fee,
+            P_bar=params.P_bar,
+            pt_price=params.pt_price,
+            theta=params.theta,
+            ridership_weight=params.ridership_weight,
+            sol_method=params.sol_method,
+            verbose=params.verbose,
+            verbose2=params.verbose2,
+            p_off_map=pinfo["p_off"],
+            disable_set=pinfo["disable"],
+            global_p_off=pinfo["global_p_off"],
+            pt_price_intermodal=pt_price_intermodal,
+        )
+    )
+    results = output_dir / RESULTS_FILE
+    with results.open("w", encoding="utf-8") as file:
+        json.dump(solution, file, ensure_ascii=False, indent=2)
+    return results
+
+
 def run_pricing_model(pipeline: Any, spec: StageSpec, folder: Path) -> dict[str, Any]:
     """Step 5: the package's solve of the period's instance. The solver's status and solution
     count exist only in its printed log (model-notes entry 27); what it does not print, the
-    Gurobi version and the platform, is written beside the outcome."""
+    Gurobi version and the platform, is written beside the outcome. Without an integrated fare
+    the call is the package's `pipeline.optimize`; with one, rule `intermodal-fare v1`."""
     import platform
 
     import gurobipy
     from sum_nsm_dynamic_pricing.config import OptimizerParams
 
-    results = pipeline.optimize(OptimizerParams(**spec.optimizer), folder / INSTANCE_FILE)
+    fields = dict(spec.optimizer)
+    intermodal = fields.pop(INTERMODAL_PACKAGE_NAME, None)
+    if intermodal is None:
+        results = pipeline.optimize(OptimizerParams(**fields), folder / INSTANCE_FILE)
+    else:
+        from sum_nsm_dynamic_pricing import optimizer
+
+        results = solve_with_intermodal_fare(
+            optimizer,
+            OptimizerParams(**fields),
+            folder / INSTANCE_FILE,
+            Path(pipeline.config.output_dir),
+            float(intermodal),
+        )
     facts = {
         "results_file": os.path.relpath(results, folder),
         "gurobi_version": ".".join(str(part) for part in gurobipy.gurobi.version()),

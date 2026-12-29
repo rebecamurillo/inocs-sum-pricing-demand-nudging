@@ -214,6 +214,7 @@ class PostgresSimulations:
             row.pt_fare_chf,
             row.car_parking_fee_chf,
             rows,
+            pt_fare_intermodal_chf=row.pt_fare_intermodal_chf,
         )
 
     def remove_unlinked(self) -> int:
@@ -244,6 +245,7 @@ class PostgresSimulations:
                 flat_price_amount_chf=simulation.flat_price_amount_chf,
                 pt_fare_chf=simulation.pt_fare_chf,
                 car_parking_fee_chf=simulation.car_parking_fee_chf,
+                pt_fare_intermodal_chf=simulation.pt_fare_intermodal_chf,
                 travellers=sum(out.travellers_per_mode.values()) + out.unserved,
                 displaced=out.displaced,
                 unserved=out.unserved,

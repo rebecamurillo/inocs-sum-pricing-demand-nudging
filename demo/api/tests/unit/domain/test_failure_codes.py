@@ -76,7 +76,7 @@ def test_each_code_has_the_reason_of_the_architecture(
 
 
 def test_the_codes_are_the_eleven_a_step_can_fail_with() -> None:
-    assert len(FAILURE_CODES) == 11
+    assert len(FAILURE_CODES) == 12
     assert STAGE_ERROR in FAILURE_CODES
     assert "baseline_missing" in FAILURE_CODES
     assert "graph_changed" in FAILURE_CODES

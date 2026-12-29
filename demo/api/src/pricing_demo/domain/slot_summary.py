@@ -7,6 +7,13 @@ re-implements them. What is added is read from the stored route options (distanc
 line names, source `trip_planner`). A change of any formula raises
 `SLOT_SUMMARY_DERIVATION_VERSION`.
 
+The station figures read the slot's actual start stock: the caller passes the instance's bike
+stations with `inventory_start` replaced by the slot's start stock (`start_stock.with_start`),
+so `stations_empty_start` and `stations_full_start` count what the slot began with. The bikes
+`more-bikes v1` added and the bikes that did not fit (`bikes_added`, `bikes_not_fitted`) are
+two numbers of their own (group `headline`: no screen reads them yet), added without a change
+of any formula: a row stored before them reads them as absent.
+
 Notation: `q` = the model's flow of an option, `k` = its bike legs.
 """
 
@@ -324,10 +331,14 @@ def summarise_slot(
     rule_id: str,
     rule_version: int,
     created_at: datetime,
+    bikes_added: int | None = None,
+    bikes_not_fitted: int | None = None,
 ) -> SlotSummary:
     """Every number of ARCHITECTURE.md § 6.1 for one priced slot. A slot that offers no
     PT + bike option, or whose model bike rides Σ q·k are 0, is summarised like any other: the
-    values that would divide by zero are null."""
+    values that would divide by zero are null. `station_bikes` are the slot's actual start
+    rows; `bikes_added` and `bikes_not_fitted` are those of its start stock (null when
+    None)."""
     result = summarise_result(
         rows, options, deltas, station_bikes, hubs, hub_pairs, goals, quality.objective_value
     )
@@ -343,6 +354,8 @@ def summarise_slot(
     numbers["failed_trip_planner_queries"] = _value(
         "failed_trip_planner_queries", failed_queries, "queries", "trip_planner"
     )
+    numbers["bikes_added"] = _value("bikes_added", bikes_added, "bikes", "derived")
+    numbers["bikes_not_fitted"] = _value("bikes_not_fitted", bikes_not_fitted, "bikes", "derived")
     cost_bike = float(goals.cost_bike_chf)
     for scheme, simulation in zip(SCHEMES, (model_simulation, flat_simulation), strict=True):
         found = simulated_goals(simulation, cost_bike)

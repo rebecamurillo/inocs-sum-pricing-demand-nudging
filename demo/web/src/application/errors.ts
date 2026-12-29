@@ -15,3 +15,14 @@ export class ApiProblemError extends Error {
     this.detail = problem.detail;
   }
 }
+
+/** A file of the Play bundle did not load: HTTP error, network error or a refused document. */
+export class PlayLoadFailed extends Error {
+  readonly file: string;
+
+  constructor(file: string, reason?: string) {
+    super(reason === undefined ? `${file} could not be loaded` : `${file}: ${reason}`);
+    this.name = 'PlayLoadFailed';
+    this.file = file;
+  }
+}

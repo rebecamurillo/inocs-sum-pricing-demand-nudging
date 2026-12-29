@@ -128,6 +128,7 @@ class InMemorySimulations:
             found.pt_fare_chf,
             found.car_parking_fee_chf,
             simulation_rows(out),
+            pt_fare_intermodal_chf=found.pt_fare_intermodal_chf,
         )
 
     def remove_unlinked(self) -> int:

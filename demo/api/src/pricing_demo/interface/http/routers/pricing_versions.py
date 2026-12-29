@@ -142,6 +142,9 @@ def build_pricing_versions_router(
             request.based_on,
             None if request.day is None else request.day.as_domain(),
             request.levels,
+            request.stock_rule,
+            request.stock_scale,
+            request.pt_fare_intermodal_chf,
         )
         response.headers["Location"] = f"/api/v1/pricing-versions/{view.version.id}"
         return PricingVersionResource.from_view(view)
@@ -197,6 +200,7 @@ def build_pricing_versions_router(
                 patch.name,
                 patch.day_change(),
                 patch.levels_change(),
+                *patch.stock_change(),
             )
         )
 

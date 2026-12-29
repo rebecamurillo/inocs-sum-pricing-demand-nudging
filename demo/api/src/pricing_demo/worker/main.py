@@ -12,6 +12,7 @@ import signal
 import socket
 import sys
 import threading
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
@@ -21,6 +22,8 @@ from types import FrameType
 
 from sqlalchemy import Engine
 
+from pricing_demo.application.build_planning import BuildPlanning
+from pricing_demo.application.built_counts import BuiltCounts
 from pricing_demo.application.errors import (
     BikeStationFetchFailed,
     GraphBuildFailed,
@@ -46,14 +49,23 @@ from pricing_demo.application.ports.feed_shapes import FeedShapes
 from pricing_demo.application.ports.package_fingerprints import PackageFingerprintReader
 from pricing_demo.application.ports.pricing_solver import PricingSolver
 from pricing_demo.application.ports.step_executor import StepExecutor
+from pricing_demo.application.ports.tipping_prices import TippingPrices
 from pricing_demo.application.ports.waiter import Waiter
 from pricing_demo.application.ports.worker_registry import WorkerIdentity
+from pricing_demo.application.start_stocks import StartStocks
 from pricing_demo.application.step_registry import StepRegistry
 from pricing_demo.application.use_cases.backfill_service_dates import BackfillServiceDates
 from pricing_demo.application.use_cases.backfill_slot_summaries import BackfillSlotSummaries
+from pricing_demo.application.use_cases.build_instance_version import BuildInstanceVersion
 from pricing_demo.application.use_cases.build_trip_planner_graph import BuildTripPlannerGraph
 from pricing_demo.application.use_cases.collect_unreferenced import CollectUnreferenced
+from pricing_demo.application.use_cases.create_city_instance import CreateCityInstance
+from pricing_demo.application.use_cases.create_instance_version import CreateInstanceVersion
+from pricing_demo.application.use_cases.create_pricing_version import CreatePricingVersion
+from pricing_demo.application.use_cases.export_play_set import ExportPlaySet
+from pricing_demo.application.use_cases.get_system_status import GetSystemStatus
 from pricing_demo.application.use_cases.import_city_data import ImportCityData
+from pricing_demo.application.use_cases.list_service_dates import ListServiceDates
 from pricing_demo.application.use_cases.process_next_run import ProcessNextRun
 from pricing_demo.application.use_cases.record_package_fingerprint import (
     RecordPackageFingerprint,
@@ -63,17 +75,41 @@ from pricing_demo.application.use_cases.recover_interrupted_runs import RecoverI
 from pricing_demo.application.use_cases.refresh_bike_stations import RefreshBikeStations
 from pricing_demo.application.use_cases.report_components import ReportComponents
 from pricing_demo.application.use_cases.run_build_step import BuildStepExecutor
+from pricing_demo.application.use_cases.run_play_set import PlayDataWatch, RunPlaySet
+from pricing_demo.application.use_cases.run_pricing_slot import RunPricingSlot
 from pricing_demo.application.use_cases.run_pricing_step import PricingModelStepExecutor
+from pricing_demo.application.use_cases.run_pricing_version import RunPricingVersion
 from pricing_demo.application.use_cases.run_simulation_step import TravellerSimulationStepExecutor
 from pricing_demo.application.use_cases.run_worker import RunWorker
 from pricing_demo.application.use_cases.show_basemap_bounds import ShowBasemapBounds
 from pricing_demo.application.use_cases.start_day_run import StartDayRun
+from pricing_demo.application.use_cases.update_instance_version import UpdateInstanceVersion
+from pricing_demo.application.use_cases.update_pricing_version import UpdatePricingVersion
 from pricing_demo.application.use_cases.verify_build import VerifyBuild
 from pricing_demo.application.use_cases.verify_solve import VerifySolve
 from pricing_demo.domain.build_plan import BUILD_STEPS, SLOT_STEPS
 from pricing_demo.domain.build_verification import report_lines
-from pricing_demo.domain.city_datasets import DisjointAreas
+from pricing_demo.domain.builds import ComponentUnavailable
+from pricing_demo.domain.city_datasets import DisjointAreas, TripPlannerUnavailable
 from pricing_demo.domain.city_instances import InstanceVersionNotFound
+from pricing_demo.domain.errors import DomainError
+from pricing_demo.domain.play_bundle_size import size_report_lines
+from pricing_demo.domain.play_data import (
+    EXIT_NO_WORKER,
+    EXIT_SUCCEEDED,
+    NO_WORKER_AFTER_S,
+    BuildAwaited,
+    DayEnded,
+    DaysStored,
+    FailedSlot,
+    NoWorkerRunning,
+    NoWorkerSeen,
+    PlayDataEvent,
+    PlayDataReport,
+    SlotRerun,
+    play_data_exit_code,
+)
+from pricing_demo.domain.runner_liveness import is_alive
 from pricing_demo.domain.runs import StepName
 from pricing_demo.domain.solve_verification import report_lines as solve_report_lines
 from pricing_demo.domain.system_status import PROBED_COMPONENTS, ComponentName
@@ -88,6 +124,9 @@ from pricing_demo.infrastructure.clock import SystemClock
 from pricing_demo.infrastructure.config.settings import (
     DEFAULT_GTFS,
     DEFAULT_OSM_DIR,
+    DEFAULT_PLAY_BUNDLE_DIR,
+    DEFAULT_PLAY_OUT_DIR,
+    DEFAULT_PLAY_SETS_DIR,
     DEMO_DIR,
     Settings,
 )
@@ -102,7 +141,11 @@ from pricing_demo.infrastructure.fakes.hold import HoldingStepExecutor
 from pricing_demo.infrastructure.fakes.package_fingerprints import FakePackageFingerprintReader
 from pricing_demo.infrastructure.fakes.pricing_solver import FakePricingSolver
 from pricing_demo.infrastructure.fakes.simulation_rule import FakeSimulationRule
+from pricing_demo.infrastructure.fakes.tipping_prices import FakeTippingPrices
+from pricing_demo.infrastructure.ids import UuidV7Source
 from pricing_demo.infrastructure.persistence.artifacts import PostgresArtifacts
+from pricing_demo.infrastructure.persistence.build_sources import PostgresBuildSources
+from pricing_demo.infrastructure.persistence.builds import PostgresBuilds
 from pricing_demo.infrastructure.persistence.city_datasets import PostgresCityDatasets
 from pricing_demo.infrastructure.persistence.city_instances import PostgresCityInstances
 from pricing_demo.infrastructure.persistence.component_reports import PostgresComponentReports
@@ -119,7 +162,11 @@ from pricing_demo.infrastructure.persistence.run_repository import PostgresRunRe
 from pricing_demo.infrastructure.persistence.simulations import PostgresSimulations
 from pricing_demo.infrastructure.persistence.slot_summaries import PostgresSlotSummaries
 from pricing_demo.infrastructure.persistence.solves import PostgresSolves
+from pricing_demo.infrastructure.persistence.storage_probe import StorageProbe
 from pricing_demo.infrastructure.persistence.worker_registry import PostgresWorkerRegistry
+from pricing_demo.infrastructure.play_bundle.files import FilePlayBundles
+from pricing_demo.infrastructure.play_sets.runs_report import write_runs_report
+from pricing_demo.infrastructure.play_sets.yaml_files import YamlPlaySets
 from pricing_demo.infrastructure.pricing_model.bike_station_feed import PackageBikeStationFeed
 from pricing_demo.infrastructure.pricing_model.candidate_pairs import PackageCandidatePairs
 from pricing_demo.infrastructure.pricing_model.city_preparation import PackageCityPreparation
@@ -130,6 +177,7 @@ from pricing_demo.infrastructure.pricing_model.package_probe import PackageProbe
 from pricing_demo.infrastructure.pricing_model.pricing_solver import PackagePricingSolver
 from pricing_demo.infrastructure.pricing_model.solver_probe import SolverProbe
 from pricing_demo.infrastructure.pricing_model.stage_child import StageChild
+from pricing_demo.infrastructure.pricing_model.tipping_prices import PackageTippingPrices
 from pricing_demo.infrastructure.shape_matching.pfaedle import DockerPfaedleMatcher
 from pricing_demo.infrastructure.trip_planner.graph_builder import ComposeGraphBuilder
 from pricing_demo.infrastructure.trip_planner.graph_fingerprints import FileGraphFingerprints
@@ -293,6 +341,15 @@ def build_pricing_solver(
     )
 
 
+def build_tipping_prices(fake_settings: PostgresFakeSettings | None) -> TippingPrices:
+    """The adapter of the tipping prices, in the same adapter set as the solver: the fake's
+    deterministic values beside the fake solver, the package's in a stage child beside the
+    real one."""
+    if fake_settings is not None:
+        return FakeTippingPrices()
+    return PackageTippingPrices(StageChild())
+
+
 def register_pricing_steps(
     settings: Settings,
     registry: StepRegistry,
@@ -317,6 +374,8 @@ def register_pricing_steps(
     pricing_versions = PostgresPricingVersions(engine)
     (solver_probe,) = [item for item in probes if item.component is ComponentName.SOLVER]
     solver = build_pricing_solver(settings, fake_settings, waiter)
+    simulations = PostgresSimulations(engine)
+    read_model = PostgresReadModel(engine)
     pricing_model = PricingModelStepExecutor(
         solver,
         solver_probe,
@@ -329,7 +388,13 @@ def register_pricing_steps(
         repository,
         WorkerBuildSources(fingerprint.current, graph),
         clock,
-        PostgresReadModel(engine),
+        read_model,
+        # A slot's start stock: the solve reads the `model_prices` chain under the rule the
+        # traveller simulation links under (story p1-3).
+        start_stocks=StartStocks(pricing_versions, artifacts, read_model, simulations),
+        rule=rule,
+        # Each offered option's tipping price, stored with the solve (story p1-4).
+        tipping_prices=build_tipping_prices(fake_settings),
     )
     registry.register(StepName.PRICING_MODEL, pricing_model, pricing_model)
     simulation = TravellerSimulationStepExecutor(
@@ -337,8 +402,8 @@ def register_pricing_steps(
         pricing_versions,
         artifacts,
         solves,
-        PostgresSimulations(engine),
-        PostgresReadModel(engine),
+        simulations,
+        read_model,
         PostgresRouteFailures(engine),
         repository,
         clock,
@@ -578,6 +643,77 @@ def build_show_basemap_bounds(engine: Engine) -> ShowBasemapBounds:
     return ShowBasemapBounds(PostgresCityDatasets(engine))
 
 
+def build_run_play_set(settings: Settings, engine: Engine, sets_dir: Path) -> RunPlaySet:
+    """The Lab's own use cases on the adapters `bootstrap.create_application` gives them: the
+    command queues runs and reads them, the running worker executes them (AD-3), so the
+    adapter set does not matter here."""
+    clock = SystemClock()
+    datasets = PostgresCityDatasets(engine)
+    status = GetSystemStatus(
+        StorageProbe(engine), PostgresComponentReports(engine), datasets, clock
+    ).execute
+    instances = PostgresCityInstances(engine)
+    builds = PostgresBuilds(engine)
+    pricing = PostgresPricingVersions(engine)
+    artifacts = PostgresArtifacts(engine)
+    built = BuiltCounts(artifacts, PostgresReadModel(engine), PostgresRouteFailures(engine))
+    sources = PostgresBuildSources(engine)
+    planning = BuildPlanning(instances, datasets, artifacts, sources, builds, status)
+    fingerprints = PostgresPackageFingerprints(engine)
+    pair_constants = PostgresPairConstants(engine)
+    dates = ListServiceDates(instances, datasets, sources, status)
+    return RunPlaySet(
+        YamlPlaySets(sets_dir),
+        datasets,
+        instances,
+        builds,
+        pricing,
+        PostgresRunRepository(engine),
+        fingerprints,
+        CreateCityInstance(instances, datasets, fingerprints, clock, planning, built),
+        CreateInstanceVersion(
+            instances, datasets, clock, planning, built, fingerprints, pair_constants
+        ),
+        UpdateInstanceVersion(instances, datasets, planning, built, fingerprints, pair_constants),
+        BuildInstanceVersion(instances, datasets, builds, planning, UuidV7Source(), clock),
+        dates,
+        CreatePricingVersion(instances, builds, pricing, clock, datasets, pair_constants, dates),
+        UpdatePricingVersion(instances, pricing, pair_constants, dates),
+        RunPricingVersion(pricing, status, UuidV7Source(), clock, sources),
+        RunPricingSlot(
+            pricing, sources, PostgresComponentReports(engine), status, UuidV7Source(), clock
+        ),
+        SystemWaiter(),
+    )
+
+
+def build_export_play_set(
+    settings: Settings, engine: Engine, sets_dir: Path, bundle_root: Path, play_data_root: Path
+) -> ExportPlaySet:
+    """The export reads what `play-data` stored and writes files only: the adapter set does not
+    matter here."""
+    pricing = PostgresPricingVersions(engine)
+    artifacts = PostgresArtifacts(engine)
+    read_model = PostgresReadModel(engine)
+    simulations = PostgresSimulations(engine)
+    return ExportPlaySet(
+        YamlPlaySets(sets_dir),
+        FilePlayBundles(bundle_root, play_data_root),
+        PostgresCityDatasets(engine),
+        PostgresCityInstances(engine),
+        PostgresBuilds(engine),
+        PostgresPackageFingerprints(engine),
+        pricing,
+        PostgresSolves(engine),
+        simulations,
+        PostgresSlotSummaries(engine),
+        StartStocks(pricing, artifacts, read_model, simulations),
+        artifacts,
+        read_model,
+        SystemClock(),
+    )
+
+
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="pricing-demo-worker")
     commands = root.add_subparsers(dest="command")
@@ -612,6 +748,45 @@ def parser() -> argparse.ArgumentParser:
         "solve",
         help="the solve id, its slot's: {pricing version}.{HHMM}, e.g. geneva-3km.v1.B.0830",
     )
+    playing = commands.add_parser(
+        "play-data",
+        help="create and run every day of a Play set through the running worker, write "
+        "play/out/{set}/runs.json and, when every day succeeded, the set's Play bundle; "
+        "run again, it resumes: a finished day is not computed again and only the unpriced "
+        "slots of a failed day are run again",
+    )
+    playing.add_argument("set", help="the set's file name without .yaml, e.g. working-day")
+    playing.add_argument("--sets-dir", type=Path, default=DEFAULT_PLAY_SETS_DIR)
+    playing.add_argument("--out-dir", type=Path, default=DEFAULT_PLAY_OUT_DIR)
+    playing.add_argument("--bundle-dir", type=Path, default=DEFAULT_PLAY_BUNDLE_DIR)
+    playing.add_argument(
+        "--no-worker-after",
+        type=positive_seconds,
+        default=NO_WORKER_AFTER_S,
+        metavar="SECONDS",
+        help="seconds without a report of any worker and without a run ending, after which "
+        "the command says that no worker seems to be running (default: %(default)s)",
+    )
+    playing.add_argument(
+        "--stop-without-worker",
+        action="store_true",
+        help="exit 4 then, instead of saying it and waiting on; the runs stay queued and the "
+        "same command resumes them",
+    )
+    exporting = commands.add_parser(
+        "play-export",
+        help="write the Play bundle of a set from the days play-data stored, into "
+        "web/public/play/{bundle id}/, and update index.json",
+    )
+    exporting.add_argument("set", help="the set's file name without .yaml, e.g. working-day")
+    exporting.add_argument("--sets-dir", type=Path, default=DEFAULT_PLAY_SETS_DIR)
+    exporting.add_argument(
+        "--play-data-dir",
+        type=Path,
+        default=DEFAULT_PLAY_OUT_DIR,
+        help="where play-data wrote {set}/runs.json",
+    )
+    exporting.add_argument("--bundle-dir", type=Path, default=DEFAULT_PLAY_BUNDLE_DIR)
     commands.add_parser(
         "backfill-slot-summaries",
         help="write the missing summaries of the priced slots under the current simulation rule",
@@ -688,14 +863,208 @@ def run_verify(args: argparse.Namespace, settings: Settings, engine: Engine) -> 
     return 0 if result.verification.matches else 1
 
 
+def export_play_set(
+    settings: Settings,
+    engine: Engine,
+    set_id: str,
+    sets_dir: Path,
+    bundle_root: Path,
+    play_data_root: Path,
+) -> int:
+    """Export the set's bundle and print its folder, then its size report on stderr
+    (`domain/play_bundle_size.py`; it warns and never refuses): exit 0; a refusal goes to
+    stderr with exit 1."""
+    try:
+        result = build_export_play_set(
+            settings, engine, sets_dir, bundle_root, play_data_root
+        ).execute(set_id)
+    except DomainError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    print(result.path)
+    if result.sizes is not None:
+        for line in size_report_lines(result.bundle_id, result.sizes):
+            print(line, file=sys.stderr)
+    return 0
+
+
+def run_play_export(args: argparse.Namespace, settings: Settings, engine: Engine) -> int:
+    return export_play_set(
+        settings, engine, args.set, args.sets_dir, args.bundle_dir, args.play_data_dir
+    )
+
+
+START_A_WORKER = "Start one in another terminal, from demo/: make worker."
+RESUME = (
+    "Then run the same command again: the runs already queued stay queued, and a day that "
+    "has finished is not computed again."
+)
+NO_WORKER = f"No worker seems to be running. {START_A_WORKER} {RESUME}"
+INTERRUPTED = (
+    "Interrupted. The runs already queued stay queued and a running worker goes on with "
+    "them. Run the same command again to resume: a day that has finished is not computed "
+    "again."
+)
+# What a shell reports for a command ended by Ctrl-C.
+EXIT_INTERRUPTED = 130
+
+
+def positive_seconds(text: str) -> float:
+    seconds = float(text)
+    if not seconds > 0:
+        raise argparse.ArgumentTypeError(f"{text} is not a number of seconds above 0")
+    return seconds
+
+
+def elapsed_text(seconds: float) -> str:
+    """`H:MM:SS`."""
+    whole = int(seconds)
+    return f"{whole // 3600}:{whole % 3600 // 60:02d}:{whole % 60:02d}"
+
+
+def failed_slots_text(slots: Sequence[FailedSlot]) -> str:
+    """`0900 pricing_model solver_no_solution; 1000 …`: each unpriced slot with the step and
+    the code of its last failed step, when it has one."""
+    return "; ".join(
+        " ".join(part for part in (item.slot, item.step, item.code) if part) for item in slots
+    )
+
+
+def runs_wait(count: int) -> str:
+    return "1 run waits" if count == 1 else f"{count} runs wait"
+
+
+def play_event_text(event: PlayDataEvent) -> str:
+    """One line for the operator of a long `play-data` call."""
+    if isinstance(event, BuildAwaited):
+        return (
+            f"Waiting for the build of the city instance version {event.version_id} "
+            f"(run {event.run_id})."
+        )
+    if isinstance(event, DaysStored):
+        return (
+            f"{event.total} days: {event.finished} already finished, not computed again; "
+            f"{event.to_rerun} with unpriced slots, run again; "
+            f"{event.awaited} queued or running, waited for."
+        )
+    if isinstance(event, DayEnded):
+        if event.failed_slots:
+            state = f"failed ({failed_slots_text(event.failed_slots)})"
+        else:
+            state = "succeeded"
+        so_far = f" Failed so far: {', '.join(event.failed_days)}." if event.failed_days else ""
+        return f"{event.done} of {event.total} days done. {event.day_id} {state}.{so_far}"
+    if isinstance(event, SlotRerun):
+        return f"{event.day_id}: the unpriced slot {event.slot} is run again."
+    if isinstance(event, NoWorkerSeen):
+        return (
+            f"No worker seems to be running: none has reported for {event.silent_s:.0f} s and "
+            f"{runs_wait(event.pending_runs)}. {START_A_WORKER} Still waiting; Ctrl-C stops "
+            "this command, the runs stay queued, and the same command resumes them."
+        )
+    return "A worker reports again."
+
+
+def play_data_watch(
+    no_worker_after_s: float,
+    stop_without_worker: bool,
+    now: Callable[[], float] = time.monotonic,
+) -> PlayDataWatch:
+    """The wait options of one `play-data` call, and its progress written to stderr as
+    `[H:MM:SS] …` (the time since the call began); stdout keeps the command's result."""
+    started = now()
+
+    def tell(event: PlayDataEvent) -> None:
+        line = f"[{elapsed_text(now() - started)}] {play_event_text(event)}"
+        print(line, file=sys.stderr, flush=True)
+
+    return PlayDataWatch(no_worker_after_s, stop_without_worker, tell)
+
+
+def worker_is_reporting(engine: Engine) -> bool:
+    """Whether a worker reported within the liveness window."""
+    latest = PostgresRunRepository(engine).latest_worker_heartbeat()
+    return is_alive(latest, SystemClock().now())
+
+
+def no_worker_refused(error: DomainError, engine: Engine) -> bool:
+    """Whether a refusal of `play-data` comes from no worker reporting: the runner is among
+    the components it names, or the trip planner is "not ready" (its state is what a worker
+    last reported) while no worker reports."""
+    if isinstance(error, ComponentUnavailable):
+        return any(reason.component is ComponentName.RUNNER for reason in error.reasons)
+    return isinstance(error, TripPlannerUnavailable) and not worker_is_reporting(engine)
+
+
+def failed_days_lines(set_id: str, report: PlayDataReport) -> list[str]:
+    """The failed days of a report, each with its unpriced slots, and how to run only those
+    again."""
+    failed = [day for day in report.days if day.state == "failed"]
+    return [
+        f"{len(failed)} of {len(report.days)} days failed:",
+        *(f"  {day.day_id}: {failed_slots_text(day.failed_slots)}" for day in failed),
+        "The other days are stored and are not computed again. To run only the unpriced slots "
+        f"of the failed days again, run the same command again (make play-data SET={set_id}): "
+        "it runs them one at a time in time order, and writes the bundle once every day has "
+        "succeeded.",
+    ]
+
+
+def run_play_data(args: argparse.Namespace, settings: Settings, engine: Engine) -> int:
+    """Store every day of the set, write `{out}/{set}/runs.json`, print one line per day
+    (`{day} {state} {version}`) and the report's path: exit 3 when a slot failed (stderr lists
+    the failed days with their unpriced slots and how to run only those again; a day whose
+    slot could not be run again also prints why); when every day succeeded, export the set's
+    bundle (`play-export` with these folders) and print its folder last: exit 0, or 1 when the
+    export is refused. A refusal of the run goes to stderr with exit 1 and writes no report.
+
+    While it waits, stderr gets one line per step of the call with the time since its start
+    (`play_data_watch`). When no worker reports for `--no-worker-after` seconds it says so and
+    how to start one, and goes on waiting; with `--stop-without-worker` it exits 4 instead.
+    Ctrl-C exits 130. Stopped either way, the same command resumes: nothing is lost."""
+    watch = play_data_watch(args.no_worker_after, args.stop_without_worker)
+    try:
+        report = build_run_play_set(settings, engine, args.sets_dir).execute(args.set, watch)
+    except KeyboardInterrupt:
+        print(INTERRUPTED, file=sys.stderr)
+        return EXIT_INTERRUPTED
+    except NoWorkerRunning as error:
+        print(str(error), file=sys.stderr)
+        print(NO_WORKER, file=sys.stderr)
+        return EXIT_NO_WORKER
+    except DomainError as error:
+        print(str(error), file=sys.stderr)
+        if no_worker_refused(error, engine):
+            print(NO_WORKER, file=sys.stderr)
+        return 1
+    path = write_runs_report(args.out_dir, report)
+    for day in report.days:
+        print(f"{day.day_id} {day.state} {day.version_id}")
+        if day.refusal is not None:
+            print(f"{day.day_id}: {day.refusal}", file=sys.stderr)
+    print(path)
+    code = play_data_exit_code(report)
+    if code != EXIT_SUCCEEDED:
+        for line in failed_days_lines(args.set, report):
+            print(line, file=sys.stderr)
+        return code
+    return export_play_set(settings, engine, args.set, args.sets_dir, args.bundle_dir, args.out_dir)
+
+
 def run_command(args: argparse.Namespace, settings: Settings) -> int:
     """Run one city data command; prints the new id (the manifest's path for `otp-graph`, the id
     and the box for `basemap-bounds`, the report of `verify-build` and `verify`, the count of
-    `backfill-slot-summaries`), or the reason
+    `backfill-slot-summaries`, the days of `play-data`, the bundle folder of `play-export`), or the
+    reason
     on stderr (exit 1; exit 2 for `verify-build` and `verify`, whose exit 1 is a result that
-    differs)."""
+    differs; for `play-data`, exit 3 when a slot failed, 4 when it was asked to stop without a
+    worker and none reported, 130 when it was interrupted)."""
     engine = create_db_engine(settings.database_url)
     try:
+        if args.command == "play-data":
+            return run_play_data(args, settings, engine)
+        if args.command == "play-export":
+            return run_play_export(args, settings, engine)
         if args.command == "import-city-data":
             created = build_import_city_data(settings, engine).execute(args.gtfs, args.osm_dir)
         elif args.command == "otp-graph":

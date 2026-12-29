@@ -22,6 +22,8 @@ import {
   subjectName,
 } from '../../domain/run-text';
 import { L1_BRIEF, L1_SENTENCE } from '../../domain/l1-text';
+import { runLogPath } from '../../domain/site';
+import { useSite } from '../hooks/site';
 import { useInstanceGeometry, useInstanceMenu } from '../hooks/useCityInstances';
 import {
   stepSignature,
@@ -213,6 +215,7 @@ export function BuildingView({
   advancedView: boolean;
 }) {
   const { version, instanceName, dataset } = view;
+  const siteBasePath = useSite().base;
   const { run, answeredAt, isError, error } = useRun(version.buildRunId);
   const { runs: activeRuns } = useActiveRuns();
   const menu = useInstanceMenu().data ?? [];
@@ -305,7 +308,7 @@ export function BuildingView({
           {failure.reason}{' '}
           <a
             className={styles.link}
-            href={`/api/v1/runs/${encodeURIComponent(run.id)}/log`}
+            href={runLogPath(siteBasePath, run.id)}
             target="_blank"
             rel="noreferrer"
           >

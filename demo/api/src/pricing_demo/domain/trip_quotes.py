@@ -325,11 +325,16 @@ def offered_bike_options(
 
 
 def cheapest_bike_option_price(
-    options: Sequence[RouteOptionRow], solve_rows: Mapping[str, SolveRow], pt_fare_chf: float
+    options: Sequence[RouteOptionRow],
+    solve_rows: Mapping[str, SolveRow],
+    pt_fare_chf: float,
+    *,
+    pt_fare_intermodal_chf: float | None = None,
 ) -> float | None:
     """The trip price of the cheapest PT + bike option the model offers on a pair, by the price
-    function of the quoted options (bike legs x the model's bike price + the fare); None when
-    the model offers none. Computed by the demonstrator."""
+    function of the quoted options (bike legs x the model's bike price + the fare, the
+    integrated fare when it is set); None when the model offers none. Computed by the
+    demonstrator."""
     prices = [
         option_price(
             "pt_bike",
@@ -338,6 +343,7 @@ def cheapest_bike_option_price(
             pt_fare_chf,
             0.0,
             0.0,
+            pt_fare_intermodal_chf=pt_fare_intermodal_chf,
         )
         for option in offered_bike_options(options, solve_rows)
     ]
@@ -392,6 +398,8 @@ def quoted_options(
     solve_rows: Mapping[str, SolveRow],
     pt_fare_chf: float,
     car_parking_fee_chf: float,
+    *,
+    pt_fare_intermodal_chf: float | None = None,
 ) -> tuple[QuotedOption, ...]:
     """Every offered PT + bike option, the PT-only options and the car options of a pair, by
     mode then arc id; `most_taken` marks the largest flow of each mode."""
@@ -420,6 +428,7 @@ def quoted_options(
             pt_fare_chf,
             car_parking_fee_chf,
             option.arc_id in most_taken,
+            pt_fare_intermodal_chf,
         )
         for option in kept
     )
@@ -431,6 +440,7 @@ def _quoted(
     pt_fare_chf: float,
     car_parking_fee_chf: float,
     most_taken: bool,
+    pt_fare_intermodal_chf: float | None = None,
 ) -> QuotedOption:
     bike_legs = (option.bike_legs or 0) if option.mode == "pt_bike" else 0
     bike_price = row.bike_price if option.mode == "pt_bike" and row is not None else None
@@ -441,7 +451,11 @@ def _quoted(
         pt_fare_chf,
         option.car_cost_chf or 0.0,
         car_parking_fee_chf,
+        pt_fare_intermodal_chf=pt_fare_intermodal_chf,
     )
+    # The fare the option is charged: on a PT + bike option, the integrated fare when it is set.
+    if option.mode == "pt_bike" and pt_fare_intermodal_chf is not None:
+        pt_fare_chf = pt_fare_intermodal_chf
     is_car = option.mode == "car"
     return QuotedOption(
         arc_id=option.arc_id,

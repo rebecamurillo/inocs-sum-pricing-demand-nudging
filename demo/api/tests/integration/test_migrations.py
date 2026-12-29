@@ -2,7 +2,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, inspect, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from pricing_demo.domain.system_status import ComponentState
 from pricing_demo.infrastructure.persistence.storage_probe import StorageProbe
@@ -76,6 +76,7 @@ def test_the_head_creates_the_tables_of_the_runs(migrated_database: Engine) -> N
         *DAY_TABLES,
         *NEW_TABLES,
         "slot_summaries",
+        "option_tipping_prices",
     }
 
 
@@ -112,6 +113,7 @@ def test_the_migration_goes_down_and_up_again(migrated_database: Engine) -> None
         *DAY_TABLES,
         *NEW_TABLES,
         "slot_summaries",
+        "option_tipping_prices",
     }
     assert StorageProbe(migrated_database).check().state is ComponentState.AVAILABLE
 
@@ -531,3 +533,52 @@ def ensure_before_day_slots(engine: Engine) -> None:
     with engine.begin() as connection:
         for statement in statements:
             connection.execute(text(statement))
+
+
+# Story p5-1: the integrated bike + public transport fare.
+BEFORE_INTERMODAL_FARE = "b3e9f1c7a052"
+INTERMODAL_FARE = "pt_fare_intermodal_chf"
+
+
+def _columns_of(engine: Engine, table: str) -> set[str]:
+    return {column["name"] for column in inspect(engine).get_columns(table)}
+
+
+def test_the_intermodal_fare_revision_adds_a_null_column_and_goes_down_again(
+    migrated_database: Engine,
+) -> None:
+    from tests.integration.test_play_data_revision import insert_version
+    from tests.support.instances import ensure_instance_versions
+
+    command.downgrade(Config(str(ALEMBIC_INI)), BEFORE_INTERMODAL_FARE)
+    assert INTERMODAL_FARE not in _columns_of(migrated_database, "pricing_versions")
+    assert INTERMODAL_FARE not in _columns_of(migrated_database, "simulations")
+    ensure_instance_versions(migrated_database, ["geneva-3km.v1"])
+    insert_version(migrated_database, "A", "draft")
+    insert_version(migrated_database, "B", "sealed")
+
+    migrate_to_head()
+
+    assert INTERMODAL_FARE in _columns_of(migrated_database, "pricing_versions")
+    assert INTERMODAL_FARE in _columns_of(migrated_database, "simulations")
+    with migrated_database.begin() as connection:
+        values = connection.execute(
+            text(f"SELECT {INTERMODAL_FARE} FROM pricing_versions ORDER BY id")
+        ).all()
+        assert [tuple(row) for row in values] == [(None,), (None,)]
+        connection.execute(
+            text(f"UPDATE pricing_versions SET {INTERMODAL_FARE} = 3.4 WHERE letter = 'A'")
+        )
+    # The seal freezes it like the other goals.
+    with pytest.raises(DBAPIError, match="cannot change"), migrated_database.begin() as connection:
+        connection.execute(
+            text(f"UPDATE pricing_versions SET {INTERMODAL_FARE} = 3.4 WHERE letter = 'B'")
+        )
+
+    command.downgrade(Config(str(ALEMBIC_INI)), BEFORE_INTERMODAL_FARE)
+
+    assert INTERMODAL_FARE not in _columns_of(migrated_database, "pricing_versions")
+    assert INTERMODAL_FARE not in _columns_of(migrated_database, "simulations")
+    with pytest.raises(DBAPIError, match="cannot change"), migrated_database.begin() as connection:
+        connection.execute(text("UPDATE pricing_versions SET pt_fare_chf = 9 WHERE letter = 'B'"))
+    migrate_to_head()

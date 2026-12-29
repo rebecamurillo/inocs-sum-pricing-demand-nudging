@@ -1,0 +1,50 @@
+.page {
+  min-height: 100vh;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 4rem 1.25rem;
+  color: var(--ink);
+  background: var(--bg);
+  font-family: var(--font-body);
+}
+
+.box {
+  max-width: 36rem;
+  padding: 1.5rem;
+  border-radius: 16px;
+  border-top: 6px solid var(--blue);
+  background: var(--surface);
+}
+
+.brand {
+  margin: 0;
+  font-size: 0.8em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+.title {
+  margin: 0.25rem 0 0.75rem;
+  font-family: var(--font-heading);
+  font-size: 1.75em;
+  line-height: 1.2;
+}
+
+.text {
+  margin: 0 0 0.75rem;
+  line-height: 1.5;
+}
+
+.page a {
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.links {
+  display: flex;
+  gap: 1.5rem;
+  margin: 1.25rem 0 0;
+}

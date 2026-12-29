@@ -92,6 +92,7 @@ class QuoteTripDay:
                     options.get(slot.id, []),
                     {row.arc_id: row for row in rows.get(slot.id, [])},
                     fare,
+                    pt_fare_intermodal_chf=version.goals.intermodal_fare(),
                 )
                 for slot in version_slots
                 if slot.id in priced

@@ -34,9 +34,8 @@ test.describe('Lab', () => {
     await expect(
       page.getByText('Funded by the European Union under Horizon Europe, project SUM.'),
     ).toBeVisible();
-    await expect(page.getByRole('contentinfo')).toContainText(
-      'Pricing model: placeholder, Inria INOCS.',
-    );
+    await expect(page.getByRole('contentinfo')).toContainText('Pricing model: Inria INOCS.');
+    await expect(page.getByTitle("The author's name is not supplied yet")).toHaveCount(0);
     for (const absent of ['Next version', 'Simulation', 'Run unmodified']) {
       await expect(page.getByText(absent)).toHaveCount(0);
     }

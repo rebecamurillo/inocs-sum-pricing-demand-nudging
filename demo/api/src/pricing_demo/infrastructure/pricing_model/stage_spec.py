@@ -21,8 +21,16 @@ PACKAGE_SUMMARY_FILE = "package_summary.json"
 
 # `candidate_pairs` is no build step: it reads the hub pairs of a hubs file with the package
 # (`hubs_geojson` and `min_distance_m` in `instance`) for the per-pair constants.
+# `tipping_prices` follows a solve in its working directory: rule `tipping-price v1` with the
+# package's per-arc bound, its settings in `tipping`.
 StageStep = Literal[
-    "area", "hubs", "routes", "travellers_and_bikes", "pricing_model", "candidate_pairs"
+    "area",
+    "hubs",
+    "routes",
+    "travellers_and_bikes",
+    "pricing_model",
+    "candidate_pairs",
+    "tipping_prices",
 ]
 STAGE_STEPS: tuple[StageStep, ...] = (
     "area",
@@ -31,9 +39,12 @@ STAGE_STEPS: tuple[StageStep, ...] = (
     "travellers_and_bikes",
     "pricing_model",
     "candidate_pairs",
+    "tipping_prices",
 )
 # What the `candidate_pairs` child writes: `[[origin hub id, destination hub id], ...]`.
 CANDIDATE_PAIRS_FILE = "candidate_pairs.json"
+# What the `tipping_prices` child writes: the package's raw results, keyed `{o}_{d}_{arc}`.
+TIPPING_PRICES_FILE = "tipping_prices.json"
 
 
 @dataclass(frozen=True)
@@ -54,6 +65,9 @@ class StageSpec:
     # `{origin}_{destination}` (the package's pair key), written into `Instance_1.json`.
     slot_demand: Mapping[str, int] = field(default_factory=dict)
     parking: Mapping[str, float] = field(default_factory=dict)
+    # The tipping prices step's settings: `P_bar`, `tol`, `pt_price`, `parking_fee`,
+    # `pt_price_intermodal` and `dep_cost`, every one of them the slot's or the rule's.
+    tipping: Mapping[str, Any] = field(default_factory=dict)
 
     def to_json(self) -> str:
         return json.dumps(
@@ -67,6 +81,7 @@ class StageSpec:
                 "optimizer": dict(self.optimizer),
                 "slot_demand": dict(self.slot_demand),
                 "parking": dict(self.parking),
+                "tipping": dict(self.tipping),
             },
             sort_keys=True,
             indent=2,
@@ -88,4 +103,5 @@ class StageSpec:
             dict(data.get("optimizer", {})),
             {str(key): int(value) for key, value in data.get("slot_demand", {}).items()},
             {str(key): float(value) for key, value in data.get("parking", {}).items()},
+            dict(data.get("tipping", {})),
         )

@@ -12,6 +12,7 @@ from pricing_demo.infrastructure.pricing_model.solve_reading import (
     ProvenanceBase,
     licence_kind,
     optimizer_fields,
+    package_parameters,
     read_solve,
     rows_from,
     size_limited,
@@ -305,3 +306,18 @@ def test_a_public_transport_row_reads_with_the_constant_nu_the_package_writes() 
 def test_an_unknown_option_type_is_refused() -> None:
     with pytest.raises(ValueError, match="Bus"):
         rows_from([{"OD": "1->2", "Arc ID": "a", "Type": "Bus", "nu": 1, "Flow (q)": 1}])
+
+
+def test_the_integrated_fare_is_a_field_only_when_it_is_set() -> None:
+    goals = {name: new_draft_goals(None).as_dict()[name] for name in SOLVER_GOALS}
+
+    plain = optimizer_fields(goals, FIXED_SOLVER_INPUTS)
+    with_fare = optimizer_fields({**goals, "pt_fare_intermodal_chf": 3}, FIXED_SOLVER_INPUTS)
+    with_null = optimizer_fields({**goals, "pt_fare_intermodal_chf": None}, FIXED_SOLVER_INPUTS)
+
+    assert "pt_price_intermodal" not in plain
+    assert with_null == plain
+    assert with_fare == {**plain, "pt_price_intermodal": 3.0}
+    assert type(with_fare["pt_price_intermodal"]) is float
+    assert package_parameters({**goals, "pt_fare_intermodal_chf": 3})["pt_price_intermodal"] == 3.0
+    assert "pt_price_intermodal" not in package_parameters(goals)

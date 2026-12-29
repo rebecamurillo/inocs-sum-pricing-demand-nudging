@@ -1837,3 +1837,41 @@ describe('PricingGoalsForm · S-1 a refused run', () => {
     expect(runButton()).toBeEnabled();
   });
 });
+
+describe('PricingGoalsForm · the integrated fare', () => {
+  const LABEL = 'Integrated bike + public transport fare (CHF)';
+
+  it('is empty with its meaning until it is set, then autosaves the number', async () => {
+    const { store } = mount();
+    await ready();
+
+    const box = field(LABEL);
+    expect(box).toHaveValue('');
+    expect(box).toHaveAttribute('placeholder', 'the public transport fare applies');
+    await type(LABEL, '3.40');
+    await screen.findByText(/^Draft saved/, undefined, SAVED);
+    expect(store.versions()[0]?.goals.pt_fare_intermodal_chf).toBe(3.4);
+  });
+
+  it('sends null when it is emptied', async () => {
+    const patch = vi.fn<PricingGateway['patch']>(() => Promise.resolve(samplePricingDraft()));
+    mount({
+      versions: [samplePricingDraft({ goals: { pt_fare_intermodal_chf: 3.4 } })],
+      pricing: { patch },
+    });
+    await ready();
+
+    expect(field(LABEL)).toHaveValue('3.40');
+    await userEvent.clear(field(LABEL));
+    await screen.findByText(/^Draft saved/, undefined, SAVED);
+    expect(patch).toHaveBeenCalledWith('geneva-3km.v1.D', { pt_fare_intermodal_chf: null });
+  });
+
+  it('names pt_price_intermodal with Advanced view', async () => {
+    mount({ advancedView: true });
+    await ready();
+
+    const group = screen.getByRole('group', { name: LABEL });
+    expect(within(group).getByText('pt_price_intermodal').tagName).toBe('CODE');
+  });
+});

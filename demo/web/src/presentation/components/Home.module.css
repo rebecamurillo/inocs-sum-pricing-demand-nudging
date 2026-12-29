@@ -37,14 +37,54 @@
   letter-spacing: 0.02em;
 }
 
+/* Never cut: where the row is too narrow for it (French at 390 px) the title takes two lines
+   inside the 56 px of the header. */
 .headerTitle {
+  min-width: 0;
   margin-left: 1rem;
   font-family: var(--font-heading);
   font-weight: 600;
+  line-height: 1.15;
+}
+
+/* The logo, the language switch and Try it keep their size; the title gives way at 390 px. */
+.logo,
+.logoName,
+.segment,
+.tryIt {
+  flex: none;
+}
+
+.spacer {
+  flex: 1;
+}
+
+/* EN | FR: Play's segment, drawn for the blue header (XD-1). */
+.segment {
+  display: inline-flex;
+  overflow: hidden;
+  font-size: 0.85em;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: 99px;
+}
+
+.segment button {
+  padding: 3px 10px;
+  font: inherit;
+  color: #fff;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.segment button[aria-pressed='true'] {
+  font-weight: 700;
+  color: var(--blue);
+  background: #fff;
 }
 
 .tryIt {
-  margin-left: auto;
   font: inherit;
   font-weight: 600;
   font-size: 0.88em;
@@ -79,10 +119,23 @@
   align-items: center;
 }
 
+/* No box beside the text (no showcase set, or none read yet): one column. */
+.heroAlone {
+  grid-template-columns: 1fr;
+}
+
+.heroText {
+  min-width: 0;
+}
+
 .title {
   margin: 0;
   font-size: clamp(1.9rem, 3.8vw, 2.9rem);
   text-wrap: balance;
+}
+
+.heroAlone .title {
+  max-width: 24em;
 }
 
 .lead {
@@ -129,6 +182,22 @@
   font-size: 0.95em;
 }
 
+/* Where the title and the points are read: the note, then the report's tag as Play draws it. */
+.source {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 0.5rem;
+  align-items: center;
+  max-width: 36em;
+  margin: 1.125rem 0 0;
+  font-size: 0.85em;
+  color: var(--ink-2);
+}
+
+.heroAlone .source {
+  max-width: none;
+}
+
 .visual {
   position: relative;
   width: 100%;
@@ -147,7 +216,9 @@
   min-width: 0;
 }
 
-.map {
+/* Two classes: maplibre's own `.maplibregl-map { position: relative }` has one and would win by
+   its order in the built stylesheet, leaving the map 0 px high in its box. */
+.visual > .map {
   position: absolute;
   inset: 0;
 }
@@ -207,30 +278,6 @@
   color: var(--ink-2);
 }
 
-.skeleton {
-  display: grid;
-  gap: 0.5rem;
-  min-height: 3.5rem;
-}
-
-.skeleton i {
-  display: block;
-  height: 12px;
-  border-radius: 6px;
-  background: var(--line-2);
-  animation: pulse 1.2s ease-in-out infinite;
-}
-
-.skeleton i + i {
-  width: 60%;
-}
-
-@keyframes pulse {
-  50% {
-    opacity: 0.45;
-  }
-}
-
 .try {
   padding: 2.75rem 0 3.5rem;
 }
@@ -288,14 +335,26 @@
   color: var(--ink-2);
 }
 
-.soon {
-  align-self: flex-start;
-  padding: 0.125rem 0.625rem;
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* "Sample data", as Play's top bar draws it (PA-13). */
+.chip {
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: #6b5600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  background: #fff8d6;
   border-radius: 99px;
-  background: var(--tint);
-  color: var(--ink-2);
-  font-size: 0.78em;
-  font-weight: 600;
 }
 
 .primary,
@@ -315,6 +374,11 @@
   border: 2px solid var(--blue);
 }
 
+.primary:hover {
+  background: var(--blue-d);
+  border-color: var(--blue-d);
+}
+
 .secondary {
   padding: 0.625rem 1.25rem;
   color: var(--blue);
@@ -322,9 +386,13 @@
   border: 2px solid var(--blue);
 }
 
-.secondary[aria-disabled='true'] {
-  opacity: 0.55;
-  cursor: not-allowed;
+/* On a static site the Lab card's control is a link to the guide, drawn as the button is. */
+a.secondary {
+  text-decoration: none;
+}
+
+.secondary:hover {
+  background: var(--blue-tint);
 }
 
 .fine {
@@ -333,11 +401,24 @@
   color: var(--ink-2);
 }
 
-.placeholder {
-  background: var(--green-tint);
-  color: var(--green-ink);
-  padding: 0 0.25rem;
-  border-radius: 2px;
+@media (max-width: 600px) {
+  .headerRow {
+    padding: 0 1rem;
+  }
+
+  .headerTitle {
+    margin-left: 0.25rem;
+    font-size: 0.9375rem;
+  }
+}
+
+/* With no box, the three points take the width the box held. */
+@media (min-width: 901px) {
+  .heroAlone .points {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.5rem;
+    max-width: none;
+  }
 }
 
 @media (max-width: 900px) {

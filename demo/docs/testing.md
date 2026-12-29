@@ -70,6 +70,11 @@ package and change only with a change of the package or the feed, the reason in 
 pinned prices were run again on 2026-12-15, when the model was updated from the author's delivery
 (`model-notes.md`, header and entry 38). The real `CityPreparation` joins the port's contract suite
 under this marker (the `port` fixture of `contract/test_city_preparation.py`).
+Rule `tipping-price v1` (`test_tipping_price.py`) runs the real `TippingPrices` adapter on the
+committed tiny instance and on copies of it, with the package's `compute_p_off` as the oracle
+(imported inside the test, never at collection); the real adapter also joins the port's
+contract suite under this marker (`contract/test_tipping_price_port.py`, whose `test_real` pins
+the three tipping prices of the tiny instance; its fake half runs in `make check`).
 
 ## Integration tests
 
@@ -82,6 +87,14 @@ The worker's integration tests (`test_worker_claim.py`, `test_worker_lease.py`,
 `test_worker_cancellation.py`, `test_worker_recovery.py`) run the real repository and registry
 with a fixed clock and a fake waiter, so the 1 s poll, the 5 s heartbeat, the 2 s cancellation
 check, the 10 s recovery pass and the 60 s lease are driven by the test and never slept. Concurrency is tested with threads and a barrier.
+
+`test_sample_bundle.py` reproduces the committed sample bundle (`web/public/play/sample-{hash}/`
+and its `index.json` entry) from `play/sets/sample.yaml` on the fake adapters: `play-data`'s use
+case stores the days once for the module, with the fake rule weighing travel time 0.98 and price
+0.02 and the fake city returning the bikes its bike + PT trips take (`bikes_returned`), then
+`play-export` must give the committed files byte for byte, the export time excepted, within
+300 s. After any change to the export, to the fakes it runs on or to `sample.yaml`, regenerate
+the bundle with `PLAY_SAMPLE_BUNDLE=write make test-integration` and commit the result.
 
 ## End-to-end tests
 
@@ -116,10 +129,11 @@ e2e/
   fake adapters. It resets stored data and sets what the fakes answer (a component
   unavailable or, for the solver and the trip planner, limited; a run that fails at a named step, a build step, a
   slot's routes or travellers step or `pricing_model` (`fail_at {step, code, slot}`, `code` one
-  of the eleven step failure codes of `domain/failure_codes.py`: `trip_planner_unreachable`,
+  of the twelve step failure codes of `domain/failure_codes.py`: `trip_planner_unreachable`,
   `no_public_transport`, `timetable_mismatch`, `instance_unbalanced`, `solver_size_limited`,
   `solver_no_solution`, `simulation_check_failed`, `stage_error`, `killed`,
-  `baseline_missing`, `graph_changed`; in a day run a failed step fails its slot only, and the
+  `baseline_missing`, `graph_changed`, `previous_slot_missing` (the step code of a chained slot
+  whose previous slot left no end stock, also a slot code); in a day run a failed step fails its slot only, and the
   run goes on with the next slot; `hold_at`
   holds one of those steps or `traveller_simulation`, until
   `POST /api/test-control/runs/{id}/release` or a cancellation; `fail_at.slot` and `hold_slot`

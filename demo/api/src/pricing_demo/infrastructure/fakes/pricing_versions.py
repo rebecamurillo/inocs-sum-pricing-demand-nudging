@@ -5,6 +5,8 @@ from datetime import datetime
 from pricing_demo.domain.builds import DraftChanged, RunActive
 from pricing_demo.domain.city_instances import InstanceVersionNotFound, Number, VersionSealed
 from pricing_demo.domain.pricing_versions import (
+    DEFAULT_STOCK_SCALE,
+    SEEDED,
     DraftDay,
     IsShowcase,
     Origin,
@@ -13,6 +15,7 @@ from pricing_demo.domain.pricing_versions import (
     PricingVersionNotFound,
     PricingVersionSummary,
     Slot,
+    StockRule,
     UnknownBasedOn,
     VersionDay,
     VersionState,
@@ -80,6 +83,8 @@ class FakePricingVersions:
         based_on_id: str | None,
         created_at: datetime,
         kept_from_id: str | None = None,
+        stock_rule: StockRule = SEEDED,
+        stock_scale: Number = DEFAULT_STOCK_SCALE,
     ) -> PricingVersion:
         if self._instances is not None and self._instances.get_version(instance_version_id) is None:
             raise InstanceVersionNotFound(instance_version_id)
@@ -102,6 +107,8 @@ class FakePricingVersions:
             created_at=created_at,
             origin="day",
             day=VersionDay(day.date, day.from_, day.to, day.every),
+            stock_rule=stock_rule,
+            stock_scale=stock_scale,
         )
         self._versions[version.id] = version
         self._slots[version.id] = self._slots_of_day(version.id, day)
@@ -200,9 +207,11 @@ class FakePricingVersions:
     def update_draft(
         self,
         version_id: str,
-        changes: Mapping[str, Number],
+        changes: Mapping[str, Number | None],
         name: str | None = None,
         day: DraftDay | None = None,
+        stock_rule: StockRule | None = None,
+        stock_scale: Number | None = None,
     ) -> PricingVersion:
         version = self._versions.get(version_id)
         if version is None:
@@ -214,6 +223,8 @@ class FakePricingVersions:
             goals=version.goals.replacing(dict(changes)),
             name=version.name if name is None else name,
             day=version.day if day is None else VersionDay(day.date, day.from_, day.to, day.every),
+            stock_rule=version.stock_rule if stock_rule is None else stock_rule,
+            stock_scale=version.stock_scale if stock_scale is None else stock_scale,
         )
         self._versions[version_id] = updated
         if day is not None:

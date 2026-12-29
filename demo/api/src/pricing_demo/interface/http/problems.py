@@ -54,6 +54,19 @@ from pricing_demo.domain.comparison import DifferentInstances, VersionCountOutOf
 from pricing_demo.domain.day_grid import EveryNotAllowed, ToNotAfterFrom
 from pricing_demo.domain.errors import DomainError
 from pricing_demo.domain.failure_codes import UnknownFailureCode
+from pricing_demo.domain.play_bundle import PlayBundleRefused
+from pricing_demo.domain.play_data import NoTuesdayOffered, NoWorkerRunning, PlayBuildFailed
+from pricing_demo.domain.play_export import (
+    FlatKeysDiffer,
+    InstanceKeysDiffer,
+    NoTravellerPair,
+    PlayDayNotStored,
+    PlayInstanceNotBuilt,
+    PlayRunsReportMissing,
+    PlaySlotNotReadable,
+    TripKeyNotUnique,
+)
+from pricing_demo.domain.play_sets import PlaySetNotFound, PlaySetRefused
 from pricing_demo.domain.pricing_rules import PricingRuleBroken
 from pricing_demo.domain.pricing_versions import (
     AllSlotsPriced,
@@ -75,6 +88,8 @@ from pricing_demo.domain.pricing_versions import (
     SimulationCurrent,
     SlotNotOnGrid,
     SlotPriced,
+    StockRuleNotAllowed,
+    StockScaleNotAllowed,
     TimeNotAllowed,
     UnknownBasedOn,
 )
@@ -219,6 +234,12 @@ DOMAIN_PROBLEMS: Mapping[type[DomainError], Problem] = {
     ToNotAfterFrom: Problem(422, "to_not_after_from", "To is not after From"),
     SlotNotOnGrid: Problem(422, "slot_not_on_grid", "The time is not a slot of the day's grid"),
     LevelNotAllowed: Problem(422, "level_not_allowed", "The demand level is not allowed"),
+    StockRuleNotAllowed: Problem(
+        422, "stock_rule_not_allowed", "The stock rule is not seeded or chained-stock"
+    ),
+    StockScaleNotAllowed: Problem(
+        422, "stock_scale_not_allowed", "The stock scale is not a number from 1 to 2"
+    ),
     DateNotOffered: Problem(422, "date_not_offered", "The date is not among the dates offered"),
     HubPairNotFound: Problem(404, "hub_pair_not_found", "The instance has no such hub pair"),
     IsShowcase: Problem(409, "is_showcase", "The pricing version is the showcase"),
@@ -240,6 +261,38 @@ DOMAIN_PROBLEMS: Mapping[type[DomainError], Problem] = {
     ),
     ComponentUnavailable: Problem(
         503, "component_unavailable", "A component the action needs is not available"
+    ),
+    PlaySetRefused: Problem(422, "play_set_refused", "The Play set is refused"),
+    PlaySetNotFound: Problem(404, "play_set_not_found", "There is no such Play set"),
+    PlayBundleRefused: Problem(422, "play_bundle_refused", "The Play bundle is refused"),
+    NoTuesdayOffered: Problem(409, "no_tuesday_offered", "No Tuesday is among the dates offered"),
+    PlayBuildFailed: Problem(
+        409, "play_build_failed", "The build of the Play set's instance version failed"
+    ),
+    NoWorkerRunning: Problem(503, "play_no_worker_running", "No worker is running"),
+    FlatKeysDiffer: Problem(
+        422, "play_flat_keys_differ", "Days that share a flat day have different flat keys"
+    ),
+    NoTravellerPair: Problem(
+        422, "play_no_traveller_pair", "No hub pair qualifies as the traveller's pair"
+    ),
+    PlayDayNotStored: Problem(
+        422, "play_day_not_stored", "A day of the Play set has no finished stored version"
+    ),
+    PlaySlotNotReadable: Problem(
+        422, "play_slot_not_readable", "A stored slot of the Play set cannot be exported"
+    ),
+    PlayRunsReportMissing: Problem(
+        422, "play_runs_report_missing", "The Play set's runs.json is missing or incomplete"
+    ),
+    PlayInstanceNotBuilt: Problem(
+        422, "play_instance_not_built", "The Play set has no built instance version"
+    ),
+    InstanceKeysDiffer: Problem(
+        422, "play_instance_keys_differ", "Days of the Play set were priced on different instances"
+    ),
+    TripKeyNotUnique: Problem(
+        422, "play_trip_key_not_unique", "Two bike + PT options of a pair make the same trip"
     ),
     # Only after every retry of the use case found the draft edited again meanwhile.
     DraftChanged: INTERNAL_ERROR,

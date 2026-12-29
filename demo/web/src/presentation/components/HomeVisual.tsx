@@ -1,8 +1,5 @@
 import {
-  HOME_MAP_LEGEND,
-  NO_SHOWCASE_TEXT,
   PROVISIONAL_LINE,
-  SHOWCASE_ERROR_TEXT,
   showcaseFigure,
   showcaseLine,
   showcaseScope,
@@ -10,12 +7,15 @@ import {
 } from '../../domain/home-text';
 import type { Showcase } from '../../domain/showcase';
 import { slotLabel } from '../../domain/slot-text';
-import { useShowcase } from '../hooks/useShowcase';
 import styles from './Home.module.css';
 import { HomeMap } from './HomeMap';
 import { SourceTag } from './SourceTag';
 
-function StatTile({ showcase }: { readonly showcase: Showcase }) {
+/**
+ * The stat tile of the showcase. Hidden from Home, not removed (D-4): exported so that it stays
+ * type-checked and tested until Home shows it again.
+ */
+export function ShowcaseTile({ showcase }: { readonly showcase: Showcase }) {
   const figure = showcaseFigure(showcase.carShareDifference.value);
   return (
     <div className={styles.stat} data-testid="home-tile">
@@ -41,43 +41,42 @@ function StatTile({ showcase }: { readonly showcase: Showcase }) {
   );
 }
 
+/** The visual's words, in the language of Home. */
+export interface HomeVisualText {
+  readonly error: string;
+  readonly legend: string;
+}
+
 /**
- * Home's visual. With a showcase: the stat tile, then the non-interactive map of the priced
- * trips in the 5:4 box and its legend under the box. Without one, or while it loads: a tile
- * on the map ground colour that says so.
+ * Home's visual, drawn only when there is something to show. With a showcase: the
+ * non-interactive map of the priced trips in its box and the legend under the box; the stat tile
+ * is hidden (D-4). With `null`, the showcase could not be read: a tile on the map ground colour
+ * says so. While the showcase loads and when none is set, Home draws no visual at all.
  */
-export function HomeVisual() {
-  const showcase = useShowcase();
-  const data = showcase.data ?? null;
-  if (data !== null) {
+export function HomeVisual({
+  showcase,
+  text,
+}: {
+  readonly showcase: Showcase | null;
+  readonly text: HomeVisualText;
+}) {
+  if (showcase === null) {
     return (
-      <div className={styles.visualColumn}>
-        <StatTile showcase={data} />
-        <div className={styles.visual} data-testid="home-visual">
-          <HomeMap showcase={data} />
+      <div className={styles.visual} data-testid="home-visual">
+        <div className={styles.tile}>
+          <p className={styles.tileText}>{text.error}</p>
         </div>
-        <p className={styles.legend} data-testid="home-legend">
-          {HOME_MAP_LEGEND}
-        </p>
       </div>
     );
-  }
-  let content = null;
-  if (showcase.isPending) {
-    content = (
-      <div className={styles.skeleton} data-testid="home-skeleton" aria-busy="true">
-        <i />
-        <i />
-      </div>
-    );
-  } else if (showcase.isError) {
-    content = <p className={styles.tileText}>{SHOWCASE_ERROR_TEXT}</p>;
-  } else {
-    content = <p className={styles.tileText}>{NO_SHOWCASE_TEXT}</p>;
   }
   return (
-    <div className={styles.visual} data-testid="home-visual">
-      <div className={styles.tile}>{content}</div>
+    <div className={styles.visualColumn}>
+      <div className={styles.visual} data-testid="home-visual">
+        <HomeMap showcase={showcase} />
+      </div>
+      <p className={styles.legend} data-testid="home-legend">
+        {text.legend}
+      </p>
     </div>
   );
 }
