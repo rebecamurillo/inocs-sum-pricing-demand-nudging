@@ -173,7 +173,10 @@ e2e/
   test-control routes write one row of the table `fake_settings` and the worker's fake probes
   read it at each report cycle. The worker reports the components every second on the e2e
   stack (`PRICING_DEMO_COMPONENT_REPORT_INTERVAL_S: 1`) and the reset truncates every table
-  and writes the default settings (every component available). The reset deletes the worker's
+  and writes the default settings (every component available). The worker may still be writing
+  the run of the scenario before: when PostgreSQL ends the reset's `TRUNCATE` for a deadlock
+  with that write, the reset sends it again, five times at most (`truncate_all`), so a scenario
+  never retries a reset. The reset deletes the worker's
   own row too, which the idle worker's next heartbeat writes again: the e2e stack sets that
   heartbeat to every second as well (`PRICING_DEMO_WORKER_HEARTBEAT_INTERVAL_S: 1`; 5 s by
   default, which cost every scenario up to 5 s of waiting at its start). `TestControl.reset()` and
