@@ -54,6 +54,14 @@ export function useHashRoute(): {
   return { route, navigate, replace };
 }
 
+// What the Lab and Play read while the hash is not theirs. One object each, not a new one per
+// render: `hashchange` is rendered at once, listener by listener, so a shell whose listener is
+// called before the app's (a page opened on its link) renders once more before the app unmounts
+// it, and a shell that compares its route with the one it saw would then render without end
+// ("Too many re-renders": a blank page after "← Home").
+const LAB_PAGE: LabRoute = { kind: 'lab', period: null };
+const PLAY_START: PlayRoute = { kind: 'play', step: 0 };
+
 /**
  * The same hook for the Lab, which renders only on Lab routes: Home and Play read as the Lab's own
  * page.
@@ -65,7 +73,7 @@ export function useLabRoute(): {
 } {
   const { route, navigate, replace } = useHashRoute();
   return {
-    route: route.kind === 'home' || route.kind === 'play' ? { kind: 'lab', period: null } : route,
+    route: route.kind === 'home' || route.kind === 'play' ? LAB_PAGE : route,
     navigate,
     replace,
   };
@@ -79,7 +87,7 @@ export function usePlayRoute(): {
 } {
   const { route, navigate, replace } = useHashRoute();
   return {
-    route: route.kind === 'play' ? route : { kind: 'play', step: 0 },
+    route: route.kind === 'play' ? route : PLAY_START,
     navigate,
     replace,
   };

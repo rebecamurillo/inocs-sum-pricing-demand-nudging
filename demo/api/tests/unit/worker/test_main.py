@@ -153,6 +153,16 @@ def test_the_report_interval_is_read_from_the_settings(tmp_path: Path) -> None:
     assert built.worker._report_every == timedelta(seconds=1)
 
 
+def test_the_idle_heartbeat_interval_is_read_from_the_settings(tmp_path: Path) -> None:
+    default = build_worker(settings_for(tmp_path))
+    default.engine.dispose()
+    built = build_worker(settings_for(tmp_path, worker_heartbeat_interval_s=1))
+    built.engine.dispose()
+
+    assert default.worker._heartbeat_every == timedelta(seconds=5)
+    assert built.worker._heartbeat_every == timedelta(seconds=1)
+
+
 # -- city data commands ------------------------------------------------------------------
 
 

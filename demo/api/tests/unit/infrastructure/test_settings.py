@@ -100,6 +100,23 @@ def test_a_component_report_interval_of_zero_is_refused(monkeypatch: pytest.Monk
         Settings()
 
 
+def test_the_worker_heartbeat_interval_is_5_s_unless_the_environment_sets_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("PRICING_DEMO_WORKER_HEARTBEAT_INTERVAL_S", raising=False)
+    assert Settings().worker_heartbeat_interval_s == 5
+
+    monkeypatch.setenv("PRICING_DEMO_WORKER_HEARTBEAT_INTERVAL_S", "1")
+    assert Settings().worker_heartbeat_interval_s == 1
+
+
+def test_a_worker_heartbeat_interval_of_zero_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PRICING_DEMO_WORKER_HEARTBEAT_INTERVAL_S", "0")
+
+    with pytest.raises(ValueError, match="greater than 0"):
+        Settings()
+
+
 def test_the_shape_tool_image_is_pinned_by_digest_and_can_be_overridden(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

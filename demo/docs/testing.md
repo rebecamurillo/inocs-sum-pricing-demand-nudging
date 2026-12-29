@@ -80,8 +80,8 @@ the three tipping prices of the tiny instance; its fake half runs in `make check
 
 They run against the database named by `PRICING_DEMO_TEST_DATABASE_URL` and refuse to run
 without it: they drop and recreate the schema, so they never use the application's
-database. `make test-integration` starts a throwaway PostgreSQL, sets the variable and
-removes the container afterwards.
+database. `make test-integration` starts a throwaway PostgreSQL with its files in memory
+(`--tmpfs`), sets the variable and removes the container afterwards.
 
 The worker's integration tests (`test_worker_claim.py`, `test_worker_lease.py`,
 `test_worker_cancellation.py`, `test_worker_recovery.py`) run the real repository and registry
@@ -173,7 +173,10 @@ e2e/
   test-control routes write one row of the table `fake_settings` and the worker's fake probes
   read it at each report cycle. The worker reports the components every second on the e2e
   stack (`PRICING_DEMO_COMPONENT_REPORT_INTERVAL_S: 1`) and the reset truncates every table
-  and writes the default settings (every component available). `TestControl.reset()` and
+  and writes the default settings (every component available). The reset deletes the worker's
+  own row too, which the idle worker's next heartbeat writes again: the e2e stack sets that
+  heartbeat to every second as well (`PRICING_DEMO_WORKER_HEARTBEAT_INTERVAL_S: 1`; 5 s by
+  default, which cost every scenario up to 5 s of waiting at its start). `TestControl.reset()` and
   `setComponent()` therefore wait, with a polling assertion on `GET /api/v1/system-status`,
   until the status shows the change: a scenario never sleeps. With real adapters
   `fake_settings` stays empty and nothing constructs its store (an architecture test).

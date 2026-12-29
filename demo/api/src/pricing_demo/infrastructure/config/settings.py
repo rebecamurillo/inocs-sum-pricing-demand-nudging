@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     otp_workers: int = Field(default=4, ge=1)
     # How often the worker probes the solver, the package and the trip planner and reports them.
     component_report_interval_s: float = Field(default=30.0, gt=0)
+    # How often the idle worker writes its heartbeat. The e2e stack sets 1: its reset deletes
+    # the worker's row and every scenario waits for the heartbeat that writes it again.
+    worker_heartbeat_interval_s: float = Field(default=5.0, gt=0)
 
     @field_validator("worker_id")
     @classmethod

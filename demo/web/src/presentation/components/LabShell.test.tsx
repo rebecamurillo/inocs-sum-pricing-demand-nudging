@@ -366,6 +366,23 @@ describe('LabShell · the route', () => {
       ).toBeInTheDocument();
     });
   });
+
+  it('renders once more as the Lab page when the hash leaves the Lab before the app unmounts it', async () => {
+    // A page opened on a Lab link: the shell's `hashchange` listener is called before the
+    // app's, and React renders the shell on its own for that event ("← Home", Back).
+    renderShell();
+
+    window.location.hash = '#/';
+    await vi.waitFor(() => {
+      expect(window.location.hash).toBe('#/');
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText('Dynamic pricing · Lab')).toBeInTheDocument();
+    expect(screen.getByText(/^No city instance yet\./)).toBeInTheDocument();
+  });
 });
 
 describe('LabShell · an open instance version', () => {

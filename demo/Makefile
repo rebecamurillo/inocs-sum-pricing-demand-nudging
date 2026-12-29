@@ -26,6 +26,7 @@ E2E_LOG = e2e/test-results/stack.log
 WORKER_ENV = $(if $(PRICING_DEMO_DATA_DIR),PRICING_DEMO_DATA_DIR=$(PRICING_DEMO_DATA_DIR)) \
 	$(if $(PRICING_DEMO_WORKER_ID),PRICING_DEMO_WORKER_ID=$(PRICING_DEMO_WORKER_ID)) \
 	$(if $(PRICING_DEMO_COMPONENT_REPORT_INTERVAL_S),PRICING_DEMO_COMPONENT_REPORT_INTERVAL_S=$(PRICING_DEMO_COMPONENT_REPORT_INTERVAL_S)) \
+	$(if $(PRICING_DEMO_WORKER_HEARTBEAT_INTERVAL_S),PRICING_DEMO_WORKER_HEARTBEAT_INTERVAL_S=$(PRICING_DEMO_WORKER_HEARTBEAT_INTERVAL_S)) \
 	$(if $(PRICING_DEMO_SHAPE_TOOL_IMAGE),PRICING_DEMO_SHAPE_TOOL_IMAGE=$(PRICING_DEMO_SHAPE_TOOL_IMAGE)) \
 	$(if $(PRICING_DEMO_OTP_GRAPH_DIR),PRICING_DEMO_OTP_GRAPH_DIR=$(PRICING_DEMO_OTP_GRAPH_DIR)) \
 	$(if $(PRICING_DEMO_OTP_RETRIES),PRICING_DEMO_OTP_RETRIES=$(PRICING_DEMO_OTP_RETRIES)) \
@@ -94,12 +95,15 @@ test: ## Unit and contract tests of the API and the web app
 test-model: ## The characterisation tests of the pricing package (no licence, trip planner or internet)
 	uv --directory api run pytest -m characterisation --no-cov
 
+# The database is thrown away with its container, so its files are kept in memory, as the e2e
+# stack's are: no commit of the suite waits for a disk.
 test-integration: ## API tests against a throwaway PostgreSQL in Docker (port INTEGRATION_DB_PORT)
 	@set -e; \
 	$(ON_SIGNAL); \
 	name=pricing-demo-integration-$$$$; \
 	docker run -d --name $$name \
 		-e POSTGRES_USER=pricing_demo -e POSTGRES_PASSWORD=pricing_demo -e POSTGRES_DB=pricing_demo \
+		--tmpfs /var/lib/postgresql/data \
 		-p 127.0.0.1:$(INTEGRATION_DB_PORT):5432 postgres:17 > /dev/null; \
 	trap 'docker rm -f -v $$name > /dev/null' EXIT; \
 	for attempt in $$(seq 1 60); do \
