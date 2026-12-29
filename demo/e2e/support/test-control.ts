@@ -17,9 +17,9 @@ export interface TripPlannerQuery {
   arrive_by: boolean;
 }
 
-// The worker reports every second on the e2e stack and beats every 5 s: a change written to
-// `fake_settings`, or a reset that truncated `workers` and `component_reports`, reaches the
-// status within that time.
+// The worker reports and, when idle, beats every second on the e2e stack (compose.e2e.yaml);
+// while a run executes it beats every 5 s. A change written to `fake_settings`, or a reset that
+// truncated `workers` and `component_reports`, reaches the status within that time.
 const STATUS_TIMEOUT_MS = 15_000;
 
 /** Client of `/api/test-control`, which the API mounts only with the fake adapters. */

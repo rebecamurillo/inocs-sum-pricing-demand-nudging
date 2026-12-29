@@ -520,6 +520,7 @@ def build_worker(settings: Settings) -> BuiltWorker:
         service_dates=BackfillServiceDates(
             PostgresCityDatasets(engine), ZipTimetableReader(), LocalDatasetFiles(settings.data_dir)
         ),
+        heartbeat_every=timedelta(seconds=settings.worker_heartbeat_interval_s),
     )
     return BuiltWorker(worker, identity, engine)
 

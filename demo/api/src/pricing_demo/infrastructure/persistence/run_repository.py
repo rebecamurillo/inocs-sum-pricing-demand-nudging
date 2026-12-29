@@ -98,8 +98,9 @@ class PostgresRunRepository:
             if row is None:
                 raise RunNotFound(f"No run has the id {run_id}.")
             steps = steps_of(connection.execute(steps_query([run_id])).mappings())
-            changed = change(run_of(row, steps.get(run_id, ())))
-            _write_run(connection, changed)
+            stored = steps.get(run_id, ())
+            changed = change(run_of(row, stored))
+            _write_run(connection, changed, stored)
             return changed
 
     def claim_next(self, worker_id: str, at: datetime) -> Run | None:
@@ -118,8 +119,9 @@ class PostgresRunRepository:
             if row is None:
                 return None
             steps = steps_of(connection.execute(steps_query([row["id"]])).mappings())
-            claimed = start(run_of(row, steps.get(row["id"], ())), at, worker_id)
-            _write_run(connection, claimed)
+            stored = steps.get(row["id"], ())
+            claimed = start(run_of(row, stored), at, worker_id)
+            _write_run(connection, claimed, stored)
             return claimed
 
     def heartbeat_run(self, run_id: str, at: datetime) -> None:
@@ -134,13 +136,20 @@ class PostgresRunRepository:
         return self.list_by_states([RunState.RUNNING])
 
 
-def _write_run(connection: Connection, run: Run) -> None:
+def _write_run(connection: Connection, run: Run, stored: tuple[RunStep, ...] = ()) -> None:
+    """Write the run's row and its steps. `stored` is the steps as read in this transaction
+    under the run's row lock: a step equal to the one stored at its position is not written
+    again. A day run has four steps per slot and is updated several times per step, so writing
+    every step each time grew with the square of the steps."""
     values = run_values(run)
     del values["id"]
     result = connection.execute(update(runs).where(runs.c.id == run.id).values(values))
     if result.rowcount == 0:
         raise KeyError(run.id)
+    known = {item.position: item for item in stored}
     for item in run.steps:
+        if known.get(item.position) == item:
+            continue
         connection.execute(
             update(run_steps)
             .where(run_steps.c.run_id == run.id, run_steps.c.position == item.position)

@@ -74,9 +74,14 @@ jobs:
 
   # The API and the web app are built into images by the e2e stack, so only the suite's own
   # dependencies and the browser are installed on the runner.
+  # The job's limit, not a scenario's. The scenarios run one at a time (they share the one worker
+  # and its fakes): in run 52441797765 the first 277 of 285 took 28.5 min on this runner, about
+  # 32 min for the whole job with the stack's build, and the 30 min limit cancelled it. 45 min
+  # leaves a third above that measure; the e2e stack's 1 s worker heartbeat (compose.e2e.yaml)
+  # has since removed up to 5 s of waiting per scenario.
   e2e:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

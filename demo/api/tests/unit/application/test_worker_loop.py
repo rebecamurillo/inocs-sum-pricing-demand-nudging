@@ -12,7 +12,7 @@ from pricing_demo.application.ports.worker_registry import WorkerIdentity
 from pricing_demo.application.step_registry import StepRegistry
 from pricing_demo.application.use_cases.cancel_run import CancelRun
 from pricing_demo.application.use_cases.collect_unreferenced import CollectUnreferenced
-from pricing_demo.application.use_cases.process_next_run import ProcessNextRun
+from pricing_demo.application.use_cases.process_next_run import HEARTBEAT_EVERY, ProcessNextRun
 from pricing_demo.application.use_cases.record_pair_constants import RecordPairConstants
 from pricing_demo.application.use_cases.recover_interrupted_runs import RecoverInterruptedRuns
 from pricing_demo.application.use_cases.run_worker import RunWorker
@@ -62,6 +62,7 @@ class Rig:
         runs: InMemoryRunRepository | None = None,
         collect: CollectUnreferenced | None = None,
         simulation_rule: Callable[[], Mapping[str, object]] | None = None,
+        heartbeat_every: timedelta | None = None,
     ) -> None:
         self.runs = runs or InMemoryRunRepository()
         self.workers = InMemoryWorkerRegistry()
@@ -85,6 +86,7 @@ class Rig:
             quiet_fingerprint(self.clock),
             collect=collect,
             simulation_rule=simulation_rule,
+            heartbeat_every=heartbeat_every or HEARTBEAT_EVERY,
         )
 
     def stop_at(self, seconds: float) -> None:
@@ -136,6 +138,49 @@ def test_the_worker_row_is_created_again_by_the_next_heartbeat(rig: Rig) -> None
     rig.worker.run(rig.until)
 
     assert rig.workers.rows["w-1"].heartbeat_at == later(5)
+
+
+def test_an_idle_worker_given_a_one_second_heartbeat_beats_every_second() -> None:
+    # The e2e stack's worker: a reset deletes its row, and every scenario waits for it.
+    rig = Rig(heartbeat_every=timedelta(seconds=1))
+    rig.worker.start()
+    rig.workers.delete("w-1")
+    seen: dict[float, datetime | None] = {}
+
+    def hook(now: datetime) -> None:
+        row = rig.workers.rows.get("w-1")
+        seen[(now - T0).total_seconds()] = None if row is None else row.heartbeat_at
+
+    rig.waiter.on_wait = hook
+    rig.stop_at(3)
+
+    rig.worker.run(rig.until)
+
+    # The hook sees the row right after the clock moved, before the loop's pass of that second.
+    assert seen == {1: None, 2: later(1), 3: later(2)}
+
+
+def test_the_heartbeat_of_a_running_run_stays_every_five_seconds() -> None:
+    rig = Rig(heartbeat_every=timedelta(seconds=1))
+    gate = GatedExecutor()
+    rig.registry.register(StepName.AREA, gate)
+    rig.runs.add(make_run("r1", steps=(step(1, StepName.AREA),)))
+    seen: dict[float, datetime | None] = {}
+
+    def hook(now: datetime) -> None:
+        run = rig.runs.get("r1")
+        assert run is not None
+        seen[(now - T0).total_seconds()] = run.heartbeat_at
+        if now >= later(7):
+            gate.release.set()
+
+    rig.waiter.on_wait = hook
+    rig.worker.start()
+    rig.stop_at(9)
+
+    rig.worker.run(rig.until)
+
+    assert [seen[second] for second in (2, 5, 6, 7)] == [T0, T0, later(5), later(5)]
 
 
 def test_a_worker_told_to_stop_before_it_starts_polling_claims_nothing(rig: Rig) -> None:

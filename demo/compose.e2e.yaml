@@ -50,6 +50,9 @@ services:
       PRICING_DEMO_ADAPTERS: fake
       # A test-control change reaches the system status within the e2e polling time.
       PRICING_DEMO_COMPONENT_REPORT_INTERVAL_S: 1
+      # Every scenario starts with a reset that deletes the worker's row, and waits until the
+      # idle worker's next heartbeat writes it again: up to 5 s per scenario at the default.
+      PRICING_DEMO_WORKER_HEARTBEAT_INTERVAL_S: 1
     # The image's user `app` is not the owner of a tmpfs: the folder is open to every user.
     tmpfs:
       - /app/demo/api/var/data:mode=1777

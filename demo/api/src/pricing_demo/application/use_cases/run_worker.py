@@ -47,7 +47,9 @@ class RunWorker:
     `service_dates`, it then fills, once, the service dates of every city data set that has
     none, before its first collection. Given `backfill_slot_summaries`, it then writes, once,
     the missing summaries of the priced slots under its current rule, before its first claim; a
-    slot that cannot be summarised is logged and skipped, and the worker starts.
+    slot that cannot be summarised is logged and skipped, and the worker starts. Between two
+    runs the worker writes its heartbeat every `heartbeat_every`; while a run executes,
+    `ProcessNextRun` writes the run's and the worker's every `HEARTBEAT_EVERY`.
     """
 
     def __init__(
@@ -67,6 +69,7 @@ class RunWorker:
         backfill_slot_summaries: BackfillSlotSummaries | None = None,
         pair_constants: RecordPairConstants | None = None,
         service_dates: BackfillServiceDates | None = None,
+        heartbeat_every: timedelta = HEARTBEAT_EVERY,
     ) -> None:
         self._identity = identity
         self._workers = workers
@@ -85,6 +88,7 @@ class RunWorker:
         self._service_dates = service_dates
         self._slot_summaries = backfill_slot_summaries
         self._last_collection: datetime | None = None
+        self._heartbeat_every = heartbeat_every
 
     def start(self) -> None:
         identity = self._identity
@@ -189,7 +193,7 @@ class RunWorker:
                     self._heartbeat(last_heartbeat)
                 idle = not self._process.execute(until, self._periodic)
                 now = self._clock.now()
-                if last_heartbeat is None or now - last_heartbeat >= HEARTBEAT_EVERY:
+                if last_heartbeat is None or now - last_heartbeat >= self._heartbeat_every:
                     self._heartbeat(now)
                     last_heartbeat = now
             except Exception:

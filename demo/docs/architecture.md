@@ -36,7 +36,8 @@ goes and what may import what. Decisions and their reasons are in
   licence from the size-limited one), the pricing package and the trip planner, and upserts
   one row each into `component_reports`. The runner's state comes from
   `workers.heartbeat_at`: a runner, or a report of a worker, that did not beat for 30 s reads
-  `unavailable`. `GET /api/v1/system-status` turns the six components (`storage`, `runner`,
+  `unavailable`. The idle worker beats every `PRICING_DEMO_WORKER_HEARTBEAT_INTERVAL_S`
+  (default 5 s; the heartbeat of a running run stays every 5 s). `GET /api/v1/system-status` turns the six components (`storage`, `runner`,
   `solver`, `package`, `trip_planner`, `city_data`, each `available`, `limited` or `unavailable`) into
   three verdicts (instance builds, pricing runs, simulations) that carry their blocking
   reasons. The API reads a trip planner the worker found answering as `limited` when the
