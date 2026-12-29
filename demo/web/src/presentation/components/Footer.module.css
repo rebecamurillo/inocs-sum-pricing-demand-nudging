@@ -13,10 +13,3 @@
   height: 1.5rem;
   width: auto;
 }
-
-.placeholder {
-  background: var(--green-tint);
-  color: var(--green-ink);
-  padding: 0 0.25rem;
-  border-radius: 2px;
-}

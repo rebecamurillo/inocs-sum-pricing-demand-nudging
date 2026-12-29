@@ -116,9 +116,11 @@ async function expectChrome(page: Page, narrow: boolean): Promise<void> {
   );
   await expect(page.getByText('Sample data', { exact: true })).toBeVisible();
   await expect(
-    page.getByRole('img', { name: 'Co-funded by the European Union (placeholder)' }),
+    page.getByRole('img', { name: 'Funded by the European Union (placeholder)' }),
   ).toBeVisible();
-  await expect(page.getByText('Co-funded by the European Union. SUM project.')).toBeVisible();
+  await expect(
+    page.getByText('Funded by the European Union under Horizon Europe, project SUM.'),
+  ).toBeVisible();
   await expect(
     page.getByText('Simulated data for Geneva · no figure here is measured'),
   ).toBeVisible();
@@ -151,7 +153,9 @@ async function chromeAt(page: Page, viewport: { width: number; height: number })
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(S2_HEADING);
   await expect(tracker(page)).toBeVisible();
   await expect(page.getByText('Sample data', { exact: true })).toBeVisible();
-  await expect(page.getByText('Co-funded by the European Union. SUM project.')).toBeVisible();
+  await expect(
+    page.getByText('Funded by the European Union under Horizon Europe, project SUM.'),
+  ).toBeVisible();
   await expect(page.getByTestId('ticket')).toHaveCount(0);
   await expectNoPageScroll(page);
 }
@@ -293,17 +297,23 @@ test.describe('Play shell', () => {
 
   test('Play shell · chrome at 1440 px', async ({ page }) => {
     await chromeAt(page, AT_1440);
-    await expect(page.getByText('Co-funded by the European Union. SUM project.')).toBeVisible();
+    await expect(
+      page.getByText('Funded by the European Union under Horizon Europe, project SUM.'),
+    ).toBeVisible();
   });
 
   test('Play shell · chrome at 1024 px', async ({ page }) => {
     await chromeAt(page, AT_1024);
-    await expect(page.getByText('Co-funded by the European Union. SUM project.')).toBeVisible();
+    await expect(
+      page.getByText('Funded by the European Union under Horizon Europe, project SUM.'),
+    ).toBeVisible();
   });
 
   test('Play shell · chrome at 390 px', async ({ page }) => {
     await chromeAt(page, AT_390);
-    await expect(page.getByText('Co-funded by the European Union. SUM project.')).toBeVisible();
+    await expect(
+      page.getByText('Funded by the European Union under Horizon Europe, project SUM.'),
+    ).toBeVisible();
   });
 
   test('Play shell · sample pills', async ({ page }) => {
@@ -592,7 +602,12 @@ test.describe('Play shell', () => {
     await expect(page.getByRole('link', { name: '← Accueil' })).toBeVisible();
     await expect(page.getByText('Jouer · Des prix par trajet')).toBeVisible();
     await expect(page.getByText("Données d'exemple", { exact: true })).toBeVisible();
-    await expect(page.getByText("Cofinancé par l'Union européenne. Projet SUM.")).toBeVisible();
+    await expect(
+      page.getByText("Financé par l'Union européenne dans le cadre d'Horizon Europe, projet SUM."),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('img', { name: "Financé par l'Union européenne (provisoire)" }),
+    ).toBeVisible();
     await expect(
       page.getByText("Données simulées pour Geneva · aucun chiffre ici n'est mesuré"),
     ).toBeVisible();

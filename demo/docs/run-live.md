@@ -269,17 +269,32 @@ current inputs.
 
 ## Publishing Play on GitHub Pages
 
-The workflow `.github/workflows/pages.yml` publishes one GitHub Pages site for the repository:
-the folder `site/` at its root, and the web app, built as a static site, under `demo/`:
+The workflow `.github/workflows/pages.yml` publishes one GitHub Pages site for the repository.
+The web app, built as a static site, is its landing page; the static demos of `site/` are
+beside it:
 
 ```
-https://<owner>.github.io/<repository>/        site/ (landing page, mockups)
-https://<owner>.github.io/<repository>/demo/   Home and Play
+https://<owner>.github.io/<repository>/                           Home and Play
+https://<owner>.github.io/<repository>/mockups.html               site/index.html, the list of static demos
+https://<owner>.github.io/<repository>/dynamic-pricing-mockups/   site/dynamic-pricing-mockups/
 ```
+
+Every other entry of `site/` is published under its own name too. The workflow fails when the
+app's build holds a file or folder of the same name (`mockups.html` included), and when a
+published file is missing or empty.
 
 That site has no API. Home asks for no showcase, the Lab card and the `#/lab…` addresses say
 that the Lab runs on a computer with the full stack and link `demo/README.md`, and Play reads
 the bundle files committed under `web/public/play/`.
+
+**Sample data is not published.** While the `default` of `web/public/play/index.json` names a
+sample bundle (its id starts with `sample-`), the workflow does not build the app: it publishes
+`site/` alone, as before, with `site/index.html` as the landing page, and prints the notice
+"The demonstrator is not published: Play still has sample data". Committing a computed bundle
+as the default and pushing `main` is what publishes the demonstrator. To publish it with the
+sample data anyway, start the workflow by hand (Actions → pages → Run workflow) with
+`publish_sample` ticked; the next push to `main` publishes `site/` alone again while the
+default is still a sample bundle.
 
 To publish a bundle:
 
@@ -291,7 +306,8 @@ To publish a bundle:
    machine.
 3. Push to `main`. The workflow runs on a push to `main` that changes `site/**`, `demo/web/**`,
    `demo/contracts/**` or the workflow file, and can be started by hand (Actions → pages → Run
-   workflow). It builds `demo/web` with Node 22 and deploys.
+   workflow). With a computed bundle as the default it builds `demo/web` with Node 22 and
+   deploys the app at the root of the site.
 
 Set once, in the repository on GitHub: Settings → Pages → Build and deployment → Source =
 **GitHub Actions**.
@@ -304,13 +320,17 @@ pointer.
 To see the static site before pushing, from `demo/`:
 
 ```sh
-PUBLIC_BASE_PATH=/<repository>/demo/ PUBLIC_STATIC_SITE=1 npm --prefix web run build
-mkdir -p /tmp/pages/<repository>
-cp -R web/dist /tmp/pages/<repository>/demo
+PUBLIC_BASE_PATH=/<repository>/ PUBLIC_STATIC_SITE=1 npm --prefix web run build
+mkdir -p /tmp/pages
+cp -R web/dist /tmp/pages/<repository>
+cp -R ../site/dynamic-pricing-mockups /tmp/pages/<repository>/dynamic-pricing-mockups
+cp ../site/index.html /tmp/pages/<repository>/mockups.html
 python3 -m http.server 4393 --bind 127.0.0.1 --directory /tmp/pages
-# http://127.0.0.1:4393/<repository>/demo/ ; Ctrl-C stops the server
+# http://127.0.0.1:4393/<repository>/ ; Ctrl-C stops the server
 npm --prefix web run build    # web/dist is the default build again
 ```
+
+This shows the app whatever its bundle is: the guard on sample data is the workflow's.
 
 `PUBLIC_BASE_PATH` is the path the site is served under (default `/`), `PUBLIC_STATIC_SITE=1`
 builds the site with no API. Both are read at build time only; without them the build is the

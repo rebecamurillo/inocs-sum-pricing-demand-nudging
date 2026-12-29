@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MODEL_AUTHOR, MODEL_AUTHOR_IS_PLACEHOLDER } from './footer';
 import {
   HOME_MAP_LEGEND,
-  limitsLine,
   NO_SHOWCASE_TEXT,
   PROVISIONAL_LINE,
   SHOWCASE_ERROR_TEXT,
@@ -11,32 +9,6 @@ import {
   showcaseScope,
   showcaseSourceLine,
 } from './home-text';
-
-const join = (line: ReturnType<typeof limitsLine>) => `${line.before}${line.author}${line.after}`;
-
-describe('limitsLine', () => {
-  it('reads "run on" while the author has not accepted "run unmodified"', () => {
-    expect(join(limitsLine(false))).toBe(
-      `A research model by ${MODEL_AUTHOR}, Inria INOCS, run on one zone of Geneva with simulated demand.`,
-    );
-  });
-
-  it('reads "run unmodified on" with the flag on', () => {
-    expect(limitsLine(true).after).toMatch(/^, Inria INOCS, run unmodified on one zone of Geneva /);
-  });
-
-  it('does not point at a figure: the stat tile is hidden (D-4)', () => {
-    for (const runUnmodified of [false, true]) {
-      expect(join(limitsLine(runUnmodified))).not.toMatch(/figure/i);
-    }
-  });
-
-  it('takes the author and its placeholder state from the footer constants', () => {
-    const line = limitsLine(false);
-    expect(line.author).toBe(MODEL_AUTHOR);
-    expect(line.authorIsPlaceholder).toBe(MODEL_AUTHOR_IS_PLACEHOLDER);
-  });
-});
 
 describe('the visual texts', () => {
   it('say what is missing and what to do', () => {

@@ -166,7 +166,7 @@ time. `make e2e` uses its own project, ports and in-memory database, so it runs 
 | PostgreSQL | `localhost:5440`, database, user and password `pricing_demo` |
 | OpenTripPlanner | <http://localhost:8080> (only when started, see `otp/README.md`) |
 | e2e stack (during `make e2e`) | <http://localhost:14400> |
-| Home and Play as a static site, no API (GitHub Pages) | `https://<owner>.github.io/<repository>/demo/`, published by `.github/workflows/pages.yml` on a push to `main`: [`docs/run-live.md`](docs/run-live.md) § Publishing Play on GitHub Pages |
+| Home and Play as a static site, no API (GitHub Pages) | `https://<owner>.github.io/<repository>/`, the landing page of the Pages site (the static demos are at `/mockups.html`), published by `.github/workflows/pages.yml` on a push to `main` once Play's default bundle is a computed one, not sample data: [`docs/run-live.md`](docs/run-live.md) § Publishing Play on GitHub Pages |
 
 ## The Lab
 
@@ -180,21 +180,22 @@ the priced trips; the stat tile is hidden, its code kept. The Lab's routes are t
 `#/lab/{instance version}/compare/{letters}` and `#/lab/traveller/{instance version}/{letter}`,
 each with an optional `?period=`. A malformed `#/lab…` link is replaced by `#/lab`; every other
 hash (`#/play`, `#/labx`, no hash) renders Home and is kept as typed. Home's line under the
-cards reads `MODEL_AUTHOR` and `RUN_UNMODIFIED_CONFIRMED` of `web/src/domain/footer.ts`.
+cards reads `RUN_UNMODIFIED_CONFIRMED` of `web/src/domain/footer.ts`.
 
-The footer's wording is set in `web/src/domain/footer.ts`:
+The footer's wording is set in `web/src/domain/footer.ts` (the Lab, in English) and in the
+`footer` and `home.footer` keys of `web/src/presentation/play/i18n/` (Play and Home, in English
+and French):
 
-- `FUNDING_STATEMENT` is the funding statement. Its source is the sentence that accompanies
-  the EU co-funding mark in the team folder (`knowledge/visual-identity.md` § Sources).
-- `MODEL_AUTHOR` is the model author's name in "Pricing model: {model author}, Inria INOCS.".
-  It reads `placeholder` until the maintainer supplies the name; then set
-  `MODEL_AUTHOR_IS_PLACEHOLDER` to `false`.
+- `FUNDING_STATEMENT` is the funding statement, "Funded by the European Union under Horizon
+  Europe, project SUM.". Home, the Lab and Play show the same sentence; in French, "Financé par
+  l'Union européenne dans le cadre d'Horizon Europe, projet SUM.".
+- The model's source reads "Pricing model: Inria INOCS."; no author is named.
 - `RUN_UNMODIFIED_CONFIRMED` is `false`: "Run unmodified." is not shown until the author
   accepts it (question Q-40).
 
-The EU co-funding mark is `web/src/presentation/assets/eu-co-funding-mark-placeholder.svg`.
-The maintainer replaces it by `EN-Co-Funded-by-the-EU_POS-1.png` and updates the import in
-`web/src/presentation/components/Footer.tsx`.
+The EU mark is `web/src/presentation/assets/eu-co-funding-mark-placeholder.svg`, a placeholder
+image. The maintainer replaces it by the real mark and updates the imports in
+`web/src/presentation/components/Footer.tsx` and `web/src/presentation/play/PlayFooter.tsx`.
 
 ## The showcase
 

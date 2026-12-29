@@ -79,7 +79,12 @@ describe('PlayShell', () => {
     expect(screen.queryByRole('button', { name: 'Start again' })).toBeNull();
     expect(screen.getByRole('link', { name: '← Home' })).toHaveAttribute('href', '#/');
     expect(screen.getByText('Sample data')).toBeInTheDocument();
-    expect(screen.getByText('Co-funded by the European Union. SUM project.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Funded by the European Union under Horizon Europe, project SUM.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: 'Funded by the European Union (placeholder)' }),
+    ).toBeInTheDocument();
     const tracker = screen.getByRole('list', { name: 'Steps' });
     expect(within(tracker).getAllByRole('listitem')).toHaveLength(5);
   });

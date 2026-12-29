@@ -209,15 +209,22 @@ describe('Home · the two sections', () => {
     expect(document.body).not.toHaveTextContent('Coming after the proof of concept');
     const limits = screen.getByTestId('limits-line');
     expect(limits).toHaveTextContent(
-      /^A research model by placeholder, Inria INOCS, run on one zone of Geneva with simulated demand\.$/,
+      /^A research model by Inria INOCS, run on one zone of Geneva with simulated demand\.$/,
     );
+    // No author is credited: nothing is marked as missing, and no hover text says so.
+    expect(document.querySelector('mark')).toBeNull();
+    expect(screen.queryByTitle("The author's name is not supplied yet")).toBeNull();
+    expect(document.body).not.toHaveTextContent('placeholder,');
     // The figure is hidden (D-4): nothing on Home may point at "the figure above".
     expect(document.body).not.toHaveTextContent('The figure above');
     const footer = screen.getByRole('contentinfo');
     expect(footer).toHaveTextContent(
       'Funded by the European Union under Horizon Europe, project SUM.',
     );
-    expect(footer).toHaveTextContent('Pricing model: placeholder, Inria INOCS.');
+    expect(footer).toHaveTextContent('Pricing model: Inria INOCS.');
+    expect(
+      within(footer).getByRole('img', { name: 'Funded by the European Union (placeholder)' }),
+    ).toBeInTheDocument();
     expect(footer).not.toHaveTextContent('Run unmodified.');
     expect(screen.queryByText(/Aa/)).not.toBeInTheDocument();
   });
@@ -609,6 +616,19 @@ describe('Home · the language', () => {
     expect(screen.getByRole('button', { name: 'Jouer →' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Langue' })).toBeInTheDocument();
     expect(screen.getByRole('contentinfo')).toHaveTextContent(fr.home.footer.statement);
+    expect(screen.getByTestId('limits-line')).toHaveTextContent(
+      /^Un modèle de recherche d'Inria INOCS, exécuté sur une zone de Genève avec une demande simulée\.$/,
+    );
+    expect(screen.getByRole('contentinfo')).toHaveTextContent(
+      "Financé par l'Union européenne dans le cadre d'Horizon Europe, projet SUM.",
+    );
+    expect(screen.getByRole('contentinfo')).toHaveTextContent(
+      'Modèle de tarification : Inria INOCS.',
+    );
+    expect(
+      screen.getByRole('img', { name: "Financé par l'Union européenne (provisoire)" }),
+    ).toBeInTheDocument();
+    expect(document.querySelector('mark')).toBeNull();
     expect(await screen.findByText("Données d'exemple")).toBeInTheDocument();
   });
 

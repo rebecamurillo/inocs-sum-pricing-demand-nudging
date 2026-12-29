@@ -3,7 +3,7 @@ import markUrl from '../assets/eu-co-funding-mark-placeholder.svg?url';
 import styles from './PlayShell.module.css';
 import { usePlay } from './usePlay';
 
-/** The EU co-funding mark and statement (XD-6), and what the figures are. */
+/** The EU funding mark and statement (XD-6), and what the figures are. */
 export function PlayFooter() {
   const { t, core } = usePlay();
   return (

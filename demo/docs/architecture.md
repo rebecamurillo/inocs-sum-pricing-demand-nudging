@@ -22,8 +22,10 @@ goes and what may import what. Decisions and their reasons are in
   (`domain/site.ts`); the adapters take the base and write every address on the site's origin
   (`/api/v1`, `/play`, `/basemap`) through `sitePath`, and the components read the `Site` from a
   React context (`presentation/hooks/site.tsx`). On a static site Home asks for no showcase and
-  `#/lab…` shows a notice instead of the Lab. See [`run-live.md`](run-live.md) § Publishing Play
-  on GitHub Pages.
+  `#/lab…` shows a notice instead of the Lab. The workflow `.github/workflows/pages.yml` publishes
+  it as the landing page of the Pages site (base `/<repository>/`), with `site/`'s static demos
+  beside it and `site/index.html` as `mockups.html`; while Play's default bundle is sample data
+  it publishes `site/` alone. See [`run-live.md`](run-live.md) § Publishing Play on GitHub Pages.
 - The API touches only the database. The worker is the process that runs the package and
   reaches the trip planner: it claims queued runs from PostgreSQL, one at a time, and executes
   their steps ([D-12](decisions.md)). The API and the worker share only PostgreSQL, so the API
@@ -1532,8 +1534,9 @@ outside `infrastructure`, and `window`, `document` or browser storage in `domain
   note)`, `LegendEntry.dash`, `straightLegsSentence(busShapes)`). The map fits the route and the
   pins with 40 px padding (`useMapFit(bounds, padding)`; a jump under reduced motion, through
   `MapPane`'s one rule).
-- The footer's statement, the model's author and the "Run unmodified." switch are constants of
-  `domain/footer.ts`; the funding mark is a bundled file in `presentation/assets/`.
+- The footer's statement, the model's source line and the "Run unmodified." switch are in
+  `domain/footer.ts` (Home and Play read their English and French from the i18n keys); the
+  funding mark is a bundled file in `presentation/assets/`.
 - Styling is plain CSS on the SUM tokens in `presentation/styles/tokens.css` (light mode
   only), with a CSS module per component. Fonts are bundled; nothing is loaded from a CDN.
 

@@ -1,6 +1,5 @@
 import { useRef } from 'react';
 import { RUN_UNMODIFIED_CONFIRMED } from '../../domain/footer';
-import { limitsLine } from '../../domain/home-text';
 import { fill } from '../../domain/play-text';
 import { LAB_GUIDE_LINK, LAB_STATIC_NOTICE } from '../../domain/site';
 import type { PlayText } from '../play/i18n/en';
@@ -13,9 +12,9 @@ import { Footer } from './Footer';
 import styles from './Home.module.css';
 import { HomeVisual } from './HomeVisual';
 
-/** The words after the author on the limits line, in Home's language. */
-function limitsAfter(text: PlayText['home']['limits'], runUnmodified: boolean): string {
-  return fill(text.after, { run: runUnmodified ? text.runUnmodified : text.run });
+/** The limits line under the cards, in Home's language. */
+function limitsText(text: PlayText['home']['limits'], runUnmodified: boolean): string {
+  return fill(text.text, { run: runUnmodified ? text.runUnmodified : text.run });
 }
 
 /** Home (S-1): in English and French from Play's keys and preference; the Lab card in English. */
@@ -24,8 +23,6 @@ export function Home() {
   const { t, lang, setLang, sample, index } = useHomePlay();
   const home = t.home;
   const section2 = useRef<HTMLElement>(null);
-  // The author and whether it is a placeholder come from the domain; the words from the keys.
-  const limits = limitsLine(RUN_UNMODIFIED_CONFIRMED);
   // The box beside the title exists only for a showcase or a failed read of it. While it loads
   // and when none is set (also a page served with no API) section 1 takes the whole width.
   // A static site serves no API: the showcase is not asked for, and none is set.
@@ -169,15 +166,7 @@ export function Home() {
               </article>
             </div>
             <p className={styles.fine} data-testid="limits-line">
-              {home.limits.before}
-              {limits.authorIsPlaceholder ? (
-                <mark className={styles.placeholder} title={home.limits.placeholder}>
-                  {limits.author}
-                </mark>
-              ) : (
-                limits.author
-              )}
-              {limitsAfter(home.limits, RUN_UNMODIFIED_CONFIRMED)}
+              {limitsText(home.limits, RUN_UNMODIFIED_CONFIRMED)}
             </p>
           </div>
         </section>

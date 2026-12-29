@@ -935,8 +935,8 @@ export const fr: PlayText = {
     p2NoneMoved: "{d} · Jouer : aucune décision n'a changé le nombre de voyageurs",
   },
   footer: {
-    statement: "Cofinancé par l'Union européenne. Projet SUM.",
-    markAlt: "Cofinancé par l'Union européenne (provisoire)",
+    statement: "Financé par l'Union européenne dans le cadre d'Horizon Europe, projet SUM.",
+    markAlt: "Financé par l'Union européenne (provisoire)",
     data: "Données simulées pour {city} · aucun chiffre ici n'est mesuré",
   },
   map: {
@@ -1204,11 +1204,9 @@ export const fr: PlayText = {
       button: 'Jouer →',
     },
     limits: {
-      before: 'Un modèle de recherche de ',
-      after: ', Inria INOCS, {run} sur une zone de Genève avec une demande simulée.',
+      text: "Un modèle de recherche d'Inria INOCS, {run} sur une zone de Genève avec une demande simulée.",
       run: 'exécuté',
       runUnmodified: 'exécuté sans modification',
-      placeholder: "Le nom de l'auteur n'est pas encore fourni",
     },
     visual: {
       error: "Le résultat n'a pas pu être chargé : l'API du démonstrateur n'a pas répondu.",
@@ -1217,11 +1215,9 @@ export const fr: PlayText = {
     },
     footer: {
       statement: "Financé par l'Union européenne dans le cadre d'Horizon Europe, projet SUM.",
-      markAlt: "Cofinancé par l'Union européenne (provisoire)",
-      sourceBefore: 'Modèle de tarification : ',
-      sourceAfter: ', Inria INOCS.',
+      markAlt: "Financé par l'Union européenne (provisoire)",
+      source: 'Modèle de tarification : Inria INOCS.',
       runUnmodified: 'Exécuté sans modification.',
-      placeholder: "Le nom de l'auteur n'est pas encore fourni",
     },
   },
   claim: {

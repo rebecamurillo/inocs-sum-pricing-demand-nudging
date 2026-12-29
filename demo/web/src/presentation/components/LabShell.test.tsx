@@ -146,9 +146,8 @@ describe('LabShell · the empty Lab', () => {
     expect(
       screen.getByText('Funded by the European Union under Horizon Europe, project SUM.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('contentinfo')).toHaveTextContent(
-      'Pricing model: placeholder, Inria INOCS.',
-    );
+    expect(screen.getByRole('contentinfo')).toHaveTextContent('Pricing model: Inria INOCS.');
+    expect(document.querySelector('footer mark')).toBeNull();
   });
 
   it('has none of the elements the story leaves out', () => {

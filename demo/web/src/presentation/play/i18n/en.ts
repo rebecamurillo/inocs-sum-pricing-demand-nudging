@@ -918,8 +918,8 @@ export const en = {
     p2NoneMoved: '{d} · Play: no decision moved riders',
   },
   footer: {
-    statement: 'Co-funded by the European Union. SUM project.',
-    markAlt: 'Co-funded by the European Union (placeholder)',
+    statement: 'Funded by the European Union under Horizon Europe, project SUM.',
+    markAlt: 'Funded by the European Union (placeholder)',
     data: 'Simulated data for {city} · no figure here is measured',
   },
   map: {
@@ -1198,11 +1198,9 @@ export const en = {
       button: 'Play →',
     },
     limits: {
-      before: 'A research model by ',
-      after: ', Inria INOCS, {run} on one zone of Geneva with simulated demand.',
+      text: 'A research model by Inria INOCS, {run} on one zone of Geneva with simulated demand.',
       run: 'run',
       runUnmodified: 'run unmodified',
-      placeholder: "The author's name is not supplied yet",
     },
     visual: {
       error: "The result could not be loaded: the demonstrator's API did not answer.",
@@ -1211,11 +1209,9 @@ export const en = {
     },
     footer: {
       statement: 'Funded by the European Union under Horizon Europe, project SUM.',
-      markAlt: 'Co-funded by the European Union (placeholder)',
-      sourceBefore: 'Pricing model: ',
-      sourceAfter: ', Inria INOCS.',
+      markAlt: 'Funded by the European Union (placeholder)',
+      source: 'Pricing model: Inria INOCS.',
       runUnmodified: 'Run unmodified.',
-      placeholder: "The author's name is not supplied yet",
     },
   },
   // The fixed claims that read no value (ARCHITECTURE.md § 12), in one block.

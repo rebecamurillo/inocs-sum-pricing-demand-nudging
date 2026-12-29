@@ -401,13 +401,6 @@ a.secondary {
   color: var(--ink-2);
 }
 
-.placeholder {
-  background: var(--green-tint);
-  color: var(--green-ink);
-  padding: 0 0.25rem;
-  border-radius: 2px;
-}
-
 @media (max-width: 600px) {
   .headerRow {
     padding: 0 1rem;

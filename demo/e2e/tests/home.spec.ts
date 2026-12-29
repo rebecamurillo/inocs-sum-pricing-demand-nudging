@@ -30,10 +30,9 @@ const SOURCE_FR = {
   note: 'Buts et questions de la recherche, pas des résultats mesurés.',
   tag: 'Rapport au comité de thèse, août 2025, p. 3',
 };
-const LIMITS =
-  'A research model by placeholder, Inria INOCS, run on one zone of Geneva with simulated demand.';
+const LIMITS = 'A research model by Inria INOCS, run on one zone of Geneva with simulated demand.';
 const LIMITS_FR =
-  'Un modèle de recherche de placeholder, Inria INOCS, exécuté sur une zone de Genève avec une demande simulée.';
+  "Un modèle de recherche d'Inria INOCS, exécuté sur une zone de Genève avec une demande simulée.";
 // The claims the review found without a source, and the sentence on the hidden figure.
 const WITHDRAWN = [
   'set to bring more travellers',
@@ -190,9 +189,14 @@ async function expectHomeTexts(page: Page) {
   await expect(page.getByRole('contentinfo')).toContainText(
     'Funded by the European Union under Horizon Europe, project SUM.',
   );
-  await expect(page.getByRole('contentinfo')).toContainText(
-    'Pricing model: placeholder, Inria INOCS.',
-  );
+  await expect(page.getByRole('contentinfo')).toContainText('Pricing model: Inria INOCS.');
+  // No author is credited: no hover text says a name is missing.
+  await expect(page.getByTitle("The author's name is not supplied yet")).toHaveCount(0);
+  await expect(
+    page.getByRole('contentinfo').getByRole('img', {
+      name: 'Funded by the European Union (placeholder)',
+    }),
+  ).toBeVisible();
   await expect(page.getByRole('contentinfo')).not.toContainText('Run unmodified');
   await expect(page.getByText('[Q-28]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Larger text for a projector' })).toHaveCount(0);
@@ -385,6 +389,13 @@ test.describe('Home', () => {
       'report',
     );
     await expect(page.getByTestId('limits-line')).toHaveText(LIMITS_FR);
+    await expect(page.getByRole('contentinfo')).toContainText(
+      "Financé par l'Union européenne dans le cadre d'Horizon Europe, projet SUM.",
+    );
+    await expect(page.getByRole('contentinfo')).toContainText(
+      'Modèle de tarification : Inria INOCS.',
+    );
+    await expect(page.getByTitle("Le nom de l'auteur n'est pas encore fourni")).toHaveCount(0);
     const body = await page.evaluate(() => document.body.textContent);
     for (const claim of [...WITHDRAWN, ...WITHDRAWN_FR]) expect(body, claim).not.toContain(claim);
     await expectPlayPrimary(page, CARD_FR.button);

@@ -120,18 +120,50 @@ describe("Home's strings (S-1)", () => {
     expect(fr.source.report).toBe('Rapport au comité de thèse, août 2025, p. {n}');
   });
 
-  it('keep the English limits line and footer as built, without the sentence on the hidden figure', () => {
-    expect(en.home.limits.before).toBe('A research model by ');
-    expect(en.home.limits.after).toBe(
-      ', Inria INOCS, {run} on one zone of Geneva with simulated demand.',
+  it('write the limits line with no author credit, "run" or "run unmodified", and no sentence on the hidden figure', () => {
+    expect(en.home.limits.text).toBe(
+      'A research model by Inria INOCS, {run} on one zone of Geneva with simulated demand.',
     );
-    expect(fr.home.limits.after).toBe(
-      ', Inria INOCS, {run} sur une zone de Genève avec une demande simulée.',
+    expect(fr.home.limits.text).toBe(
+      "Un modèle de recherche d'Inria INOCS, {run} sur une zone de Genève avec une demande simulée.",
     );
+    expect(en.home.limits.run).toBe('run');
+    expect(en.home.limits.runUnmodified).toBe('run unmodified');
+    expect(fr.home.limits.run).toBe('exécuté');
+    expect(fr.home.limits.runUnmodified).toBe('exécuté sans modification');
+    // The stat tile is hidden (D-4): the line points at no figure.
+    for (const text of [en, fr]) {
+      expect(leaves(text.home.limits).join(' ')).not.toMatch(/figure|chiffre/i);
+    }
+  });
+
+  it('write the footer with the one funding sentence and the model line with no author credit', () => {
     expect(en.home.footer.statement).toBe(
       'Funded by the European Union under Horizon Europe, project SUM.',
     );
-    expect(en.home.footer.sourceBefore).toBe('Pricing model: ');
-    expect(en.home.footer.sourceAfter).toBe(', Inria INOCS.');
+    expect(fr.home.footer.statement).toBe(
+      "Financé par l'Union européenne dans le cadre d'Horizon Europe, projet SUM.",
+    );
+    expect(en.home.footer.source).toBe('Pricing model: Inria INOCS.');
+    expect(fr.home.footer.source).toBe('Modèle de tarification : Inria INOCS.');
+    expect(en.home.footer.markAlt).toBe('Funded by the European Union (placeholder)');
+    expect(fr.home.footer.markAlt).toBe("Financé par l'Union européenne (provisoire)");
+  });
+
+  it('give Play the same funding sentence and mark text as Home, in EN and FR', () => {
+    for (const text of [en, fr]) {
+      expect(text.footer.statement).toBe(text.home.footer.statement);
+      expect(text.footer.markAlt).toBe(text.home.footer.markAlt);
+    }
+  });
+
+  it('hold no hover text for a missing author name, and no "co-funded" wording', () => {
+    for (const text of [en, fr]) {
+      const all = [...leaves(text.home), ...leaves(text.footer)].join(' ');
+      expect(all).not.toMatch(/author's name|nom de l'auteur/i);
+      expect(all).not.toMatch(/co-?funded|cofinancé/i);
+      expect(Object.keys(text.home.limits)).not.toContain('placeholder');
+      expect(Object.keys(text.home.footer)).not.toContain('placeholder');
+    }
   });
 });

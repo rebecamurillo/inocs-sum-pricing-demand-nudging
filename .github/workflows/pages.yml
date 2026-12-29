@@ -1,10 +1,20 @@
-# Publishes one GitHub Pages site:
-#   https://<owner>.github.io/<repository>/        site/ as it is: the landing page and the
-#                                                  static demos, each in site/<demo>/
-#   https://<owner>.github.io/<repository>/demo/   the demonstrator's web app (demo/web), built
-#                                                  here as a static site: Home and Play, no API
+# Publishes one GitHub Pages site, in one of two layouts.
 #
-# The app is built with the base path /<repository>/demo/ and PUBLIC_STATIC_SITE=1
+# The demonstrator layout, when Play's default bundle is a computed one:
+#   https://<owner>.github.io/<repository>/                           the demonstrator's web app (demo/web),
+#                                                                     built here as a static site: Home and
+#                                                                     Play, no API
+#   https://<owner>.github.io/<repository>/mockups.html               site/index.html, the list of static demos
+#   https://<owner>.github.io/<repository>/dynamic-pricing-mockups/   site/dynamic-pricing-mockups/, and every
+#                                                                     other entry of site/ under its own name
+#
+# The site-only layout, while Play's default bundle is sample data (the `default` of
+# demo/web/public/play/index.json starts with "sample-"):
+#   https://<owner>.github.io/<repository>/        site/ as it is: its index.html is the landing page
+# The demonstrator is then not published, and the job prints a notice saying so. Starting the
+# workflow by hand with `publish_sample` ticked publishes the demonstrator layout anyway.
+#
+# The app is built with the base path /<repository>/ and PUBLIC_STATIC_SITE=1
 # (demo/web/astro.config.mjs, demo/web/src/composition/site.ts). Play's data is the bundle
 # committed under demo/web/public/play/ (demo/docs/run-live.md, "Publishing Play on GitHub Pages").
 #
@@ -22,6 +32,11 @@ on:
       - 'demo/contracts/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
+    inputs:
+      publish_sample:
+        description: "Publish the demonstrator although Play's default bundle is sample data"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -43,16 +58,46 @@ jobs:
       - name: Pull LFS files under site/
         run: git lfs pull --include "site/**"
 
+      # The guard: sample data is not shown as the site's landing page.
+      - name: Choose the layout from Play's default bundle
+        id: layout
+        env:
+          PLAY_INDEX: demo/web/public/play/index.json
+          PUBLISH_SAMPLE: ${{ inputs.publish_sample }}
+        run: |
+          test -s "$PLAY_INDEX" || { echo "::error::$PLAY_INDEX is missing or empty"; exit 1; }
+          default_bundle="$(jq -r '.default // empty' "$PLAY_INDEX")"
+          test -n "$default_bundle" || { echo "::error::$PLAY_INDEX names no default bundle"; exit 1; }
+          echo "Play's default bundle: ${default_bundle}"
+          case "$default_bundle" in
+            sample-*)
+              if [ "$PUBLISH_SAMPLE" = "true" ]; then
+                echo "::notice::The demonstrator is published with sample data in Play (${default_bundle}): publish_sample was ticked."
+                demonstrator=true
+              else
+                echo "::notice::The demonstrator is not published: Play still has sample data (default bundle ${default_bundle}). Only site/ is published, its landing page unchanged. Commit a computed bundle and push main, or run this workflow by hand with publish_sample ticked."
+                demonstrator=false
+              fi
+              ;;
+            *)
+              demonstrator=true
+              ;;
+          esac
+          echo "demonstrator=${demonstrator}" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-node@v4
+        if: steps.layout.outputs.demonstrator == 'true'
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: demo/web/package-lock.json
       - name: Install the web app's dependencies
+        if: steps.layout.outputs.demonstrator == 'true'
         working-directory: demo/web
         run: npm ci
       # The build inlines ../contracts/play-bundle.schema.json: demo/contracts must be beside it.
-      - name: Build the web app as a static site under /<repository>/demo/
+      - name: Build the web app as a static site under /<repository>/
+        if: steps.layout.outputs.demonstrator == 'true'
         working-directory: demo/web
         env:
           PUBLIC_STATIC_SITE: '1'
@@ -61,21 +106,45 @@ jobs:
           test -f ../contracts/play-bundle.schema.json || {
             echo "::error::demo/contracts/play-bundle.schema.json is missing: the build inlines it"; exit 1
           }
-          export PUBLIC_BASE_PATH="/${GITHUB_REPOSITORY#*/}/demo/"
+          export PUBLIC_BASE_PATH="/${GITHUB_REPOSITORY#*/}/"
           echo "Base path: ${PUBLIC_BASE_PATH}"
           npm run build
 
-      - name: Assemble site/ and the built app in one folder
+      - name: Assemble site/ alone (the demonstrator is not published)
+        if: steps.layout.outputs.demonstrator != 'true'
         run: |
-          if [ -e site/demo ]; then
-            echo "::error::site/demo exists: that path is where the built web app is published"; exit 1
-          fi
           mkdir _pages
           cp -R site/. _pages/
-          cp -R demo/web/dist _pages/demo
-          for file in _pages/index.html _pages/demo/index.html _pages/demo/play/index.json; do
+          test -s _pages/index.html || { echo "::error::_pages/index.html is missing or empty"; exit 1; }
+      # The app is the root of the site. Every entry of site/ keeps its name beside it, but
+      # site/index.html, the former landing page, which becomes mockups.html. Its links are
+      # relative to the site's root, where it stays.
+      - name: Assemble the built app at the root, with site/ beside it
+        if: steps.layout.outputs.demonstrator == 'true'
+        run: |
+          for file in site/index.html site/dynamic-pricing-mockups/index.html demo/web/dist/index.html; do
             test -s "$file" || { echo "::error::$file is missing or empty"; exit 1; }
           done
+          mkdir _pages
+          cp -R demo/web/dist/. _pages/
+          for entry in site/* site/.[!.]*; do
+            test -e "$entry" || continue
+            name="${entry#site/}"
+            if [ "$name" = "index.html" ]; then target="mockups.html"; else target="$name"; fi
+            if [ -e "_pages/$target" ]; then
+              echo "::error::/$target is published twice: by $entry and by the web app's build (demo/web/dist/$target) or another entry of site/. Rename one of them."; exit 1
+            fi
+            cp -R "$entry" "_pages/$target"
+          done
+          for file in _pages/index.html _pages/play/index.json _pages/mockups.html _pages/dynamic-pricing-mockups/index.html; do
+            test -s "$file" || { echo "::error::$file is missing or empty"; exit 1; }
+          done
+          cmp -s _pages/index.html demo/web/dist/index.html || {
+            echo "::error::_pages/index.html is not the web app's page"; exit 1
+          }
+          cmp -s _pages/mockups.html site/index.html || {
+            echo "::error::_pages/mockups.html is not site/index.html"; exit 1
+          }
       - name: Check that no LFS pointer is published
         run: |
           if grep -rlI --include='*.json' --include='*.geojson' '^version https://git-lfs' _pages; then
